@@ -11,11 +11,15 @@
 ## 新电脑：克隆到启动
 
 1. 安装 Git、Node.js **24.19.0**（含 npm；项目验证版本 **11.17.0**）。`.node-version`、`package.json` 和 `package-lock.json` 固定版本要求。使用同一个 GitHub 账户登录 GitHub CLI / Git Credential Manager；凭据由每台电脑单独保管。
-2. 独立克隆私有仓库，不要通过网盘同步整个工作目录：
+2. 同一 NSH1RO 账户的每台电脑独立克隆[个人私有 fork](https://github.com/NSH1RO/nicokara-atlas)，再添加组织主仓；不要通过网盘同步整个工作目录。其他贡献者先创建自己的私有 fork，并替换下列 `NSH1RO`：
 
    ```bash
-   git clone https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas.git
+   git clone https://github.com/NSH1RO/nicokara-atlas.git
    cd nicokara-atlas
+   git remote add upstream https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas.git
+   git config --local remote.pushDefault origin
+   git config --local push.default current
+   git fetch upstream
    node --version
    npm --version
    npm ci
@@ -66,6 +70,8 @@ npm run check:repository
 
 GitHub Actions 在 Windows 和 Linux 上运行锁文件安装、仓库检查、类型检查、测试、Lint、构建及本地模拟点歌浏览器检查。Actions 只有读取仓库权限，无生产 Secrets，无部署步骤；推送或合并不会自动部署。
 
+私有 fork 的 PR 自动检查需要单独授权。2026-10-12 核验时，组织策略仍禁止该类 PR 运行 Actions；组织主仓 `main` 的推送检查可正常运行。请先在本地执行与改动相关的检查，在 PR 中记录结果，不要把“没有 CI 结果”当作检查通过。要启用 PR 自动检查，需组织所有者允许 `Run workflows from fork pull requests`，再由仓库启用；保持写令牌、Secrets / 变量传递关闭，无写权限贡献者的运行需审批。个人 fork 的推送也应以实际 Actions 记录为准。
+
 可选浏览器检查：
 
 ```bash
@@ -88,29 +94,26 @@ node --env-file=.env.test.local server/account-access.pg-check.mjs
 
 每台电脑独立克隆、独立安装依赖、独立配置登录信息。组织主仓的 `main` 为稳定分支。按照飞书内部说明，日常开发在**自己的私有 fork** 中进行；同一账户在多台电脑上克隆同一个 fork，不同任务使用不同的 `codex/` 分支，通过 PR 合并回组织主仓。
 
-**当前权限限制（2026-10-12）**：组织关闭了私有仓库 fork（`members_can_fork_private_repositories=false`），尚不能按上述规范创建个人私有 fork。本次要求的同账户多电脑协作可先使用已获写权限的组织仓库，沿用 `codex/` 分支和 PR；团队 fork 流程需组织维护者开放相应权限，不要改成公开仓库。
+**当前状态（2026-10-12）**：组织及本仓库已允许私有 fork，个人 fork `NSH1RO/nicokara-atlas` 已建立，组织主仓和个人 fork 均保持私有。
 
-使用当前组织仓库协作时，两台电脑均按“新电脑”步骤独立克隆；`origin` 指向组织主仓，无需配置 `upstream`。每次工作前：
+| 本地远端 | 地址 | 用途 |
+| --- | --- | --- |
+| `origin` | `https://github.com/NSH1RO/nicokara-atlas.git` | 个人 fork，推送任务分支、在自己的电脑间接续工作 |
+| `upstream` | `https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas.git` | 组织主仓，拉取已合并的稳定版本、接收 PR |
 
-```bash
-git status
-git switch main
-git pull --ff-only origin main
-git switch -c codex/任务名称
-npm ci
-```
-
-有本机改动时先提交或 stash，再切换分支。完成后按下文提交并推送任务分支，在同一组织仓库中向 `main` 建立 PR。更新任务分支时使用 `git fetch origin`、`git merge origin/main`；同一任务在另一台电脑接续时使用 `git switch --track origin/codex/任务名称`。以下 `upstream` 命令专用于将来获准的 fork 模式。
-
-只运行项目可直接按上文克隆组织主仓；组织允许私有 fork 后，在 GitHub 为组织主仓创建个人 fork（维持私有），随后在每台电脑执行一次：
+新电脑按上面的“克隆到启动”步骤配置一次即可。已有电脑若仍将组织仓库命名为 `origin`，先运行 `git status` 和 `git remote -v` 核对；**仅当 `origin` 确实指向组织主仓且没有 `upstream` 时**，执行以下转换。它只调整远端及跟踪关系，不替换工作区文件：
 
 ```bash
-git clone https://github.com/你的账户/nicokara-atlas.git
-cd nicokara-atlas
-git remote add upstream https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas.git
+git remote rename origin upstream
+git remote add origin https://github.com/NSH1RO/nicokara-atlas.git
+git fetch origin
+git branch --set-upstream-to=origin/main main
+git config --local remote.pushDefault origin
+git config --local push.default current
+git remote -v
 ```
 
-此时 `origin` 是个人 fork，`upstream` 是组织主仓。如果组织策略未允许私有 fork，应由组织维护者按内部规范处理权限，不要把项目复制到公开仓库。
+已经配置好的电脑无需重复转换。默认推送目标是个人 `origin`；组织主仓通过 PR 更新。`main` 只用于同步稳定版本，开发改动提交到 `codex/` 任务分支。
 
 开始工作前：
 
@@ -122,7 +125,7 @@ git pull --ff-only origin main
 git fetch upstream
 git merge --ff-only upstream/main
 git push origin main
-git switch -c codex/任务名称
+git switch -c codex/my-task
 npm ci
 ```
 
@@ -134,10 +137,20 @@ git diff
 git add <本次需要提交的文件>
 git diff --cached --stat
 git commit -m "说明本次修改"
-git push -u origin codex/任务名称
+git push -u origin codex/my-task
 ```
 
-在 GitHub 从个人 fork 的任务分支向 **`KARAOKE-MASTER-ZJU/nicokara-atlas:main`** 建立 PR，核对差异并等待 CI 通过，再合并。另一台电脑接续尚未合并的任务时：`git fetch origin`，随后 `git switch --track origin/codex/任务名称`；已存在本地分支则切换后 `git pull --ff-only`。避免两台电脑同时修改同一任务分支。
+在 GitHub 从 **`NSH1RO/nicokara-atlas:codex/my-task`** 向 **`KARAOKE-MASTER-ZJU/nicokara-atlas:main`** 建立 PR，核对差异和相关检查结果后再合并；CI 可用性及当前限制见上面的“检查”。`codex/my-task` 是示例名称，每个任务换一个分支名。合并后，两台电脑分别重新执行上面的 `main` 同步步骤；个人 fork 不会仅因组织主仓合并了 PR 就自动同步。
+
+另一台电脑接续尚未合并的任务时，先保存当前工作，再运行：
+
+```bash
+git fetch origin
+git switch --track origin/codex/my-task
+npm ci
+```
+
+如果该电脑已存在同名本地分支，改用 `git switch codex/my-task`、`git pull --ff-only origin codex/my-task`。不要重新创建同一任务分支，避免两台电脑同时推送同一分支。新建分支前及换电脑前都要确认需要同步的修改已提交并推送。
 
 出现冲突时，先保存当前工作，`git fetch upstream`，在任务分支执行 `git merge upstream/main`；逐文件处理冲突标记，保留两边需要的改动，运行相关检查后 `git add`、提交合并并推送。需要暂缓解决时用 `git merge --abort` 返回合并前状态。不要使用 `git reset --hard` 或强推来解决不明差异。
 
