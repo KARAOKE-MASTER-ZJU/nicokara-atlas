@@ -1,5 +1,20 @@
 # 歌曲元数据采集
 
+当前可自动更新的曲库范围、每周定时配置及无数据库的本地效果预览见 [automatic-updates.md](automatic-updates.md)。先运行 `npm run metadata:preview` 检查差异；`*-server-update.mjs` 是生产写入入口，不用于预览。
+
+2026-10-12 LL-Fans 已改用官网当前的 `https://ll-fans.jp/api/graphql`，旧 `api.ll-fans.jp/graphql` 返回503。当前接口完整分页实测为917首、3,329个版本。歌曲来源增量、来源内同名及当前曲库跨企划同名核对使用 `npm run metadata:llfans:audit`，示例见下文。
+
+```powershell
+$env:LLFANS_OUT='outputs/llfans-fresh'
+node scripts/metadata/llfans-download.mjs --refresh
+npm run metadata:llfans:audit -- --source=outputs/llfans-fresh --library=outputs/current-library.json --provenance=outputs/previous-source-data.json --out=outputs/llfans-audit
+npm run metadata:llfans:test
+```
+
+核对只读取文件，不连接数据库；基线与来源字段获取方式见 automatic-updates.md。报告区分来源新曲、曲名/歌手/选定版本/系列变化、当前库缺失及完全同名/相近标题候选。来源已有而库中缺失的歌曲可能曾被人工删除，不自动恢复；相同标题不自动合并。完整名单保存为 `audit.json` 和 `AUDIT.md`，不要提交线上曲库副本或来源导出文件。
+
+用户确认的 LL 策略（2026-10-12）：来源ID249《As Time Goes By》不自动恢复，来源ID625广播体操不进入常规曲库，917首原始目录中实际选入915首。只对已核对的联动曲（LL ID594、ふじわらはじめ ID5841）合并歌曲与演唱版本；保留来源ID为 additionalIds、原记录归档、别名、备注及两侧企划标签，七人阵容采用官方发行名单。资源保留原ID和内容，仅在需要时迁移版本关联；线上执行时在同一事务中迁移收藏与元数据映射。其他同名曲不自动合并。LL及偶像大师两种更新均执行策略，后续同步不会重建联动重复项或缩减七人阵容。广播体操已有资源时拒绝自动删除，需先确认资源去向。
+
 偶像大师严格原唱导入使用 `node scripts/metadata/idolmaster-originals.mjs`（或 `npm run metadata:idolmaster-originals`），说明见 [fuji-import.md](fuji-import.md)。已支持缓存续传、唱片批量、实际成员计数、最大原唱版本筛选及待核验输出。旧 `idolmaster-full.mjs` 是历史采集工具，含现场证据，不能作为本次严格入库来源。
 
 LL 在线更新已改为用户指定的最小版本 ID 规则，不再用 cover 核验阻塞入库。服务器入口 `llfans-server-update.mjs`，每周二北京时间 00:00 运行。LL 歌手按「、」拆分独立标签，「×」不拆分；系列在「シリーズ」分类中，位于企划下、歌手上。旧的 `llfans-clean.mjs` 严格 cover 策略与最初报告保留作为历史工具，生产任务使用 `llfans-select.mjs` 和 `server/llfans-library.mjs`。
@@ -87,7 +102,7 @@ Bestdori 歌曲 bandId 的官方字典是演唱组合（包括命名联合组合
 
 ## 原创曲每日更新
 
-2026-10-09 翻唱纳入每周同步：Bestdori 明确 cover 的 354 首，加上 Our Notes / Moenotes 非原创分类的 24 首，共 378 首及 378 个版本。歌曲层添加「邦多利翻唱」，分类为「特殊」；版本只关联歌手/乐队占位「未添加」（performer-unadded），不导入实际演唱者。原「未导入歌手」标签迁移到该占位。歌曲按来源稳定 ID 独立保留，不凭同名合并，シルエット、ALIVE 与旧曲库同名曲分别保留。server/bandori-covers.mjs 负责事务追加及标签迁移，保留人工演唱者和资源，保存 library_history，重复执行不新增。每周任务 bandori-server-update.mjs 使用同一次成功的 JP 来源刷新，完成原创导入后追加翻唱。未知 Bestdori tie_up 不纳入翻唱；Moenotes 的原始 songType 保留，不将用户指定的非原创收录范围改写为来源认证。
+翻唱纳入每周同步：Bestdori `anime`、用户于 2026-10-12 指定的 `tie_up`，以及 Our Notes / Moenotes 非原创分类，均纳入翻唱范围。来源原始类型保留，范围规则不冒充来源分类。当天完整 JP 目录合并后有 400 条翻唱记录；其中 22 条是 tie-up。歌曲层添加「邦多利翻唱」，普通新增版本仍关联歌手占位「未添加」（performer-unadded）。已核对的 Bestdori 450、462、561 分别关联已有的「スカイクラッドの観測者」「シル・ヴ・プレジデント」「Stellar Stellar」，追加来源明确的联动演唱版本，保留原唱、人工编辑和资源。该关联同时校验来源 ID、目标 ID、曲名和来源演唱者，其余同名曲仍待核对。server/bandori-covers.mjs 负责事务追加及标签迁移，保存 library_history，重复执行不新增。每周任务 bandori-server-update.mjs 使用同一次成功的 JP 来源刷新，完成原创导入后追加翻唱。已有标题版本排除和单独排除继续生效。
 
 用户将正式收录范围收紧为明确标注原创。完整策略见 [bandori-original-strategy.md](bandori-original-strategy.md)。运行 `node scripts/metadata/bandori-original-sync.mjs`，每日任务须使用这个命令，不带 `--from-snapshot`。它重新验证来源，筛选原创并生成增量、历史报告和可入库 catalog。`--from-snapshot` 仅用于基于已采集数据建立基线，不能当作每日刷新。
 

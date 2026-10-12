@@ -1,4 +1,5 @@
 import {saveHistorySnapshot} from './history.mjs';
+import {queueImportedSongs} from './metadata-resource-search.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaction} from './database.mjs';
 import {previewLibrary} from './metadata.mjs';
@@ -28,16 +29,12 @@ export function repairMetadataSingerTags(library,catalog) {
   return data;
 }
 
-// Append only; lock the current library so edits cannot be lost during import.
-export async function importMetadataLibrary(pool,catalog) {
-  return transaction(pool,async client=>{
-    const current=(await client.query("SELECT data,version FROM library_state WHERE id='main' FOR UPDATE")).rows[0];
-    if(!current)throw new Error('Missing main library; refusing to initialise production data');
-    // Group credits are displayed in the website; individual vocalist evidence stays in metadata tables.
+// Shared by production import and the database-free local preview.
+export function mergeMetadataLibrary(current,catalog) {
     const displayCatalog={...catalog,versions:catalog.versions.map(v=>({...v,vocalistIds:[]}))};
-    const repaired=repairMetadataSingerTags(current.data,displayCatalog);
+    const repaired=repairMetadataSingerTags(current,displayCatalog);
     const {library,reviews}=previewLibrary(displayCatalog,repaired);
-    const previousIds=new Set(current.data.tracks.map(t=>t.id));
+    const previousIds=new Set(current.tracks.map(t=>t.id));
     for(const project of catalog.projects){
       const tracks=library.tracks.filter(t=>!previousIds.has(t.id)&&catalog.tracks.some(s=>s.id===t.id&&s.projectId===project.id));
       if(!tracks.length)continue;
@@ -45,13 +42,24 @@ export async function importMetadataLibrary(pool,catalog) {
       if(!tag){tag={id:`metadata-project:${project.id}`,name:project.name,category:'企划',aliases:[],scope:'track',status:'active'};library.tags.push(tag);}
       for(const track of tracks)track.tagIds.push(tag.id);
     }
+    const changed=JSON.stringify(library)!==JSON.stringify(current);
+    const validated=validateLibrary(library);
+    if(changed)enforceRecordingStatus(validated);
+    return {library:validated,reviews,report:{addedTracks:library.tracks.length-current.tracks.length,addedVersions:library.versions.length-current.versions.length,pendingReviews:reviews.length,changed}};
+}
+
+// Append only; lock the current library so edits cannot be lost during import.
+export async function importMetadataLibrary(pool,catalog) {
+  return transaction(pool,async client=>{
+    const current=(await client.query("SELECT data,version FROM library_state WHERE id='main' FOR UPDATE")).rows[0];
+    if(!current)throw new Error('Missing main library; refusing to initialise production data');
+    // Group credits are displayed in the website; individual vocalist evidence stays in metadata tables.
+    const {library:validated,reviews,report}=mergeMetadataLibrary(current.data,catalog);
     for(const item of reviews)await client.query('INSERT INTO metadata_reviews(id,reason,evidence) VALUES($1,$2,$3) ON CONFLICT(id) DO UPDATE SET evidence=excluded.evidence',[item.id,item.reason,item.evidence]);
-    const addedTracks=library.tracks.length-current.data.tracks.length,addedVersions=library.versions.length-current.data.versions.length;
-    if(JSON.stringify(library)===JSON.stringify(current.data))return {addedTracks,addedVersions,pendingReviews:reviews.length,changed:false};
-    const validated=validateLibrary(library);enforceRecordingStatus(validated);
+    if(!report.changed)return report;
     await saveHistorySnapshot(client,current.version,current.data,{background:true});
     await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[validated,randomUUID()]);
     for(const item of [...catalog.tracks,...catalog.versions])if(validated.tracks.some(t=>t.id===item.id)||validated.versions.some(v=>v.id===item.id))await client.query('UPDATE metadata_entities SET library_entity_id=$1 WHERE id=$1',[item.id]);
-    return {addedTracks,addedVersions,pendingReviews:reviews.length,changed:true};
+    return {...report,resourceSearch:await queueImportedSongs(client,current.data,validated)};
   });
 }

@@ -5,6 +5,7 @@ import {createPool,transaction} from '../../server/database.mjs';
 import {importMetadata} from '../../server/metadata.mjs';
 import {importLlFansLibrary} from '../../server/llfans-library.mjs';
 import {selectLlFans} from './llfans-select.mjs';
+import {findSourceTrack} from '../../server/import-review.mjs';
 const root=process.env.LLFANS_OUT||'outputs/llfans',start=performance.now();
 await mkdir(root,{recursive:true});
 const pool=createPool(),lock=await pool.connect(),run={startedAt:new Date().toISOString(),status:'running',rule:'user_requested_smallest_version_id'};
@@ -26,7 +27,13 @@ try {
  await transaction(pool,async client=>{
   run.libraryImport=await importLlFansLibrary(pool,result.selected,client);
   run.metadataImport=await importMetadata(pool,result.catalog,client);
-  for(const r of result.selected){await client.query('UPDATE metadata_entities SET library_entity_id=$2 WHERE id=$1',[`llfans:track:${r.song_id}`,`llfans:track:${r.song_id}`]);await client.query('UPDATE metadata_entities SET library_entity_id=$2 WHERE id=$1',[`llfans:version:${r.version_id}`,`llfans:selected:${r.song_id}`]);}
+  const library=(await client.query("SELECT data FROM library_state WHERE id='main'")).rows[0].data;
+  for(const r of result.selected){
+   const track=findSourceTrack(library,`llfans:track:${r.song_id}`);
+   const version=library.versions.find(v=>v.id===`llfans:selected:${r.song_id}`||(v.additionalIds||[]).includes(`llfans:selected:${r.song_id}`));
+   await client.query('UPDATE metadata_entities SET library_entity_id=$2 WHERE id=$1',[`llfans:track:${r.song_id}`,track?.id??null]);
+   await client.query('UPDATE metadata_entities SET library_entity_id=$2 WHERE id=$1',[`llfans:version:${r.version_id}`,version?.id??null]);
+  }
  });
  run.apiTotal=download.apiTotal;run.fetchedSongs=songs.length;run.fetchedVersions=download.fetchedVersions;run.selectedSongs=result.selected.length;run.reviews=result.reviews;run.status='success';
 } catch(e){run.status='failed';run.error=e.message;process.exitCode=1;console.error(e.message);}

@@ -1,21 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {selectDirectory,extractEvidence,pickCredits,sync,labels} from './fuji-song-sync.mjs';
 import {mergeFujiLibrary} from '../../server/fuji-library.mjs';
-test('directory exact-title minimum ID, excludes cover/remix and explicit deletions',()=>{
- const list=[{song_id:2,name:'A',music_type:'as'},{song_id:1,name:'A',music_type:'ml'},{song_id:3,name:'A (別曲)',music_type:'as'},{song_id:4,name:'B',music_type:'cover'},{song_id:5,name:'C',music_type:'remix'},{song_id:6,name:'D',music_type:'joint'}];assert.deepEqual(selectDirectory(list,[6]).map(s=>s.song_id),[1,3]);
+test('directory keeps distinct source IDs despite identical titles, excludes cover/remix and explicit deletions',()=>{
+ const list=[{song_id:2,name:'A',music_type:'as'},{song_id:1,name:'A',music_type:'ml'},{song_id:3,name:'A (別曲)',music_type:'as'},{song_id:4,name:'B',music_type:'cover'},{song_id:5,name:'C',music_type:'remix'},{song_id:6,name:'D',music_type:'joint'}];assert.deepEqual(selectDirectory(list,[6]).map(s=>s.song_id),[1,2,3]);
 });
 test('event-wide members and unordered disc members are not track singers; empty unit remains credit',()=>{
  const p={type:'idol',tax_id:1,name:'A'},unit={type:'unit',tax_id:2,name:'G',member:null};
  const e=extractEvidence({url:'https://api.fujiwarahaji.me/v4/tax?id=4',data:{type:'disc',tax_id:4,setlist:false,member:[p],song:[{song_id:9,member:[p],unit:[unit]}]}},9);
  assert.equal(e.length,1);const picked=pickCredits(e);assert.equal(picked.members.length,0);assert.equal(picked.credits[0].name,'G');
 });
-test('approved actual cache transforms to 2022 songs; merge is repeatable and preserves manual title and attached resources',async()=>{
- const result=await sync({offline:true});assert.equal(result.songs.length,2022);
+test('offline source import preserves same-title compositions, repeatability, manual edits and resources',async t=>{
+ const out=await mkdtemp(join(tmpdir(),'fuji-sync-'));t.after(()=>rm(out,{recursive:true,force:true}));await mkdir(join(out,'raw'));
+ const rows=[{song_id:194,name:'メッセージ',music_type:'cg'},{song_id:5729,name:'メッセージ',music_type:'sc'},{song_id:8538,name:'DRIVE A LIVE',music_type:'sidem'}].map(row=>({...row,link:`https://fujiwarahaji.me/music/${row.music_type}/${row.song_id}`}));
+ const cache=async(kind,id,data)=>writeFile(join(out,'raw',`${kind}-${id}.json`),JSON.stringify({url:`https://api.fujiwarahaji.me/v4/${kind==='list'?'list?type=':'music?id='}${id}`,time:Date.now(),collectedAt:new Date().toISOString(),data}));
+ await cache('list','music',rows);
+ for(const row of rows)await cache('music',row.song_id,{...row,type:'music',member:[{type:'idol',tax_id:row.song_id,name:row.song_id===8538?'315 ALLSTARS':`Singer ${row.song_id}`} ]});
+ const result=await sync({out,offline:true});assert.equal(result.songs.length,3);
+ const repeated=await sync({out,offline:true});assert.equal(repeated.report.reusedSongDetails,3);assert.equal(repeated.report.stats.cacheHits.music,0);assert.deepEqual(repeated.songs,result.songs);
+ await cache('list','music',rows.map(row=>row.song_id===5729?{...row,name:'メッセージ（更新）'}:row));
+ const renamed=await sync({out,offline:true});assert.equal(renamed.report.reusedSongDetails,2);assert.equal(renamed.report.stats.cacheHits.music,1);assert.equal(renamed.songs.find(song=>song.songId==='5729').title,'メッセージ（更新）');
+ const full=await sync({out,offline:true,mode:'full'});assert.equal(full.report.reusedSongDetails,0);assert.equal(full.report.stats.cacheHits.music,3);
  const fixture=JSON.parse(await readFile('tests/fixtures/published-library.json','utf8'));
- const a=mergeFujiLibrary(fixture,result.songs);assert.equal(a.report.addedTracks,2022);assert.equal(a.report.addedVersions,2022);
- assert.deepEqual(Array.from(a.library.tags.filter(t=>t.id.startsWith('fujiwarahaji:series:')),t=>t.name).sort(),Object.values(labels).sort());
+ const a=mergeFujiLibrary(fixture,result.songs);assert.equal(a.report.addedTracks,3);assert.equal(a.report.addedVersions,3);
+ assert.deepEqual(Array.from(a.library.tags.filter(t=>t.id.startsWith('fujiwarahaji:series:')),t=>t.name).sort(),['cg','sc','sidem'].map(type=>labels[type]).sort());
  assert(!a.library.tags.some(t=>t.id.startsWith('fujiwarahaji:unit:')));
  const oldUnit=structuredClone(a.library);oldUnit.tags.push({id:'fujiwarahaji:unit:4135',name:'315 ALLSTARS',category:'系列与组合',scope:'track',aliases:[],status:'active'});oldUnit.tracks.find(t=>t.id==='fujiwarahaji:music:8538').tagIds.push('fujiwarahaji:unit:4135');
  const migrated=mergeFujiLibrary(oldUnit,result.songs,result.songs);assert(!migrated.library.tags.some(t=>t.id.startsWith('fujiwarahaji:unit:')));assert.equal(migrated.library.versions.find(v=>v.id==='fujiwarahaji:associated:8538').displayName,'315 ALLSTARS');

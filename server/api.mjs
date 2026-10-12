@@ -1,4 +1,5 @@
 import {createResourceCheck,listResourceChecks,cancelResourceCheck,setResourceCheckPaused} from './resource-check.mjs';
+import {listSchedules,saveSchedule,controlSchedule} from './schedules.mjs';
 import {deleteFinishedTasks} from './task-history.mjs';
 import {registerUser,loginUser,userSession,changePassword} from './users.mjs';
 import {tokenHash} from './auth.mjs';
@@ -52,7 +53,7 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], original
     };
     const sessionCookie = value => '__Host-atlas_session=' + value + '; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=' + (value ? 2592000 : 0);
     const sessionResponse = (session, status = 200) => json(session,status,{'Set-Cookie':sessionCookie(session.access_token)});
-    if (!['/api/resource-checks','/api/vocal-jobs','/api/ktv/room','/api/ktv/song','/api/ktv/batches','/api/import-reviews','/api/netease-originals','/api/qq-originals','/api/resource-jobs','/api/health','/api/library','/api/users/login','/api/users/register','/api/users/password','/api/users/session','/api/users/logout','/api/favorites','/api/favorites/batch','/api/admin/login','/api/admin/session'].includes(route)) return null;
+    if (!['/api/schedules','/api/resource-checks','/api/vocal-jobs','/api/ktv/room','/api/ktv/song','/api/ktv/batches','/api/import-reviews','/api/netease-originals','/api/qq-originals','/api/resource-jobs','/api/health','/api/library','/api/users/login','/api/users/register','/api/users/password','/api/users/session','/api/users/logout','/api/favorites','/api/favorites/batch','/api/admin/login','/api/admin/session'].includes(route)) return null;
     try {
       if (request.method === 'OPTIONS') return json({message:'不支持跨站请求'},403);
       if (!['GET','HEAD'].includes(request.method)) {
@@ -66,6 +67,14 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], original
       if (route === '/api/health' && request.method === 'GET') {
         await pool.query('SELECT 1');
         return json({service:'nicokara-atlas',success:true,storage:'ecs-postgresql',readOnly});
+      }
+      if(route==='/api/schedules'){
+        const actor=await account();
+        if(request.method==='GET')return json(await listSchedules(pool));
+        if(request.method==='POST'){
+          const input=await body(request);
+          return json(input.action&&input.action!=='save'?await controlSchedule(pool,input,actor):await saveSchedule(pool,input,actor));
+        }
       }
       if (route === '/api/ktv/room' && request.method === 'GET') {
         rateLimit(request,route,60);

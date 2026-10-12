@@ -1,12 +1,13 @@
 import {writeFile,mkdir} from 'node:fs/promises';
 import {request,root} from './llfans/client.mjs';
 import {SONG_QUERY} from './llfans/reference-download.mjs';
+import {ENDPOINT} from './llfans/endpoint.mjs';
 const versions=`songVersions { id name subtitleString artistVariantId isOriginal discTracks { id disc { id discographyVersion { id name discography { id name releasedAt } } } } }`;
 const songQuery=SONG_QUERY.replace('artistVariants { id }',`artistVariants { id } ${versions}`);
 const artistQuery=`query { artistVariants { id displayName artistConfigurationCastSet { id name note characterCasts { id title characterId cast { id fullName } } artistConfiguration { id name note characters { id fullName member { id } } supportingCasts { id fullName } artist { id name } } } } seriesList { id name } }`;
 const save=async(name,data)=>writeFile(`${root}/${name}.json`,JSON.stringify(data,null,2)+'\n');
 await mkdir(root,{recursive:true});
-const report={startedAt:new Date().toISOString(),endpoint:'https://api.ll-fans.jp/graphql',seriesIds:['1','2','3','4','5','6','7','8'],downloadComplete:false,pages:[],fetchedSongs:0};
+const report={startedAt:new Date().toISOString(),endpoint:ENDPOINT,seriesIds:['1','2','3','4','5','6','7','8'],downloadComplete:false,pages:[],fetchedSongs:0};
 try {
  const artists=await request('artists',artistQuery);
  if(artists.errors)throw Error(JSON.stringify(artists.errors));

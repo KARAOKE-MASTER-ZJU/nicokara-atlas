@@ -38,6 +38,10 @@
     let userToken = '';
     const acceptSession = session => {userToken = session.access_token; return session;};
     window.NikoCloud = {
+      getSchedules: () => ecsRequest('/schedules'),
+      saveSchedule: input => ecsRequest('/schedules',{method:'POST',body:JSON.stringify(input)}),
+      controlSchedule: (id,action) => ecsRequest('/schedules',{method:'POST',body:JSON.stringify({id,action})}),
+      controlSubscriptions: action => ecsRequest('/schedules',{method:'POST',body:JSON.stringify({scope:'subscriptions',action})}),
       configured: true,
       loginUsername: async (username,password) => acceptSession(await ecsRequest('/users/login',{method:'POST',body:JSON.stringify({username,password})})),
       registerUsername: async (username,password) => acceptSession(await ecsRequest('/users/register',{method:'POST',body:JSON.stringify({username,password})})),

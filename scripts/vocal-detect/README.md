@@ -6,13 +6,15 @@
 
 首次安装：`powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/setup.ps1`
 
-双击项目根目录的 `检测人声.bat` 开始全部处理。每次只处理一条。
+网站上的人声检测由 ECS 后台任务执行。本目录保留独立的本地实验工具，按以下命令启动和暂停；本地操作不会控制服务器上的检测任务。
 
-双击 `暂停人声检测.bat`，当前条目完成后停止；再次双击 `检测人声.bat` 会清除暂停标记并继续。也可用 `scripts/vocal-detect/start-background.ps1` 在后台运行，日志及进程信息保存在输出目录。电脑休眠/关机时无法继续计算。
+每次只处理一条。也可用 `scripts/vocal-detect/start-background.ps1` 在本机后台运行，日志及进程信息保存在输出目录。电脑休眠/关机时无法继续计算。
 
-也可以在项目目录执行：
+在项目目录执行：
 
 ```powershell
+# 处理全部尚未完成的记录
+scripts/vocal-detect/run.ps1
 # 仅刷新候选队列
 scripts/vocal-detect/run.ps1 -Plan
 # 处理下一条尚未完成的记录

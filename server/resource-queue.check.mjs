@@ -11,8 +11,9 @@ function queuePool(initial=[]){
    const job={id:values[0],status:'queued',track_ids:JSON.parse(values[1]),completed:0,failures:[],retry_track_ids:null,retry_completed:0};jobs.push(job);return {rows:[structuredClone(job)]};
   }
   if(sql.includes('SELECT * FROM resource_search_jobs WHERE status')){
-   assert.match(sql,/CASE WHEN status IN \('running','paused'\)/);
-   const ordered=jobs.filter(j=>['queued','running','paused'].includes(j.status)).sort((a,b)=>(['running','paused'].includes(a.status)?0:1)-(['running','paused'].includes(b.status)?0:1));
+   const selectingReady=sql.includes('retry_not_before<=');
+   const rank=j=>j.status==='running'?0:j.status==='queued'?1:2;
+   const ordered=jobs.filter(j=>selectingReady?(j.status==='running'||j.status==='queued'||(j.status==='paused'&&j.retry_not_before&&new Date(j.retry_not_before)<=new Date(values[0]))):['queued','running','paused'].includes(j.status)).sort((a,b)=>selectingReady?Number(b.status==='running')-Number(a.status==='running'):rank(a)-rank(b));
    return {rows:structuredClone(sql.includes('LIMIT 1')?ordered.slice(0,1):ordered)};
   }
   if(sql.includes('ORDER BY created_at DESC'))return {rows:structuredClone(jobs.slice(-1))};
@@ -65,13 +66,14 @@ test('runner resumes the running job before queued work, then automatically star
   assert.deepEqual((await latestResourceJob(pool)).queued_jobs,[]);
  }finally{clearInterval(timer);}
 });
-test('paused job stays visible and blocks queued searches',async()=>{
- const pool=queuePool([{id:'paused',status:'paused',track_ids:['a'],completed:0},{id:'waiting',status:'queued',track_ids:['b'],completed:0}]);
- const timer=startResourceJobRunner(pool);
+test('paused job stays visible without blocking runnable queued work',async()=>{
+ const pool=queuePool([{id:'paused',status:'paused',track_ids:['a'],completed:0},{id:'waiting',status:'queued',track_ids:[],completed:0,failures:[],retry_track_ids:[],retry_completed:0}]);
+ const before=await latestResourceJob(pool);assert.equal(before.id,'waiting');assert.equal(before.queued_jobs[0].status,'paused');
+ const timer=startResourceJobRunner(pool,{tickIntervalMs:5});
  try{
   await new Promise(resolve=>setTimeout(resolve,30));
-  assert.deepEqual(pool.starts,[]);
-  const state=await latestResourceJob(pool);assert.equal(state.status,'paused');assert.equal(state.queued_jobs[0].id,'waiting');
+  assert.deepEqual(pool.starts,['waiting']);
+  assert.equal(pool.jobs[1].status,'completed');const state=await latestResourceJob(pool);assert.equal(state.status,'paused');assert.equal(state.queued_jobs.length,0);
  }finally{clearInterval(timer);}
 });
 test('merged queue preserves each song submitting account and never exposes it in public status',async()=>{

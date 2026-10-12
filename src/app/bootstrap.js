@@ -9,6 +9,7 @@ void pollResourceChecks();
 setInterval(pollResourceChecks,3000);
 void pollVocalJobs();
 setInterval(pollVocalJobs,3000);
+setInterval(refreshScheduledTasks,15000);
 
 bindBilibiliAppLinks();
 AtlasKtv.bind();

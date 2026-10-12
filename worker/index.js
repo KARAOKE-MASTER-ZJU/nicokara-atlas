@@ -158,7 +158,7 @@ export async function enrichSearchCandidate(item,cookie='',signal){
   if(cached?.expires>Date.now())return {...item,...cached.metadata};
   const view=await fetchJson(API_BASE+'/x/web-interface/view?bvid='+encodeURIComponent(item.bvid),cookie,signal);
   const pages=Array.isArray(view.data?.pages)?view.data.pages:[];
-  const metadata={uploaderId:normalizeUploaderId(view.data?.owner?.mid)||item.uploaderId,parts:pages.map(page=>({page:Number(page.page)||1,part:stripHtml(page.part||''),duration:formatDuration(page.duration)}))};
+  const metadata={description:stripHtml(view.data?.desc||''),uploaderId:normalizeUploaderId(view.data?.owner?.mid)||item.uploaderId,parts:pages.map(page=>({page:Number(page.page)||1,part:stripHtml(page.part||''),duration:formatDuration(page.duration)}))};
   if(pages.length&&pages.every(page=>Number(page.duration)>0))await searchStorage.put(key,{expires:Date.now()+1800000,metadata});
   return {...item,...metadata};
  }catch{

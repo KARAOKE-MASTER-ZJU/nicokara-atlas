@@ -2,6 +2,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {validateCatalog} from '../../server/metadata.mjs';
+import {ENDPOINT} from './llfans/endpoint.mjs';
 const root='outputs/llfans';
 export function cleanSongs(songs,dictionary,evidence={}) {
  const artists=new Map(dictionary.artistVariants.map(a=>[String(a.id),a]));
@@ -51,7 +52,7 @@ export function cleanSongs(songs,dictionary,evidence={}) {
  return {records,reviews,excluded,merged,candidates,missing};
 }
 export function toCatalog(records,reviews,collectedAt) {
- const catalog={schemaVersion:1,projects:[{id:'love-live',name:'Love Live!',source:'llfans',origin:'https://ll-fans.jp',api:'https://api.ll-fans.jp/graphql'}],tracks:[],versions:[],performers:[],sources:[],reviews:reviews.map(r=>({id:`llfans:review:${r.song_id}`,status:'pending',reason:r.reasons.join(','),evidence:r}))};
+ const catalog={schemaVersion:1,projects:[{id:'love-live',name:'Love Live!',source:'llfans',origin:'https://ll-fans.jp',api:ENDPOINT}],tracks:[],versions:[],performers:[],sources:[],reviews:reviews.map(r=>({id:`llfans:review:${r.song_id}`,status:'pending',reason:r.reasons.join(','),evidence:r}))};
  const source=(id,url)=>({id:`llfans:${id}`,source:'llfans',sourceId:id,url,collectedAt});
  const seen=new Set();
  for(const r of records) {

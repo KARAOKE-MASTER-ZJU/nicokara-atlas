@@ -37,7 +37,7 @@ export function appendSearchResources(library,trackId,items) {
  for(const item of items){
   const sourcePlan=new Map(planSourceImport(data.tracks,item,data.versions).map(entry=>[Number(entry.part.page)||1,entry]));
   const candidates=new Map([track.title,...track.aliases||[]].flatMap(name=>prepareNewResourceParts(name,item,null,performerNames)).map(part=>[resourceIdentity(part.url),part]));
-  const parts=[...candidates.values()].filter(p=>sourcePlan.get(Number(p.page)||1)?.candidateIds.includes(trackId)&&!existingUrls.has(resourceIdentity(p.url)));
+  const parts=[...candidates.values()].filter(p=>sourcePlan.get(Number(p.page)||1)?.trackId===trackId&&!existingUrls.has(resourceIdentity(p.url)));
   const multi=item.parts?.length>1;
   const added=parts.map(p=>({id:`video-background-${randomUUID()}`,songVersionId:version.id,title:item.title+(multi?` / ${p.part||'P'+p.page}`:''),sourceTitle:item.title,sourcePartTitle:multi?p.part||'':'',sourceTags:p.sourceTags,url:p.url,platform:'Bilibili',duration:p.duration||(multi?'':item.duration)||'',tagIds:[],note:'',uploader:item.author||'',uploaderId:/^[1-9][0-9]*$/.test(String(item.uploaderId??''))?String(item.uploaderId):null,priority:Number(item.videoWeight)||0,weightMetadata:item.weightMetadata,available:true,reviewEligible:true}));
   tagNewResources(added,data.videos,[track.title,...track.aliases||[]]);
@@ -77,13 +77,13 @@ export async function createResourceJob(pool,trackIds,actor){
  });
 }
 export async function latestResourceJob(pool){
- const jobs=(await pool.query("SELECT * FROM resource_search_jobs WHERE status IN ('queued','running','paused') ORDER BY CASE WHEN status IN ('running','paused') THEN 0 ELSE 1 END,created_at,id")).rows;
+ const jobs=(await pool.query("SELECT * FROM resource_search_jobs WHERE status IN ('queued','running','paused') ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,created_at,id")).rows;
  const job=jobs[0]||(await pool.query('SELECT * FROM resource_search_jobs ORDER BY created_at DESC,id DESC LIMIT 1')).rows[0];
  if(!job)return null;
  const {actor,track_actors,...publicJob}=job;
  const completed=(job.completed||0)+(job.retry_completed||0),remaining=Math.max(0,job.track_ids.length-(job.completed||0))+Math.max(0,(job.retry_track_ids?.length||0)-(job.retry_completed||0));
  const average=completed&&job.elapsed_seconds>0?job.elapsed_seconds/completed:30;
- return {...publicJob,estimated_seconds:Math.ceil(remaining*Math.max(2,average)),estimate_provisional:!(completed&&job.elapsed_seconds>0),queued_jobs:jobs.slice(1).map(({id,track_ids,created_at,job_type,source,total})=>({id,track_ids,created_at,job_type,source,total})),search_strategy:searchPolicyStatus()};
+ return {...publicJob,estimated_seconds:Math.ceil(remaining*Math.max(2,average)),estimate_provisional:!(completed&&job.elapsed_seconds>0),queued_jobs:jobs.slice(1).map(({id,status,track_ids,created_at,job_type,source,total})=>({id,status,track_ids,created_at,job_type,source,total})),search_strategy:searchPolicyStatus()};
 }
 
 export async function cancelResourceJob(pool,id){
@@ -161,7 +161,7 @@ export function startResourceJobRunner(pool,{now=Date.now,tickIntervalMs=3000,wa
   try{
    lease=await pool.connect();
    if(!(await lease.query('SELECT pg_try_advisory_lock(742902) AS locked')).rows[0].locked)return;
-   let job=(await lease.query("SELECT * FROM resource_search_jobs WHERE status IN ('queued','running','paused') ORDER BY CASE WHEN status IN ('running','paused') THEN 0 ELSE 1 END,created_at,id LIMIT 1")).rows[0];
+   let job=(await lease.query("SELECT * FROM resource_search_jobs WHERE status IN ('queued','running') OR (status='paused' AND retry_not_before<=$1) ORDER BY CASE WHEN status='running' THEN 0 ELSE 1 END,created_at,id LIMIT 1",[new Date(now()).toISOString()])).rows[0];
    if(!job)return;
    if(job.status==='paused'){
     if(!automaticPauseExpired(job,now()))return;

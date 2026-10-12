@@ -31,7 +31,9 @@ find /opt/nicokara-atlas/releases/RELEASE -type d -exec chmod 0755 {} +
 find /opt/nicokara-atlas/releases/RELEASE -type f -exec chmod 0644 {} +
 MIGRATION
 old=$(readlink -f /opt/nicokara-atlas/current)
+active_metadata_timers=$(systemctl list-units --type=timer --state=active --no-legend 'nicokara-bandori.timer' 'nicokara-llfans.timer' 'nicokara-fuji.timer' | awk '{print $1}')
 rollback() {
+  systemctl stop nicokara-scheduler.service || true
   ln -s "$old" /opt/nicokara-atlas/rollback-RELEASE
   mv -Tf /opt/nicokara-atlas/rollback-RELEASE /opt/nicokara-atlas/current
   if [ -f "$old/server/nicokara-vocal.service" ]; then
@@ -42,9 +44,18 @@ rollback() {
     systemctl disable --now nicokara-vocal.service || true
   fi
   systemctl restart nicokara-ecs
+  if [ -f "$old/server/nicokara-scheduler.service" ]; then
+    install -m 0644 "$old/server/nicokara-scheduler.service" /etc/systemd/system/nicokara-scheduler.service
+    systemctl daemon-reload
+    systemctl restart nicokara-scheduler.service || true
+  else
+    systemctl disable --now nicokara-scheduler.service || true
+    for timer in $active_metadata_timers; do systemctl enable --now "$timer" || true; done
+  fi
   echo 'New release failed health check; previous code restored' >&2
 }
 trap rollback ERR
+if systemctl cat nicokara-scheduler.service >/dev/null 2>&1; then systemctl stop nicokara-scheduler.service; fi
 ln -s /opt/nicokara-atlas/releases/RELEASE /opt/nicokara-atlas/next-RELEASE
 mv -Tf /opt/nicokara-atlas/next-RELEASE /opt/nicokara-atlas/current
 systemctl restart nicokara-ecs
@@ -69,6 +80,15 @@ systemctl enable nicokara-vocal.service
 systemctl restart nicokara-vocal.service
 sleep 3
 systemctl is-active --quiet nicokara-vocal.service
+curl -fsS http://127.0.0.1:8788/api/health
+install -d -o nicokara -g nicokara -m 0750 /var/lib/nicokara-atlas/metadata
+install -m 0644 /opt/nicokara-atlas/current/server/nicokara-scheduler.service /etc/systemd/system/nicokara-scheduler.service
+systemctl daemon-reload
+systemctl disable --now nicokara-bandori.timer nicokara-llfans.timer nicokara-fuji.timer
+systemctl enable nicokara-scheduler.service
+systemctl restart nicokara-scheduler.service
+sleep 3
+systemctl is-active --quiet nicokara-scheduler.service
 curl -fsS http://127.0.0.1:8788/api/health
 trap - ERR
 echo "Deployed ECS release RELEASE"

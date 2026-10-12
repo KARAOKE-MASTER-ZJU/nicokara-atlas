@@ -56,7 +56,7 @@ npm run build
 
 ## 线上部署
 
-双击 `deploy.bat`，或在项目根目录运行 `npm run deploy`（本机也可用 `.\npm.cmd run deploy`）。当前发布脚本为 `scripts/deploy-ecs.ps1`：构建并打包应用，通过阿里云 Workbench 上传到 ECS，原子切换发布目录，执行健康检查；检查失败时自动回滚。运维配置见 [server/README.md](server/README.md)。
+在项目根目录运行 `npm run deploy`（本机也可用 `.\npm.cmd run deploy`）。旧的 `deploy.bat` 快捷入口已移除。当前发布脚本为 `scripts/deploy-ecs.ps1`：构建并打包应用，通过阿里云 Workbench 上传到 ECS，原子切换发布目录，执行健康检查；检查失败时自动回滚。运维配置见 [server/README.md](../../server/README.md)。
 
 新电脑先安装上述 Node.js/npm 并运行 `npm ci`。线上部署另需安装 Workbench CLI 至 `.tools/workbench/workbench-windows-amd64/workbench.exe` 并在本机配置授权；凭据、数据库备份、模型、依赖和临时输出不上传 GitHub。只验证发布包可运行 `npm run deploy:check`，不会发布。
 

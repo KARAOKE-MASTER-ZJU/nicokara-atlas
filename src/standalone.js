@@ -1950,7 +1950,7 @@ function bind() {
         query = pick.r.track.title;
         expanded = [pick.v.version.id];
         render();
-    } }; bindCopyButtons(); bindEditor(); bindSongEntry(); bindCollectionImport(); bindSourceImport(); }
+    } }; bindCopyButtons(); bindEditor(); bindSongEntry(); bindCollectionImport(); bindSourceImport(); bindScheduledTasks(); }
 
 function moveSidebarTag(id,scope,group,beforeId){
  if(!editMode||!Object.hasOwn(sidebarTagGroups,scope)||!group.trim())return;
@@ -2263,7 +2263,8 @@ function autoImportBilibili(songTitle, item, selectedParts = null, providedPerfo
     const rules = window.NicokaraNewResources;
     const targetTrack = targetTrackId ? tracks.find(entry => entry.id === targetTrackId) : null;
     const targetVersions = new Set(versions.filter(entry => entry.trackId === targetTrack?.id).map(entry => entry.id));
-    const candidates = rules.prepareNewResourceParts(songTitle, item, selectedParts).filter(part => !rules.isExistingResource(part.url, videos.filter(video => targetVersions.has(video.songVersionId))));
+    const sourcePlan=targetTrack?new Map(rules.planSourceImport(tracks,item,versions).map(entry=>[Number(entry.part.page)||1,entry.trackId])):null;
+    const candidates = rules.prepareNewResourceParts(songTitle, item, selectedParts).filter(part => (!sourcePlan||sourcePlan.get(Number(part.page)||1)===targetTrack.id)&&!rules.isExistingResource(part.url, videos.filter(video => targetVersions.has(video.songVersionId))));
     if (!candidates.length)
         return { track: findTrackForImport(songTitle), version: null, createdTrack: false, added: [] };
     let track = targetTrack, createdTrack = false;
@@ -3634,13 +3635,14 @@ function updateTaskProgress(host,structure,markup){
 
 // ---- vocal-jobs ----
 let vocalJobs=[],vocalSubmitting=false,vocalPolling=false;
-function vocalProgressPanel(){return '<section class="entry-task-section vocal-task-section" data-vocal-job-host aria-label="Vocal标注进度"></section>';}
+function vocalProgressPanel(){return '<section class="entry-task-section vocal-task-section" data-vocal-job-host aria-label="Vocal标注进度" hidden></section>';}
 function vocalTime(seconds){if(!Number.isFinite(seconds))return '计算中';if(seconds<=0)return '已完成';if(seconds<60)return Math.ceil(seconds)+' 秒';if(seconds<3600)return Math.ceil(seconds/60)+' 分钟';return Math.floor(seconds/3600)+' 小时 '+Math.ceil(seconds%3600/60)+' 分钟';}
 function displayVocalProgress(){
  const host=document.querySelector('[data-vocal-job-host]');if(!host)return;
  const active=vocalJobs.filter(job=>['queued','running','paused'].includes(job.status));
  const shown=active.length?active:vocalJobs.filter(job=>!dismissedTaskIds('vocal').includes(job.id)).slice(0,1);
- if(!shown.length&&vocalJobs.length){host.innerHTML='';host.taskStructure=null;return;}if(!shown.length){host.taskStructure=null;host.innerHTML='<div class="vocal-empty"><strong>Vocal标注</strong><p>暂无任务。在编辑中批量选择资源后，点击“标注Vocal”。</p></div>';return;}
+ host.hidden=!shown.length;
+ if(!shown.length){host.innerHTML='';host.taskStructure=null;return;}
  const markup=shown.map(job=>{
   const done=['completed','cancelled'].includes(job.status),fraction=job.current_phase==='inference'&&job.current_duration?Math.min(.95,job.current_seconds/job.current_duration):0;
   const status=job.status==='completed'?'标注完成':job.status==='cancelled'?'已中断':job.current_phase==='memory-wait'?'等待服务器空闲':job.status==='paused'?'已暂停':job.status==='queued'?'等待开始':'正在标注Vocal';
@@ -3696,12 +3698,111 @@ async function startSelectedResourceCheck(){
  if(!cloud.startResourceCheck){showEditNotice('服务器尚未支持资源检查');return;}
  resourceCheckSubmitting=true;document.querySelector('[data-check-resources]')?.setAttribute('disabled','');
  try{
-  const job=await cloud.startResourceCheck([...batchSelectedVideoIds],adminSession?.access_token);
+  const selected=videos.filter(video=>batchSelectedVideoIds.has(video.id)&&!resourceUnavailable(video)).map(video=>video.id);
+  if(!selected.length){showEditNotice('所选资源均不可用，已跳过，无需再次检查。');return;}
+  const job=await cloud.startResourceCheck(selected,adminSession?.access_token);
   editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
   page='resource-search';resourceCheckJobs=[job,...resourceCheckJobs.filter(j=>j.id!==job.id)];render();displayResourceChecks();
   showEditNotice(`已提交 ${job.total} 个资源，合并为 ${job.groups} 个视频检查；将更新评分并标记不可用资源。`);
   void pollResourceChecks();
  }catch(error){showEditNotice(error.message);}finally{resourceCheckSubmitting=false;document.querySelector('[data-check-resources]')?.removeAttribute('disabled');}
+}
+
+// ---- schedules ----
+let scheduledTasks=[],scheduleLoading=false,scheduleLoaded=false,scheduleError='',scheduleDraft=null,scheduleBusy=false;
+let subscriptionTiming={cadence:'daily',time:'05:00',weekday:1};
+let subscriptionsExpanded=false;
+const scheduleKinds={scan:{name:'资源有效性扫描'},metadata:{name:'数据库更新'},subscription:{name:'订阅收藏集更新'}};
+const scheduleSources={bandori:'BanG Dream! 歌曲数据库同步',llfans:'Love Live! 数据库更新',fuji:'アイドルマスター数据库更新'};
+function scheduleTaskLabel(task){return task.kind==='metadata'?scheduleSources[task.config.source]:scheduleKinds[task.kind]?.name||'定时任务';}
+function scheduleTaskOrder(task){return task.kind==='scan'?0:task.kind==='metadata'?1+Math.max(0,Object.keys(scheduleSources).indexOf(task.config.source)):4;}
+const scheduleWeekdays=['周日','周一','周二','周三','周四','周五','周六'];
+function scheduleDate(value){return value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'尚未执行';}
+function scheduleFrequency(config){return config.cadence==='hourly'?'每小时整点':(config.cadence==='weekly'?scheduleWeekdays[config.weekday]:'每天')+' '+config.time;}
+function scheduledTasksPanel(){
+ return `<section class="scheduled-tasks-panel" aria-labelledby="scheduled-tasks-title"><header class="schedule-heading"><div><h2 id="scheduled-tasks-title">定时任务</h2></div></header><div data-schedule-form-host>${scheduleDraft?.kind==='subscription'?'':scheduleFormMarkup()}</div><div data-schedule-list-host>${scheduleListMarkup()}</div><p class="schedule-notice" data-schedule-notice role="status"></p></section>`;
+}
+function scheduleListMarkup(){
+ if(scheduleError)return `<p class="schedule-error" role="alert">${esc(scheduleError)}</p>`;
+ if(!scheduleLoaded)return '<p class="resource-muted">正在读取定时任务…</p>';
+
+ const renderTask=task=>{
+  const busy=['running','submitted'].includes(task.last_status),status=({running:'正在执行',submitted:'后台处理中',completed:'已结束',failed:'执行失败',cancelled:'已中断'})[task.last_status]||'尚未执行';
+  return `<article class="schedule-card${task.kind==='subscription'?' subscription-row':''}"><div class="schedule-card-heading"><div><strong>${esc(task.kind==='subscription'?(task.config.sourceInfo?.title||task.name):task.name)}</strong></div>${task.kind==='subscription'?'':`<span class="schedule-state ${task.enabled?'is-enabled':''}">${task.enabled?'已启用':'已暂停'}</span>`}</div>${task.kind==='subscription'?subscriptionSourceMarkup(task):''}${task.kind==='subscription'?`<p class="subscription-last-run">${task.last_run_at?'最近更新：'+scheduleDate(task.last_run_at)+' · '+status:'尚未更新'}</p>`:`<dl class="schedule-times"><div><dt>执行频率</dt><dd>${esc(scheduleFrequency(task.config))}</dd></div><div><dt>下次执行</dt><dd>${task.enabled?scheduleDate(task.next_run_at):'暂停中'}</dd></div><div><dt>最近执行</dt><dd>${task.last_run_at?scheduleDate(task.last_run_at)+' · '+status:'尚未执行'}</dd></div></dl>`}${task.last_result?.summary?`<p class="schedule-result" ${task.last_status==='failed'?'role="alert"':''}>${esc(task.last_result.summary)}</p>`:''}${task.kind==='subscription'?'':`<div class="schedule-actions"><button type="button" data-schedule-action="${task.enabled?'disable':'enable'}" data-schedule-id="${esc(task.id)}">${task.enabled?'暂停':'启用'}</button><button type="button" data-schedule-action="run" data-schedule-id="${esc(task.id)}" ${busy?'disabled':''}>立即执行</button><button type="button" data-schedule-edit="${esc(task.id)}" ${busy?'disabled':''}>编辑</button>${task.kind==='subscription'?`<button type="button" data-schedule-action="delete" data-schedule-id="${esc(task.id)}" ${busy?'disabled':''}>删除</button>`:''}</div>`}</article>`;
+ };
+ const fixed=scheduledTasks.filter(task=>task.kind!=='subscription').sort((a,b)=>scheduleTaskOrder(a)-scheduleTaskOrder(b));
+ const subscriptions=scheduledTasks.filter(task=>task.kind==='subscription');
+ return `<div class="schedule-list">${fixed.map(renderTask).join('')}${`<section class="schedule-subscriptions" aria-label="订阅收藏集更新"><header class="subscription-group-heading"><h3>订阅收藏集更新</h3><span>${subscriptions.length} 个收藏集 · ${esc(scheduleFrequency(subscriptionTiming))}</span><button type="button" data-schedule-new="subscription">加入收藏集</button><button type="button" data-subscriptions-toggle aria-expanded="${subscriptionsExpanded}" aria-controls="subscription-list">${subscriptionsExpanded?'收起收藏集':'展开收藏集'}</button></header><div class="schedule-actions subscription-group-actions"><span class="schedule-state">${subscriptions.some(task=>task.enabled)?'已启用':'已暂停'}</span><button type="button" data-subscription-action="${subscriptions.some(task=>task.enabled)?'disable':'enable'}" ${!subscriptions.length?'disabled':''}>${subscriptions.some(task=>task.enabled)?'暂停':'启用'}</button><button type="button" data-subscription-action="run" ${!subscriptions.length||subscriptions.every(task=>['running','submitted'].includes(task.last_status))?'disabled':''}>立即更新</button><button type="button" data-subscription-timing>编辑</button></div><div data-subscription-form-host>${scheduleDraft?.kind==='subscription'?scheduleFormMarkup():''}</div><div id="subscription-list" ${subscriptionsExpanded?'':'hidden'}>${subscriptions.map(renderTask).join('')||'<p class="field-help">还没有订阅收藏集。</p>'}</div></section>`}</div>`;
+}
+function subscriptionSourceMarkup(task){
+ const info=task.config.sourceInfo,ownerId=String(info?.ownerId||'');
+ const owner=info?.ownerName||(/^[1-9]\d*$/.test(ownerId)?'UID '+ownerId:'UP 主信息待解析');
+ return `<p class="subscription-details"><span>${info?.kind==='favorite'?'收藏夹':'合集'}</span><span>UP 主：${/^[1-9]\d*$/.test(ownerId)?`<a href="https://space.bilibili.com/${ownerId}" target="_blank" rel="noopener noreferrer">${esc(owner)}</a>`:esc(owner)}</span>${Number.isFinite(info?.count)?`<span>${info.count} 个视频</span>`:''}</p><p class="schedule-source"><a href="${esc(task.config.input)}" target="_blank" rel="noopener noreferrer">查看收藏集</a>${task.name!==scheduleKinds.subscription.name&&task.name!==info?.title?`<span> · ${esc(task.name)}</span>`:''}</p>${task.config.sourceInfoError?'<p class="field-help">来源信息暂未完整解析，将在下次更新时重试。</p>':''}`;
+}
+function subscriptionInputMarkup(){
+ const inputs=scheduleDraft.collectionInputs||[scheduleDraft.config.input||''];
+ return `<div class="schedule-wide subscription-inputs">${inputs.map((input,index)=>`<div class="subscription-input-row"><label>收藏夹／合集链接 ${inputs.length>1?index+1:''}<input name="input" required maxlength="2000" value="${esc(input)}" placeholder="粘贴 Bilibili 收藏夹或合集完整链接" autocomplete="off"></label>${!scheduleDraft.id&&inputs.length>1?`<button type="button" data-subscription-remove="${index}" aria-label="移除第 ${index+1} 条链接">×</button>`:''}</div>`).join('')}${!scheduleDraft.id?`<button type="button" data-subscription-add ${inputs.length>=20?'disabled':''}>＋ 添加一条收藏集链接</button><small class="field-help">最多一次添加 20 个，按下方频率分别更新。</small>`:''}</div>`;
+}
+function subscriptionManagementMarkup(){
+ return `<fieldset class="schedule-wide subscription-management"><legend>收藏集列表</legend><p class="field-help">勾选要移除的订阅；已导入的歌曲和资源会保留。</p>${scheduledTasks.filter(task=>task.kind==='subscription').map(task=>`<label class="subscription-remove-option"><input type="checkbox" name="removeSubscription" value="${esc(task.id)}" ${(scheduleDraft.removeIds||[]).includes(task.id)?'checked':''} ${['running','submitted'].includes(task.last_status)?'disabled':''}><span>${esc(task.config.sourceInfo?.title||task.name)}</span></label>`).join('')}</fieldset>`;
+}
+function scheduleFormMarkup(){
+ if(!scheduleDraft)return '';
+ const {kind,config}=scheduleDraft;
+ return `<form class="schedule-form" data-schedule-form><h3>${scheduleDraft.id?'编辑':'添加'}${esc(scheduleTaskLabel(scheduleDraft))}</h3><div class="schedule-fields">${kind==='subscription'?'':`<label>任务名称<input name="name" required maxlength="80" value="${esc(scheduleDraft.name)}" autocomplete="off"></label>`}${kind==='metadata'?`<label>更新来源<select name="source" ${scheduleDraft.id?'disabled':''}>${Object.entries(scheduleSources).map(([value,name])=>`<option value="${value}" ${config.source===value?'selected':''}>${name}</option>`).join('')}</select></label>`:kind==='subscription'&&!scheduleDraft.sharedTiming?subscriptionInputMarkup():scheduleDraft.manageSubscriptions?subscriptionManagementMarkup():''}${kind!=='subscription'||scheduleDraft.sharedTiming?`<label>执行频率<select name="cadence">${[['daily','每天'],['weekly','每周']].map(([value,label])=>`<option value="${value}" ${config.cadence===value?'selected':''}>${label}</option>`).join('')}</select></label><label data-schedule-weekday ${config.cadence==='weekly'?'':'hidden'}>星期<select name="weekday">${scheduleWeekdays.map((label,index)=>`<option value="${index}" ${Number(config.weekday)===index?'selected':''}>${label}</option>`).join('')}</select></label><label data-schedule-time ${config.cadence==='hourly'?'hidden':''}>北京时间<input name="time" type="time" required value="${config.time}"></label>`:`<p class="schedule-wide field-help">所有收藏集统一在 ${esc(scheduleFrequency(config))} 更新，可在栏目顶部修改。</p>`}</div><p class="resource-muted">${kind==='scan'?'检查曲库中的 Bilibili 资源并更新有效性状态。':kind==='metadata'?'按已确认的收录规则更新曲库，保留人工修改。':'已有资源不会重复录入；匹配不确定的资源进入待手动核对。'}</p><div class="schedule-actions"><button type="submit" ${scheduleBusy?'disabled':''}>${scheduleBusy?'正在保存…':'保存任务'}</button><button type="button" data-schedule-cancel>取消</button></div></form>`;
+}
+async function refreshScheduledTasks(){
+ if(!cloud.getSchedules||!currentUser||scheduleLoading||!document.querySelector('[data-schedule-list-host]'))return;
+ scheduleLoading=true;
+ try{const result=await cloud.getSchedules();scheduledTasks=result.tasks||[];subscriptionTiming=result.subscriptionTiming||scheduledTasks.find(task=>task.kind==='subscription')?.config||subscriptionTiming;scheduleLoaded=true;scheduleError='';}catch(error){scheduleError=error.message;}finally{scheduleLoading=false;}
+ const host=document.querySelector('[data-schedule-list-host]');if(host){host.innerHTML=scheduleListMarkup();bindScheduleList();bindScheduleForm();}
+}
+function scheduleNotice(message){const notice=document.querySelector('[data-schedule-notice]');if(notice)notice.textContent=message;}
+function showScheduleForm(){const standard=document.querySelector('[data-schedule-form-host]'),subscription=document.querySelector('[data-subscription-form-host]');if(standard)standard.innerHTML='';if(subscription)subscription.innerHTML='';const host=scheduleDraft?.kind==='subscription'?subscription:standard;if(host){host.innerHTML=scheduleFormMarkup();bindScheduleForm();host.querySelector('input')?.focus();}}
+function bindScheduledTasks(){
+ const panel=document.querySelector('.scheduled-tasks-panel');if(!panel)return;
+
+ bindScheduleList();bindScheduleForm();void refreshScheduledTasks();
+}
+function bindScheduleList(){
+ document.querySelector('[data-subscriptions-toggle]')?.addEventListener('click',event=>{subscriptionsExpanded=!subscriptionsExpanded;document.getElementById('subscription-list').hidden=!subscriptionsExpanded;event.currentTarget.setAttribute('aria-expanded',String(subscriptionsExpanded));event.currentTarget.textContent=subscriptionsExpanded?'收起收藏集':'展开收藏集';});
+ document.querySelectorAll('[data-subscription-action]').forEach(button=>button.onclick=async()=>{if(scheduleBusy)return;scheduleBusy=true;button.disabled=true;try{await cloud.controlSubscriptions(button.dataset.subscriptionAction);scheduleNotice(button.dataset.subscriptionAction==='run'?'已请求更新全部收藏集。':'全部收藏集状态已更新。');await refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}});
+ document.querySelectorAll('[data-schedule-new]').forEach(button=>button.onclick=()=>{if(scheduleBusy)return;const kind=button.dataset.scheduleNew,source=button.dataset.scheduleSource||'bandori';scheduleDraft={kind,name:kind==='metadata'?scheduleSources[source]:scheduleKinds[kind].name,config:{...(kind==='subscription'?subscriptionTiming:{cadence:'weekly',weekday:1,time:'03:00'}),source,input:''}};showScheduleForm();});
+ document.querySelector('[data-subscription-timing]')?.addEventListener('click',()=>{if(scheduleBusy)return;scheduleDraft={sharedTiming:true,manageSubscriptions:true,kind:'subscription',name:'订阅收藏集更新',config:{...subscriptionTiming}};showScheduleForm();});
+ document.querySelectorAll('[data-schedule-edit]').forEach(button=>button.onclick=()=>{if(scheduleBusy)return;scheduleDraft=structuredClone(scheduledTasks.find(task=>task.id===button.dataset.scheduleEdit));showScheduleForm();});
+ document.querySelectorAll('[data-schedule-action]').forEach(button=>button.onclick=async()=>{
+  if(scheduleBusy)return;
+  if(button.dataset.scheduleAction==='delete'&&!window.confirm('删除此定时配置？已加入队列的任务不受影响。'))return;
+  scheduleBusy=true;button.disabled=true;
+  try{await cloud.controlSchedule(button.dataset.scheduleId,button.dataset.scheduleAction);scheduleNotice(button.dataset.scheduleAction==='run'?'已请求执行，进度将自动更新。':'定时任务已更新。');await refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}
+ });
+}
+function bindScheduleForm(){
+ const form=document.querySelector('[data-schedule-form]');if(!form)return;
+ const readDraft=()=>{const values=new FormData(form);return {...scheduleDraft,removeIds:values.getAll('removeSubscription').map(String),collectionInputs:values.getAll('input').map(value=>String(value).trim()),name:String(values.get('name')||scheduleDraft.name||''),config:{...scheduleDraft.config,cadence:String(values.get('cadence')||scheduleDraft.config.cadence),time:String(values.get('time')||scheduleDraft.config.time),weekday:values.has('weekday')?Number(values.get('weekday')):scheduleDraft.config.weekday,source:String(values.get('source')||scheduleDraft.config.source||''),input:String(values.get('input')||'')}};};
+ const add=form.querySelector('[data-subscription-add]');if(add)add.onclick=()=>{if(scheduleBusy)return;scheduleDraft=readDraft();if(scheduleDraft.collectionInputs.length>=20)return;scheduleDraft.collectionInputs.push('');showScheduleForm();[...document.querySelectorAll('[data-schedule-form] [name=input]')].at(-1)?.focus();};
+ form.querySelectorAll('[data-subscription-remove]').forEach(button=>button.onclick=()=>{if(scheduleBusy)return;scheduleDraft=readDraft();scheduleDraft.collectionInputs.splice(Number(button.dataset.subscriptionRemove),1);showScheduleForm();});
+ form.oninput=event=>{if(event.target.name!=="source")scheduleDraft=readDraft();};
+ const sourceSelect=form.querySelector('[name=source]');if(sourceSelect)sourceSelect.onchange=()=>{const previous=scheduleDraft.config.source,automaticName=scheduleDraft.name===scheduleSources[previous]||scheduleDraft.name===scheduleKinds.metadata.name;scheduleDraft=readDraft();if(automaticName){scheduleDraft.name=scheduleSources[scheduleDraft.config.source];form.querySelector('[name=name]').value=scheduleDraft.name;}};
+ const cadenceSelect=form.querySelector('[name=cadence]');if(cadenceSelect)cadenceSelect.onchange=()=>{scheduleDraft=readDraft();form.querySelector('[data-schedule-weekday]').hidden=scheduleDraft.config.cadence!=='weekly';form.querySelector('[data-schedule-time]').hidden=scheduleDraft.config.cadence==='hourly';};
+ form.querySelector('[data-schedule-cancel]').onclick=()=>{if(scheduleBusy)return;scheduleDraft=null;showScheduleForm();};
+ form.onsubmit=async event=>{
+  event.preventDefault();if(scheduleBusy)return;
+  scheduleDraft=readDraft();scheduleBusy=true;form.querySelector('[type=submit]').disabled=true;
+  try{
+   if(scheduleDraft.kind==='subscription'&&!scheduleDraft.id&&!scheduleDraft.sharedTiming){
+    const inputs=[...new Set(scheduleDraft.collectionInputs)],pending=[],errors=[];let saved=0;
+    for(const input of inputs){try{await cloud.saveSchedule({...scheduleDraft,collectionInputs:undefined,config:{...scheduleDraft.config,input}});saved++;}catch(error){pending.push(input);errors.push(error.message);}}
+    if(pending.length){scheduleDraft.collectionInputs=pending;scheduleNotice(`已保存 ${saved} 个，${pending.length} 个未保存，请检查后重试。 ${[...new Set(errors)].join('；')}`);}
+    else{scheduleDraft=null;scheduleNotice(`已加入 ${saved} 个收藏集。`);}
+   }else{
+    await cloud.saveSchedule(scheduleDraft);
+    if(scheduleDraft.manageSubscriptions){const failed=[];for(const id of scheduleDraft.removeIds){try{await cloud.controlSchedule(id,'delete');}catch(error){failed.push(id);scheduleNotice(error.message);}}if(failed.length){scheduleDraft.removeIds=failed;await refreshScheduledTasks();showScheduleForm();return;}}
+    scheduleDraft=null;scheduleNotice('定时任务已保存。');
+   }
+   showScheduleForm();await refreshScheduledTasks();
+  }catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;if(scheduleDraft)showScheduleForm();}
+ };
 }
 
 // ---- tools ----
@@ -3779,7 +3880,7 @@ function displayResourceSearchProgress() {
     const pauseMinutes=autoPause?Math.max(0,Math.ceil((new Date(job.retry_not_before).getTime()-Date.now())/60000)):0;
     const heading=done?label+'已完成':job.status==='paused'?label+'已暂停':job.status==='queued'?'等待开始 · '+label:'正在执行 · '+label;
     const etaText=!importing&&!done?' · '+(job.status==='queued'?'预计执行约 ':'预计剩余约 ')+vocalTime(job.estimated_seconds)+(job.estimate_provisional?' · 初步估算':''):'';
-    const currentText = (job.status==='paused'?(autoPause?'搜索暂时失败，暂停 10 分钟；约 '+pauseMinutes+' 分钟后自动继续，重试当前未完成项目。':'任务已暂停，继续后从当前进度接着执行。'):job.current_title?(importing?'当前视频：':'当前歌曲：')+job.current_title:done?(job.failures.length?'本轮已结束，可手动重试失败歌曲。刷新页面查看已入库资源。':'本轮任务已完成，刷新页面查看新增资源；未匹配资源可在下方手动核对。'):'任务已提交，等待后台处理。')+(retrying?' · 补充重试 '+(job.retry_completed||0)+' / '+job.retry_track_ids.length:'')+etaText;
+    const currentText = (job.status==='paused'?(autoPause?'搜索暂时失败，暂停 10 分钟；约 '+pauseMinutes+' 分钟后自动继续，重试当前未完成项目。':'任务已暂停，继续后从当前进度接着执行。'):job.current_title?(importing?'当前视频：':'当前歌曲：')+job.current_title:done?(job.failures.length?'本轮已结束，可手动重试失败歌曲。刷新页面查看已入库资源。':'本轮任务已完成，刷新页面查看新增资源；未匹配资源可在下方手动核对。'):'任务已提交，等待后台处理。')+(retrying?' · 补充重试 '+(job.retry_completed||0)+' / '+job.retry_track_ids.length:'')+etaText+(importing?" · 跳过未变化视频 "+(job.skipped||0)+" 个":"");
     const structure = JSON.stringify([job.id,job.status,job.job_type,!!autoPause,resourceSearchSubmitting,done?job.failures:null,job.queued_jobs]);
     if (panel.progressStructure === structure) {
         const metrics = [job.completed+' / '+totalText,job.added,resourceCount===null?'—':resourceCount,job.failures.length];
@@ -4015,7 +4116,7 @@ function resourceSearchFilters(){
 function resourceSearchPage(){
  const matches=resourceSearchMatches(),pages=Math.max(1,Math.ceil(matches.length/30));resourceSearchPageNumber=Math.min(resourceSearchPageNumber,pages);
  const shown=matches.slice((resourceSearchPageNumber-1)*30,resourceSearchPageNumber*30),active=resourceSearchJob&&['queued','running','paused'].includes(resourceSearchJob.status);
- return `<main class="resource-search-page"><header class="resource-page-heading"><div><h1>任务</h1></div><span class="entry-library-total">曲库共 ${tracks.length.toLocaleString()} 首</span></header><section class="entry-task-section" data-resource-job-host></section>${vocalProgressPanel()}${resourceCheckProgressPanel()}${importReviewPanel()}<div class="entry-methods">${admin()}${sourceImportPanel()}</div><section class="resource-finder-heading"><div><h2>查找资源</h2></div></section><div class="resource-workspace ${resourceFiltersCollapsed?'filters-collapsed':''}"><div class="filter-sidebar"><button type="button" class="filter-toggle" data-resource-filter-toggle aria-expanded="${!resourceFiltersCollapsed}" aria-controls="resource-filter-panel">${resourceFiltersCollapsed?'展开筛选':'收起筛选'}</button><aside id="resource-filter-panel" class="filter-panel" ${resourceFiltersCollapsed?'hidden':''}><div class="panel-title"><span>歌曲标签</span><button type="button" data-resource-reset-filters>清空</button></div><p class="tag-scope-description">按歌曲标签选择待搜索的歌曲</p>${resourceSearchTags.size?`<div class="selected-box"><div>${[...resourceSearchTags].map(id=>tags.find(t=>t.id===id&&t.scope==='track')).filter(Boolean).map(t=>resourceTagChip(t,true)).join('')}</div></div>`:''}<div class="tag-search"><input data-resource-tag-query autocomplete="off" value="${esc(resourceTagQuery)}" placeholder="搜索标签" aria-label="搜索标签"></div><div class="tag-groups">${resourceSearchFilters()}</div></aside></div><section class="resource-song-panel"><div class="resource-toolbar"><div class="search-box"><input data-resource-search-query autocomplete="off" aria-label="搜索歌名" placeholder="搜索歌名" value="${esc(resourceSearchQuery)}"></div><label class="resource-selected-toggle"><input type="checkbox" data-resource-only-selected ${resourceSearchOnlySelected?'checked':''}>只看已选</label></div><div class="resource-list-heading"><h2>匹配歌曲 <span>${matches.length}</span></h2><button type="button" data-resource-select-all>全选筛选结果</button><button type="button" data-resource-clear>清空选择</button></div><div class="resource-song-list">${shown.map(t=>`<label class="resource-song-row ${resourceSearchSelection.has(t.id)?'is-selected':''}"><input type="checkbox" data-resource-track="${esc(t.id)}" ${resourceSearchSelection.has(t.id)?'checked':''}><span><strong>${esc(t.title)}</strong><small title="${esc(singerDisplay(versionsByTrack.get(t.id)||[]).full)}">${esc(singerDisplay(versionsByTrack.get(t.id)||[]).short||'演唱者待核对')}</small></span></label>`).join('')||'<div class="resource-empty"><strong>没有匹配的歌曲</strong><p>尝试调整搜索内容或标签筛选。</p></div>'}</div><div class="resource-pagination"><span>${resourceSearchPageNumber} / ${pages} 页</span><button type="button" data-resource-page="${resourceSearchPageNumber-1}" ${resourceSearchPageNumber===1?'disabled':''}>上一页</button><button type="button" data-resource-page="${resourceSearchPageNumber+1}" ${resourceSearchPageNumber===pages?'disabled':''}>下一页</button></div><footer class="resource-selection-bar"><div><strong>已选 ${resourceSearchSelection.size} 首</strong><small>已选歌曲跨页保留；全选仅作用于当前筛选结果</small></div><button type="button" class="resource-start-button" data-resource-start ${resourceSearchSubmitting||!resourceSearchSelection.size?'disabled':''}>${resourceSearchSubmitting?'正在提交…':active?'加入搜索队列':'开始搜索资源'}</button></footer></section></div></main>`;
+ return `<main class="resource-search-page"><header class="resource-page-heading"><div><h1>任务</h1></div><span class="entry-library-total">曲库共 ${tracks.length.toLocaleString()} 首</span></header><section class="entry-task-section" data-resource-job-host></section>${vocalProgressPanel()}${resourceCheckProgressPanel()}${importReviewPanel()}<div class="entry-methods">${admin()}${sourceImportPanel()}</div>${scheduledTasksPanel()}<section class="resource-finder-heading"><div><h2>查找资源</h2></div></section><div class="resource-workspace ${resourceFiltersCollapsed?'filters-collapsed':''}"><div class="filter-sidebar"><button type="button" class="filter-toggle" data-resource-filter-toggle aria-expanded="${!resourceFiltersCollapsed}" aria-controls="resource-filter-panel">${resourceFiltersCollapsed?'展开筛选':'收起筛选'}</button><aside id="resource-filter-panel" class="filter-panel" ${resourceFiltersCollapsed?'hidden':''}><div class="panel-title"><span>歌曲标签</span><button type="button" data-resource-reset-filters>清空</button></div><p class="tag-scope-description">按歌曲标签选择待搜索的歌曲</p>${resourceSearchTags.size?`<div class="selected-box"><div>${[...resourceSearchTags].map(id=>tags.find(t=>t.id===id&&t.scope==='track')).filter(Boolean).map(t=>resourceTagChip(t,true)).join('')}</div></div>`:''}<div class="tag-search"><input data-resource-tag-query autocomplete="off" value="${esc(resourceTagQuery)}" placeholder="搜索标签" aria-label="搜索标签"></div><div class="tag-groups">${resourceSearchFilters()}</div></aside></div><section class="resource-song-panel"><div class="resource-toolbar"><div class="search-box"><input data-resource-search-query autocomplete="off" aria-label="搜索歌名" placeholder="搜索歌名" value="${esc(resourceSearchQuery)}"></div><label class="resource-selected-toggle"><input type="checkbox" data-resource-only-selected ${resourceSearchOnlySelected?'checked':''}>只看已选</label></div><div class="resource-list-heading"><h2>匹配歌曲 <span>${matches.length}</span></h2><button type="button" data-resource-select-all>全选筛选结果</button><button type="button" data-resource-clear>清空选择</button></div><div class="resource-song-list">${shown.map(t=>`<label class="resource-song-row ${resourceSearchSelection.has(t.id)?'is-selected':''}"><input type="checkbox" data-resource-track="${esc(t.id)}" ${resourceSearchSelection.has(t.id)?'checked':''}><span><strong>${esc(t.title)}</strong><small title="${esc(singerDisplay(versionsByTrack.get(t.id)||[]).full)}">${esc(singerDisplay(versionsByTrack.get(t.id)||[]).short||'演唱者待核对')}</small></span></label>`).join('')||'<div class="resource-empty"><strong>没有匹配的歌曲</strong><p>尝试调整搜索内容或标签筛选。</p></div>'}</div><div class="resource-pagination"><span>${resourceSearchPageNumber} / ${pages} 页</span><button type="button" data-resource-page="${resourceSearchPageNumber-1}" ${resourceSearchPageNumber===1?'disabled':''}>上一页</button><button type="button" data-resource-page="${resourceSearchPageNumber+1}" ${resourceSearchPageNumber===pages?'disabled':''}>下一页</button></div><footer class="resource-selection-bar"><div><strong>已选 ${resourceSearchSelection.size} 首</strong><small>已选歌曲跨页保留；全选仅作用于当前筛选结果</small></div><button type="button" class="resource-start-button" data-resource-start ${resourceSearchSubmitting||!resourceSearchSelection.size?'disabled':''}>${resourceSearchSubmitting?'正在提交…':active?'加入搜索队列':'开始搜索资源'}</button></footer></section></div></main>`;
 }
 function bindResourceSearch(){
  if(page!=='resource-search'&&page!=='admin')return;
@@ -4023,24 +4124,30 @@ function bindResourceSearch(){
  bindImeSearch(document.querySelector('[data-resource-tag-query]'),(value,selection)=>{resourceTagQuery=value;resourceFilterPages.clear();refreshResourceSongList();restoreSearchFocus(document.querySelector('[data-resource-tag-query]'),selection);});
  document.querySelectorAll('[data-resource-filter-page]').forEach(button=>button.onclick=()=>{const name=button.dataset.resourceFilterPage,position=window.scrollY;resourceFilterPages.set(name,Number(button.dataset.targetPage));refreshResourceSongList();revealTagGroup(name,'#resource-filter-panel',position);});
 
- bindImeSearch(document.querySelector('[data-resource-search-query]'),(value,selection)=>{resourceSearchQuery=value;resourceSearchPageNumber=1;refreshResourceSongList();restoreSearchFocus(document.querySelector('[data-resource-search-query]'),selection);});
+ bindImeSearch(document.querySelector('[data-resource-search-query]'),(value,selection)=>{resourceSearchQuery=value;resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});restoreSearchFocus(document.querySelector('[data-resource-search-query]'),selection);});
  document.querySelector('[data-resource-select-all]').onclick=()=>{resourceSearchMatches().forEach(t=>resourceSearchSelection.add(t.id));refreshResourceSongList();};
  document.querySelector('[data-resource-clear]').onclick=()=>{resourceSearchSelection.clear();refreshResourceSongList();};
- document.querySelector('[data-resource-reset-filters]').onclick=()=>{resourceSearchTags.clear();resourceTagQuery='';resourceFilterPages.clear();resourceSearchPageNumber=1;refreshResourceSongList();};
- document.querySelector('[data-resource-only-selected]').onchange=e=>{resourceSearchOnlySelected=e.target.checked;resourceSearchPageNumber=1;refreshResourceSongList();};
- document.querySelectorAll('[data-resource-filter]').forEach(el=>el.onclick=()=>{const id=el.dataset.resourceFilter;resourceSearchTags.has(id)?resourceSearchTags.delete(id):resourceSearchTags.add(id);resourceSearchPageNumber=1;refreshResourceSongList();});
- document.querySelectorAll('[data-resource-page]').forEach(el=>el.onclick=()=>{resourceSearchPageNumber=Number(el.dataset.resourcePage);refreshResourceSongList();});
+ document.querySelector('[data-resource-reset-filters]').onclick=()=>{resourceSearchTags.clear();resourceTagQuery='';resourceFilterPages.clear();resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});};
+ document.querySelector('[data-resource-only-selected]').onchange=e=>{resourceSearchOnlySelected=e.target.checked;resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});};
+ document.querySelectorAll('[data-resource-filter]').forEach(el=>el.onclick=()=>{const id=el.dataset.resourceFilter;resourceSearchTags.has(id)?resourceSearchTags.delete(id):resourceSearchTags.add(id);resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});});
+ document.querySelectorAll('[data-resource-page]').forEach(el=>el.onclick=()=>{resourceSearchPageNumber=Number(el.dataset.resourcePage);refreshResourceSongList({resetListScroll:true});});
  document.querySelectorAll('[data-resource-track]').forEach(el=>el.onchange=()=>{el.checked?resourceSearchSelection.add(el.dataset.resourceTrack):resourceSearchSelection.delete(el.dataset.resourceTrack);refreshResourceSongList();});
  document.querySelector('[data-resource-start]').onclick=()=>researchSelectedTracks([...resourceSearchSelection]);
 }
 
-function refreshResourceSongList() {
+function refreshResourceSongList({resetListScroll=false}={}) {
  const workspace = document.querySelector('.resource-workspace');
  if (!workspace) return;
+ const positions=['.resource-song-list','#resource-filter-panel'].map(selector=>({selector,top:workspace.querySelector(selector)?.scrollTop||0,left:workspace.querySelector(selector)?.scrollLeft||0}));
+ const focusedTrack=document.activeElement?.dataset?.resourceTrack;
+ const x=window.scrollX,y=window.scrollY;
  const template = document.createElement('template');
  template.innerHTML = resourceSearchPage();
  workspace.replaceWith(template.content.querySelector('.resource-workspace'));
  bindResourceSearch();
+ for(const position of positions){const element=document.querySelector(position.selector);if(element){element.scrollTop=resetListScroll&&position.selector==='.resource-song-list'?0:position.top;element.scrollLeft=position.left;}}
+ if(focusedTrack&&!resetListScroll)[...document.querySelectorAll('[data-resource-track]')].find(element=>element.dataset.resourceTrack===focusedTrack)?.focus({preventScroll:true});
+ window.scrollTo(x,y);
 }
 
 // ---- backup-ui ----
@@ -4290,6 +4397,7 @@ void pollResourceChecks();
 setInterval(pollResourceChecks,3000);
 void pollVocalJobs();
 setInterval(pollVocalJobs,3000);
+setInterval(refreshScheduledTasks,15000);
 
 bindBilibiliAppLinks();
 AtlasKtv.bind();
