@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createKtvClient as realKtvClient} from './ktv.mjs';
+import {createKtvResourceVerifier} from './ktv-resource.mjs';
+const createKtvClient=fetcher=>realKtvClient(fetcher,async()=>{});
+import {createApi} from './api.mjs';
+const uuid = 'd100892b-055b-469a-b370-10e14e514fde';
+const input = () => ({roomId:'0d000721',uuid,requestId:'d23c98fc-efca-4f63-8694-5f1e765b4322',song:{id:'ca9c69fd-7b7d-4fca-a917-242aa63f6740',title:'Song P3',addedBy:'自定义用户',url:'https://www.bilibili.com/video/BV1GyKm6gE5M/?p=3&share_source=copy'}});
+const list = (queued = []) => ({uuid,queued,sung:[],singing:null});
+test('video validity requires a successful Bilibili response and the requested P3',async()=>{
+  for(const [data,code] of [[{code:-404},'KTV_RESOURCE_INVALID'],[{code:-412},'KTV_RESOURCE_UNVERIFIED'],[{code:0,data:{state:0,pages:[{page:1,cid:100}]}},'KTV_RESOURCE_INVALID']]) {
+    const verify=createKtvResourceVerifier(async()=>Response.json(data));
+    await assert.rejects(verify(input().song.url),error=>error.code===code);
+  }
+  const verify=createKtvResourceVerifier(async(url)=>{
+    assert.equal(new URL(url).hostname,'api.bilibili.com');
+    return Response.json({code:0,data:{state:0,pages:[{page:3,cid:300}]}});
+  });
+  await verify(input().song.url);
+  await assert.rejects(createKtvResourceVerifier(async()=>{throw Error('timeout');})(input().song.url),error=>error.code==='KTV_RESOURCE_UNVERIFIED');
+});
+test('an invalid resource never reaches addSong',async()=>{
+  let writes=0;
+  const client=realKtvClient(async(url,options)=>{if(options.method==='POST')writes++;return Response.json({list:list()});},async()=>{throw Object.assign(Error('invalid'),{code:'KTV_RESOURCE_INVALID',status:409});});
+  await assert.rejects(client.add(input()),error=>error.code==='KTV_RESOURCE_INVALID');
+  assert.equal(writes,0);
+});
+test('platform title normalization removes bracketed karaoke labels and sharing suffixes',()=>{
+  const normalize=globalThis.AtlasKtvTitle.normalize;
+  assert.equal(normalize('【纯K投屏/自用】STAR BEAT!～ホシノコドウ～-Poppin\'Party'),"STAR BEAT!～ホシノコドウ～-Poppin'Party");
+  assert.equal(normalize('【ニコカラ】Song (Off Vocal) - 哔哩哔哩'),'Song');
+  assert.equal(normalize('【【ニコカラ】Song (Off Vocal)】'),'Song');
+  assert.equal(normalize('Song (Acoustic Version)'),'Song (Acoustic Version)');
+});
+test('nickname is required and limited before contacting the platform',async()=>{
+  const client=createKtvClient(()=>{throw Error('Must not contact platform');});
+  for(const addedBy of [undefined,'   ','a'.repeat(21),'bad\nname']) await assert.rejects(client.add({...input(),song:{...input().song,addedBy}}),/点歌用户名/);
+});
+test('forwards only a fixed platform and preserves P3; checks room identity before writing', async () => {
+  const calls=[];
+  const client=createKtvClient(async(url,options)=>{
+    calls.push({url,options});
+    if(options.method !== 'POST')return Response.json({list:list()});
+    const {song}=JSON.parse(options.body);
+    assert.equal(song.addedBy,'自定义用户');
+    assert.equal(song.url,'https://www.bilibili.com/video/BV1GyKm6gE5M/?p=3');
+    assert.equal(options.headers['request-id'],input().requestId);
+    return Response.json({success:true,song});
+  });
+  assert.equal((await client.add(input())).success,true);
+  assert.equal(calls.length,3);
+  assert(calls.every(call=>call.url.startsWith('https://ktv.starfreedomx.top/api/')));
+});
+test('a replaced room prevents adding and rejects non-Bilibili URLs',async()=>{
+  let writes=0;
+  const client=createKtvClient(async(url,options)=>{if(options.method==='POST')writes++;return Response.json({list:{...list(),uuid:'f100892b-055b-469a-b370-10e14e514fde'}});});
+  await assert.rejects(client.add(input()),error=>error.code==='KTV_ROOM_CHANGED');
+  await assert.rejects(client.add({...input(),song:{...input().song,url:'https://evil.example/video/BV1GyKm6gE5M'}}),/仅支持/);
+  assert.equal(writes,0);
+});
+for (const mode of ['timeout','duplicate'])test(`${mode} reconciles the same song ID without another write`,async()=>{
+  let reads=0,writes=0;
+  const client=createKtvClient(async(url,options)=>{
+    if(options.method==='POST'){writes++;if(mode==='timeout')throw new Error('lost response');return Response.json({success:false,duplicated:true});}
+    reads++;return Response.json({list:list(reads>1?[input().song]:[])});
+  });
+  assert.equal((await client.add(input())).success,true);
+  assert.equal(writes,1);
+  assert.equal((await client.add(input())).success,true);
+  assert.equal(writes,1);
+});
+test('unconfirmed add remains retryable and cannot be presented as success',async()=>{
+  const client=createKtvClient(async(url,options)=>options.method==='POST'?Response.json({duplicated:true}):Response.json({list:list()}));
+  await assert.rejects(client.add(input()),error=>error.code==='KTV_UNCERTAIN');
+});
+test('API exposes room and add without database writes and blocks cross-site mutations',async()=>{
+  let writes=0;
+  const api=createApi({query(){throw Error('Unexpected database query');}},{ktv:{readRoom:async()=>({roomId:'0d000721',uuid,queuedCount:0}),add:async()=>{writes++;return {success:true};}}});
+  assert.equal((await api(new Request('https://atlas.test/api/ktv/room?roomId=0d000721'))).status,200);
+  const send=origin=>api(new Request('https://atlas.test/api/ktv/song',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(input())}));
+  assert.equal((await send('https://evil.test')).status,403);
+  assert.equal((await send('https://atlas.test')).status,200);
+  assert.equal(writes,1);
+});

@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {inspectVideo,checkIdentity,applyResourceInspection,unavailableTag,finishResourceCheck,createResourceCheck} from './resource-check.mjs';
+import {createApi} from './api.mjs';
+const url='https://www.bilibili.com/video/BV1fpv6BaEHD/';
+const data=()=>({tags:[{id:'off',name:'Off Vocal',scope:'video'}],tracks:[],versions:[],videos:[{id:'a',url,tagIds:['off'],priority:99},{id:'b',url:url+'?p=2',tagIds:[],priority:42}]});
+const item={key:'BV1fpv6BaEHD',resources:[{videoId:'a',url,page:1},{videoId:'b',url:url+'?p=2',page:2}]};
+const upstream={code:0,data:{state:0,stat:{favorite:100,view:9000},pubdate:1700000000,pages:[{page:1,cid:22,part:'Song',duration:120}]}};
+const fetchResult=(body,status=200)=>async()=>({ok:status===200,status,json:async()=>body});
+test('only fixed Bilibili video URLs and valid P numbers are accepted',()=>{
+ assert.deepEqual(checkIdentity(url+'?p=2'),{key:item.key,page:2});
+ for(const value of ['https://evil.test/video/BV1fpv6BaEHD/','javascript:alert(1)',url+'?p=0',url+'?p=abc'])assert.equal(checkIdentity(value),null);
+});
+test('single upstream read supplies current weight and all part availability',async()=>{
+ let requests=0;const result=await inspectVideo(item.key,{fetchImpl:async(...args)=>{requests++;assert(args[0].startsWith('https://api.bilibili.com/'));return fetchResult(upstream)();}});
+ const library=data(),counts=applyResourceInspection(library,item,result);
+ assert.equal(requests,1);assert.deepEqual(counts,{checked:1,unavailable:1,skipped:0});
+ assert(library.videos[0].priority>0&&library.videos[0].priority<100);
+ assert.equal(library.videos[0].weightMetadata.favorites,100);
+ assert(library.videos[0].tagIds.includes('off'));assert(!library.videos[0].tagIds.includes(unavailableTag));
+ assert.equal(library.videos[1].available,false);assert(library.videos[1].tagIds.includes(unavailableTag));assert.equal(library.videos[1].priority,42);
+});
+test('unavailable archive labels all selected parts, while successful recheck removes marker',async()=>{
+ const library=data();const missing=await inspectVideo(item.key,{fetchImpl:fetchResult({code:-404})});
+ assert.equal(applyResourceInspection(library,item,missing).unavailable,2);
+ const restored=await inspectVideo(item.key,{fetchImpl:fetchResult({...upstream,data:{...upstream.data,pages:[{page:1,cid:22},{page:2,cid:33}]}})});
+ assert.equal(applyResourceInspection(library,item,restored).checked,2);
+ assert(library.videos.every(v=>v.available&&!v.tagIds.includes(unavailableTag)));
+});
+test('HTTP failures, voucher, wind control and incomplete responses never become unavailable',async()=>{
+ for(const [body,status] of [[{code:-404},404],[{code:-412},200],[{code:-352},200],[{code:0,data:{v_voucher:'captcha'}},200],[{code:0,data:{pages:[]}},200],[{...upstream,data:{...upstream.data,stat:{}}},200]])await assert.rejects(inspectVideo(item.key,{fetchImpl:fetchResult(body,status)}));
+ await assert.rejects(inspectVideo(item.key,{fetchImpl:async()=>{throw Error('timeout');}}));
+});
+test('stale URL and deleted resource do not get check results',()=>{
+ const library=data();library.videos[0].url+='?p=3';library.videos.pop();
+ assert.deepEqual(applyResourceInspection(library,item,{available:false,reason:'Missing'}),{checked:0,unavailable:0,skipped:2});
+ assert(!library.tags.some(t=>t.id===unavailableTag));
+});
+test('failed check only advances task, without touching library or adding history',async()=>{
+ const queries=[];const job={id:'j',status:'running',items:[item],completed:0};
+ const client={query:async(sql)=>{queries.push(sql);return {rows:sql.startsWith('SELECT *')?[job]:[]};},release(){}};
+ await finishResourceCheck({connect:async()=>client},job,item,{error:'timeout'});
+ assert(queries.some(q=>q.startsWith('UPDATE resource_check_jobs')));assert(!queries.some(q=>q.includes('library_state')||q.includes('library_history')));
+});
+test('cancelled task discards in-flight results',async()=>{
+ const queries=[];const client={query:async(sql)=>{queries.push(sql);return {rows:sql.startsWith('SELECT *')?[{status:'cancelled'}]:[]};},release(){}};
+ await finishResourceCheck({connect:async()=>client},{id:'j'},item,{available:false,reason:'Missing'});
+ assert(!queries.some(q=>q.startsWith('UPDATE')||q.includes('library_state')));
+});
+test('submission groups selected parts into one archive task',async()=>{
+ let stored;const library=data();
+ const client={query:async(sql,args)=>{
+  if(sql.startsWith('SELECT data'))return {rows:[{data:library}]};
+  if(sql.startsWith('SELECT items'))return {rows:[]};
+  if(sql.startsWith('INSERT INTO resource_check_jobs')){stored=JSON.parse(args[1]);return {rows:[{id:args[0],items:stored,status:'queued',completed:0,checked:0,unavailable:0,failed:0,skipped:0}]};}
+  return {rows:[]};
+ },release(){}};
+ const result=await createResourceCheck({connect:async()=>client},['a','b','a'],null);
+ assert.equal(result.total,2);assert.equal(result.groups,1);assert.equal(stored[0].resources.length,2);
+});
+test('resource check API requires a logged-in account',async()=>{
+ const api=createApi({query:async()=>({rows:[]})});
+ for(const method of ['GET','POST']){const response=await api(new Request('https://atlas.test/api/resource-checks',{method,headers:{'Content-Type':'application/json'},...(method==='POST'?{body:JSON.stringify({videoIds:['a']})}:{})}));assert.equal(response.status,401);}
+});
+test('overlapping submissions reuse one running task and merge same archive pages',async()=>{const library=data();let job={id:'existing',status:'running',items:[{...item,resources:[item.resources[0]]}],completed:0,checked:0,unavailable:0,failed:0,skipped:0};let writes=0;const client={query:async(sql,args)=>{if(sql.startsWith('SELECT data'))return{rows:[{data:library}]};if(sql.startsWith('SELECT * FROM resource_check_jobs'))return{rows:[structuredClone(job)]};if(sql.startsWith('UPDATE resource_check_jobs SET items')){job.items=JSON.parse(args[1]);writes++;}if(sql.startsWith('INSERT INTO resource_check_jobs'))throw Error('must merge');return{rows:[]};},release(){}};const pool={connect:async()=>client};const merged=await createResourceCheck(pool,['a','b','b'],null);assert.equal(merged.id,'existing');assert.equal(merged.total,2);assert.equal(merged.groups,1);assert.equal(writes,1);const duplicate=await createResourceCheck(pool,['a','b'],null);assert.equal(duplicate.id,'existing');assert.equal(writes,1);});
+test('resource check ETA uses measured archive speed and resets on completed jobs',async()=>{const {publicResourceCheck}=await import('./resource-check.mjs');const row={id:'j',status:'running',items:[item,item,item],completed:1,elapsed_seconds:8};assert.equal(publicResourceCheck(row).estimated_seconds,16);assert.equal(publicResourceCheck(row).estimate_provisional,false);assert.equal(publicResourceCheck({...row,items:[...row.items,item]}).estimated_seconds,24);assert.equal(publicResourceCheck({...row,completed:0,elapsed_seconds:0}).estimate_provisional,true);assert.equal(publicResourceCheck({...row,status:'completed'}).estimated_seconds,0);});

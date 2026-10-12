@@ -1,0 +1,19 @@
+[Unit]
+Description=Refresh LL-Fans songs and update online library
+Wants=network-online.target
+After=network-online.target postgresql-17.service
+
+[Service]
+Type=oneshot
+User=nicokara
+Group=nicokara
+WorkingDirectory=/opt/nicokara-atlas/current
+EnvironmentFile=/etc/nicokara-atlas/app.env
+Environment=LLFANS_OUT=/var/lib/nicokara-atlas/metadata/llfans
+ExecStart=/opt/node-v24.19.0-linux-x64/bin/node scripts/metadata/llfans-server-update.mjs
+TimeoutStartSec=20min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/nicokara-atlas/metadata

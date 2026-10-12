@@ -1,0 +1,160 @@
+# Nicokara Song Atlas
+
+歌曲 / Nicokara 资料库，支持曲库检索、多标签筛选、B 站资源搜索、账户收藏和点歌。
+
+本项目按**私有仓库**协作；未添加开源许可证，也未完成曲库、图片及素材的公开授权审查。保留现有曲库、必要测试快照与素材，不应据此对外宣称开源。
+
+组织主仓：[KARAOKE-MASTER-ZJU/nicokara-atlas](https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas)。项目关系与协作要求参考[组织飞书首页](https://jcntv1iqoo5s.feishu.cn/wiki/SG9vw1JOViCrQfkl9tbcNqClnXe)、[内部开发说明](https://jcntv1iqoo5s.feishu.cn/wiki/FozEw4uCki4Q2ik4vcYc1znknAe)及[点歌项目说明](https://jcntv1iqoo5s.feishu.cn/wiki/C8wvw4bGYi5cokkMFJDcAar3nZg)（2026-10-12 已核对；访问遵循飞书权限）。Nicokara Atlas 提供曲库检索、标签筛选和向房间提交资源；`ktv-song-web` 管理排队，`ktv-casting-android-app` / `ktv-casting` 负责投屏。连接房间使用 `https://ktv.starfreedomx.top/room?roomId=...`，投屏仍按现有工具教程操作。
+
+生产入口：[nshiro.umi-cv.com](https://nshiro.umi-cv.com)。网站、账户和曲库由 ECS + PostgreSQL 提供，Supabase 仅用于加密备份。当前开发步骤如下；旧 Cloudflare/Supabase 建站、匿名写入等方案已移入[历史说明](docs/history/README-before-github.md)，不要按历史方案配置新电脑。
+
+## 新电脑：克隆到启动
+
+1. 安装 Git、Node.js **24.19.0**（含 npm；项目验证版本 **11.17.0**）。`.node-version`、`package.json` 和 `package-lock.json` 固定版本要求。使用同一个 GitHub 账户登录 GitHub CLI / Git Credential Manager；凭据由每台电脑单独保管。
+2. 独立克隆私有仓库，不要通过网盘同步整个工作目录：
+
+   ```bash
+   git clone https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas.git
+   cd nicokara-atlas
+   node --version
+   npm --version
+   npm ci
+   npm start
+   ```
+
+3. 打开 <http://127.0.0.1:8787>。`npm start` / `npm run dev` 会构建并启动本地服务，按 Ctrl+C 停止。Windows 也可双击 `start-local.bat` / `启动项目.bat`，它会在后台启动服务，日志位于 `outputs/local-server/`。已有旧服务或配置不一致时，先停止旧进程再启动；启动器不会复用不明配置的旧代理。
+
+标准 Node/npm 安装不依赖 Codex。根目录 `npm.cmd` 优先使用 Node 自带 npm，保留 `.tools/npm` 与旧运行库作为这台电脑的兼容回退。PowerShell 遇到 `npm.ps1` 执行策略限制时使用 `npm.cmd`（或 `./npm.cmd`）。不要同步 `node_modules`；依赖变更时同时提交 `package.json` 和锁文件，其余电脑重新 `npm ci`。
+
+## 开发配置与数据隔离
+
+新克隆无需任何生产凭据。默认读取仓库曲库，数据保存在当前浏览器；账户登录、云端收藏和后台任务需要独立后端。B 站搜索仍可能访问公开上游接口，但不会连接生产账户和数据库。`npm run dev:frontend` 提供 Vite 热更新，仅有前端功能。
+
+| 文件 / 环境变量 | 用途 |
+| --- | --- |
+| `.env.local.example` → `.env.local` | 可选本地 API 代理配置；默认留空，`npm start` 自动读取 |
+| `.env.server.example` → `.env.server.local` | 可选本机 PostgreSQL 后端配置 |
+| `.env.test.example` → `.env.test.local` | 可选一次性测试数据库配置 |
+| `config/deploy.example.ps1` → `config/deploy.local.ps1` | 可选本机 Workbench 路径和 ECS 实例覆盖 |
+| `NICOKARA_PLAYWRIGHT_MODULE` / `NICOKARA_BROWSER_CHANNEL` | 可选自定义 Playwright 模块与浏览器（例如 `msedge`） |
+| `NICOKARA_PYTHON` | 可选人声检测 Python 3.12 可执行文件 |
+
+本机配置、凭据及生成结果已由 `.gitignore` 排除。浏览器可下载的 JS 配置中只能放公开连接设置，不能放数据库密码、API 私钥或 Cookie。`src/cloud-config.js` 默认关闭云端；ECS 发布打包时才替换为 `server/cloud-config.ecs.js`，使用网站同源 `/api`。
+
+需要完整账户 / 后台功能时，安装 PostgreSQL 17，在**本机**创建独立角色与 `atlas_dev` 数据库，角色只拥有该库权限。复制并编辑 `.env.server.local`，将 `server/schema.sql` 应用到这个开发数据库，然后：
+
+```bash
+npm run dev:backend
+```
+
+在 `.env.local` 设置 `NICOKARA_API_UPSTREAM=http://127.0.0.1:8788`，重启 `npm start`。后端启动会创建兼容附加表。不要把生产备份导入 Git 或测试环境；本地使用仓库曲库和合成账户。该开发入口仅接受 loopback 地址的 `atlas_dev` 数据库。
+
+生产配置留在 ECS 的 `/etc/nicokara-atlas/app.env`，由 systemd 加载，开发启动和 CI 不读取它。只有明确需要线上调试时，才同时设置远程 `NICOKARA_API_UPSTREAM` 与 `NICOKARA_ALLOW_REMOTE_API=true`；此模式的操作会作用于真实线上数据，不用于自动化测试。
+
+## 检查
+
+```bash
+npm run typecheck
+npm test
+npm run lint
+npm run build
+npm run test:local
+npm run check:repository
+```
+
+`npm test` 包括 Vitest 和指定的 Node 回归检查，使用固定快照 / 模拟接口，不需要数据库和生产凭据。`pretest` / `prelint` 自动生成浏览器入口。请修改 `src/app/`，不要直接手改生成的 `src/standalone.js`；构建生成的已跟踪文件要随源码一起提交。
+
+GitHub Actions 在 Windows 和 Linux 上运行锁文件安装、仓库检查、类型检查、测试、Lint、构建及本地模拟点歌浏览器检查。Actions 只有读取仓库权限，无生产 Secrets，无部署步骤；推送或合并不会自动部署。
+
+可选浏览器检查：
+
+```bash
+npx playwright install chromium
+npm run test:browser
+```
+
+标准 Playwright 已锁定为开发依赖，默认使用 Chromium。其他 `scripts/verify-*.mjs` 包含历史布局检查、真实线上只读检查及依赖旧输出的工具，不属于默认 CI；运行前阅读各脚本的目标地址和模拟范围。[历史检查说明](docs/history/README-before-github.md)中的 Supabase 浏览器恢复检查也不适用于当前 ECS 模式。
+
+真实 PostgreSQL 检查是独立选项：先创建仅本机可访问、专用角色拥有的一次性 `atlas_test` 数据库，填写 `.env.test.local`，再运行例如：
+
+```bash
+node --env-file=.env.test.local server/history.pg-check.mjs
+node --env-file=.env.test.local server/account-access.pg-check.mjs
+```
+
+所有 `*.pg-check.mjs` 及两项数据库集成脚本只接受 `ATLAS_TEST_DATABASE_URL`，忽略继承的 `DATABASE_URL`，拒绝远程地址、非测试库名及连接 query 覆盖。两项集成检查另需唯一的 `ATLAS_TEST_SCHEMA=atlas_test_...`。这些脚本会创建临时表 / schema 并写测试数据；只有独立测试库才可运行，不能使用指向生产的隧道。`server/restore-check.mjs` 属于人工备份恢复演练，不属于测试集。未配置 PostgreSQL 时不运行这些检查。
+
+## 多电脑协作
+
+每台电脑独立克隆、独立安装依赖、独立配置登录信息。组织主仓的 `main` 为稳定分支。按照飞书内部说明，日常开发在**自己的私有 fork** 中进行；同一账户在多台电脑上克隆同一个 fork，不同任务使用不同的 `codex/` 分支，通过 PR 合并回组织主仓。
+
+只运行项目可直接按上文克隆组织主仓；准备开发时，在 GitHub 为组织主仓创建个人 fork（维持私有，受组织权限约束），随后在每台电脑执行一次：
+
+```bash
+git clone https://github.com/你的账户/nicokara-atlas.git
+cd nicokara-atlas
+git remote add upstream https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas.git
+```
+
+此时 `origin` 是个人 fork，`upstream` 是组织主仓。如果组织策略未允许私有 fork，应由组织维护者按内部规范处理权限，不要把项目复制到公开仓库。
+
+开始工作前：
+
+```bash
+git status
+# 有未提交修改时先提交到当前任务分支，或明确暂存到 stash；不要覆盖它们。
+git switch main
+git pull --ff-only origin main
+git fetch upstream
+git merge --ff-only upstream/main
+git push origin main
+git switch -c codex/任务名称
+npm ci
+```
+
+结束工作、换电脑之前，先完成检查，再：
+
+```bash
+git status --short
+git diff
+git add <本次需要提交的文件>
+git diff --cached --stat
+git commit -m "说明本次修改"
+git push -u origin codex/任务名称
+```
+
+在 GitHub 从个人 fork 的任务分支向 **`KARAOKE-MASTER-ZJU/nicokara-atlas:main`** 建立 PR，核对差异并等待 CI 通过，再合并。另一台电脑接续尚未合并的任务时：`git fetch origin`，随后 `git switch --track origin/codex/任务名称`；已存在本地分支则切换后 `git pull --ff-only`。避免两台电脑同时修改同一任务分支。
+
+出现冲突时，先保存当前工作，`git fetch upstream`，在任务分支执行 `git merge upstream/main`；逐文件处理冲突标记，保留两边需要的改动，运行相关检查后 `git add`、提交合并并推送。需要暂缓解决时用 `git merge --abort` 返回合并前状态。不要使用 `git reset --hard` 或强推来解决不明差异。
+
+按组织约定，个人 fork 的开发 release tag 使用 `vA.B.C-dev(.name)(.description)`，开发 tag 不推送至组织主仓。组织主仓正式 / 预发布 tag 使用 `vA.B.C`、`vA.B.C-alpha` 等 SemVer 形式。本次首次导入不建立 release 或 tag。
+
+Git **只同步已提交且推送的文件**。未提交修改、stash、浏览器 LocalStorage / IndexedDB / 登录状态、收藏草稿、运行数据库、备份、缓存、日志、Cookie 和凭据都不会随 Git 同步。线上数据库也不会因 `git pull` 被下载。本机浏览器数据需要应用内导出 / 导入；凭据通过安全渠道单独配置，不能贴进提交、Issue 或 PR。
+
+## 部署
+
+部署遵守 [AGENTS.md](AGENTS.md)：应用行为变更且检查通过后直接使用现有 ECS 脚本；仅文档、Git 或 CI 整理无需部署。不重置账户或数据库，不执行破坏性迁移。
+
+在 Windows PowerShell 安装并独立认证阿里云 Workbench CLI，凭据保留在该电脑的 `~/.workbench/config.json`。CLI 从 PATH / `NICOKARA_WORKBENCH_CLI` 查找，兼容旧 `.tools/workbench/` 路径。需要覆盖配置时先 `. ./config/deploy.local.ps1`。然后：
+
+```bash
+npm run deploy:check
+npm run deploy
+```
+
+也可直接执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1`。脚本构建并打包，上传新 release，原子切换 `current`，执行健康检查，失败自动回滚旧代码；正常发布不覆盖生产配置和数据库。不要使用账户重置参数。发布后检查 <https://nshiro.umi-cv.com/api/health> 及本次变更的实际线上资产。更详细的服务、备份恢复和数据库说明见 [ECS 运维说明](server/README.md)。
+
+## 项目结构与业务说明
+
+| 目录 | 内容 |
+| --- | --- |
+| `src/`、`src/app/` | 前端、按职责拆分的浏览器源码及内置曲库 |
+| `server/` | ECS API、PostgreSQL schema、后台任务与服务配置 |
+| `worker/` | 搜索与上游接口逻辑；旧 Cloudflare 兼容入口 |
+| `scripts/` | 构建、启动、回归、部署与采集工具 |
+| `tests/fixtures/` | 固定曲库测试数据，无真实账户及会话 |
+| `public/` | 必要静态素材 |
+| `supabase/`、`docs/history/` | 历史迁移 SQL 与方案记录 |
+| `.tools/`、`.cache/`、`outputs/`、`archives/` | 本机工具、缓存、输出与旧归档，均不上传 |
+
+数据采用 `Track → SongVersion → Video` 三层模型；标签按所属层级匹配，多个视频标签必须由同一可用视频同时满足。同步冲突、备份恢复、曲库采集和点歌细节分别见 [浏览器源码说明](src/app/README.md)、[元数据采集](scripts/metadata/README.md)、[点歌](server/KTV.md)、[人声检测](server/VOCAL.md)。旧 `archives/original-project-20261006.zip` 仅在原电脑保留，新电脑日常启动不依赖它。

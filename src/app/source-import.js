@@ -1,0 +1,76 @@
+const importReviewSaving=new Set(),importReviewCandidateCache=new Map();let importReviewCacheTracks=null,importReviewRefreshPending=false;
+function cachedImportReviewCandidates(query){if(importReviewCacheTracks!==tracks){importReviewCandidateCache.clear();importReviewCacheTracks=tracks;}if(!importReviewCandidateCache.has(query)){if(importReviewCandidateCache.size>100)importReviewCandidateCache.clear();importReviewCandidateCache.set(query,collectionSearchCandidates(query));}return [...importReviewCandidateCache.get(query)];}
+let sourceImportSubmitting=false,importReviewsLoading=false,importReviewPage=1,importReviewState={items:[],total:0};
+function sourceImportPanel(){
+ return `<section class="collection-import-panel source-import-panel"><header class="collection-import-heading"><strong>链接录入</strong></header><div class="collection-import-body"><label for="sourceImportInput">Bilibili 链接<input id="sourceImportInput" placeholder="粘贴视频、UP 主空间、合集或收藏夹完整链接"></label><small class="field-help">自动识别链接来源；也可输入 UP 主 UID。任务在后台排队执行，关闭网页后继续。通过 Nicokara 筛选且唯一匹配的资源自动加入已有歌曲，其余进入页面上方待手动核对列表。核对记录保存在服务器，刷新或重开网页后仍可处理。</small><button type="button" class="batch-search-button" id="sourceImportStart">加入后台队列</button><p id="sourceImportStatus" class="field-help" role="status">提交后可在任务队列查看进度。</p></div></section>`;
+}
+function importReviewCollapsed(){try{return localStorage.getItem('atlas-import-reviews-collapsed')==='true';}catch{return false;}}
+function importReviewPanel(){const collapsed=importReviewCollapsed();return `<section ${importReviewState.total?'':'hidden'} class="source-import-reviews ${collapsed?'reviews-collapsed':''}"><header class="collection-import-heading"><strong id="importReviewCount">待手动核对</strong><button type="button" data-toggle-import-reviews aria-expanded="${!collapsed}" aria-controls="importReviewResults" aria-label="${collapsed?'展开待手动核对':'关闭待手动核对'}">${collapsed?'展开':'×'}</button></header><div id="importReviewResults"></div><div id="importReviewPagination" class="resource-pagination"></div><p id="importReviewStatus" class="field-help" role="status"></p></section>`;}
+function importReviewVersionOptions(vs){return (vs.length===1?'':'<option value="">待确认演唱者</option>')+vs.map(v=>`<option value="${esc(v.id)}">${esc(v.displayName)}</option>`).join('');}
+async function refreshImportReviews(force=false){
+ const results=document.getElementById('importReviewResults');if(!results||!cloud.getImportReviews)return;
+ if(importReviewsLoading){if(force)importReviewRefreshPending=true;return;}
+ if(!force&&importReviewSaving.size)return;
+ if(!force&&document.activeElement?.closest?.('.source-import-reviews'))return;
+ importReviewsLoading=true;
+ try{
+  const state=await cloud.getImportReviews(importReviewPage);
+  if(importReviewPage>Math.max(1,Math.ceil(state.total/30))){importReviewPage=Math.max(1,Math.ceil(state.total/30));importReviewsLoading=false;return refreshImportReviews(true);}
+  const same=JSON.stringify(state)===JSON.stringify(importReviewState)&&results.dataset.loaded==='true';importReviewState=state;
+  results.closest('.source-import-reviews').hidden=!state.total;
+  document.getElementById('importReviewCount').textContent='待手动核对（'+state.total+'）';if(same)return;
+  results.dataset.loaded='true';
+  results.innerHTML=state.items.map((row,index)=>{
+   const {item,part,candidateIds=[]}=row.payload;
+   const candidates=candidateIds.map(id=>tracks.find(t=>t.id===id)).filter(Boolean);
+   return `<article class="bilibili-search-item source-review-item" data-import-review="${index}"><div><strong>${esc(item.title)} / P${Number(part.page)||1} · ${esc(part.part||'')}</strong><small>${esc(item.author||'未知UP主')} · ${esc(typeof part.duration==='string'&&part.duration.includes(':')?part.duration:formatDuration(part.duration))} · ${candidates.length?'匹配有歧义：'+esc(candidates.map(t=>t.title).join(' / ')):'未找到唯一歌曲，请手动核对'}</small><a href="https://www.bilibili.com/video/${esc(item.bvid)}/?p=${Number(part.page)||1}" target="_blank" rel="noopener noreferrer">查看视频</a><label>搜索并选择已有歌曲<input data-review-query="${index}" placeholder="输入歌名进行手动匹配"></label><div class="collection-song-candidates" data-review-candidates="${index}"></div><div class="resource-job-actions"><button type="button" data-review-unclassified="${index}">保留到未归类</button><button type="button" data-review-ignore="${index}">忽略此资源</button></div></div></article>`;
+  }).join('')||'<p class="field-help">暂无待核对资源。</p>';
+  const pages=Math.max(1,Math.ceil(state.total/30));document.getElementById('importReviewPagination').innerHTML=`<span>${importReviewPage} / ${pages} 页</span><button type="button" data-import-review-page="${importReviewPage-1}" ${importReviewPage===1?'disabled':''}>上一页</button><button type="button" data-import-review-page="${importReviewPage+1}" ${importReviewPage===pages?'disabled':''}>下一页</button>`;
+  document.querySelectorAll('[data-import-review-page]').forEach(button=>button.onclick=()=>{importReviewPage=Number(button.dataset.importReviewPage);void refreshImportReviews(true);});
+  const resolve=async(index,action,trackId,versionId,targets)=>{
+   const status=document.getElementById('importReviewStatus');
+   if(editMode||hasUnsavedEditChanges()){status.textContent='请先保存编辑内容，再核对资源。';return;}
+   const reviewId=state.items[index].id;if(importReviewSaving.has(reviewId))return;importReviewSaving.add(reviewId);
+   const article=results.querySelector('[data-import-review="'+index+'"]'),controls=[...article.querySelectorAll('button,input,select')].map(element=>({element,disabled:element.disabled}));controls.forEach(({element})=>element.disabled=true);article.setAttribute('aria-busy','true');status.textContent='正在保存核对结果…';
+   try{const result=await cloud.resolveImportReview({id:state.items[index].id,action,trackId,versionId,targets},adminSession?.access_token);status.textContent=result.added?'资源已加入所选歌曲，刷新页面查看。':'核对记录已保存。';article.remove();importReviewSaving.delete(reviewId);results.dataset.loaded='false';await refreshImportReviews(true);}
+   catch(error){status.textContent=error.message;controls.forEach(({element,disabled})=>element.disabled=disabled);}
+   finally{importReviewSaving.delete(reviewId);article.removeAttribute('aria-busy');}
+  };
+  const fill=(index,query='')=>{
+   const holder=results.querySelector('[data-review-candidates="'+index+'"]');
+   const payload=state.items[index].payload;
+   const candidateQuery=query||(typeof window!=='undefined'&&window.NicokaraNewResources?.sourceCandidateQuery?window.NicokaraNewResources.sourceCandidateQuery(payload.item,payload.part):payload.part.part||payload.item.title);
+   const options=cachedImportReviewCandidates(candidateQuery);
+   if(!query)for(const id of state.items[index].payload.candidateIds||[]){const track=tracks.find(t=>t.id===id);if(track&&collectionCandidateAllowed(candidateQuery,track)&&!options.some(option=>option.track.id===id))options.unshift({track,kind:'匹配候选 · 需确认'});}
+   holder.innerHTML=options.map(({track,kind})=>{
+    const vs=versions.filter(v=>v.trackId===track.id);
+    return `<div class="source-review-choice"><strong><label class="review-select-label"><input type="checkbox" data-review-select="${esc(track.id)}">${esc(track.title)}</label></strong><small>${esc(kind)}</small><select data-review-version="${esc(track.id)}" aria-label="选择演唱版本">${importReviewVersionOptions(vs)}</select><button type="button" data-review-match="${esc(track.id)}">确认加入此歌曲</button></div>`;
+   }).join('')||'<small>没有候选，可换一个关键词搜索，或保留到未归类。</small>';
+   if(options.length){const confirm=document.createElement('button');confirm.type='button';confirm.textContent='加入所选歌曲（可单选或多选）';confirm.disabled=true;holder.append(confirm);const selected=()=>[...holder.querySelectorAll('[data-review-select]:checked')];holder.querySelectorAll('[data-review-select]').forEach(check=>check.onchange=()=>{confirm.disabled=!selected().length;});confirm.onclick=()=>void resolve(index,'match',undefined,undefined,selected().map(check=>({trackId:check.dataset.reviewSelect,versionId:check.closest('.source-review-choice').querySelector('select').value||undefined})));}
+   holder.querySelectorAll('[data-review-match]').forEach(button=>button.onclick=()=>{const select=button.parentElement.querySelector('select');void resolve(index,'match',button.dataset.reviewMatch,select.value||undefined);});
+  };
+  state.items.forEach((_,index)=>fill(index));
+  results.querySelectorAll('[data-review-query]').forEach(input=>{let composing=false;input.oncompositionstart=()=>{composing=true;};input.oncompositionend=()=>{composing=false;fill(Number(input.dataset.reviewQuery),input.value);};input.oninput=()=>{if(!composing)fill(Number(input.dataset.reviewQuery),input.value);};});
+  results.querySelectorAll('[data-review-unclassified]').forEach(button=>button.onclick=()=>void resolve(Number(button.dataset.reviewUnclassified),'unclassified'));
+  results.querySelectorAll('[data-review-ignore]').forEach(button=>button.onclick=()=>void resolve(Number(button.dataset.reviewIgnore),'ignore'));
+ }catch(error){document.getElementById('importReviewStatus').textContent='核对列表暂时无法读取：'+error.message;}
+ finally{importReviewsLoading=false;if(importReviewRefreshPending){importReviewRefreshPending=false;void refreshImportReviews(true);}}
+}
+function bindSourceImport(){
+ const reviewToggle=document.querySelector('[data-toggle-import-reviews]');if(reviewToggle)reviewToggle.onclick=()=>{const panel=reviewToggle.closest('.source-import-reviews'),collapsed=panel.classList.toggle('reviews-collapsed');try{localStorage.setItem('atlas-import-reviews-collapsed',String(collapsed));}catch{}reviewToggle.textContent=collapsed?'展开':'×';reviewToggle.setAttribute('aria-expanded',String(!collapsed));reviewToggle.setAttribute('aria-label',collapsed?'展开待手动核对':'关闭待手动核对');};
+ importReviewCandidateCache.clear();
+ const start=document.getElementById('sourceImportStart');if(!start)return;
+ const input=document.getElementById('sourceImportInput'),status=document.getElementById('sourceImportStatus');
+ start.onclick=async()=>{
+  if(sourceImportSubmitting)return;
+  if(editMode||hasUnsavedEditChanges()){status.textContent='请先保存编辑内容，再提交后台任务。';return;}
+  if(!input.value.trim()){status.textContent='请输入来源链接或 ID。';return;}
+  if(!cloud.startResourceImport){status.textContent='服务器尚未支持后台导入。';return;}
+  sourceImportSubmitting=true;start.disabled=true;status.textContent='正在提交任务…';
+  const source={input:input.value.trim()};
+  try{const job=await cloud.startResourceImport(source,adminSession?.access_token);observedResourceJobIds.add(job.id);input.value='';await pollResourceSearch();status.textContent='已加入后台队列，任务 '+job.id+'。关闭网页后仍会继续。';}
+  catch(error){status.textContent=error.message;}
+  finally{sourceImportSubmitting=false;start.disabled=false;}
+ };
+ void refreshImportReviews(true);
+}

@@ -1,0 +1,161 @@
+import {mkdir, readdir, writeFile, readFile} from 'node:fs/promises';
+import {resolve,join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {FujiClient,API} from './fuji-client.mjs';
+import {discCandidates,selectSong} from './fuji-select.mjs';
+import {atomicJson,readJson} from './http.mjs';
+import {projects,sourceRef,key,addTrack,emptyCatalog} from './model.mjs';
+import {validateCatalog,previewLibrary} from '../../server/metadata.mjs';
+import {validateLibrary} from '../../server/library.mjs';
+
+export async function run(args=process.argv.slice(2)) {
+  const val=(name,fallback)=>args.find(a=>a.startsWith(`--${name}=`))?.slice(name.length+3)??fallback;
+  const out=resolve(val('out','outputs/idolmaster-originals'));
+  await mkdir(out,{recursive:true});
+  const client=new FujiClient(out,{delay:Number(val('interval-ms',1000)),offline:args.includes('--offline'),ttl:Number(val('ttl-hours',168))*3600000});
+  if(await readJson(join(out,'STOP.json'),null))client.blocked=!args.includes('--retry-access');
+  const failures=await readJson(join(out,'failures.json'),{}),retry=args.includes('--retry-failures');
+  const request=async(kind,id,cacheOnly=false)=>{
+    const k=`${kind}-${id}`;
+    try{
+      if(failures[k]&&!retry)return await client.get(kind,id,{cacheOnly:true});
+      const r=await client.get(kind,id,{cacheOnly});if(r)delete failures[k];return r;
+    }catch(e){failures[k]={url:API+(kind==='list'?`list?type=${id}`:`${kind}?id=${id}`),reason:e.message,status:e.status??null,at:new Date().toISOString()};
+      await atomicJson(join(out,'failures.json'),failures);return null;}
+  };
+  const listing=await request('list','music');
+  if(!listing)throw new Error('Music directory unavailable; see failures.json');
+  // Previous diagnostic calls are retained and do not repeat on a normal resume.
+  const invalid=await readJson(join(out,'raw','list-disc-invalid.json'),null);
+  if(invalid&&!retry)failures['list-disc']??={url:invalid.url,status:invalid.status,reason:'previous_empty_response',at:new Date().toISOString()};
+  const discs=await request('list','disc');
+  const rows=listing.data.filter(r=>r.music_type!=='cover');
+  const details=new Map(),discMap=new Map(),catalogDiscIds=new Set(discs?.data.map(d=>String(d.tax_id))??[]);
+  const checkpoint=async(stage,processed)=>atomicJson(join(out,'checkpoint.json'),{stage,processed,at:new Date().toISOString(),stats:client.stats,failures:Object.keys(failures).length});
+  // Reuse raw music responses for associations before estimating remaining network cost.
+  for(const [i,row] of rows.entries()){
+    const r=await request('music',row.song_id,true);if(r)details.set(String(row.song_id),r);
+    if(i%200===0){console.log(`cached associations ${i}/${rows.length}`);await checkpoint('cached_associations',i);}
+  }
+  const refs=new Set([...details.values()].flatMap(r=>(r.data.disc??[]).map(d=>String(d.tax_id))));
+  const known=new Set([...catalogDiscIds,...refs]);
+  // Cached samples are part of the eventual data set; no new probes are necessary.
+  const legacy=await readdir(resolve('outputs/idolmaster-full')).catch(()=>[]);
+  for(const f of legacy.filter(f=>/^disc-\d+\.json$/.test(f)))known.add(f.match(/\d+/)[0]);
+  for(const id of known){const r=await request('tax',id,true);if(r)discMap.set(id,r);}
+  if(!discMap.size&&discs)for(const id of [...known].slice(0,3)){
+    if(client.blocked)break;const r=await request('tax',id);if(r)discMap.set(id,r);
+  }
+  const samples=[...discMap.values()].slice(0,6).map(r=>({taxId:r.data.tax_id,setlist:r.data.setlist,rows:(r.data.song??r.data.music).length,...Object.fromEntries(Object.entries(discCandidates(r.data)).map(([k,v])=>[k,v.length]))}));
+  const missingMusic=rows.length-details.size;
+  const sampleYield=samples.length?samples.reduce((n,s)=>n+s.candidates,0)/samples.length:0;
+  const missingKnownIds=[...known].filter(id=>!discMap.has(id));
+  const discRemaining=missingKnownIds.filter(id=>retry||!failures[`tax-${id}`]).length;
+  // Conservative planning estimate: half of sample candidate rows may overlap or remain unresolved.
+  const estimatedDiscSupplement=Math.max(0,missingMusic-Math.floor((discs?.data.length??0)*sampleYield*.5));
+  const associationRatio=details.size?refs.size/details.size:1;
+  const estimatedMusicRoute=missingMusic+Math.ceil(missingMusic*associationRatio)+[...refs].filter(id=>!discMap.has(id)).length;
+  const musicFirst=Boolean(discs)&&discRemaining+estimatedDiscSupplement>estimatedMusicRoute;
+  const plan={musicDirectory:listing.data.length,discDirectory:discs?.data.length??null,cachedMusic:details.size,cachedDiscs:discMap.size,
+    missingKnownDiscs:missingKnownIds.length,eligibleMissingDiscRequests:discRemaining,skippedRecordedDiscFailures:missingKnownIds.length-discRemaining,missingMusic:rows.length-details.size,samples,
+    strategy:discs?(musicFirst?'music_associations_then_needed_discs':'disc_batch_then_missing_music'):'cached_music_associations_then_missing_discs',
+    rationale:discs?(musicFirst?'sample yield is insufficient and association route has lower estimated cost':'disc batches have lower estimated cost'):'disc directory returned empty; cached song associations supply disc IDs without fresh music traversal',
+    costEstimate:{discRoute:discRemaining+estimatedDiscSupplement,musicRoute:estimatedMusicRoute,
+      musicThenDiscWithoutCache:rows.length+known.size},assumptions:{sampleYield,overlapDiscount:.5,associationRatio},scope:'estimates exclude retries; actual coverage may differ'};
+  await atomicJson(join(out,'plan.json'),plan);console.log(JSON.stringify(plan));
+  if(musicFirst){
+    for(const row of rows.filter(r=>!details.has(String(r.song_id)))){
+      if(client.blocked)break;const r=await request('music',row.song_id);if(r){details.set(String(row.song_id),r);for(const d of r.data.disc??[])refs.add(String(d.tax_id));}
+    }
+  }
+  for(const [i,id] of [...(musicFirst?refs:known)].filter(id=>!discMap.has(id)).entries()){
+    if(client.blocked)break;
+    const r=await request('tax',id);if(r)discMap.set(id,r);
+    await checkpoint('missing_discs',i+1);if(i%10===0)console.log(`missing discs ${i+1}; calls=${JSON.stringify(client.stats.calls)}`);
+  }
+  // Only absent details need network calls; cached summaries are not used to construct a lineup.
+  for(const row of rows.filter(r=>!details.has(String(r.song_id)))){
+    if(client.blocked)break;
+    const directoryComplete=Boolean(discs)&&[...catalogDiscIds].every(id=>discMap.has(id));
+    const candidates=[],issues=[];
+    for(const d of discMap.values()){const extracted=discCandidates(d.data);candidates.push(...extracted.candidates.filter(c=>c.songId===String(row.song_id)));issues.push(...extracted.issues.filter(c=>c.songId===String(row.song_id)));}
+    if(selectSong(row,null,candidates,issues,{directoryComplete}).selected)continue;
+    const r=await request('music',row.song_id);if(!r)continue;details.set(String(row.song_id),r);
+    for(const d of r.data.disc??[]){const id=String(d.tax_id);if(!discMap.has(id)){const response=await request('tax',id);if(response)discMap.set(id,response);}}
+  }
+  const candidateMap=new Map(),issueMap=new Map();
+  for(const r of discMap.values()){
+    const extracted=discCandidates(r.data);
+    for(const [field,map] of [['candidates',candidateMap],['issues',issueMap]])for(const c of extracted[field]){
+      c.collectedAt=r.collectedAt;if(!map.has(c.songId))map.set(c.songId,[]);map.get(c.songId).push(c);
+    }
+  }
+  const selected=[],pending=[],excluded=[],evaluations=[];
+  for(const row of listing.data){
+    const id=String(row.song_id),detail=details.get(id)?.data;
+    const missingDiscs=(detail?.disc??[]).map(d=>String(d.tax_id)).filter(d=>!discMap.has(d));
+    const unmatchedDiscs=(detail?.disc??[]).map(d=>String(d.tax_id)).filter(d=>discMap.has(d)&&!(discMap.get(d).data.song??discMap.get(d).data.music).some(r=>String(r.song_id)===id));
+    const result=selectSong(row,detail,candidateMap.get(id)??[],issueMap.get(id)??[],{missingDiscs,unmatchedDiscs,directoryComplete:Boolean(discs)&&catalogDiscIds.size>0&&[...catalogDiscIds].every(d=>discMap.has(d))});
+    evaluations.push({songId:id,title:row.name,...result});
+    if(result.excluded){excluded.push({songId:id,title:row.name,reason:result.excluded});continue;}
+    if(result.pending){pending.push({songId:id,title:row.name,sourceUrl:row.link,...result});continue;}
+    const c=result.selected;
+    selected.push({sourceSongId:id,title:row.name,performerNames:c.units.length?c.units.map(u=>u.name):c.members.map(p=>p.name),
+      actualMembers:c.members.map(p=>({sourceMemberId:String(p.tax_id),name:p.name,cv:p.cv||null,production:p.production||null})),
+      actualMemberCount:c.members.length,series:row.music_type,selectedVersion:{sourceVersionId:null,localKey:c.localKey,keyType:'local_disc_row_locator',discId:c.discId,discName:c.discName,trackIndex:c.trackIndex,rowName:c.rowName,flags:c.flags,equivalentLocators:result.equivalentLocators},
+      sourceUrl:row.link,versionSourceUrl:c.url,releaseDate:c.date,selectionBasis:result.basis,coverage:result.coverage,collectedAt:c.collectedAt});
+  }
+  const catalog=emptyCatalog();catalog.projects=[projects[2]];
+  for(const s of selected){
+    const row=listing.data.find(r=>String(r.song_id)===s.sourceSongId),track=addTrack(catalog,projects[2],row,listing.collectedAt);track.songType='original';track.selection=s;
+    const c=evaluations.find(r=>r.songId===s.sourceSongId).selected;
+    const credits=c.units.length?c.units:c.members;
+    const add=p=>{
+      const id=`fujiwarahaji:${p.type}:${p.tax_id}`;
+      if(!catalog.performers.some(x=>x.id===id))catalog.performers.push({id,projectId:'idolmaster',name:p.name,kind:p.type==='unit'?'group':'person',cv:p.cv??null,source:sourceRef(projects[2],`${p.type}:${p.tax_id}`,p.link,c.collectedAt)});return id;
+    };
+    catalog.versions.push({id:`metadata:${key('fuji-strict',s.sourceSongId,c.localKey)}`,trackId:track.id,projectId:'idolmaster',performerIds:credits.map(add),vocalistIds:c.members.map(add),songType:'original',variant:[],selection:s,
+      sources:[sourceRef(projects[2],c.localKey,c.url,c.collectedAt)]});
+  }
+  validateCatalog(catalog);
+  await atomicJson(join(out,'import.json'),{source:'アイマス楽曲DB ふじわらはじめ',license:'CC BY-NC 4.0',songs:selected});
+  await atomicJson(join(out,'catalog.json'),catalog);
+  await atomicJson(join(out,'pending-review.json'),pending);
+  await atomicJson(join(out,'candidates.json'),evaluations);
+  await atomicJson(join(out,'excluded.json'),excluded);
+  await atomicJson(join(out,'failures.json'),failures);
+  // A concrete local website preview exercises the existing Track/Version/Tag adapter.
+  const fixture=await readJson(resolve(val('library','tests/fixtures/published-library.json')),null);
+  let previewStats=null;
+  if(fixture){
+    const preview=previewLibrary(catalog,fixture);
+    const previousTracks=new Set(fixture.tracks.map(t=>t.id)),previousVersions=new Set(fixture.versions.map(v=>v.id));
+    for(const track of preview.library.tracks.filter(t=>!previousTracks.has(t.id))){
+      const s=catalog.tracks.find(t=>t.id===track.id)?.selection;if(!s)continue;
+      track.note=`来源：アイマス楽曲DB ふじわらはじめ ${s.sourceUrl}\nCC BY-NC 4.0 https://creativecommons.org/licenses/by-nc/4.0/\n经结构化整理；来源歌曲ID ${s.sourceSongId}；系列 ${s.series}`;
+    }
+    for(const version of preview.library.versions.filter(v=>!previousVersions.has(v.id))){
+      const s=catalog.versions.find(v=>v.id===version.id)?.selection;if(!s)continue;
+      version.displayName=s.performerNames.join(' × ');
+      version.note=`实际成员（${s.actualMemberCount}人）：${s.actualMembers.map(p=>p.name+(p.cv?`（CV：${p.cv}）`:'' )).join('、')}\n版本本地定位：${s.selectedVersion.localKey}\n来源：${s.versionSourceUrl}；CC BY-NC 4.0`;
+    }
+    validateLibrary(preview.library);
+    previewStats={addedTracks:preview.library.tracks.length-fixture.tracks.length,addedVersions:preview.library.versions.length-fixture.versions.length,conflicts:preview.reviews.length,validated:true};
+    await atomicJson(join(out,'library-preview.json'),preview);
+  }
+  const events=(await readFile(join(out,'http-events.jsonl'),'utf8').catch(()=>'')).trim().split('\n').filter(Boolean).map(x=>JSON.parse(x));
+  const cumulativeCalls={list:0,tax:0,music:0},cumulativeAttempts={list:0,tax:0,music:0};
+  for(const e of events){const kind=new URL(e.url).pathname.split('/').at(-1);if(!e.error)cumulativeCalls[kind]++;if(!e.error||e.status===null)cumulativeAttempts[kind]++;}
+  const report={at:new Date().toISOString(),status:client.blocked?'stopped_access':Object.keys(failures).length?'complete_with_failures':'complete',
+    calls:client.stats.calls,cacheHits:client.stats.cacheHits,deduplicated:client.stats.deduplicated,cumulativeHttpResponses:cumulativeCalls,cumulativeRequestAttempts:cumulativeAttempts,
+    directorySongs:listing.data.length,directoryDiscs:discs?.data.length??null,selected:selected.length,excludedCover:excluded.length,
+    mergedVersions: evaluations.filter(x=>x.selected).reduce((n,x)=>n+Math.max(0,x.candidateCount-1),0),pending:pending.length,
+    cachedDiscResponses:discMap.size,failures:Object.keys(failures).length,plan,websitePreview:previewStats,
+    limitations:['Only source-listed song IDs and disc associations; not absolute project completeness','Unit roster alone is insufficient','orig is auxiliary; absence does not prove cover','Unresolved members/original status/maximum/tiebreak remain pending','No live/lyrics/movie/idol/cv/unit requests'],
+    attribution:{name:'アイマス楽曲DB ふじわらはじめ',url:'https://fujiwarahaji.me/',documentation:'https://api.fujiwarahaji.me/doc/v4',license:'CC BY-NC 4.0',licenseUrl:'https://creativecommons.org/licenses/by-nc/4.0/',changes:'结构化整理、版本筛选；保留原文'}};
+  await atomicJson(join(out,'report.json'),report);await atomicJson(join(out,`report-${Date.now()}.json`),report);
+  await writeFile(join(out,'SOURCE.md'),'来源：アイマス楽曲DB ふじわらはじめ https://fujiwarahaji.me/\nAPI文档：https://api.fujiwarahaji.me/doc/v4\n许可：CC BY-NC 4.0 https://creativecommons.org/licenses/by-nc/4.0/\n变更：结构化整理、按歌曲ID筛选演唱版本；待核验条目不入库。展示这些数据时保留来源署名和许可链接。\n');
+  await writeFile(join(out,'REPORT.md'),`# 偶像大师严格导入\n\n目录 ${report.directorySongs} 首；保留 ${report.selected}；排除 cover ${report.excludedCover}；合并候选版本 ${report.mergedVersions}；待核验 ${report.pending}。\n\n当次 HTTP 调用：${JSON.stringify(report.calls)}；缓存命中：${JSON.stringify(report.cacheHits)}。累计请求尝试：${JSON.stringify(cumulativeAttempts)}；累计收到 HTTP 响应：${JSON.stringify(cumulativeCalls)}。\n\n策略：${plan.strategy}。${plan.rationale}。歌曲目录一次复用，不按品牌重复获取；唱片逐轨批量按 song_id 聚合，详情只补缺，成员/组合/CV直接复用。计划、样本及成本估算见 plan.json。\n\n待核验没有删除或选版；候选、问题与缺失唱片见 pending-review.json。目录接口为空不视作零张唱片。仅声明已读来源目录和关联唱片范围；无法证明全部游戏/数字发行版本及全企划绝对完整。发行日期缺失不补查，无法确定正式完整版或原始发行的并列候选待核验。\n\n原始成功响应位于 raw/；未知组合名单不展开；未访问演唱会、歌词、视频、角色、声优或组合接口。入库文件 import.json，项目适配 catalog.json，网页适配预览 library-preview.json；没有执行远程数据库写入或发布。\n\n来源和许可见 SOURCE.md。\n`);
+  await checkpoint('complete',listing.data.length);console.log(JSON.stringify({...report,plan:undefined},null,2));return report;
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)await run();

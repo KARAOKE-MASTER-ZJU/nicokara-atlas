@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {appendBandoriCovers,isBandoriCover} from './bandori-covers.mjs';
+const source={source:'moenotes',id:'moenotes:1'};
+function catalog(){return {tracks:[{id:'new',title:'ALIVE',aliases:[],songType:null,sourceType:'アニメ',sources:[source]}],versions:[{id:'new-v',trackId:'new',songType:null,performerIds:[],vocalistIds:[]}],performers:[],reviews:[]};}
+function library(){return {tags:[{id:'performer-old',name:'日高愛',category:'performer',scope:'songVersion'}],tracks:[{id:'old',title:'ALIVE',aliases:[],note:'manual',tagIds:[]}],versions:[{id:'old-v',trackId:'old',displayName:'日高愛',tagIds:['performer-old'],note:''}],videos:[]};}
+test('Our Notes inclusion excludes originals, conflicts and unrelated unknown types',()=>{
+ const t=catalog().tracks[0];assert.equal(isBandoriCover(t),true);
+ for(const change of [{songType:'original'},{typeConflict:true},{sourceType:'unknown'},{sources:[{source:'bestdori'}]}])assert.equal(isBandoriCover({...t,...change}),false);
+});
+test('exact title collisions defer without changing existing songs',()=>{
+ const old=library(),a=appendBandoriCovers(old,catalog());
+ assert.equal(a.report.addedTracks,0);assert.equal(a.report.addedVersions,0);
+ assert.equal(a.report.skippedTitleMatches,1);assert.deepEqual(a.library,old);
+ assert.deepEqual(a.reviews[0].evidence.candidateIds,['old']);
+});
+test('case and punctuation remain distinct and repeated imports are idempotent',()=>{
+ for(const title of ['Alive','ALIVE!','ＡＬＩＶＥ','ALIVE ']){
+ const full=catalog();full.tracks[0].title=title;const a=appendBandoriCovers(library(),full);
+ assert.equal(a.report.addedTracks,1);assert.equal(a.report.addedVersions,1);
+ assert.equal(JSON.stringify(appendBandoriCovers(a.library,full).library),JSON.stringify(a.library));
+ }
+});
+test('different cover groups with exact same titles defer instead of duplicating',()=>{
+ const full=catalog();full.tracks.push({...full.tracks[0],id:'other'});
+ full.versions.push({...full.versions[0],id:'other-v',trackId:'other'});
+ const old=library();old.tracks=[];old.versions=[];const a=appendBandoriCovers(old,full);
+ assert.equal(a.library.tracks.length,1);assert.equal(a.library.versions.length,1);assert.equal(a.reviews.length,1);
+});
+test('human linked source preserves manual version',()=>{
+ const old=library();old.tracks[0].additionalIds=['new'];const a=appendBandoriCovers(old,catalog());
+ assert.equal(a.report.addedVersions,0);assert.deepEqual(a.library.versions,old.versions);
+});
+test('migrates pending singer into performer group and preserves later manual credits',()=>{
+ const old=library();old.tags.push({id:'bandori-cover-singer-pending',name:'未导入歌手',category:'导入状态',scope:'songVersion'});
+ old.tracks.push({id:'new',title:'ALIVE',aliases:[],note:'',tagIds:[]});
+ old.versions.push({id:'new-v',trackId:'new',displayName:'',note:'',tagIds:['bandori-cover-singer-pending']});
+ const a=appendBandoriCovers(old,catalog()).library;
+ assert.equal(a.tags.find(t=>t.id==='performer-unadded').name,'未添加');
+ assert.equal(a.tags.find(t=>t.id==='performer-unadded').category,'performer');
+ assert.deepEqual(a.versions[1].tagIds,['performer-unadded']);
+ a.versions[1].tagIds=['performer-old'];a.versions[1].displayName='manual';
+ const b=appendBandoriCovers(a,catalog()).library;assert.deepEqual(b.versions[1],a.versions[1]);
+});
+

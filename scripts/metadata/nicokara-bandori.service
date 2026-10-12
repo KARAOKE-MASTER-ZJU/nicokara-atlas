@@ -1,0 +1,20 @@
+[Unit]
+Description=Refresh Japanese Bandori original-song metadata
+Wants=network-online.target
+After=network-online.target postgresql-17.service
+
+[Service]
+Type=oneshot
+User=nicokara
+Group=nicokara
+WorkingDirectory=/opt/nicokara-atlas/current
+Environment=BANDORI_OUTPUT_ROOT=/var/lib/nicokara-atlas/metadata
+EnvironmentFile=/etc/nicokara-atlas/app.env
+ExecStart=/opt/node-v24.19.0-linux-x64/bin/node scripts/metadata/bandori-server-update.mjs
+TimeoutStartSec=30min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/nicokara-atlas/metadata
+

@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import {Readable} from 'node:stream';
+import {gzipSync,gunzipSync} from 'node:zlib';
+import {registerUser,loginUser} from './users.mjs';
+import {verifyPassword,hashPassword} from './auth.mjs';
+import {setFavoritesBatch} from './favorites.mjs';
+import {createApi} from './api.mjs';
+import {readRequestBody,requestLimits} from './request-body.mjs';
+
+test('registration requires an explicit password and never modifies existing profiles',async()=>{
+  const queries=[];let savedHash;
+  const pool={query:async(sql,args)=>{queries.push(sql);if(sql.startsWith('INSERT INTO profiles')){savedHash=args[2];return {rows:[{id:'new',username:'new'}]};}return {rows:[]};}};
+  for(const password of [undefined,'','x'.repeat(129)])await assert.rejects(registerUser(pool,'new',password),error=>error.status===400);
+  assert.equal(queries.length,0);
+  await registerUser(pool,'new','custom-pass');
+  assert.equal(await verifyPassword('custom-pass',savedHash),true);
+  assert.equal(await verifyPassword('123456',savedHash),false);
+  assert.ok(queries.every(sql=>!/^DELETE FROM profiles|^UPDATE profiles|^TRUNCATE/.test(sql)));
+  await assert.rejects(registerUser({query:async()=>({rows:[]})},'existing','custom-pass'),error=>error.status===409);
+});
+
+test('existing accounts keep their old passwords and can still log in',async()=>{
+  const profile={id:'existing-id',username:'Existing',password_hash:await hashPassword('123456'),must_change_password:false};
+  const before=structuredClone(profile),queries=[];
+  const pool={query:async sql=>{queries.push(sql);return {rows:sql.startsWith('SELECT id,username')?[profile]:[]};}};
+  assert.equal((await loginUser(pool,'Existing','123456')).username,'Existing');
+  assert.deepEqual(profile,before);
+  assert.ok(queries.every(sql=>!/^UPDATE profiles|^DELETE FROM profiles/.test(sql)));
+});
+
+test('batch favorites validate, deduplicate and use one atomic statement per chunk',async()=>{
+  const calls=[],pool={query:async(sql,args)=>{calls.push({sql,args});return {rows:[]};}};
+  await setFavoritesBatch(pool,'owner',['a','a','b'],true);
+  assert.equal(calls.length,1);assert.deepEqual(calls[0].args,['owner',['a','b']]);
+  await setFavoritesBatch(pool,'owner',['a'],false);
+  assert.match(calls[1].sql,/profile_id=\$1 AND item_id=ANY/);
+  await assert.rejects(setFavoritesBatch(pool,'owner',Array(501).fill('x'),true),error=>error.status===400);
+  assert.equal(calls.length,2);
+});
+
+test('batch endpoint requires a session, derives its owner and supports credentialed allowed origins',async()=>{
+  const calls=[],pool={query:async(sql,args)=>{calls.push({sql,args});return {rows:sql.includes('JOIN profiles')?[{id:'verified',username:'Alice'}]:[]};}};
+  const api=createApi(pool,{allowedOrigins:['http://127.0.0.1:8787']});
+  const make=token=>new Request('https://atlas.test/api/favorites/batch',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({itemIds:['a','b'],enabled:true,username:'Other'})});
+  assert.equal((await api(make(''))).status,401);assert.equal((await api(make('test'))).status,200);
+  assert.equal(calls.find(item=>item.sql.startsWith('INSERT INTO user_favorites')).args[0],'verified');
+  for(const method of ['GET','OPTIONS']){
+    const response=await api(new Request('https://atlas.test/api/health',{method,headers:{Origin:'http://127.0.0.1:8787'}}));
+    assert.equal(response.headers.get('Access-Control-Allow-Credentials'),'true');
+  }
+  const denied=await api(new Request('https://atlas.test/api/health',{method:'OPTIONS',headers:{Origin:'https://other.test'}}));
+  assert.equal(denied.status,403);assert.equal(denied.headers.get('Access-Control-Allow-Origin'),null);
+});
+
+function incoming(body,encoding='gzip'){
+  const stream=Readable.from([body]);stream.headers={'content-encoding':encoding};return stream;
+}
+test('large JSON travels as one gzip request and retains the original body exactly',async()=>{
+  const data={large:'歌曲'.repeat(2200000)},payload=JSON.stringify({data,expectedVersion:'v1'});
+  assert.ok(Buffer.byteLength(payload)>requestLimits.wire);
+  const context=vm.createContext({window:{NICOKARA_CLOUD_CONFIG:{provider:'ecs',apiBase:''}},TextEncoder,Blob,CompressionStream,Response,AbortSignal,fetch:async(url,options)=>{
+    assert.equal(options.headers['Content-Encoding'],'gzip');
+    assert.ok(options.body.byteLength<requestLimits.wire);
+    const decoded=await readRequestBody(incoming(Buffer.from(options.body)));
+    assert.equal(decoded.toString(),payload);
+    return Response.json({version:'v2'});
+  }});
+  vm.runInContext(readFileSync('src/cloud.js','utf8'),context);
+  assert.equal((await context.window.NikoCloud.saveLibrary(data,'token','v1')).version,'v2');
+});
+test('gzip reader rejects malformed, unsupported and over-limit request bodies',async()=>{
+  await assert.rejects(readRequestBody(incoming(Buffer.from('bad'))),error=>error.status===400);
+  await assert.rejects(readRequestBody(incoming(Buffer.from('{}'),'br')),error=>error.status===415);
+  await assert.rejects(readRequestBody(incoming(Buffer.alloc(requestLimits.wire+1),'identity')),error=>error.status===413);
+  const bomb=gzipSync(Buffer.alloc(requestLimits.decoded+1));
+  await assert.rejects(readRequestBody(incoming(bomb)),error=>error.status===413);
+  assert.equal(gunzipSync(gzipSync(Buffer.from('{}'))).toString(),'{}');
+});
+test('HTML gateway 413 is reported as a non-retryable size error',async()=>{
+  const context=vm.createContext({window:{NICOKARA_CLOUD_CONFIG:{provider:'ecs'}},AbortSignal,fetch:async()=>new Response('<html>too large</html>',{status:413})});
+  vm.runInContext(readFileSync('src/cloud.js','utf8'),context);
+  await assert.rejects(context.window.NikoCloud.saveLibrary({},'','v1'),error=>error.status===413&&error.code==='REQUEST_TOO_LARGE'&&!error.retryable);
+});

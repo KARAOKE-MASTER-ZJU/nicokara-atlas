@@ -1,0 +1,62 @@
+{
+  "name": "nicokara-atlas",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "metadata:fuji-sync": "node scripts/metadata/fuji-song-sync.mjs",
+    "metadata:fuji-server": "node scripts/metadata/fuji-server-update.mjs",
+    "metadata:idolmaster-originals": "node scripts/metadata/idolmaster-originals.mjs",
+    "metadata:llfans": "node scripts/metadata/llfans-download.mjs && node scripts/metadata/llfans-clean.mjs",
+    "metadata:bandori-originals": "node scripts/metadata/bandori-original-sync.mjs",
+    "metadata:collect": "node scripts/metadata/collect.mjs",
+    "metadata:import": "node scripts/metadata/import.mjs",
+    "metadata:test": "node --test scripts/metadata/metadata.check.mjs scripts/metadata/bandori-original.check.mjs scripts/metadata/bandori-title.check.mjs",
+    "dev": "node scripts/start.mjs",
+    "build": "node scripts/build.mjs",
+    "lint": "eslint .",
+    "test": "vitest run && node --test scripts/background-sync-ui.check.mjs scripts/search-rules.check.mjs scripts/new-resource-rules.check.mjs scripts/source-import.check.mjs scripts/worker-duration.check.mjs scripts/search-efficiency.check.mjs scripts/library-reliability.check.mjs scripts/library-storage.check.mjs scripts/library-changes.check.mjs scripts/library-update.check.mjs scripts/library-performance.check.mjs scripts/favorite-performance.check.mjs scripts/video-navigation.check.mjs scripts/resource-queue-ui.check.mjs server/review-tags.check.mjs server/resource-queue.check.mjs server/resource-job-cancel.check.mjs server/resource-retry.check.mjs server/resource-jobs.check.mjs server/import-jobs.check.mjs server/netease-originals.check.mjs server/qq-originals.check.mjs server/resource-check.check.mjs server/resource-status.check.mjs server/account-access.check.mjs server/vocal-jobs.check.mjs scripts/vocal-queue-ui.check.mjs server/task-history.check.mjs scripts/task-dismissal.check.mjs server/vocal-files.check.mjs server/ktv.check.mjs server/ktv-batches.check.mjs server/review-fixes.check.mjs scripts/local-api-proxy.check.mjs scripts/review-fixes.check.mjs scripts/development-safety.check.mjs",
+    "typecheck": "tsc -b",
+    "pretest": "node scripts/build-browser-app.mjs",
+    "start": "node scripts/start.mjs",
+    "start:server": "node scripts/local-server.mjs",
+    "dev:frontend": "vite",
+    "deploy": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1",
+    "deploy:check": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1 -DryRun",
+    "cloudflare:login": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1 -Login",
+    "prelint": "node scripts/build-browser-tag-rules.mjs && node scripts/build-browser-app.mjs",
+    "dev:backend": "node scripts/local-backend.mjs",
+    "test:browser": "node scripts/ktv-browser.check.mjs",
+    "check:repository": "node scripts/check-repository.mjs",
+    "test:local": "node scripts/local-start.check.mjs"
+  },
+  "dependencies": {
+    "@neteasecloudmusicapienhanced/api": "4.41.1",
+    "@vitejs/plugin-react": "6.1.1",
+    "bcryptjs": "3.0.3",
+    "lucide-react": "1.49.0",
+    "pg": "8.23.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "typescript": "6.0.3",
+    "vite": "8.3.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.3",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "eslint": "10.11.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.7",
+    "globals": "17.13.0",
+    "playwright": "1.62.1",
+    "typescript-eslint": "8.71.0",
+    "vitest": "5.0.3",
+    "wrangler": "4.147.0"
+  },
+  "engines": {
+    "node": "^24.19.0"
+  },
+  "packageManager": "npm@11.17.0"
+}

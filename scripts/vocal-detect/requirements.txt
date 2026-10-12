@@ -1,0 +1,5 @@
+demucs==4.0.1
+numpy<2
+soundfile>=0.12,<1
+imageio-ffmpeg>=0.6,<1
+yt-dlp

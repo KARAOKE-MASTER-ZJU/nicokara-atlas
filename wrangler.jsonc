@@ -1,0 +1,12 @@
+{
+  "name": "nicokara-atlas",
+  "account_id": "e806578cb41562abba7e7a4041096eb9",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "./worker/index.js",
+  "assets": {
+    "directory": ".\\dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  }
+}

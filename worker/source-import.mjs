@@ -1,0 +1,85 @@
+import {createHash} from 'node:crypto';
+import {searchPolicy} from './search-policy.mjs';
+import {fetchUpstream} from './upstream.mjs';
+
+const mixin=[46,47,18,2,53,8,23,32,15,50,10,31,58,3,45,35,27,43,5,49,33,9,42,19,29,28,14,39,12,38,41,13,37,48,7,16,24,55,40,61,26,17,0,1,60,51,30,4,22,25,54,21,56,59,6,63,57,62,11,36,20,34,44,52];
+export function signSourceQuery(params,images,now=Date.now()){
+ const keys=['img_url','sub_url'].map(k=>String(images?.[k]||'').split('/').at(-1)?.split('.')[0]).join('');
+ if(keys.length!==64)throw Error('无法取得 UP 主视频接口签名，请稍后继续');
+ const salt=mixin.map(i=>keys[i]).join('').slice(0,32);
+ const input={...params,wts:Math.floor(now/1000)};
+ const query=Object.keys(input).sort().map(k=>`${encodeURIComponent(k)}=${encodeURIComponent(String(input[k]).replace(/[!'()*]/g,''))}`).join('&');
+ return query+'&w_rid='+createHash('md5').update(query+salt).digest('hex');
+}
+export function detectImportSource(input){
+ const text=String(input||'').trim();
+ if(/^[1-9]\d*$/.test(text))return {kind:'uploader',input:text};
+ let link;try{link=new URL(text);}catch{throw Error('请粘贴完整 Bilibili 链接，或输入 UP 主 UID');}
+ if(!['http:','https:'].includes(link.protocol)||!/(^|\.)bilibili\.com$/i.test(link.hostname))throw Error('请输入 Bilibili 链接');
+ let kind;
+ if(/^\/video\//i.test(link.pathname))kind='video';
+ else if(link.searchParams.has('fid')||/\/(favlist|medialist\/detail\/ml\d+)(?:\/|$)/i.test(link.pathname)||link.searchParams.get('business')==='space')kind='favorite';
+ else if(link.searchParams.has('season_id')||link.searchParams.get('type')==='season'||/\/(seasondetail|collectiondetail)(?:\/|$)/i.test(link.pathname))kind='season';
+ else if(link.searchParams.get('type')==='series'||/\/seriesdetail(?:\/|$)/i.test(link.pathname))kind='series';
+ else if(/\/lists\//.test(link.pathname))throw Error('合集链接需包含 type=season 或 type=series，请复制完整链接');
+ else if(link.hostname==='space.bilibili.com'&&/^\/\d+(?:\/|$)/.test(link.pathname))kind='uploader';
+ else throw Error('无法识别来源，请复制视频、UP 主空间、合集或收藏夹的完整链接');
+ parseImportSource(kind,text);return {kind,input:text};
+}
+export function parseImportSource(kind,input){
+ let link;const text=String(input||'').trim();
+ if(!['video','uploader','season','series','favorite'].includes(kind))throw Error('请选择导入来源');
+ if(/^[1-9]\d*$/.test(text)){
+  if(kind==='uploader')return {mid:text};
+  if(kind==='favorite')return {media_id:text};
+  throw Error('合集请粘贴完整空间合集链接（包含 UP 主 UID）');
+ }
+ try{link=new URL(text);}catch{throw Error('请输入 UID、收藏夹 ID 或完整 Bilibili 链接');}
+ if(!['http:','https:'].includes(link.protocol)||!/(^|\.)bilibili\.com$/i.test(link.hostname))throw Error('请输入 Bilibili 链接');
+ if(kind==='video'){
+  const id=link.pathname.match(/^\/video\/(BV[0-9A-Za-z]{10}|av\d+)\/?$/i)?.[1];
+  if(!id)throw Error('请输入完整 Bilibili 视频链接');
+  return {url:`https://www.bilibili.com/video/${id}/`};
+ }
+ const mid=link.pathname.match(/^\/(\d+)(?:\/|$)/)?.[1];
+ const id=kind==='favorite'?link.searchParams.get('fid')||link.pathname.match(/\/medialist\/detail\/ml(\d+)/)?.[1]||(link.searchParams.get('business')==='space'?link.searchParams.get('business_id'):null):link.searchParams.get(kind==='series'?'sid':'season_id')||link.searchParams.get('sid')||link.pathname.match(/\/lists\/(\d+)/)?.[1];
+ const valid=v=>/^[1-9]\d*$/.test(v||'');
+ if(kind==='uploader'&&valid(mid))return {mid};
+ if(kind==='favorite'&&valid(id))return {media_id:id};
+ if(['season','series'].includes(kind)&&valid(mid)&&valid(id))return {mid,[kind==='season'?'season_id':'series_id']:id};
+ throw Error(kind==='favorite'?'收藏夹链接需包含 fid；也可输入收藏夹 ID':'请粘贴对应的 UP 主空间或合集链接');
+}
+export async function readSourcePage(request,{fetcher=fetchUpstream,policy=searchPolicy}={}){
+ const url=new URL(request.url),kind=url.searchParams.get('kind'),pn=Number(url.searchParams.get('page')||1);
+ let source;
+ try{source=parseImportSource(kind,url.searchParams.get('input'));if(!Number.isInteger(pn)||pn<1||pn>10000)throw Error('页码无效');}
+ catch(error){return json({message:error.message},400);}
+ const get=async(path,params)=>policy.run(async()=>{
+  const response=await fetcher('https://api.bilibili.com'+path+'?'+(typeof params==='string'?params:new URLSearchParams(params)),{signal:request.signal,headers:{Referer:'https://www.bilibili.com/','User-Agent':'Mozilla/5.0'}});
+  if(!response.ok)throw Object.assign(Error('来源读取失败：HTTP '+response.status+'；请稍后继续'),{searchRejected:[412,429].includes(response.status)});
+  const body=await response.json();
+  if(!response.ok||(body.code!==0&&!(path==='/x/web-interface/nav'&&body.code===-101&&body.data?.wbi_img))||body.data?.v_voucher)throw Object.assign(Error('来源读取失败：'+(body.message||response.status)+'；请确认来源公开后稍后继续'),{searchRejected:[412,429].includes(response.status)||[-352,-412].includes(body.code)||!!body.data?.v_voucher});
+  return body.data;
+ },request.signal);
+ try{
+  let data,rows,total,hasMore;
+  if(kind==='uploader'){
+   const nav=await get('/x/web-interface/nav', '');
+   data=await get('/x/space/wbi/arc/search',signSourceQuery({...source,pn,ps:30,order:'pubdate',platform:'web'},nav.wbi_img));
+   rows=data.list?.vlist;total=Number(data.page?.count);
+  }else if(kind==='favorite'){
+   data=await get('/x/v3/fav/resource/list',{...source,pn,ps:20,order:'mtime',type:0});rows=data.medias;total=Number(data.info?.media_count);hasMore=data.has_more;
+  }else if(kind==='season'){
+   data=await get('/x/polymer/web-space/seasons_archives_list',{...source,page_num:pn,page_size:30,sort_reverse:false});rows=data.archives;total=Number(data.page?.total);
+  }else{
+   data=await get('/x/series/archives',{...source,pn,ps:30,only_normal:true,sort:'desc'});rows=data.archives;total=Number(data.page?.total);
+  }
+  // An absent list is not a successful empty page.
+  if(!Array.isArray(rows)){if(total===0)rows=[];else throw Error('来源未返回视频列表，请稍后继续');}
+  const size=kind==='favorite'?20:30;
+  const finished=typeof hasMore==='boolean'||hasMore===0||hasMore===1?!hasMore:Number.isFinite(total)?pn*size>=total:rows.length<size;
+  if(!rows.length&&!finished)throw Error('分页结果不完整，请稍后继续');
+  return json({items:rows.map(row=>({bvid:row.bvid,title:row.title||'',unavailable:!/^BV[0-9A-Za-z]{10}$/.test(row.bvid||'')||row.title==='已失效视频'})),page:pn,total:Number.isFinite(total)?total:null,finished});
+ }catch(error){request.signal.throwIfAborted();return json({message:error.message},502);}
+}
+function json(body,status=200){return Response.json(body,{status,headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}});}

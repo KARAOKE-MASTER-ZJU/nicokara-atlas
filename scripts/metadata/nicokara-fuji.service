@@ -1,0 +1,21 @@
+[Unit]
+Description=Refresh Idolmaster original song directory and associated singers
+Wants=network-online.target
+After=network-online.target postgresql-17.service
+
+[Service]
+Type=oneshot
+User=nicokara
+Group=nicokara
+WorkingDirectory=/opt/nicokara-atlas/current
+EnvironmentFile=/etc/nicokara-atlas/app.env
+Environment=FUJI_OUT=/var/lib/nicokara-atlas/metadata/idolmaster-originals
+Environment=FUJI_DELAY_MS=1000
+ExecStart=/opt/node-v24.19.0-linux-x64/bin/node scripts/metadata/fuji-server-update.mjs
+TimeoutStartSec=3h
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/nicokara-atlas/metadata/idolmaster-originals
+

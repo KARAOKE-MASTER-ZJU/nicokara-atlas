@@ -1,0 +1,5 @@
+# Optional Windows CPU experiment, separate from the Demucs GPU installation.
+tensorflow-cpu==2.17.1
+librosa==0.10.2.post1
+numpy<2
+imageio-ffmpeg==0.6.0

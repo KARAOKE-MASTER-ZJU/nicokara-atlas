@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly LL-Fans refresh on Tuesday midnight Beijing time
+
+[Timer]
+OnCalendar=Tue *-*-* 00:00:00 Asia/Shanghai
+Persistent=true
+AccuracySec=1s
+Unit=nicokara-llfans.service
+
+[Install]
+WantedBy=timers.target

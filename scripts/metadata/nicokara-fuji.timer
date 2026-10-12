@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly Idolmaster refresh Wednesday midnight Beijing time
+
+[Timer]
+OnCalendar=Wed *-*-* 00:00:00 Asia/Shanghai
+Persistent=true
+AccuracySec=1s
+Unit=nicokara-fuji.service
+
+[Install]
+WantedBy=timers.target

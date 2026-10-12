@@ -1,0 +1,19 @@
+# 偶像大师目录与关联歌手同步
+
+当前线上入口为 `fuji-server-update.mjs`，使用 `fuji-song-sync.mjs`；早期 `idolmaster-originals.mjs` 的严格原唱版本筛选不是当前线上规则。
+
+最终规则：唯一来源ふじわらはじめ；一次 GET /list?type=music，不按系列分页。排除cover和remix；完全同名按用户要求保留最小song_id；保留完整标题，不删除括号。四条用户删除记录在持久化song-overrides.json中。合同曲标签为アイマス合同。
+
+主要直接读取/music.member，保存歌曲级跨版本关联名义，不称为一个原唱录音版本。只有缺少member的歌曲补查其关联唱片、LIVE、明确unit链接。LIVE按song_id匹配曲目，仅提取逐曲成员，不使用活动全部出演名单；unit成员名单注明关联组合成员，不代表本曲具体阵容。没有组合成员时保留组合名为歌手，不猜人数。成员和组合都缺失的新条目进入待核验，暂不入库。指定315 ALLSTARS关联由用户规则保存；页面unit链接来源单独记录。
+
+目录每次在线重搜；原始API响应有效期6天。所有请求串行，默认启动间隔1000毫秒，可用FUJI_DELAY_MS设置。接口级持久缓存及同一次运行的memo去重；失败重跑继续复用已完成数据。429遵守Retry-After，临时网络/5xx最多3次；403/验证码停止并保存STOP.json，周任务不会自动绕过。来源异常不写线上曲库，成功后在同一事务内写元数据与library_state；advisory lock防止重入，保留人工标题、歌手改动及资源关联。历史源条目消失仅记录，不自动删除已有资源。
+
+Love Live的series与偶像大师的8个目录系列标签统一采用中文分类「系列与组合」。偶像大师分类仅由/list返回的music_type通过fuji-labels.mjs映射，固定为876、765AS、SideM、アイマス合同、シャイニーカラーズ、シンデレラガールズ、ミリオンライブ！、学園アイドルマスター。具体unit不再生成此分类的筛选标签；组合名、成员和来源仍保留在歌手信息与结构化元数据中。合同系列不按成员重新拆分。
+
+2026-10-08部署时：目录2635首，cover361，remix245，同名去重3，用户删除4，保留2022。缓存验证测试和LL标签过滤测试共17项通过。服务首次实际API完整目录重搜并导入37.288秒，/list一次，/music与/tax新增请求零，命中music2022、tax39，内存去重6。数据库新增2022首和2022条本地歌曲关联名义（非源版本ID）。网页API及过滤栏验证通过，原有1352首歌曲、2589条资源在导入前快照中均保留；重复合并新增零条。
+
+无缓存成本约1次/list、2022次/music及约39次补充/tax，即约2062次；1秒启动间隔的理论下限约34.4分钟，通常预留35–60分钟，网络延迟和Retry-After可能延长。正常周更时多数详情超过6天，仍接近全量请求成本；缓存主要减少首次迁移、失败续跑、共享唱片/LIVE/unit和短间隔重跑的重复请求，不宣称每周仅一次请求。线上实测37秒来自迁移缓存，不能当作冷启动下载速度。
+
+服务器：nicokara-fuji.service / nicokara-fuji.timer；北京时间每周三00:00，Persistent=true，错过时服务器恢复后补跑。下一次2026-10-14 00:00 Asia/Shanghai。脚本工作目录/opt/nicokara-atlas/current；缓存、CSV、候选证据与历史报告/var/lib/nicokara-atlas/metadata/idolmaster-originals。使用 `journalctl -u nicokara-fuji.service` 查日志。数据库及缓存无需重启网站才能更新歌曲。
+
+来源：アイマス楽曲DB ふじわらはじめ https://fujiwarahaji.me/；API文档 https://api.fujiwarahaji.me/doc/v4；许可CC BY-NC 4.0 https://creativecommons.org/licenses/by-nc/4.0/。曲库备注保留署名、来源URL与许可，本站收录范围不代表全企划绝对完整。

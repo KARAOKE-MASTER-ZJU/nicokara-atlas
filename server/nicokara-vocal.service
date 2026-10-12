@@ -1,0 +1,34 @@
+[Unit]
+Description=Nicokara background Vocal labeling
+After=network-online.target postgresql-17.service nicokara-ecs.service
+
+[Service]
+Type=simple
+User=nicokara
+Group=nicokara
+EnvironmentFile=/etc/nicokara-atlas/app.env
+Environment=PANN_ROOT=/opt/nicokara-vocal-test-20261011
+Environment=VOCAL_WORK_DIR=/var/lib/nicokara-vocal
+Environment=MPLCONFIGDIR=/var/lib/nicokara-vocal/matplotlib
+Environment=XDG_CACHE_HOME=/var/lib/nicokara-vocal/cache
+Environment=NUMBA_CACHE_DIR=/var/lib/nicokara-vocal/numba
+Environment=OMP_NUM_THREADS=1
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=MKL_NUM_THREADS=1
+Environment=NUMEXPR_NUM_THREADS=1
+WorkingDirectory=/opt/nicokara-atlas/current
+ExecStart=/opt/node-v24.19.0-linux-x64/bin/node server/vocal-worker.mjs
+Restart=on-failure
+RestartSec=15
+CPUAffinity=0
+CPUQuota=100%
+MemoryLimit=1250M
+Nice=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/nicokara-vocal
+
+[Install]
+WantedBy=multi-user.target

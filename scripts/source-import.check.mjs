@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import {detectImportSource,parseImportSource,readSourcePage,signSourceQuery} from '../worker/source-import.mjs';
+import {planSourceImport,sourceCandidateQuery} from './new-resource-rules.mjs';
+import {readCollection} from '../worker/collection.mjs';
+
+const bvid='BV1fpv6BaEHD';
+const policy={run:async(operation,signal)=>{signal.throwIfAborted();return operation();}};
+test('links automatically identify source and ambiguous collections are rejected',()=>{
+ for(const [input,kind] of [
+ ['https://www.bilibili.com/video/BV1fpv6BaEHD/?p=2','video'],
+ ['https://space.bilibili.com/123/upload/video','uploader'],
+ ['123','uploader'],
+ ['https://space.bilibili.com/123/lists/456?type=season','season'],
+ ['https://space.bilibili.com/123/lists/456?type=series','series'],
+ ['https://space.bilibili.com/123/channel/seriesdetail?sid=456','series'],
+ ['https://space.bilibili.com/123/channel/collectiondetail?sid=456&type=season','season'],
+ ['https://space.bilibili.com/123/channel/collectiondetail?sid=456','season'],
+ ['https://space.bilibili.com/123/favlist?fid=789','favorite'],
+ ['https://www.bilibili.com/medialist/detail/ml789','favorite']])assert.equal(detectImportSource(input).kind,kind);
+ assert.throws(()=>detectImportSource('https://space.bilibili.com/123/lists/456'));
+ assert.throws(()=>detectImportSource('https://bilibili.com.evil.test/video/BV1fpv6BaEHD/'));
+});
+test('source input accepts UID and current/legacy collection and favorite links, rejects foreign URLs',()=>{
+ assert.deepEqual(parseImportSource('uploader','123'),{mid:'123'});
+ assert.deepEqual(parseImportSource('uploader','https://space.bilibili.com/123/upload/video'),{mid:'123'});
+ assert.deepEqual(parseImportSource('season','https://space.bilibili.com/123/lists/456?type=season'),{mid:'123',season_id:'456'});
+ assert.deepEqual(parseImportSource('series','https://space.bilibili.com/123/channel/seriesdetail?sid=456'),{mid:'123',series_id:'456'});
+ assert.deepEqual(parseImportSource('favorite','https://space.bilibili.com/123/favlist?fid=789'),{media_id:'789'});
+ assert.deepEqual(parseImportSource('favorite','789'),{media_id:'789'});
+ assert.throws(()=>parseImportSource('uploader','https://bilibili.com.evil.test/123'));
+ assert.throws(()=>parseImportSource('season','456'));
+});
+test('UP video pages use signed parameters and an anonymous nav response',async()=>{
+ const urls=[];
+ const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123&page=2'),{policy,fetcher:async url=>{
+  urls.push(url);
+  return Response.json(url.includes('/nav?')?{code:-101,data:{wbi_img:{img_url:'https://i.example/'+ 'a'.repeat(32)+'.png',sub_url:'https://i.example/'+'b'.repeat(32)+'.png'}}}:{code:0,data:{list:{vlist:[{bvid,title:'video'}]},page:{count:31}}});
+ }});
+ const body=await response.json();assert.equal(response.status,200);assert.equal(body.finished,true);assert.equal(body.items[0].bvid,bvid);
+ const query=new URL(urls[1]).searchParams;assert.equal(query.get('pn'),'2');assert.equal(query.get('mid'),'123');assert.match(query.get('w_rid'),/^[0-9a-f]{32}$/);
+ assert.equal(signSourceQuery({mid:123},{img_url:'https://x/'+'a'.repeat(32)+'.png',sub_url:'https://x/'+'b'.repeat(32)+'.png'},1000),signSourceQuery({mid:123},{img_url:'https://x/'+'a'.repeat(32)+'.png',sub_url:'https://x/'+'b'.repeat(32)+'.png'},1000));
+});
+for(const kind of ['season','series','favorite'])test(kind+' pagination does not stop after the first page',async()=>{
+ const input=kind==='favorite'?'789':'https://space.bilibili.com/123/lists/456';
+ for(const page of [1,2]){
+  const result=await readSourcePage(new Request('http://localhost/api/bilibili-source?'+new URLSearchParams({kind,input,page})),{policy,fetcher:async()=>Response.json({code:0,data:kind==='favorite'?{medias:[{bvid}],info:{media_count:21},has_more:page===1}:{archives:[{bvid}],page:{total:31}}})});
+  assert.equal(result.status,200);assert.equal((await result.json()).finished,page===2);
+ }
+});
+test('rejected and malformed source pages are errors, never successful empty imports',async()=>{
+ for(const data of [{code:-352,message:'blocked'},{code:0,data:{page:{total:100}}},{code:0,data:{archives:[],page:{total:100}}}]){
+  const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=season&input='+encodeURIComponent('https://space.bilibili.com/123/lists/456')),{policy,fetcher:async()=>Response.json(data)});
+  assert.equal(response.status,502);assert.ok((await response.json()).message);
+ }
+});
+test('rules prefer part titles, use aliases, leave ambiguous matches unclassified and reject ordinary videos',()=>{
+ const tracks=[{id:'a',title:'Song Alpha',aliases:[]},{id:'b',title:'Song Beta',aliases:['別名曲']},{id:'c',title:'Duplicate',aliases:[]},{id:'d',title:'Duplicate',aliases:[]}];
+ const plan=planSourceImport(tracks,{title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'別名曲'},{page:2,part:'Duplicate'}]});
+ assert.equal(plan[0].trackId,'b');assert.equal(plan[1].trackId,null);
+ assert.equal(planSourceImport(tracks,{title:'普通视频',parts:[{page:1,part:'Song Alpha'}]}).length,0);
+ assert.equal(planSourceImport(tracks,{title:'Unknown',tags:['カラオケ'],parts:[{page:1,part:'unknown'}]})[0].trackId,null);
+});
+test('recording places tasks before songs, links and resource search',()=>{
+ const source=fs.readFileSync('src/app/resource-search.js','utf8');assert.match(source,/data-resource-job-host><\/section>\$\{vocalProgressPanel\(\)\}\$\{resourceCheckProgressPanel\(\)\}\$\{importReviewPanel\(\)\}<div class="entry-methods">\$\{admin\(\)\}\$\{sourceImportPanel\(\)\}<\/div><section class="resource-finder-heading"/);
+ const context=vm.createContext({});vm.runInContext(fs.readFileSync('src/app/source-import.js','utf8'),context);
+ assert.match(context.sourceImportPanel(),/自动识别链接来源/);assert.match(context.sourceImportPanel(),/收藏夹/);assert.doesNotMatch(context.sourceImportPanel(),/sourceImportKind/);
+});
+
+test('bulk video reading retrieves source tags and preserves page metadata',async()=>{
+ const calls=[];
+ const response=await readCollection(new Request('http://localhost/api/bilibili-collection?bulk=1&url=https://www.bilibili.com/video/'+bvid+'/'),async url=>{
+  calls.push(url);return Response.json({code:0,data:url.includes('/tags?')?[{tag_name:'ニコカラ'}]:{bvid,title:'Song',owner:{mid:123,name:'UP'},pages:[{page:1,part:'Song',duration:120}]}});
+ },{policy});
+ const item=(await response.json()).item;assert.equal(response.status,200);assert.deepEqual(item.tags,['ニコカラ']);assert.equal(item.parts[0].duration,120);assert.equal(calls.length,2);
+});
+
+test('merged source UI submits once to the server queue and never imports resources in the browser',async()=>{
+ let submissions=0,release;const pending=new Promise(r=>release=r);
+ const elements={sourceImportStart:{},sourceImportKind:{value:'video'},sourceImportInput:{value:'https://www.bilibili.com/video/BV1fpv6BaEHD/'},sourceImportStatus:{},importReviewRefresh:{},importReviewResults:null};
+ const context=vm.createContext({document:{querySelector:()=>null,getElementById:id=>elements[id]},cloud:{startResourceImport:async source=>{submissions++;assert.equal(source.kind,undefined);await pending;return{id:'queued'};}},localStorage:{getItem:()=>null,setItem(){}},editMode:false,hasUnsavedEditChanges:()=>false,adminSession:null,observedResourceJobIds:new Set(),pollResourceSearch:async()=>{},fetch(){throw Error('Browser must not read upstream videos');}});
+ vm.runInContext(fs.readFileSync('src/app/source-import.js','utf8'),context);context.bindSourceImport();
+ const first=elements.sourceImportStart.onclick();await elements.sourceImportStart.onclick();assert.equal(submissions,1);assert.equal(elements.sourceImportStart.disabled,true);
+ release();await first;assert.equal(elements.sourceImportStart.disabled,false);assert.match(elements.sourceImportStatus.textContent,/关闭网页后仍会继续/);
+ assert.doesNotMatch(fs.readFileSync('src/app/source-import.js','utf8'),/runSourceImport|addCollectionResource|sourceImportStop/);
+});
+
+test('review version selector renders one singer once, retains multi-version choice and no manual refresh button',()=>{
+ const context=vm.createContext({esc:String});vm.runInContext(fs.readFileSync('src/app/source-import.js','utf8'),context);
+ const single=context.importReviewVersionOptions([{id:'v1',displayName:'Ado'}]);assert.equal((single.match(/<option/g)||[]).length,1);assert.match(single,/value="v1"/);
+ const multiple=context.importReviewVersionOptions([{id:'v1',displayName:'Ado'},{id:'v2',displayName:'Other'}]);assert.equal((multiple.match(/<option/g)||[]).length,3);assert.match(context.importReviewVersionOptions([]),/待确认演唱者/);assert.doesNotMatch(context.importReviewPanel(),/importReviewRefresh/);
+});
+
+test('vocal-only page titles use the main video title and Bandori resources match the existing song',()=>{
+ const item={bvid:'BV1Yeam6TEFT',title:"【 カラオケ 】【Poppin'Party】前へススメ！ BanG_Dream! （On Vocal & Off Vocal)",parts:[{page:1,part:'On Vocal'},{page:2,part:'Off Vocal'}]};assert.equal(sourceCandidateQuery(item,item.parts[0]),item.title);const plan=planSourceImport([{id:'a',title:'前へススメ！',aliases:[]}],item,[{trackId:'a',displayName:"Poppin'Party"}]);assert.deepEqual(plan.map(p=>p.trackId),['a','a']);
+});
+
+test('forced review refresh is retried when it overlaps an existing poll and candidate searches are cached',async()=>{
+ let release,calls=0,scans=0;const pending=new Promise(r=>release=r),elements={importReviewResults:{dataset:{},innerHTML:''},importReviewCount:{},importReviewPagination:{},importReviewStatus:{}};
+ const context=vm.createContext({tracks:[],document:{getElementById:id=>elements[id],querySelectorAll:()=>[]},cloud:{getImportReviews:async()=>{calls++;return calls===1?pending:{items:[],total:0,page:1};}},collectionSearchCandidates:()=>{scans++;return[];}});vm.runInContext(fs.readFileSync('src/app/source-import.js','utf8'),context);
+ const first=context.refreshImportReviews(true);await context.refreshImportReviews(true);release({items:[],total:0,page:1});await first;await new Promise(r=>setTimeout(r,0));assert.equal(calls,2);context.cachedImportReviewCandidates('query');context.cachedImportReviewCandidates('query');assert.equal(scans,1);
+});

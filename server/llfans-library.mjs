@@ -1,0 +1,58 @@
+import {saveHistorySnapshot} from './history.mjs';
+import {randomUUID} from 'node:crypto';
+import {transaction} from './database.mjs';
+import {validateLibrary,enforceRecordingStatus,cleanupUnusedLibraryTags} from './library.mjs';
+import {splitLlFansSingers,llFansSingerKey} from '../scripts/metadata/llfans-singers.mjs';
+import {appendImportedTrack,findSourceTrack} from './import-review.mjs';
+export function mergeLlFansLibrary(current,selected,previous=[]) {
+ const library=structuredClone(current),old=new Map(previous.map(r=>[String(r.song_id),r]));
+ const report={addedTracks:0,updatedTracks:0,addedVersions:0,updatedVersions:0,manualOverrides:[],sourceRemovedIds:previous.filter(r=>!selected.some(s=>s.song_id===r.song_id)).map(r=>r.song_id)};
+ function tag(id,name,category,scope){let t=library.tags.find(t=>t.id===id);if(!t){t={id,name,category,scope,aliases:[],status:'active'};library.tags.push(t);}else Object.assign(t,{name,category,scope});return t.id;}
+ const project=tag('metadata-project:love-live','Love Live!','企划','track');
+ for(const r of [...selected].sort((a,b)=>Number(a.song_id)-Number(b.song_id))) {
+  const id=`llfans:track:${r.song_id}`,previousSource=old.get(r.song_id);
+  const seriesIds=r.series.map(s=>tag(`llfans:series:${s.id}`,s.name,'系列与组合','track'));
+  let track=findSourceTrack(library,id);
+  if(!track){track=appendImportedTrack(library,{id,title:r.title,aliases:[],note:'',tagIds:[project,...seriesIds]});report.addedTracks++;}
+  else {
+   const before=JSON.stringify(track);
+   if(!previousSource||track.title===previousSource.title)track.title=r.title;
+   else if(track.title!==r.title)report.manualOverrides.push({song_id:r.song_id,field:'title'});
+   track.tagIds=[...new Set([...track.tagIds.filter(id=>!id.startsWith('llfans:series:')),project,...seriesIds])];
+   if(before!==JSON.stringify(track))report.updatedTracks++;
+  }
+  // Stable library version ID keeps attached resources when source selection changes.
+  const versionId=`llfans:selected:${r.song_id}`;
+  let version=library.versions.find(v=>v.id===versionId);
+  const singerIds=splitLlFansSingers(r.performer.name).map(name=>{
+   const matching=library.tags.find(t=>t.scope==='songVersion'&&t.category==='performer'&&t.name===name);
+   return matching?.id||tag(`performer-llfans:${llFansSingerKey(name)}`,name,'performer','songVersion');
+  });
+  if(!version){library.versions.push({id:versionId,trackId:track.id,displayName:r.performer.name,note:'',tagIds:singerIds});report.addedVersions++;}
+  else {
+   const before=JSON.stringify(version);
+   if(!previousSource||version.displayName===previousSource.performer.name) {
+    version.displayName=r.performer.name;
+    version.tagIds=[...new Set([...version.tagIds.filter(id=>library.tags.find(t=>t.id===id)?.category!=='performer'),...singerIds])];
+   }else if(version.displayName!==r.performer.name)report.manualOverrides.push({song_id:r.song_id,field:'performer'});
+   if(before!==JSON.stringify(version))report.updatedVersions++;
+  }
+ }
+ // Keep other projects in their existing positions, order the LL block numerically.
+ const ll=library.tracks.filter(t=>/^llfans:track:\d+$/.test(t.id)).sort((a,b)=>Number(a.id.split(':').at(-1))-Number(b.id.split(':').at(-1)));
+ let index=0;library.tracks=library.tracks.map(t=>/^llfans:track:\d+$/.test(t.id)?ll[index++]:t);
+ enforceRecordingStatus(library);cleanupUnusedLibraryTags(library);
+ return {library:validateLibrary(library),report};
+}
+export async function importLlFansLibrary(pool,selected,existingClient=null) {
+ const operation=async client=>{
+  const current=(await client.query("SELECT data,version FROM library_state WHERE id='main' FOR UPDATE")).rows[0];
+  if(!current)throw Error('Missing production library');
+  const state=(await client.query("SELECT source_data FROM metadata_entities WHERE kind='track' AND project_id='love-live'")).rows.map(r=>r.source_data.llfans).filter(Boolean);
+  const {library,report}=mergeLlFansLibrary(current.data,selected,state);
+  const changed=JSON.stringify(library)!==JSON.stringify(current.data);
+  if(changed){await saveHistorySnapshot(client,current.version,current.data,{background:true});await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[library,randomUUID()]);}
+  return {...report,changed,totalLlSongs:library.tracks.filter(t=>t.id.startsWith('llfans:track:')).length};
+ };
+ return existingClient?operation(existingClient):transaction(pool,operation);
+}
