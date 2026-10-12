@@ -9,15 +9,23 @@ import {appendImportedTrack,findSourceTrack} from './import-review.mjs';
 // This inclusion policy is explicit user scope; it does not rewrite source songType.
 export function isBandoriCover(track) {
   return !track.typeConflict&&(track.songType==='cover'||(track.songType===null&&
-    (track.sources||[track.source]).some(s=>s.source==='moenotes')&&
-    track.sourceType?.split(',').some(n=>['バーチャル','J-POP','アニメ','ゲーム'].includes(n))));
+    (((track.sources||[track.source]).some(s=>s.source==='bestdori')&&track.sourceType?.split(',').includes('tie_up'))||
+    ((track.sources||[track.source]).some(s=>s.source==='moenotes')&&
+    track.sourceType?.split(',').some(n=>['バーチャル','J-POP','アニメ','ゲーム'].includes(n))))));
 }
+
+// Reviewed work identities. A title alone must never create a source association.
+const confirmedTieUps=new Map([
+  ['bestdori:music:450',{title:'スカイクラッドの観測者',targetId:'LOCAL-1791524761131-3808',credit:'Roselia×いとうかなこ'}],
+  ['bestdori:music:462',{title:'シル・ヴ・プレジデント',targetId:'bandori:music:e25dab2f541aab17fdea7912e269effe',credit:'ハロー、ハッピーワールド！×P丸様。'}],
+  ['bestdori:music:561',{title:'Stellar Stellar',targetId:'bandori:music:8fa7d0250f230c8a2a26bba3cfdda29c',credit:'RAISE A SUILEN×星街すいせい'}],
+]);
 
 export function appendBandoriCovers(current, full) {
   const {catalog, excluded}=excludeTaggedBandoriTracks(full);
   const covers=catalog.tracks.filter(isBandoriCover);
-  const data=structuredClone(current), mapping=new Map(), reviews=[];
-  const report={sourceCovers:covers.length,excluded:excluded.filter(t=>full.tracks.find(s=>s.id===t.trackId)?.songType==='cover').length,addedTracks:0,addedVersions:0,existingVersions:0,matchedTracks:0,skippedTitleMatches:0};
+  const data=structuredClone(current), mapping=new Map(), reviews=[], confirmedVersions=new Map();
+  const report={sourceCovers:covers.length,excluded:excluded.filter(t=>isBandoriCover(full.tracks.find(s=>s.id===t.trackId))).length,addedTracks:0,addedVersions:0,existingVersions:0,matchedTracks:0,skippedTitleMatches:0,linkedKnownWorks:0};
   function tag(id,name,category,scope) {
     const old=data.tags.find(t=>t.name===name&&t.scope===scope);
     if(old)return old.id;
@@ -33,6 +41,17 @@ export function appendBandoriCovers(current, full) {
   }
   for(const source of covers) {
     let target=findSourceTrack(data,source.id);
+    const confirmation=(source.sources||[source.source]).map(s=>confirmedTieUps.get(s.id)).find(Boolean);
+    if(confirmation&&source.sourceType?.split(',').includes('tie_up')&&source.title===confirmation.title){
+      const sourceVersions=catalog.versions.filter(v=>v.trackId===source.id);
+      const creditMatches=sourceVersions.filter(v=>v.performerIds.map(id=>catalog.performers.find(p=>p.id===id)?.name).join('×')===confirmation.credit);
+      const known=data.tracks.find(t=>t.id===confirmation.targetId&&t.title===confirmation.title);
+      if(known&&creditMatches.length===1){
+        if(target&&target.id!==known.id)throw Error('Reviewed tie-up source is linked to a different work');
+        if(!target){known.additionalIds=[...new Set([...(known.additionalIds||[]),source.id])];report.linkedKnownWorks++;}
+        target=known;confirmedVersions.set(source.id,{versionId:creditMatches[0].id,credit:confirmation.credit});
+      }
+    }
     if(!target) {
       // A title is a collision warning, not proof that two works are identical.
       // Keep source IDs already linked by a human; defer all unlinked exact matches.
@@ -53,6 +72,12 @@ export function appendBandoriCovers(current, full) {
     const track=data.tracks.find(t=>t.id===mapping.get(source.trackId));
     track.tagIds=[...new Set([...track.tagIds,project,special])];
     if(data.versions.some(v=>v.id===source.id)){report.existingVersions++;continue;}
+    const confirmation=confirmedVersions.get(source.trackId);
+    if(confirmation?.versionId===source.id){
+      if(data.versions.some(v=>v.trackId===track.id&&v.displayName===confirmation.credit)){report.existingVersions++;continue;}
+      const actorIds=confirmation.credit.split('×').map(name=>tag('performer-bandori:'+createHash('sha256').update(name).digest('hex').slice(0,16),name,'performer','songVersion'));
+      data.versions.push({id:source.id,trackId:track.id,displayName:confirmation.credit,note:'Bestdori tie-up 联动演唱版本',tagIds:actorIds});report.addedVersions++;continue;
+    }
     if(data.versions.some(v=>v.trackId===track.id)){report.existingVersions++;continue;}
     const pending=tag('performer-unadded','未添加','performer','songVersion');
     data.versions.push({id:source.id,trackId:track.id,displayName:'',note:'',tagIds:[pending]});
