@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "metadata:preview": "node scripts/metadata/local-preview.mjs",
+    "metadata:llfans:audit": "node scripts/metadata/llfans-audit.mjs",
+    "metadata:llfans:test": "node --test scripts/metadata/llfans-audit.check.mjs scripts/metadata/llfans.check.mjs scripts/metadata/llfans-server.check.mjs",
     "metadata:preview:test": "node --test scripts/metadata/local-preview.check.mjs",
     "metadata:fuji-sync": "node scripts/metadata/fuji-song-sync.mjs",
     "metadata:fuji-server": "node scripts/metadata/fuji-server-update.mjs",

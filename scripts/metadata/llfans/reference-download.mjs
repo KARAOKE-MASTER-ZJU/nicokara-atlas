@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * LL-Fans 元数据下载器（不下载音频）。仅使用 Node.js 内置模块。
- * 查询结构依据已公开的实际客户端代码；本次环境未能连通原站，未完成实时接口验证。
+ * 查询结构依据已公开的实际客户端代码；2026-10-12 已验证当前同源接口。
  * 本脚本不自动判定 cover，也不把多个演唱版本的成员合并为一个版本。
  * 来源：
  * https://github.com/ouuan/ll-predict/blob/master/workers/src/index.ts
@@ -11,7 +11,8 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const ENDPOINT = 'https://api.ll-fans.jp/graphql';
+import {ENDPOINT} from './endpoint.mjs';
+export {ENDPOINT};
 export const SONG_QUERY = `query SongListPage(
   $filter: SongFilterInput!
   $orderBy: [QuerySongsOrderByOrderByClause!]!

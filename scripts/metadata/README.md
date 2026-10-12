@@ -2,6 +2,17 @@
 
 当前可自动更新的曲库范围、每周定时配置及无数据库的本地效果预览见 [automatic-updates.md](automatic-updates.md)。先运行 `npm run metadata:preview` 检查差异；`*-server-update.mjs` 是生产写入入口，不用于预览。
 
+2026-10-12 LL-Fans 已改用官网当前的 `https://ll-fans.jp/api/graphql`，旧 `api.ll-fans.jp/graphql` 返回503。当前接口完整分页实测为917首、3,329个版本。歌曲来源增量、来源内同名及当前曲库跨企划同名核对使用 `npm run metadata:llfans:audit`，示例见下文。
+
+```powershell
+$env:LLFANS_OUT='outputs/llfans-fresh'
+node scripts/metadata/llfans-download.mjs --refresh
+npm run metadata:llfans:audit -- --source=outputs/llfans-fresh --library=outputs/current-library.json --provenance=outputs/previous-source-data.json --out=outputs/llfans-audit
+npm run metadata:llfans:test
+```
+
+核对只读取文件，不连接数据库；基线与来源字段获取方式见 automatic-updates.md。报告区分来源新曲、曲名/歌手/选定版本/系列变化、当前库缺失及完全同名/相近标题候选。来源已有而库中缺失的歌曲可能曾被人工删除，不自动恢复；相同标题不自动合并。完整名单保存为 `audit.json` 和 `AUDIT.md`，不要提交线上曲库副本或来源导出文件。
+
 偶像大师严格原唱导入使用 `node scripts/metadata/idolmaster-originals.mjs`（或 `npm run metadata:idolmaster-originals`），说明见 [fuji-import.md](fuji-import.md)。已支持缓存续传、唱片批量、实际成员计数、最大原唱版本筛选及待核验输出。旧 `idolmaster-full.mjs` 是历史采集工具，含现场证据，不能作为本次严格入库来源。
 
 LL 在线更新已改为用户指定的最小版本 ID 规则，不再用 cover 核验阻塞入库。服务器入口 `llfans-server-update.mjs`，每周二北京时间 00:00 运行。LL 歌手按「、」拆分独立标签，「×」不拆分；系列在「シリーズ」分类中，位于企划下、歌手上。旧的 `llfans-clean.mjs` 严格 cover 策略与最初报告保留作为历史工具，生产任务使用 `llfans-select.mjs` 和 `server/llfans-library.mjs`。
