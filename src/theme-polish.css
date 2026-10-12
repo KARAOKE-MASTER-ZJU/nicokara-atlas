@@ -157,31 +157,37 @@
 
 /* Shared controls and spacing below the task queue. */
 body .resource-search-page :is(.scheduled-tasks-panel,.entry-methods > section){border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:24px;background:var(--panel,#fff)}
-body .scheduled-tasks-panel{padding:20px}
+body .scheduled-tasks-panel{padding:0 16px 12px}
 body .resource-search-page :is(.schedule-heading,.collection-import-heading){min-height:44px;gap:16px}
 body .resource-search-page :is(.schedule-heading h2,.collection-import-heading strong){font-size:16px;font-weight:600;line-height:1.5}
 body .scheduled-tasks-panel :is(button,input,select){min-height:44px;border-radius:8px;font:inherit;font-size:14px;box-sizing:border-box}
 body .scheduled-tasks-panel button{padding:10px 14px;line-height:1.5;white-space:normal;text-align:center}
 body .scheduled-tasks-panel button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-body .schedule-create-list{margin-top:20px;border-top:1px solid var(--line)}
-body .schedule-heading > button{flex-shrink:0;min-width:64px;white-space:nowrap}
-body .schedule-create-row{display:grid;grid-template-columns:160px minmax(0,1fr);align-items:start;gap:16px;padding:16px 0;border-bottom:1px solid var(--line)}
-body .schedule-create-row h3{font-size:14px;font-weight:600;line-height:1.5;margin:11px 0}
+body .schedule-create-list{margin-top:0;border-top:1px solid var(--line)}
+body .schedule-heading{padding:12px 0;flex-wrap:wrap}
+body .schedule-heading > div{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px}
+body .schedule-heading p{margin:0}
+body .schedule-create-row{display:grid;grid-template-columns:136px minmax(0,1fr);align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+body .schedule-create-row h3{font-size:14px;font-weight:600;line-height:1.5;margin:0}
 body .schedule-create-actions{display:flex;flex-wrap:wrap;gap:8px}
-body .schedule-form{margin-top:20px;background:var(--atlas-soft,#fff);padding:20px}
-body .schedule-card{padding:20px}
+body .schedule-form{margin-top:12px;background:var(--atlas-soft,#fff);padding:12px}
+body .schedule-card{padding:12px}
+body .schedule-list{gap:8px;margin-top:12px}
+body .schedule-times{gap:8px;margin:8px 0}
+body .schedule-times dd{margin-top:2px}
 body .schedule-card-heading strong{font-size:15px;line-height:1.5}
 body .schedule-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 body .schedule-fields :is(input,select){padding:10px 12px;border:1px solid var(--line);background:var(--panel,#fff)}
-body .schedule-actions{padding-top:12px;gap:8px}
+body .schedule-actions{padding-top:8px;gap:8px}
 body .schedule-actions [data-schedule-action=delete]{margin-left:auto}
 body .resource-search-page .entry-methods :is(.collection-import-heading,.collection-import-body){padding:20px}
 @media(max-width:700px){
- body .scheduled-tasks-panel,body .schedule-card,body .schedule-form{padding:16px}
- body .schedule-create-row{grid-template-columns:minmax(0,1fr);gap:8px;padding:16px 0}
+ body .scheduled-tasks-panel{padding:0 12px 12px}
+ body .schedule-card,body .schedule-form{padding:12px}
+ body .schedule-create-row{grid-template-columns:minmax(0,1fr);gap:8px;padding:8px 0}
  body .schedule-create-row h3{margin:0}
- body .schedule-create-actions{display:grid;grid-template-columns:minmax(0,1fr)}
- body .schedule-create-actions button{width:100%;text-align:left}
+ body .schedule-create-actions{display:flex;flex-wrap:wrap}
+ body .schedule-create-actions button{max-width:100%;text-align:left}
  body .schedule-fields{grid-template-columns:minmax(0,1fr)}
  body .resource-search-page .entry-methods :is(.collection-import-heading,.collection-import-body){padding:16px}
 }

@@ -7,7 +7,7 @@ const scheduleWeekdays=['周日','周一','周二','周三','周四','周五','�
 function scheduleDate(value){return value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'尚未执行';}
 function scheduleFrequency(config){return config.cadence==='hourly'?'每小时整点':(config.cadence==='weekly'?scheduleWeekdays[config.weekday]:'每天')+' '+config.time;}
 function scheduledTasksPanel(){
- return `<section class="scheduled-tasks-panel" aria-labelledby="scheduled-tasks-title"><header class="schedule-heading"><div><h2 id="scheduled-tasks-title">定时任务</h2><p>按北京时间执行，关闭网页后仍会运行。</p></div><button type="button" data-schedule-refresh>刷新</button></header><div class="schedule-create-list"><div class="schedule-create-row"><h3>资源有效性扫描</h3><div class="schedule-create-actions"><button type="button" data-schedule-new="scan">添加扫描任务</button></div></div><div class="schedule-create-row"><h3>数据库更新</h3><div class="schedule-create-actions">${Object.entries(scheduleSources).map(([source,name])=>`<button type="button" data-schedule-new="metadata" data-schedule-source="${source}">${name}</button>`).join('')}</div></div><div class="schedule-create-row"><h3>订阅收藏集更新</h3><div class="schedule-create-actions"><button type="button" data-schedule-new="subscription">加入收藏集</button></div></div></div><div data-schedule-form-host>${scheduleFormMarkup()}</div><div data-schedule-list-host>${scheduleListMarkup()}</div><p class="schedule-notice" data-schedule-notice role="status"></p></section>`;
+ return `<section class="scheduled-tasks-panel" aria-labelledby="scheduled-tasks-title"><header class="schedule-heading"><div><h2 id="scheduled-tasks-title">定时任务</h2><p>按北京时间执行，关闭网页后仍会运行。</p></div></header><div class="schedule-create-list"><div class="schedule-create-row"><h3>资源有效性扫描</h3><div class="schedule-create-actions"><button type="button" data-schedule-new="scan">添加扫描任务</button></div></div><div class="schedule-create-row"><h3>数据库更新</h3><div class="schedule-create-actions">${Object.entries(scheduleSources).map(([source,name])=>`<button type="button" data-schedule-new="metadata" data-schedule-source="${source}">${name}</button>`).join('')}</div></div><div class="schedule-create-row"><h3>订阅收藏集更新</h3><div class="schedule-create-actions"><button type="button" data-schedule-new="subscription">加入收藏集</button></div></div></div><div data-schedule-form-host>${scheduleFormMarkup()}</div><div data-schedule-list-host>${scheduleListMarkup()}</div><p class="schedule-notice" data-schedule-notice role="status"></p></section>`;
 }
 function scheduleListMarkup(){
  if(scheduleError)return `<p class="schedule-error" role="alert">${esc(scheduleError)}</p>`;
@@ -34,7 +34,6 @@ function showScheduleForm(){const host=document.querySelector('[data-schedule-fo
 function bindScheduledTasks(){
  const panel=document.querySelector('.scheduled-tasks-panel');if(!panel)return;
  panel.querySelectorAll('[data-schedule-new]').forEach(button=>button.onclick=()=>{if(scheduleBusy)return;const kind=button.dataset.scheduleNew,source=button.dataset.scheduleSource||'bandori';scheduleDraft={kind,name:kind==='metadata'?scheduleSources[source]:scheduleKinds[kind].name,config:{cadence:'weekly',weekday:1,time:'03:00',source,input:''}};showScheduleForm();});
- panel.querySelector('[data-schedule-refresh]').onclick=()=>void refreshScheduledTasks();
  bindScheduleList();bindScheduleForm();void refreshScheduledTasks();
 }
 function bindScheduleList(){
@@ -43,7 +42,7 @@ function bindScheduleList(){
   if(scheduleBusy)return;
   if(button.dataset.scheduleAction==='delete'&&!window.confirm('删除此定时配置？已加入队列的任务不受影响。'))return;
   scheduleBusy=true;button.disabled=true;
-  try{await cloud.controlSchedule(button.dataset.scheduleId,button.dataset.scheduleAction);scheduleNotice(button.dataset.scheduleAction==='run'?'已请求执行，请稍后刷新查看进度。':'定时任务已更新。');await refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}
+  try{await cloud.controlSchedule(button.dataset.scheduleId,button.dataset.scheduleAction);scheduleNotice(button.dataset.scheduleAction==='run'?'已请求执行，进度将自动更新。':'定时任务已更新。');await refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}
  });
 }
 function bindScheduleForm(){
