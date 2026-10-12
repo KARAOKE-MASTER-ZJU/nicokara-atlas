@@ -4,6 +4,7 @@ import {validateLibrary,enforceRecordingStatus,cleanupUnusedLibraryTags} from '.
 import {key} from '../scripts/metadata/model.mjs';
 import {labels} from '../scripts/metadata/fuji-labels.mjs';
 import {appendImportedTrack,findSourceTrack} from './import-review.mjs';
+import {applyLlLibraryPolicy,remapLlPolicyReferences} from './llfans-policy.mjs';
 export function mergeFujiLibrary(current,songs,previous=[]){
  const library=structuredClone(current),old=new Map(previous.map(s=>[String(s.songId),s])),report={addedTracks:0,addedVersions:0,updatedTracks:0,updatedVersions:0,manualOverrides:[],sourceRemovedIds:previous.filter(p=>!songs.some(s=>s.songId===p.songId)).map(p=>p.songId)};
  for(const t of library.tags)if(t.id.startsWith('llfans:series:'))t.category='系列与组合';
@@ -18,16 +19,18 @@ export function mergeFujiLibrary(current,songs,previous=[]){
   else{const before=JSON.stringify(track);if(prior&&track.title===prior.title)track.title=s.title;else if(track.title!==s.title)report.manualOverrides.push({songId:s.songId,field:'title'});track.tagIds=[...new Set([...track.tagIds.filter(t=>!t.startsWith('fujiwarahaji:series:')&&!t.startsWith('fujiwarahaji:unit:')),project,series])];if(JSON.stringify(track)!==before)report.updatedTracks++;}
   const versionId=`fujiwarahaji:associated:${s.songId}`,display=s.credits.map(p=>p.name).join('、');
   const singerTags=s.credits.map(p=>tag(`performer-fuji:${key(p.type,p.tax_id??p.name)}`,p.name,'performer','songVersion'));
-  let version=library.versions.find(v=>v.id===versionId);
+  let version=library.versions.find(v=>v.id===versionId||(v.additionalIds||[]).includes(versionId));
   if(!version){version={id:versionId,trackId:track.id,displayName:display,note:`${s.kind}\n${attribution}\n依据：${s.sourceUrls.join('；')}`,tagIds:singerTags};library.versions.push(version);report.addedVersions++;}
   else{const before=JSON.stringify(version);if(prior&&version.displayName===prior.credits.map(p=>p.name).join('、')){version.displayName=display;version.tagIds=[...new Set([...version.tagIds.filter(id=>library.tags.find(t=>t.id===id)?.category!=='performer'),...singerTags])];}else if(version.displayName!==display)report.manualOverrides.push({songId:s.songId,field:'singers'});if(JSON.stringify(version)!==before)report.updatedVersions++;}
  }
+ report.policy=applyLlLibraryPolicy(library);
  enforceRecordingStatus(library);cleanupUnusedLibraryTags(library);return {library:validateLibrary(library),report};
 }
 export async function importFujiLibrary(client,songs){
  const current=(await client.query("SELECT data,version FROM library_state WHERE id='main' FOR UPDATE")).rows[0];if(!current)throw Error('Missing production library');
  const previous=(await client.query("SELECT source_data FROM metadata_entities WHERE project_id='idolmaster' AND kind='track'")).rows.map(r=>r.source_data.fuji).filter(Boolean);
  const {library,report}=mergeFujiLibrary(current.data,songs,previous);const changed=JSON.stringify(library)!==JSON.stringify(current.data);
+ await remapLlPolicyReferences(client,library,report.policy);
  if(changed){await saveHistorySnapshot(client,current.version,current.data,{background:true});await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[library,randomUUID()]);}
  return {...report,changed,totalFujiSongs:library.tracks.filter(t=>t.id.startsWith('fujiwarahaji:music:')).length};
 }

@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {selectLlFans} from './llfans-select.mjs';
 import {findSourceTrack} from '../../server/import-review.mjs';
 import {ENDPOINT} from './llfans/endpoint.mjs';
+import {excludedLlSongs} from './llfans-policy.mjs';
 
 export function duplicateTitles(items,titleOf=item=>item.title) {
  const exact=new Map(),normalized=new Map();
@@ -17,7 +18,7 @@ export function auditLlFans(selected,library,previous=[]) {
  const incoming=new Set(selected.map(item=>String(item.song_id)));
  const libraryItem=track=>({id:track.id,title:track.title,projects:track.tagIds.map(id=>library.tags.find(tag=>tag.id===id)).filter(tag=>tag?.category==='企划').map(tag=>tag.name),performers:library.versions.filter(v=>v.trackId===track.id).map(v=>v.displayName)});
  const sourceItem=song=>({id:String(song.song_id),title:song.title,performer:song.performer.name,versionId:song.version_id,sourceUrl:song.source_url??`https://ll-fans.jp/data/song/${song.song_id}`});
- const changes={newSourceSongs:[],sourceUpdates:[],sourceMissing:previous.filter(item=>!incoming.has(String(item.song_id))).map(sourceItem),missingInLibrary:[],crossTitleMatches:[]};
+ const changes={newSourceSongs:[],sourceUpdates:[],sourceMissing:previous.filter(item=>!excludedLlSongs.has(String(item.song_id))&&!incoming.has(String(item.song_id))).map(sourceItem),missingInLibrary:[],crossTitleMatches:[]};
  for(const song of selected){
   const id=`llfans:track:${song.song_id}`,prior=old.get(String(song.song_id));
   const target=findSourceTrack(library,id);
@@ -44,7 +45,7 @@ export async function writeAudit({sourceRoot,libraryPath,provenancePath,out}) {
  const raw=await read(libraryPath),library=raw.data??raw;
  const previous=(await read(provenancePath)).map(item=>item.llfans).filter(Boolean);
  if(!previous.length)throw Error('缺少上次 LL 来源字段，不能将整个目录误报为新曲');
- const report={checkedAt:new Date().toISOString(),sourceAt:download.finishedAt,endpoint:ENDPOINT,libraryVersion:raw.version,sourceSongs:songs.length,sourceVersions:download.fetchedVersions,selectedSongs:result.selected.length,selectionReviews:result.reviews,...auditLlFans(result.selected,library,previous)};
+ const report={checkedAt:new Date().toISOString(),sourceAt:download.finishedAt,endpoint:ENDPOINT,libraryVersion:raw.version,sourceSongs:songs.length,sourceVersions:download.fetchedVersions,selectedSongs:result.selected.length,policyExcluded:result.excluded,selectionReviews:result.reviews,...auditLlFans(result.selected,library,previous)};
  await mkdir(out,{recursive:true});await writeFile(join(out,'audit.json'),JSON.stringify(report,null,2)+'\n');
  const lines=['# Love Live! 新接口更新与同名核对','',`来源：${ENDPOINT}；来源时间：${report.sourceAt}；曲库版本：${report.libraryVersion}`,'',`完整下载 ${report.sourceSongs} 首 / ${report.sourceVersions} 个版本，按现行规则选择 ${report.selectedSongs} 首。`,'',`来源新增 ${report.changes.newSourceSongs.length} 首，来源字段变化 ${report.changes.sourceUpdates.length} 首，来源消失 ${report.changes.sourceMissing.length} 首。`,'',`当前库缺失 ${report.changes.missingInLibrary.length} 首；来源完全同名 ${report.sourceDuplicates.exact.length} 组；当前库完全同名 ${report.libraryDuplicates.exact.length} 组；LL与其他曲目完全同名 ${report.changes.crossTitleMatches.length} 首。`,'','## 当前曲库缺失',''];
  for(const song of report.changes.missingInLibrary)lines.push(`- ${song.title}（LL ID ${song.id}）：${song.previouslyImported?'以前已导入，可能被人工删除，需核对恢复意图':'来源新曲'}；歌手：${song.performer}`);

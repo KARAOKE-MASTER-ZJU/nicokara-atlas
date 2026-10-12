@@ -4,12 +4,15 @@ import {transaction} from './database.mjs';
 import {validateLibrary,enforceRecordingStatus,cleanupUnusedLibraryTags} from './library.mjs';
 import {splitLlFansSingers,llFansSingerKey} from '../scripts/metadata/llfans-singers.mjs';
 import {appendImportedTrack,findSourceTrack} from './import-review.mjs';
+import {excludedLlSongs} from '../scripts/metadata/llfans-policy.mjs';
+import {applyLlLibraryPolicy,remapLlPolicyReferences} from './llfans-policy.mjs';
 export function mergeLlFansLibrary(current,selected,previous=[]) {
  const library=structuredClone(current),old=new Map(previous.map(r=>[String(r.song_id),r]));
- const report={addedTracks:0,updatedTracks:0,addedVersions:0,updatedVersions:0,manualOverrides:[],sourceRemovedIds:previous.filter(r=>!selected.some(s=>s.song_id===r.song_id)).map(r=>r.song_id)};
+ const report={addedTracks:0,updatedTracks:0,addedVersions:0,updatedVersions:0,manualOverrides:[],sourceRemovedIds:previous.filter(r=>!excludedLlSongs.has(String(r.song_id))&&!selected.some(s=>s.song_id===r.song_id)).map(r=>r.song_id)};
  function tag(id,name,category,scope){let t=library.tags.find(t=>t.id===id);if(!t){t={id,name,category,scope,aliases:[],status:'active'};library.tags.push(t);}else Object.assign(t,{name,category,scope});return t.id;}
  const project=tag('metadata-project:love-live','Love Live!','企划','track');
  for(const r of [...selected].sort((a,b)=>Number(a.song_id)-Number(b.song_id))) {
+  if(excludedLlSongs.has(String(r.song_id)))continue;
   const id=`llfans:track:${r.song_id}`,previousSource=old.get(r.song_id);
   const seriesIds=r.series.map(s=>tag(`llfans:series:${s.id}`,s.name,'系列与组合','track'));
   let track=findSourceTrack(library,id);
@@ -23,7 +26,7 @@ export function mergeLlFansLibrary(current,selected,previous=[]) {
   }
   // Stable library version ID keeps attached resources when source selection changes.
   const versionId=`llfans:selected:${r.song_id}`;
-  let version=library.versions.find(v=>v.id===versionId);
+  let version=library.versions.find(v=>v.id===versionId||(v.additionalIds||[]).includes(versionId));
   const singerIds=splitLlFansSingers(r.performer.name).map(name=>{
    const matching=library.tags.find(t=>t.scope==='songVersion'&&t.category==='performer'&&t.name===name);
    return matching?.id||tag(`performer-llfans:${llFansSingerKey(name)}`,name,'performer','songVersion');
@@ -41,6 +44,7 @@ export function mergeLlFansLibrary(current,selected,previous=[]) {
  // Keep other projects in their existing positions, order the LL block numerically.
  const ll=library.tracks.filter(t=>/^llfans:track:\d+$/.test(t.id)).sort((a,b)=>Number(a.id.split(':').at(-1))-Number(b.id.split(':').at(-1)));
  let index=0;library.tracks=library.tracks.map(t=>/^llfans:track:\d+$/.test(t.id)?ll[index++]:t);
+ report.policy=applyLlLibraryPolicy(library);
  enforceRecordingStatus(library);cleanupUnusedLibraryTags(library);
  return {library:validateLibrary(library),report};
 }
@@ -51,6 +55,7 @@ export async function importLlFansLibrary(pool,selected,existingClient=null) {
   const state=(await client.query("SELECT source_data FROM metadata_entities WHERE kind='track' AND project_id='love-live'")).rows.map(r=>r.source_data.llfans).filter(Boolean);
   const {library,report}=mergeLlFansLibrary(current.data,selected,state);
   const changed=JSON.stringify(library)!==JSON.stringify(current.data);
+  await remapLlPolicyReferences(client,library,report.policy);
   if(changed){await saveHistorySnapshot(client,current.version,current.data,{background:true});await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[library,randomUUID()]);}
   return {...report,changed,totalLlSongs:library.tracks.filter(t=>t.id.startsWith('llfans:track:')).length};
  };

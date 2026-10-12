@@ -59,7 +59,7 @@ export async function previewUpdates({library,provenance,bandoriRoot,llfansRoot,
     const selected=selectLlFans(songs,(await read(join(llfansRoot,'artists.raw.json'))).data,source.finishedAt);
     const prior=previous.map(item=>item.llfans).filter(Boolean);
     if(!prior.length&&data.tracks.some(t=>t.id.startsWith('llfans:track:')))throw Error('已有 LL 曲库必须提供 --provenance，以正确保留人工字段');
-    return {...mergeLlFansLibrary(data,selected.selected,prior),sourceAt:source.finishedAt,mode:'source_snapshot',sourceTracks:selected.selected.length,reviews:selected.reviews};
+    return {...mergeLlFansLibrary(data,selected.selected,prior),sourceAt:source.finishedAt,mode:'source_snapshot',sourceTracks:selected.selected.length,reviews:selected.reviews,excluded:selected.excluded};
   });
   if(fujiRoot)await stage('アイドルマスター',async data=>{
     const source=await read(join(fujiRoot,'sync-report.json'));
@@ -81,6 +81,12 @@ export async function previewUpdates({library,provenance,bandoriRoot,llfansRoot,
     for(const [kind,delta] of Object.entries(stage.diff))lines.push(`| ${kind} | ${delta.added.length} | ${delta.updated.length} | ${delta.removed.length} |`);
     lines.push('',`待核对：${stage.reviews.length}；人工字段保留记录：${stage.report.manualOverrides?.length??0}；疑似重新加入已删除歌曲：${stage.restoredCandidates.length}`,'');
     for(const item of stage.restoredCandidates)lines.push(`- 需确认：${item.title}；${item.reason}`);
+    for(const item of stage.excluded||[])lines.push(`- 策略排除：${item.title}（来源ID ${item.song_id}）；${item.reason}`);
+    const policy=stage.report.policy;
+    if(policy){
+      for(const id of policy.removedTracks)lines.push(`- 排除现有歌曲：${id}`);
+      for(const mapping of policy.itemRemaps)lines.push(`- 合并关联：${mapping.from} → ${mapping.to}`);
+    }
     for(const track of stage.diff.tracks.added.slice(0,20))lines.push(`- 新增歌曲：${track.title}（${track.id}）`);
     for(const item of stage.diff.tracks.updated.slice(0,10))lines.push(`- 修改歌曲：${item.title}；字段：${Object.keys(item.fields).join('、')}`);
     lines.push('');

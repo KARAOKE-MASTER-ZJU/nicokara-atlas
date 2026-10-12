@@ -1,9 +1,11 @@
 import {cleanSongs,toCatalog} from './llfans-clean.mjs';
 import {splitLlFansSingers,llFansSingerKey} from './llfans-singers.mjs';
+import {excludedLlSongs} from './llfans-policy.mjs';
 export function selectLlFans(songs,dictionary,collectedAt) {
  const {candidates,missing}=cleanSongs(songs,dictionary);
  const selected=[],reviews=[];
  for(const song of candidates.sort((a,b)=>Number(a.song_id)-Number(b.song_id))) {
+  if(excludedLlSongs.has(String(song.song_id)))continue;
   const versions=song.versions.filter(v=>!v.instrumental&&v.performer?.name);
   versions.sort((a,b)=>BigInt(a.version_id)<BigInt(b.version_id)?-1:BigInt(a.version_id)>BigInt(b.version_id)?1:0);
   if(!versions.length){reviews.push({song_id:song.song_id,title:song.title,reasons:['no_named_vocal_version']});continue;}
@@ -23,5 +25,5 @@ export function selectLlFans(songs,dictionary,collectedAt) {
  }
  const used=new Set(catalog.versions.flatMap(v=>[...v.performerIds,...v.vocalistIds]));
  catalog.performers=[...performers.values()].filter(p=>used.has(p.id));
- return {selected,catalog,reviews,missing};
+ return {selected,catalog,reviews,missing,excluded:candidates.filter(song=>excludedLlSongs.has(String(song.song_id))).map(song=>({song_id:song.song_id,title:song.title,reason:excludedLlSongs.get(String(song.song_id))}))};
 }

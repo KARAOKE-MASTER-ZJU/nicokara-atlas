@@ -6,7 +6,7 @@
   "scripts": {
     "metadata:preview": "node scripts/metadata/local-preview.mjs",
     "metadata:llfans:audit": "node scripts/metadata/llfans-audit.mjs",
-    "metadata:llfans:test": "node --test scripts/metadata/llfans-audit.check.mjs scripts/metadata/llfans.check.mjs scripts/metadata/llfans-server.check.mjs",
+    "metadata:llfans:test": "node --test scripts/metadata/llfans-audit.check.mjs scripts/metadata/llfans.check.mjs scripts/metadata/llfans-server.check.mjs server/llfans-policy.check.mjs",
     "metadata:preview:test": "node --test scripts/metadata/local-preview.check.mjs",
     "metadata:fuji-sync": "node scripts/metadata/fuji-song-sync.mjs",
     "metadata:fuji-server": "node scripts/metadata/fuji-server-update.mjs",
@@ -19,7 +19,7 @@
     "dev": "node scripts/start.mjs",
     "build": "node scripts/build.mjs",
     "lint": "eslint .",
-    "test": "vitest run && node --test scripts/background-sync-ui.check.mjs scripts/search-rules.check.mjs scripts/new-resource-rules.check.mjs scripts/source-import.check.mjs scripts/worker-duration.check.mjs scripts/search-efficiency.check.mjs scripts/library-reliability.check.mjs scripts/library-storage.check.mjs scripts/library-changes.check.mjs scripts/library-update.check.mjs scripts/library-performance.check.mjs scripts/favorite-performance.check.mjs scripts/video-navigation.check.mjs scripts/resource-queue-ui.check.mjs server/review-tags.check.mjs server/resource-queue.check.mjs server/resource-job-cancel.check.mjs server/resource-retry.check.mjs server/resource-jobs.check.mjs server/import-jobs.check.mjs server/netease-originals.check.mjs server/qq-originals.check.mjs server/resource-check.check.mjs server/resource-status.check.mjs server/account-access.check.mjs server/vocal-jobs.check.mjs scripts/vocal-queue-ui.check.mjs server/task-history.check.mjs scripts/task-dismissal.check.mjs server/vocal-files.check.mjs server/ktv.check.mjs server/ktv-batches.check.mjs server/review-fixes.check.mjs scripts/local-api-proxy.check.mjs scripts/review-fixes.check.mjs scripts/development-safety.check.mjs",
+    "test": "vitest run && node --test scripts/background-sync-ui.check.mjs scripts/search-rules.check.mjs scripts/new-resource-rules.check.mjs scripts/source-import.check.mjs scripts/worker-duration.check.mjs scripts/search-efficiency.check.mjs scripts/library-reliability.check.mjs scripts/library-storage.check.mjs scripts/library-changes.check.mjs scripts/library-update.check.mjs scripts/library-performance.check.mjs scripts/favorite-performance.check.mjs scripts/video-navigation.check.mjs scripts/resource-queue-ui.check.mjs server/review-tags.check.mjs server/resource-queue.check.mjs server/resource-job-cancel.check.mjs server/resource-retry.check.mjs server/resource-jobs.check.mjs server/import-jobs.check.mjs server/netease-originals.check.mjs server/qq-originals.check.mjs server/resource-check.check.mjs server/resource-status.check.mjs server/account-access.check.mjs server/vocal-jobs.check.mjs scripts/vocal-queue-ui.check.mjs server/task-history.check.mjs scripts/task-dismissal.check.mjs server/vocal-files.check.mjs server/ktv.check.mjs server/ktv-batches.check.mjs server/review-fixes.check.mjs scripts/local-api-proxy.check.mjs scripts/review-fixes.check.mjs scripts/development-safety.check.mjs server/llfans-policy.check.mjs",
     "typecheck": "tsc -b",
     "pretest": "node scripts/build-browser-app.mjs",
     "start": "node scripts/start.mjs",
