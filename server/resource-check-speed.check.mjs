@@ -15,6 +15,7 @@ function fixture(size=20){
   if(sql.startsWith('SELECT * FROM resource_check_jobs'))return{rows:job.status==='completed'&&sql.includes("status IN")?[]:[structuredClone(job)]};
   if(sql.startsWith('SELECT status'))return{rows:[{status:job.status}]};
   if(sql.startsWith('SELECT data,version'))return{rows:[{data:structuredClone(data),version:'old'}]};
+  if(sql.startsWith("SELECT video->>'id'"))return{rows:data.videos.filter(v=>v.available===false||v.resourceCheck?.status==='unavailable'||v.tagIds.includes('resource-unavailable')).map(v=>({id:v.id}))};
   if(sql.startsWith('UPDATE library_state')){if(failWrite)throw Error('injected transaction failure');data=structuredClone(args[0]);writes++;}
   if(sql.startsWith('UPDATE resource_check_jobs SET completed')){job.completed+=args[1];job.checked+=args[2];job.unavailable+=args[3];job.failed+=args[4];job.skipped+=args[5];job.elapsed_seconds+=args[7];if(job.completed>=job.items.length)job.status='completed';}
   if(sql.startsWith("UPDATE resource_check_jobs SET status='running'"))return{rows:[{id:job.id}]};
@@ -24,6 +25,12 @@ function fixture(size=20){
 }
 const success=()=>({available:true,pages:[{page:1,cid:'123'}],weighted:{videoWeight:99,weightMetadata:{favorites:100}}});
 const immediate={run:fn=>fn(),runConcurrent:fn=>fn()};
+test('previously queued unavailable archives advance without network requests',async()=>{
+ const f=fixture(3);f.data().videos[0].available=false;f.data().videos[1].tagIds=['resource-unavailable'];
+ let calls=0;
+ await runResourceCheckWindow(f.pool,structuredClone(f.job),{policy:immediate,inspect:async()=>{calls++;return success();}});
+ assert.equal(calls,1);assert.equal(f.job.skipped,2);assert.equal(f.job.checked,1);assert.equal(f.job.completed,3);
+});
 test('20 ordered or out-of-order results save once and preserve a concurrent manual edit',async()=>{
  const f=fixture();f.data().tracks[0].title='manual edit';let active=0,peak=0;
  await runResourceCheckWindow(f.pool,structuredClone(f.job),{policy:immediate,concurrency:2,inspect:async key=>{active++;peak=Math.max(peak,active);await sleep(Number(key.slice(-1))%2?1:4);active--;return success();},controlIntervalMs:1});

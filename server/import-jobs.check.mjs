@@ -4,14 +4,44 @@ import {createImportJob,runImportJob,listImportReviews,resolveImportReview,readI
 import {createResourceJob,startResourceJobRunner,appendSearchResources} from './resource-jobs.mjs';
 import {createApi} from './api.mjs';
 import worker from '../worker/index.js';
+import {importSourceKey,importItemFingerprint} from './import-incremental.mjs';
 
 const clone=structuredClone;
+test('collection checkpoints skip unchanged videos across jobs but still scan later pages for new items',async()=>{
+ const {pool,store}=fixture(),source={kind:'favorite',input:'https://space.bilibili.com/123/favlist?fid=456'};
+ const first={bvid:'BV1fpv6BaEHD',title:'Old'},second={bvid:'BV1qs411Z7KX',title:'New'};
+ const details=[];
+ const run=async pages=>{
+  const created=await createImportJob(pool,source);store.jobs.get(created.id).status='running';
+  await runImportJob(pool,clone(store.jobs.get(created.id)),{wait:async()=>{},read:async path=>{
+   const url=new URL('http://test'+path);
+   if(url.pathname.endsWith('bilibili-source')){const n=Number(url.searchParams.get('page'));return {items:pages[n-1],finished:n===pages.length,total:pages.flat().length};}
+   const bvid=url.searchParams.get('url').match(/BV[0-9A-Za-z]{10}/)[0];details.push(bvid);return {item:{...video(bvid,'【ニコカラ】Song Alpha'),parts:[{page:1,part:'Song Alpha',duration:120}]}};
+  }});return store.jobs.get(created.id);
+ };
+ await run([[first]]);assert.equal(store.seen.size,1);
+ const result=await run([[first],[second]]);assert.deepEqual(details,['BV1fpv6BaEHD','BV1qs411Z7KX']);assert.equal(result.skipped,1);assert.equal(result.added,1);
+ const repeat=await run([[second,first]]);assert.equal(repeat.skipped,2);assert.equal(repeat.added,0);assert.equal(details.length,2);
+ const changed=await run([[{...first,title:'Changed'}]]);assert.equal(details.length,3);assert.equal(changed.added,0);assert.equal(store.library.videos.length,2);
+ assert.equal(importSourceKey(source),importSourceKey({...source,input:'https://www.bilibili.com/medialist/detail/ml456'}));
+ assert.notEqual(importItemFingerprint(first),importItemFingerprint({...first,sourceSignature:'new parts'}));
+});
+test('collection seen checkpoint rolls back with resources when progress commit fails',async()=>{
+ const {pool,store}=fixture();const created=await createImportJob(pool,{kind:'favorite',input:'https://www.bilibili.com/medialist/detail/ml456'});store.jobs.get(created.id).status='running';
+ const originalQuery=pool.query;let failed=false;
+ pool.query=async(sql,values)=>{if(!failed&&sql.includes('completed=completed+1')){failed=true;throw Error('commit failed');}return originalQuery(sql,values);};
+ pool.connect=async()=>({query:pool.query,release(){}});
+ await runImportJob(pool,clone(store.jobs.get(created.id)),{wait:async()=>{},read:async path=>path.includes('bilibili-source')?{items:[{bvid:'BV1fpv6BaEHD',title:'Old'}],total:1,finished:true}:{item:{...video('BV1fpv6BaEHD','【ニコカラ】Song Alpha'),parts:[{page:1,part:'Song Alpha',duration:120}]}}});
+ assert.equal(store.seen.size,0);assert.equal(store.library.videos.length,0);assert.equal(store.jobs.get(created.id).status,'paused');
+});
 function fixture(){
  const store={jobs:new Map(),reviews:new Map(),library:{tags:[],tracks:[{id:'a',title:'Song Alpha',aliases:[],tagIds:[]}],versions:[{id:'v',trackId:'a',displayName:'Singer',tagIds:[]}],videos:[]},version:'old',clock:0};
- let snapshot;
+ store.seen=new Map();let snapshot;
  const query=async(sql,values=[])=>{
   const job=store.jobs.get(values[0]);
   const rows=value=>({rows:clone(value)});
+  if(sql.startsWith('SELECT fingerprint FROM resource_import_seen'))return rows(store.seen.has(values[0]+'|'+values[1])?[{fingerprint:store.seen.get(values[0]+'|'+values[1])}]:[]);
+  if(sql.startsWith('INSERT INTO resource_import_seen')){store.seen.set(values[0]+'|'+values[1],values[2]);return rows([]);}
   if(sql==='BEGIN'){snapshot=clone(store);return rows([]);}
   if(sql==='COMMIT'){snapshot=null;return rows([]);}
   if(sql==='ROLLBACK'){Object.assign(store,snapshot);return rows([]);}
@@ -30,6 +60,7 @@ function fixture(){
    store.jobs.set(created.id,created);return rows([created]);
   }
   if(sql.startsWith('UPDATE resource_search_jobs')){
+   if(sql.includes('SET skipped=')){job.skipped=(job.skipped||0)+1;return rows([]);}
    if(sql.includes("SET status='running'")){job.status='running';return rows([{id:job.id}]);}
    if(sql.includes("SET status='completed'")){job.status='completed';job.failures=[];return rows([]);}
    if(sql.includes("SET status='paused'")){job.status='paused';job.retry_not_before=values[1];job.failures=JSON.parse(values[2]);return rows([]);}

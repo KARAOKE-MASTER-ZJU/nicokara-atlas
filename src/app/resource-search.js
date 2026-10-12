@@ -40,22 +40,28 @@ function bindResourceSearch(){
  bindImeSearch(document.querySelector('[data-resource-tag-query]'),(value,selection)=>{resourceTagQuery=value;resourceFilterPages.clear();refreshResourceSongList();restoreSearchFocus(document.querySelector('[data-resource-tag-query]'),selection);});
  document.querySelectorAll('[data-resource-filter-page]').forEach(button=>button.onclick=()=>{const name=button.dataset.resourceFilterPage,position=window.scrollY;resourceFilterPages.set(name,Number(button.dataset.targetPage));refreshResourceSongList();revealTagGroup(name,'#resource-filter-panel',position);});
 
- bindImeSearch(document.querySelector('[data-resource-search-query]'),(value,selection)=>{resourceSearchQuery=value;resourceSearchPageNumber=1;refreshResourceSongList();restoreSearchFocus(document.querySelector('[data-resource-search-query]'),selection);});
+ bindImeSearch(document.querySelector('[data-resource-search-query]'),(value,selection)=>{resourceSearchQuery=value;resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});restoreSearchFocus(document.querySelector('[data-resource-search-query]'),selection);});
  document.querySelector('[data-resource-select-all]').onclick=()=>{resourceSearchMatches().forEach(t=>resourceSearchSelection.add(t.id));refreshResourceSongList();};
  document.querySelector('[data-resource-clear]').onclick=()=>{resourceSearchSelection.clear();refreshResourceSongList();};
- document.querySelector('[data-resource-reset-filters]').onclick=()=>{resourceSearchTags.clear();resourceTagQuery='';resourceFilterPages.clear();resourceSearchPageNumber=1;refreshResourceSongList();};
- document.querySelector('[data-resource-only-selected]').onchange=e=>{resourceSearchOnlySelected=e.target.checked;resourceSearchPageNumber=1;refreshResourceSongList();};
- document.querySelectorAll('[data-resource-filter]').forEach(el=>el.onclick=()=>{const id=el.dataset.resourceFilter;resourceSearchTags.has(id)?resourceSearchTags.delete(id):resourceSearchTags.add(id);resourceSearchPageNumber=1;refreshResourceSongList();});
- document.querySelectorAll('[data-resource-page]').forEach(el=>el.onclick=()=>{resourceSearchPageNumber=Number(el.dataset.resourcePage);refreshResourceSongList();});
+ document.querySelector('[data-resource-reset-filters]').onclick=()=>{resourceSearchTags.clear();resourceTagQuery='';resourceFilterPages.clear();resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});};
+ document.querySelector('[data-resource-only-selected]').onchange=e=>{resourceSearchOnlySelected=e.target.checked;resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});};
+ document.querySelectorAll('[data-resource-filter]').forEach(el=>el.onclick=()=>{const id=el.dataset.resourceFilter;resourceSearchTags.has(id)?resourceSearchTags.delete(id):resourceSearchTags.add(id);resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});});
+ document.querySelectorAll('[data-resource-page]').forEach(el=>el.onclick=()=>{resourceSearchPageNumber=Number(el.dataset.resourcePage);refreshResourceSongList({resetListScroll:true});});
  document.querySelectorAll('[data-resource-track]').forEach(el=>el.onchange=()=>{el.checked?resourceSearchSelection.add(el.dataset.resourceTrack):resourceSearchSelection.delete(el.dataset.resourceTrack);refreshResourceSongList();});
  document.querySelector('[data-resource-start]').onclick=()=>researchSelectedTracks([...resourceSearchSelection]);
 }
 
-function refreshResourceSongList() {
+function refreshResourceSongList({resetListScroll=false}={}) {
  const workspace = document.querySelector('.resource-workspace');
  if (!workspace) return;
+ const positions=['.resource-song-list','#resource-filter-panel'].map(selector=>({selector,top:workspace.querySelector(selector)?.scrollTop||0,left:workspace.querySelector(selector)?.scrollLeft||0}));
+ const focusedTrack=document.activeElement?.dataset?.resourceTrack;
+ const x=window.scrollX,y=window.scrollY;
  const template = document.createElement('template');
  template.innerHTML = resourceSearchPage();
  workspace.replaceWith(template.content.querySelector('.resource-workspace'));
  bindResourceSearch();
+ for(const position of positions){const element=document.querySelector(position.selector);if(element){element.scrollTop=resetListScroll&&position.selector==='.resource-song-list'?0:position.top;element.scrollLeft=position.left;}}
+ if(focusedTrack&&!resetListScroll)[...document.querySelectorAll('[data-resource-track]')].find(element=>element.dataset.resourceTrack===focusedTrack)?.focus({preventScroll:true});
+ window.scrollTo(x,y);
 }

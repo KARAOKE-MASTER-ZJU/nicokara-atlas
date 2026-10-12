@@ -31,9 +31,9 @@ test('production adapter uses the same merge result as local preview',async()=>{
  addTrack(catalog,projects[2],{name:'Synthetic preview regression song',song_id:999999999,music_type:'cg',link:'https://fujiwarahaji.me/music/cg/999999999'},'2026-10-12T00:00:00Z');
  const result=mergeMetadataLibrary(fixture,catalog),before=JSON.stringify(fixture);
  const queries=[];
- const client={query:async(sql,values)=>{queries.push({sql,values});return {rows:sql.startsWith('SELECT data')?[{data:fixture,version:'test'}]:[]};},release(){}};
+ const client={query:async(sql,values)=>{queries.push({sql,values});return {rows:sql.startsWith('SELECT data')?[{data:fixture,version:'test'}]:sql.startsWith('INSERT INTO resource_search_jobs')?[{id:'search-test'}]:[]};},release(){}};
  const report=await importMetadataLibrary({connect:async()=>client},catalog);
- assert.deepEqual(report,result.report);assert.equal(JSON.stringify(fixture),before);
+ const {resourceSearch,...importReport}=report;assert.deepEqual(importReport,result.report);assert.deepEqual(resourceSearch,{songs:1,jobIds:['search-test']});assert.equal(JSON.stringify(fixture),before);
  assert.equal(report.addedTracks,1);
  assert.equal(JSON.stringify(result.library.videos),JSON.stringify(fixture.videos));
  const write=queries.find(q=>q.sql.startsWith('UPDATE library_state'));

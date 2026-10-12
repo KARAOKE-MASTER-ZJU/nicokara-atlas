@@ -9,8 +9,9 @@ import {enforceUploaderTags} from './uploader-tags.mjs';
 import {planSourceImport,tagNewResources,videoSourceTags,sourceImportCandidates,sourceCandidateQuery} from '../scripts/new-resource-rules.mjs';
 import {resourceIdentity} from '../scripts/search-rules.mjs';
 import {recordActivity} from './audit.mjs';
+import {importSourceKey,importItemFingerprint,incrementalImportSchema} from './import-incremental.mjs';
 
-export const importJobSchema=`
+export const importJobSchema=incrementalImportSchema+`
 ALTER TABLE resource_search_jobs ADD COLUMN IF NOT EXISTS job_type text NOT NULL DEFAULT 'search';
 ALTER TABLE resource_search_jobs ADD COLUMN IF NOT EXISTS source jsonb;
 ALTER TABLE resource_search_jobs ADD COLUMN IF NOT EXISTS cursor jsonb NOT NULL DEFAULT '{}';
@@ -153,13 +154,19 @@ export async function runImportJob(pool,initial,{now=Date.now,wait=abortableSlee
    }else{
     const item=cursor.items[cursor.position];
     const started=await pool.query("UPDATE resource_search_jobs SET current_title=$2,updated_at=now() WHERE id=$1 AND status='running' RETURNING id",[job.id,item.title||item.bvid||job.source.input]);if(!started.rows.length)return;
-    const result=item.unavailable?null:await read('/api/bilibili-collection?'+new URLSearchParams({url:item.url||`https://www.bilibili.com/video/${item.bvid}/`,bulk:'1'}),controller.signal,{wait});
+    const sourceKey=job.source.kind!=='video'&&/^BV[0-9A-Za-z]{10}$/.test(item.bvid||'')?importSourceKey(job.source):null;
+    const fingerprint=sourceKey?importItemFingerprint(item):null;
+    const seen=sourceKey?(await pool.query('SELECT fingerprint FROM resource_import_seen WHERE source_key=$1 AND bvid=$2',[sourceKey,item.bvid])).rows[0]:null;
+    const skipped=!!sourceKey&&seen?.fingerprint===fingerprint;
+    const result=item.unavailable||skipped?null:await read('/api/bilibili-collection?'+new URLSearchParams({url:item.url||`https://www.bilibili.com/video/${item.bvid}/`,bulk:'1'}),controller.signal,{wait});
     if(result&&!result.item?.parts?.length)throw Error('视频分P列表不完整');
     cursor.position++;
     await transaction(pool,async client=>{
      const locked=(await client.query('SELECT status FROM resource_search_jobs WHERE id=$1 FOR UPDATE',[job.id])).rows[0];if(locked?.status!=='running')return;
      let counts={added:0,pending:0,filtered:0};
      if(result){const row=(await client.query("SELECT data,version FROM library_state WHERE id='main' FOR UPDATE")).rows[0];counts=await importItem(client,row,result.item,job.id,job.actor);}
+     if(sourceKey&&!skipped)await client.query('INSERT INTO resource_import_seen(source_key,bvid,fingerprint) VALUES($1,$2,$3) ON CONFLICT(source_key,bvid) DO UPDATE SET fingerprint=excluded.fingerprint,processed_at=now()',[sourceKey,item.bvid,fingerprint]);
+     if(skipped)await client.query('UPDATE resource_search_jobs SET skipped=skipped+1 WHERE id=$1',[job.id]);
      await client.query("UPDATE resource_search_jobs SET cursor=$2,completed=completed+1,added=added+$3,pending=pending+$4,filtered=filtered+$5,failures='[]',updated_at=now() WHERE id=$1",[job.id,JSON.stringify(cursor),counts.added,counts.pending,counts.filtered]);
     });
    }

@@ -74,12 +74,23 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy=searc
   }else{
    data=await get('/x/series/archives',{...source,pn,ps:30,only_normal:true,sort:'desc'});rows=data.archives;total=Number(data.page?.total);
   }
+  if(url.searchParams.get('metadata')==='1'&&['favorite','season','series'].includes(kind)){
+   if(kind==='series')data={...data,...await get('/x/series/series',{series_id:source.series_id})};
+   const info=data.info||data.meta||{},upper=info.upper||data.upper||{};
+   let ownerId=String(upper.mid||info.mid||source.mid||''),ownerName=String(upper.name||'');
+   if(!ownerName&&rows?.[0]?.bvid){
+    try{const view=await get('/x/web-interface/view',{bvid:rows[0].bvid});if(!ownerId||String(view.owner?.mid)===ownerId){ownerId=String(view.owner?.mid||ownerId);ownerName=String(view.owner?.name||'');}}catch(error){request.signal.throwIfAborted();if(error.searchRejected)throw error;}
+   }
+   const title=String(info.title||info.name||'');
+   if(!title)throw Error('来源未返回收藏集名称，请稍后重试');
+   return json({sourceInfo:{title,ownerName,ownerId,kind,count:Number.isFinite(total)?total:null,collectedAt:new Date().toISOString()}});
+  }
   // An absent list is not a successful empty page.
   if(!Array.isArray(rows)){if(total===0)rows=[];else throw Error('来源未返回视频列表，请稍后继续');}
   const size=kind==='favorite'?20:30;
   const finished=typeof hasMore==='boolean'||hasMore===0||hasMore===1?!hasMore:Number.isFinite(total)?pn*size>=total:rows.length<size;
   if(!rows.length&&!finished)throw Error('分页结果不完整，请稍后继续');
-  return json({items:rows.map(row=>({bvid:row.bvid,title:row.title||'',unavailable:!/^BV[0-9A-Za-z]{10}$/.test(row.bvid||'')||row.title==='已失效视频'})),page:pn,total:Number.isFinite(total)?total:null,finished});
+  return json({items:rows.map(row=>({bvid:row.bvid,title:row.title||'',sourceSignature:JSON.stringify([row.title||'',row.duration??null,row.page??null,row.cid??null,row.pubdate??null]),unavailable:!/^BV[0-9A-Za-z]{10}$/.test(row.bvid||'')||row.title==='已失效视频'})),page:pn,total:Number.isFinite(total)?total:null,finished});
  }catch(error){request.signal.throwIfAborted();return json({message:error.message},502);}
 }
 function json(body,status=200){return Response.json(body,{status,headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}});}

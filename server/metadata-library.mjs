@@ -1,4 +1,5 @@
 import {saveHistorySnapshot} from './history.mjs';
+import {queueImportedSongs} from './metadata-resource-search.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaction} from './database.mjs';
 import {previewLibrary} from './metadata.mjs';
@@ -59,6 +60,6 @@ export async function importMetadataLibrary(pool,catalog) {
     await saveHistorySnapshot(client,current.version,current.data,{background:true});
     await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[validated,randomUUID()]);
     for(const item of [...catalog.tracks,...catalog.versions])if(validated.tracks.some(t=>t.id===item.id)||validated.versions.some(v=>v.id===item.id))await client.query('UPDATE metadata_entities SET library_entity_id=$1 WHERE id=$1',[item.id]);
-    return report;
+    return {...report,resourceSearch:await queueImportedSongs(client,current.data,validated)};
   });
 }

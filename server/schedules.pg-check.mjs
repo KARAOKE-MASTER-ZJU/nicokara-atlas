@@ -15,11 +15,11 @@ try{
  const query=(...args)=>client.query(...args),isolated={query,connect:async()=>({query,release(){}})};
  const actor={id:'schedule-test',username:'schedule test',kind:'user'};
  await seedMetadataSchedules(isolated);await seedMetadataSchedules(isolated);
- assert.equal((await listSchedules(isolated)).tasks.length,3);
- await controlSchedule(isolated,{id:'default-fuji',action:'delete'},actor);await seedMetadataSchedules(isolated);
- assert.equal((await listSchedules(isolated)).tasks.length,2,'deleted defaults never return');
+ assert.equal((await listSchedules(isolated)).tasks.length,4);
+ await assert.rejects(controlSchedule(isolated,{id:'default-fuji',action:'delete'},actor),/固定任务/);await seedMetadataSchedules(isolated);
+ assert.equal((await listSchedules(isolated)).tasks.length,4,'fixed defaults remain unique');
  await query('UPDATE scheduled_tasks SET enabled=false');
- const task=await saveSchedule(isolated,{name:'资源检查测试',kind:'scan',config:{cadence:'daily',time:'04:00'}},actor);
+ const task=await saveSchedule(isolated,{id:'default-scan',name:'资源检查测试',kind:'scan',config:{cadence:'daily',time:'04:00'}},actor);
  assert.equal(task.actor,undefined);await controlSchedule(isolated,{id:task.id,action:'disable'},actor);
  assert.equal(await scheduleTick(isolated),false);
  await controlSchedule(isolated,{id:task.id,action:'run'},actor);
@@ -41,6 +41,6 @@ try{
  const subscription=await runScheduledTask(isolated,{kind:'subscription',config,actor});
  const second=await runScheduledTask(isolated,{kind:'subscription',config,actor});assert.deepEqual(second.jobIds,subscription.jobIds);
  assert.equal((await query('SELECT count(*)::int n FROM resource_search_jobs')).rows[0].n,1);
- await controlSchedule(isolated,{id:task.id,action:'delete'},actor);assert.equal((await listSchedules(isolated)).tasks.length,2);
+ await assert.rejects(controlSchedule(isolated,{id:task.id,action:'delete'},actor),/固定任务/);
  console.log('TEMP PostgreSQL checks passed: persistence, seed migration, manual/disabled execution, failure recovery, scan and subscription deduplication, queued completion.');
 }finally{client.release();await pool.end();}
