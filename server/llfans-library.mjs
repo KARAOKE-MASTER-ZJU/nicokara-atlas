@@ -1,4 +1,5 @@
 import {saveHistorySnapshot} from './history.mjs';
+import {queueImportedSongs} from './metadata-resource-search.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaction} from './database.mjs';
 import {validateLibrary,enforceRecordingStatus,cleanupUnusedLibraryTags} from './library.mjs';
@@ -57,7 +58,8 @@ export async function importLlFansLibrary(pool,selected,existingClient=null) {
   const changed=JSON.stringify(library)!==JSON.stringify(current.data);
   await remapLlPolicyReferences(client,library,report.policy);
   if(changed){await saveHistorySnapshot(client,current.version,current.data,{background:true});await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[library,randomUUID()]);}
-  return {...report,changed,totalLlSongs:library.tracks.filter(t=>t.id.startsWith('llfans:track:')).length};
+  const resourceSearch=await queueImportedSongs(client,current.data,library);
+  return {...report,changed,resourceSearch,totalLlSongs:library.tracks.filter(t=>t.id.startsWith('llfans:track:')).length};
  };
  return existingClient?operation(existingClient):transaction(pool,operation);
 }

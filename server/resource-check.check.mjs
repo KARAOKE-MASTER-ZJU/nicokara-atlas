@@ -62,5 +62,19 @@ test('resource check API requires a logged-in account',async()=>{
  const api=createApi({query:async()=>({rows:[]})});
  for(const method of ['GET','POST']){const response=await api(new Request('https://atlas.test/api/resource-checks',{method,headers:{'Content-Type':'application/json'},...(method==='POST'?{body:JSON.stringify({videoIds:['a']})}:{})}));assert.equal(response.status,401);}
 });
+test('submission excludes every unavailable marker before archive grouping',async()=>{
+ const library=data();library.videos[0].available=false;
+ library.videos.push({id:'c',url,tagIds:[unavailableTag]},{id:'d',url,tagIds:[],resourceCheck:{status:'unavailable'}});
+ let items;
+ const client={release(){},query:async(sql,args)=>{
+  if(sql.startsWith('SELECT data'))return {rows:[{data:library}]};
+  if(sql.startsWith('INSERT INTO resource_check_jobs')){items=JSON.parse(args[1]);return {rows:[{id:args[0],items,status:'queued',completed:0}]};}
+  return {rows:[]};
+ }};
+ const pool={connect:async()=>client};
+ assert.equal((await createResourceCheck(pool,['a','b','c','d'])).total,1);
+ assert.deepEqual(items[0].resources.map(r=>r.videoId),['b']);
+ await assert.rejects(createResourceCheck(pool,['a','c','d']),/没有可检查/);
+});
 test('overlapping submissions reuse one running task and merge same archive pages',async()=>{const library=data();let job={id:'existing',status:'running',items:[{...item,resources:[item.resources[0]]}],completed:0,checked:0,unavailable:0,failed:0,skipped:0};let writes=0;const client={query:async(sql,args)=>{if(sql.startsWith('SELECT data'))return{rows:[{data:library}]};if(sql.startsWith('SELECT * FROM resource_check_jobs'))return{rows:[structuredClone(job)]};if(sql.startsWith('UPDATE resource_check_jobs SET items')){job.items=JSON.parse(args[1]);writes++;}if(sql.startsWith('INSERT INTO resource_check_jobs'))throw Error('must merge');return{rows:[]};},release(){}};const pool={connect:async()=>client};const merged=await createResourceCheck(pool,['a','b','b'],null);assert.equal(merged.id,'existing');assert.equal(merged.total,2);assert.equal(merged.groups,1);assert.equal(writes,1);const duplicate=await createResourceCheck(pool,['a','b'],null);assert.equal(duplicate.id,'existing');assert.equal(writes,1);});
 test('resource check ETA uses measured archive speed and resets on completed jobs',async()=>{const {publicResourceCheck}=await import('./resource-check.mjs');const row={id:'j',status:'running',items:[item,item,item],completed:1,elapsed_seconds:8};assert.equal(publicResourceCheck(row).estimated_seconds,16);assert.equal(publicResourceCheck(row).estimate_provisional,false);assert.equal(publicResourceCheck({...row,items:[...row.items,item]}).estimated_seconds,24);assert.equal(publicResourceCheck({...row,completed:0,elapsed_seconds:0}).estimate_provisional,true);assert.equal(publicResourceCheck({...row,status:'completed'}).estimated_seconds,0);});

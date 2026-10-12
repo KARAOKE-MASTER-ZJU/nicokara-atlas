@@ -2,20 +2,21 @@ import {spawn} from 'node:child_process';
 import {createResourceCheck,checkIdentity} from './resource-check.mjs';
 import {createImportJob} from './import-jobs.mjs';
 import {nextScheduleTime} from './schedules.mjs';
+import {resourceUnavailable} from './resource-status.mjs';
 
 const metadataScripts={bandori:'bandori-server-update.mjs',llfans:'llfans-server-update.mjs',fuji:'fuji-server-update.mjs'};
 export async function runScheduledTask(pool,task,{runMetadata=executeMetadata}={}){
  const actor=task.actor||{id:'scheduler',username:'系统定时任务',kind:'system'};
  if(task.kind==='metadata'){
-  await runMetadata(task.config.source);
-  return {status:'completed',summary:'来源更新完成，结果已保存到曲库。'};
+  const result=await runMetadata(task.config.source);
+  return {status:'completed',...(result||{summary:'来源更新完成，结果已保存到曲库。'})};
  }
  if(task.kind==='subscription'){
   const job=await createImportJob(pool,{kind:task.config.sourceKind,input:task.config.input},actor);
   return {status:'submitted',summary:'已加入链接录入队列；匹配不确定的资源进入待手动核对。',jobIds:[job.id],queue:'resource'};
  }
  const data=(await pool.query("SELECT data FROM library_state WHERE id='main'")).rows[0]?.data;
- const ids=(data?.videos||[]).filter(v=>checkIdentity(v.url)).map(v=>v.id);
+ const ids=(data?.videos||[]).filter(v=>!resourceUnavailable(v)&&checkIdentity(v.url)).map(v=>v.id);
  if(!ids.length)return {status:'completed',summary:'曲库中暂无可检查的 Bilibili 资源。'};
  const jobIds=[];
  for(let start=0;start<ids.length;start+=20000){const job=await createResourceCheck(pool,ids.slice(start,start+20000),actor);jobIds.push(job.id);}
@@ -24,11 +25,22 @@ export async function runScheduledTask(pool,task,{runMetadata=executeMetadata}={
 export function executeMetadata(source){
  const script=metadataScripts[source];if(!script)throw Error('未知元数据来源');
  return new Promise((resolve,reject)=>{
-  const child=spawn(process.execPath,['scripts/metadata/'+script],{stdio:['ignore','inherit','inherit'],env:{...process.env,BANDORI_OUTPUT_ROOT:process.env.BANDORI_OUTPUT_ROOT||'/var/lib/nicokara-atlas/metadata',LLFANS_OUT:process.env.LLFANS_OUT||'/var/lib/nicokara-atlas/metadata/llfans',FUJI_OUT:process.env.FUJI_OUT||'/var/lib/nicokara-atlas/metadata/idolmaster-originals'}});
+  let output='';
+  const child=spawn(process.execPath,['scripts/metadata/'+script],{stdio:['ignore','pipe','inherit'],env:{...process.env,BANDORI_OUTPUT_ROOT:process.env.BANDORI_OUTPUT_ROOT||'/var/lib/nicokara-atlas/metadata',LLFANS_OUT:process.env.LLFANS_OUT||'/var/lib/nicokara-atlas/metadata/llfans',FUJI_OUT:process.env.FUJI_OUT||'/var/lib/nicokara-atlas/metadata/idolmaster-originals'}});
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data',chunk=>{process.stdout.write(chunk);output=(output+chunk).slice(-2*1024*1024);});
   const timeout=setTimeout(()=>{child.kill('SIGTERM');reject(Error('来源更新超时，请检查来源后重试'));},4*3600000);
   child.on('error',error=>{clearTimeout(timeout);reject(error);});
-  child.on('exit',code=>{clearTimeout(timeout);code===0?resolve():reject(Error('来源更新失败，本次未完成全部同步；请稍后重试。'));});
+  child.on('close',code=>{clearTimeout(timeout);if(code!==0){reject(Error('来源更新失败，本次未完成全部同步；请稍后重试。'));return;}try{resolve(metadataUpdateResult(output));}catch(error){reject(error);}});
  });
+}
+export function metadataUpdateResult(output){
+ const reports=[];
+ for(const line of output.split('\n')){try{const value=JSON.parse(line);for(const key of ['libraryImport','songLibraryImport','coverLibraryImport'])if(value[key])reports.push(value[key]);}catch{/* Progress lines are not reports. */}}
+ if(!reports.length)throw Error('数据库更新未返回导入统计，请检查运行报告。');
+ const sum=key=>reports.reduce((total,report)=>total+(Number(report[key])||0),0);
+ const stats={addedTracks:sum('addedTracks'),updatedTracks:sum('updatedTracks'),addedVersions:sum('addedVersions'),updatedVersions:sum('updatedVersions'),pendingReviews:sum('pendingReviews'),searchSongs:reports.reduce((n,r)=>n+(r.resourceSearch?.songs||0),0)};
+ return {summary:`新增 ${stats.addedTracks} 首歌曲，更新 ${stats.updatedTracks} 首；新增 ${stats.addedVersions} 个演唱版本，更新 ${stats.updatedVersions} 个。${stats.pendingReviews?'待核对 '+stats.pendingReviews+' 项。':''}${stats.searchSongs?'已自动将 '+stats.searchSongs+' 首新歌加入资源搜索队列。':'本次没有新歌，无需搜索资源。'}`,stats};
 }
 export async function refreshSubmittedSchedules(pool){
  const pending=(await pool.query("SELECT * FROM scheduled_tasks WHERE last_status='submitted'")).rows;

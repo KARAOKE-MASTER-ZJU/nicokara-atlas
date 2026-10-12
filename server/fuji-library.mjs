@@ -1,4 +1,5 @@
 import {saveHistorySnapshot} from './history.mjs';
+import {queueImportedSongs} from './metadata-resource-search.mjs';
 import {randomUUID} from 'node:crypto';
 import {validateLibrary,enforceRecordingStatus,cleanupUnusedLibraryTags} from './library.mjs';
 import {key} from '../scripts/metadata/model.mjs';
@@ -32,5 +33,6 @@ export async function importFujiLibrary(client,songs){
  const {library,report}=mergeFujiLibrary(current.data,songs,previous);const changed=JSON.stringify(library)!==JSON.stringify(current.data);
  await remapLlPolicyReferences(client,library,report.policy);
  if(changed){await saveHistorySnapshot(client,current.version,current.data,{background:true});await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[library,randomUUID()]);}
- return {...report,changed,totalFujiSongs:library.tracks.filter(t=>t.id.startsWith('fujiwarahaji:music:')).length};
+ const resourceSearch=await queueImportedSongs(client,current.data,library);
+ return {...report,changed,resourceSearch,totalFujiSongs:library.tracks.filter(t=>t.id.startsWith('fujiwarahaji:music:')).length};
 }

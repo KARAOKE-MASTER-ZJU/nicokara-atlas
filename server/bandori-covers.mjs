@@ -1,4 +1,5 @@
 import {saveHistorySnapshot} from './history.mjs';
+import {queueImportedSongs} from './metadata-resource-search.mjs';
 import {excludeTaggedBandoriTracks} from '../scripts/metadata/bandori-title.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {transaction} from './database.mjs';
@@ -99,6 +100,6 @@ export async function importBandoriCoversLibrary(pool,full) {
       await saveHistorySnapshot(client,current.version,current.data,{background:true});
       await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[data,randomUUID()]);
     }
-    return {...result.report,changed,reviews:result.reviews};
+    return {...result.report,changed,reviews:result.reviews,resourceSearch:await queueImportedSongs(client,current.data,data)};
   });
 }

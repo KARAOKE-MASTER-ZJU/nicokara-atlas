@@ -55,6 +55,7 @@ export const publicSchedule=({actor,requested,...row})=>row;
 export async function listSchedules(pool){return {tasks:(await pool.query('SELECT * FROM scheduled_tasks ORDER BY created_at,id')).rows.map(publicSchedule)};}
 export async function saveSchedule(pool,input,actor){
  const value=validateSchedule(input);
+ if(!input.id&&value.kind!=='subscription')throw invalid('资源扫描和数据库更新为固定任务，请编辑已有配置');
  if(input.id!=null&&(typeof input.id!=='string'||input.id.length>100))throw invalid('任务 ID 无效');
  return transaction(pool,async client=>{
   await client.query('SELECT pg_advisory_xact_lock(742951)');
@@ -62,6 +63,7 @@ export async function saveSchedule(pool,input,actor){
   if(input.id){
    const old=(await client.query('SELECT * FROM scheduled_tasks WHERE id=$1 FOR UPDATE',[id])).rows[0];
    if(!old)throw Object.assign(Error('定时任务不存在'),{status:404});
+   if(old.kind!==value.kind||(old.kind==='metadata'&&old.config.source!==value.config.source))throw invalid('固定任务类型和更新来源不能修改');
    if(['running','submitted'].includes(old.last_status))throw Object.assign(Error('请等待本次执行结束后再编辑任务'),{status:409});
    row=(await client.query('UPDATE scheduled_tasks SET name=$2,kind=$3,config=$4,actor=$5,next_run_at=$6,updated_at=now() WHERE id=$1 RETURNING *',[id,value.name,value.kind,JSON.stringify(value.config),JSON.stringify(actor),nextScheduleTime(value.config)])).rows[0];
   }else{
@@ -77,6 +79,7 @@ export async function controlSchedule(pool,input,actor){
  return transaction(pool,async client=>{
   const row=(await client.query('SELECT * FROM scheduled_tasks WHERE id=$1 FOR UPDATE',[input.id])).rows[0];
   if(!row)throw Object.assign(Error('定时任务不存在'),{status:404});
+  if(input.action==='delete'&&row.kind!=='subscription')throw invalid('固定任务不可删除，可暂停或编辑执行时间');
   if(['run','delete'].includes(input.action)&&['running','submitted'].includes(row.last_status))throw Object.assign(Error('本次任务仍在执行，请稍后操作'),{status:409});
   if(input.action==='delete')await client.query('DELETE FROM scheduled_tasks WHERE id=$1',[row.id]);
   else if(input.action==='run')await client.query('UPDATE scheduled_tasks SET requested=true,actor=$2,updated_at=now() WHERE id=$1',[row.id,JSON.stringify(actor)]);
@@ -86,11 +89,12 @@ export async function controlSchedule(pool,input,actor){
 }
 export async function seedMetadataSchedules(pool){
  return transaction(pool,async client=>{
- const inserted=await client.query("INSERT INTO schedule_settings(key) VALUES('metadata-defaults') ON CONFLICT DO NOTHING RETURNING key");
- if(!inserted.rows.length)return;
+ await client.query('SELECT pg_advisory_xact_lock(742951)');
  for(const [source,name,weekday] of [['bandori','BanG Dream! 数据库更新',1],['llfans','Love Live! 数据库更新',2],['fuji','偶像大师数据库更新',3]]){
   const config={source,cadence:'weekly',weekday,time:'00:00'};
-  await client.query("INSERT INTO scheduled_tasks(id,name,kind,config,next_run_at) VALUES($1,$2,'metadata',$3,$4) ON CONFLICT DO NOTHING",['default-'+source,name,JSON.stringify(config),nextScheduleTime(config)]);
+  await client.query("INSERT INTO scheduled_tasks(id,name,kind,config,next_run_at) SELECT $1,$2,'metadata',$3,$4 WHERE NOT EXISTS (SELECT 1 FROM scheduled_tasks WHERE kind='metadata' AND config->>'source'=$5) ON CONFLICT DO NOTHING",['default-'+source,name,JSON.stringify(config),nextScheduleTime(config),source]);
  }
+ const config={cadence:'weekly',weekday:0,time:'03:00'};
+ await client.query("INSERT INTO scheduled_tasks(id,name,kind,config,next_run_at,enabled) SELECT 'default-scan','资源有效性扫描','scan',$1,$2,false WHERE NOT EXISTS (SELECT 1 FROM scheduled_tasks WHERE kind='scan') ON CONFLICT DO NOTHING",[JSON.stringify(config),nextScheduleTime(config)]);
  });
 }

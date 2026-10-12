@@ -23,6 +23,8 @@ test('metadata uses allowlisted executor; scans ignore unsupported URLs',async()
  assert.equal(source,'llfans');assert.equal(result.status,'completed');
  const empty=await runScheduledTask({query:async()=>({rows:[{data:{videos:[{id:'x',url:'https://example.com'}]}}]})},{kind:'scan'});
  assert.equal(empty.status,'completed');assert.match(empty.summary,/暂无/);
+ const unavailable=await runScheduledTask({query:async()=>({rows:[{data:{videos:[{id:'x',url:'https://www.bilibili.com/video/BV1fpv6BaEHD/',available:false}]}}]})},{kind:'scan'});
+ assert.equal(unavailable.status,'completed');assert.match(unavailable.summary,/暂无/);
 });
 test('schedule API requires login and rejects cross-site mutation',async()=>{
  const api=createApi({query:async()=>({rows:[]})});

@@ -23,7 +23,9 @@ async function startSelectedResourceCheck(){
  if(!cloud.startResourceCheck){showEditNotice('服务器尚未支持资源检查');return;}
  resourceCheckSubmitting=true;document.querySelector('[data-check-resources]')?.setAttribute('disabled','');
  try{
-  const job=await cloud.startResourceCheck([...batchSelectedVideoIds],adminSession?.access_token);
+  const selected=videos.filter(video=>batchSelectedVideoIds.has(video.id)&&!resourceUnavailable(video)).map(video=>video.id);
+  if(!selected.length){showEditNotice('所选资源均不可用，已跳过，无需再次检查。');return;}
+  const job=await cloud.startResourceCheck(selected,adminSession?.access_token);
   editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
   page='resource-search';resourceCheckJobs=[job,...resourceCheckJobs.filter(j=>j.id!==job.id)];render();displayResourceChecks();
   showEditNotice(`已提交 ${job.total} 个资源，合并为 ${job.groups} 个视频检查；将更新评分并标记不可用资源。`);
