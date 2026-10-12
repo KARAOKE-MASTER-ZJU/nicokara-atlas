@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "metadata:preview": "node scripts/metadata/local-preview.mjs",
+    "metadata:preview:test": "node --test scripts/metadata/local-preview.check.mjs",
     "metadata:fuji-sync": "node scripts/metadata/fuji-song-sync.mjs",
     "metadata:fuji-server": "node scripts/metadata/fuji-server-update.mjs",
     "metadata:idolmaster-originals": "node scripts/metadata/idolmaster-originals.mjs",
