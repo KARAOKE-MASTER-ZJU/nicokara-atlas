@@ -88,7 +88,21 @@ node --env-file=.env.test.local server/account-access.pg-check.mjs
 
 每台电脑独立克隆、独立安装依赖、独立配置登录信息。组织主仓的 `main` 为稳定分支。按照飞书内部说明，日常开发在**自己的私有 fork** 中进行；同一账户在多台电脑上克隆同一个 fork，不同任务使用不同的 `codex/` 分支，通过 PR 合并回组织主仓。
 
-只运行项目可直接按上文克隆组织主仓；准备开发时，在 GitHub 为组织主仓创建个人 fork（维持私有，受组织权限约束），随后在每台电脑执行一次：
+**当前权限限制（2026-10-12）**：组织关闭了私有仓库 fork（`members_can_fork_private_repositories=false`），尚不能按上述规范创建个人私有 fork。本次要求的同账户多电脑协作可先使用已获写权限的组织仓库，沿用 `codex/` 分支和 PR；团队 fork 流程需组织维护者开放相应权限，不要改成公开仓库。
+
+使用当前组织仓库协作时，两台电脑均按“新电脑”步骤独立克隆；`origin` 指向组织主仓，无需配置 `upstream`。每次工作前：
+
+```bash
+git status
+git switch main
+git pull --ff-only origin main
+git switch -c codex/任务名称
+npm ci
+```
+
+有本机改动时先提交或 stash，再切换分支。完成后按下文提交并推送任务分支，在同一组织仓库中向 `main` 建立 PR。更新任务分支时使用 `git fetch origin`、`git merge origin/main`；同一任务在另一台电脑接续时使用 `git switch --track origin/codex/任务名称`。以下 `upstream` 命令专用于将来获准的 fork 模式。
+
+只运行项目可直接按上文克隆组织主仓；组织允许私有 fork 后，在 GitHub 为组织主仓创建个人 fork（维持私有），随后在每台电脑执行一次：
 
 ```bash
 git clone https://github.com/你的账户/nicokara-atlas.git
