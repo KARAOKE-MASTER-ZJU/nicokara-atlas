@@ -173,6 +173,17 @@ body .schedule-create-actions{display:flex;flex-wrap:wrap;gap:8px}
 body .schedule-form{margin-top:12px;background:var(--atlas-soft,#fff);padding:12px}
 body .schedule-card{padding:12px}
 body .schedule-list{gap:8px;margin-top:12px}
+body .schedule-subscriptions{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel,#fff)}
+body .subscription-group-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px}
+body .subscription-group-heading h3{margin:0;font-size:15px}
+body .subscription-group-heading span,body .subscription-details{font-size:13px;color:var(--muted)}
+body .schedule-subscriptions .subscription-row{border:0;border-radius:0;border-top:1px solid var(--line)}
+body .subscription-details{display:flex;flex-wrap:wrap;gap:4px 16px;margin:6px 0}
+body .subscription-inputs{display:grid;gap:10px}
+body .subscription-input-row{display:flex;align-items:flex-end;gap:8px;min-width:0}
+body .subscription-input-row label{flex:1;min-width:0}
+body .subscription-input-row button{flex:none;min-width:44px}
+body [data-subscription-add]{justify-self:start}
 body .schedule-times{gap:8px;margin:8px 0}
 body .schedule-times dd{margin-top:2px}
 body .schedule-card-heading strong{font-size:15px;line-height:1.5}

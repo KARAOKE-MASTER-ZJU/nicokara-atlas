@@ -10,7 +10,7 @@ const pool=createPool(),lock=await pool.connect(),started=Date.now(),run={starte
 try{
  if(!(await lock.query('SELECT pg_try_advisory_lock(73311,9) AS locked')).rows[0].locked)throw Error('Fuji updater already running');
  await atomicJson(join(out,'latest-run.json'),run);
- const result=await sync({out});run.download=result.report;
+ const result=await sync({out,mode:process.argv.includes('--full')?'full':'incremental'});run.download=result.report;
  const previous=JSON.parse(await readFile(join(out,'last-success.json'),'utf8').catch(()=>'null'));
  if(previous&&result.songs.length<previous.retained*.9)throw Error('Unexpected source shrinkage >10%; review required, production unchanged');
  await pool.query(await readFile('server/metadata-schema.sql','utf8'));

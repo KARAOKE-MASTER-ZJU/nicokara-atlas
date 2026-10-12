@@ -6,6 +6,7 @@ import {key} from '../scripts/metadata/model.mjs';
 import {labels} from '../scripts/metadata/fuji-labels.mjs';
 import {appendImportedTrack,findSourceTrack} from './import-review.mjs';
 import {applyLlLibraryPolicy,remapLlPolicyReferences} from './llfans-policy.mjs';
+import {finalImportUpdates} from './library-import-stats.mjs';
 export function mergeFujiLibrary(current,songs,previous=[]){
  const library=structuredClone(current),old=new Map(previous.map(s=>[String(s.songId),s])),report={addedTracks:0,addedVersions:0,updatedTracks:0,updatedVersions:0,manualOverrides:[],sourceRemovedIds:previous.filter(p=>!songs.some(s=>s.songId===p.songId)).map(p=>p.songId)};
  for(const t of library.tags)if(t.id.startsWith('llfans:series:'))t.category='系列与组合';
@@ -25,7 +26,7 @@ export function mergeFujiLibrary(current,songs,previous=[]){
   else{const before=JSON.stringify(version);if(prior&&version.displayName===prior.credits.map(p=>p.name).join('、')){version.displayName=display;version.tagIds=[...new Set([...version.tagIds.filter(id=>library.tags.find(t=>t.id===id)?.category!=='performer'),...singerTags])];}else if(version.displayName!==display)report.manualOverrides.push({songId:s.songId,field:'singers'});if(JSON.stringify(version)!==before)report.updatedVersions++;}
  }
  report.policy=applyLlLibraryPolicy(library);
- enforceRecordingStatus(library);cleanupUnusedLibraryTags(library);return {library:validateLibrary(library),report};
+ enforceRecordingStatus(library);cleanupUnusedLibraryTags(library);Object.assign(report,finalImportUpdates(current,library));return {library:validateLibrary(library),report};
 }
 export async function importFujiLibrary(client,songs){
  const current=(await client.query("SELECT data,version FROM library_state WHERE id='main' FOR UPDATE")).rows[0];if(!current)throw Error('Missing production library');

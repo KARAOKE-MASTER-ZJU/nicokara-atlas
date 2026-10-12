@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {transaction} from './database.mjs';
 import {recordActivity} from './audit.mjs';
 import {detectImportSource,parseImportSource} from '../worker/source-import.mjs';
+import {resolveSubscriptionInfo} from './subscription-info.mjs';
 
 export const scheduleSchema=`CREATE TABLE IF NOT EXISTS scheduled_tasks (
  id text PRIMARY KEY,name text NOT NULL,kind text NOT NULL,config jsonb NOT NULL,
@@ -9,7 +10,8 @@ export const scheduleSchema=`CREATE TABLE IF NOT EXISTS scheduled_tasks (
  requested boolean NOT NULL DEFAULT false,last_run_at timestamptz,last_status text,
  last_result jsonb,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
  CREATE INDEX IF NOT EXISTS scheduled_tasks_due ON scheduled_tasks(next_run_at) WHERE enabled;
- CREATE TABLE IF NOT EXISTS schedule_settings (key text PRIMARY KEY);`;
+ CREATE TABLE IF NOT EXISTS schedule_settings (key text PRIMARY KEY);
+ ALTER TABLE schedule_settings ADD COLUMN IF NOT EXISTS value jsonb;`;
 const invalid=message=>Object.assign(Error(message),{status:400});
 export function validateSchedule(input){
  if(!input||typeof input!=='object')throw invalid('定时任务格式不正确');
@@ -52,19 +54,33 @@ export function nextScheduleTime(config,after=new Date()){
  return new Date(local.getTime()-8*3600000).toISOString();
 }
 export const publicSchedule=({actor,requested,...row})=>row;
-export async function listSchedules(pool){return {tasks:(await pool.query('SELECT * FROM scheduled_tasks ORDER BY created_at,id')).rows.map(publicSchedule)};}
-export async function saveSchedule(pool,input,actor){
+export async function listSchedules(pool){return {tasks:(await pool.query('SELECT * FROM scheduled_tasks ORDER BY created_at,id')).rows.map(publicSchedule),subscriptionTiming:(await pool.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'00:00',weekday:1}};}
+export async function saveSchedule(pool,input,actor,{resolveInfo=resolveSubscriptionInfo}={}){
+ if(input?.sharedTiming===true){
+  if(input.kind!=='subscription')throw invalid('统一时间仅适用于收藏集订阅');
+  const checked=validateSchedule({name:'订阅收藏集更新',kind:'metadata',config:{...input.config,source:'fuji'}}).config;
+  const config={cadence:checked.cadence,time:checked.time,weekday:checked.weekday};
+  return transaction(pool,async client=>{await client.query('SELECT pg_advisory_xact_lock(742951)');await setSubscriptionTiming(client,config);await recordActivity(client,actor,'schedule.subscription-timing',{config});return {success:true,config};});
+ }
  const value=validateSchedule(input);
  if(!input.id&&value.kind!=='subscription')throw invalid('资源扫描和数据库更新为固定任务，请编辑已有配置');
  if(input.id!=null&&(typeof input.id!=='string'||input.id.length>100))throw invalid('任务 ID 无效');
+ if(value.kind==='subscription'){
+  try{value.config.sourceInfo=await resolveInfo(value.config.input);}catch(error){value.config.sourceInfoError=error.message;}
+ }
  return transaction(pool,async client=>{
   await client.query('SELECT pg_advisory_xact_lock(742951)');
+  if(value.kind==='subscription'){
+   const common=(await client.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'00:00',weekday:1};
+   Object.assign(value.config,common);
+  }
   const id=input.id||randomUUID();let row;
   if(input.id){
    const old=(await client.query('SELECT * FROM scheduled_tasks WHERE id=$1 FOR UPDATE',[id])).rows[0];
    if(!old)throw Object.assign(Error('定时任务不存在'),{status:404});
    if(old.kind!==value.kind||(old.kind==='metadata'&&old.config.source!==value.config.source))throw invalid('固定任务类型和更新来源不能修改');
    if(['running','submitted'].includes(old.last_status))throw Object.assign(Error('请等待本次执行结束后再编辑任务'),{status:409});
+   if(old.config.input===value.config.input&&!value.config.sourceInfo&&old.config.sourceInfo)value.config.sourceInfo=old.config.sourceInfo;
    row=(await client.query('UPDATE scheduled_tasks SET name=$2,kind=$3,config=$4,actor=$5,next_run_at=$6,updated_at=now() WHERE id=$1 RETURNING *',[id,value.name,value.kind,JSON.stringify(value.config),JSON.stringify(actor),nextScheduleTime(value.config)])).rows[0];
   }else{
    if(Number((await client.query('SELECT count(*) AS count FROM scheduled_tasks')).rows[0].count)>=100)throw invalid('最多配置 100 个定时任务');
@@ -90,6 +106,8 @@ export async function controlSchedule(pool,input,actor){
 export async function seedMetadataSchedules(pool){
  return transaction(pool,async client=>{
  await client.query('SELECT pg_advisory_xact_lock(742951)');
+ const common=(await client.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'00:00',weekday:1};
+ await setSubscriptionTiming(client,common);
  await client.query("UPDATE scheduled_tasks SET name='BanG Dream! 歌曲数据库同步',updated_at=now() WHERE kind='metadata' AND config->>'source'='bandori' AND name='BanG Dream! 数据库更新'");
  for(const [source,name,weekday] of [['bandori','BanG Dream! 歌曲数据库同步',1],['llfans','Love Live! 数据库更新',2],['fuji','偶像大师数据库更新',3]]){
   const config={source,cadence:'weekly',weekday,time:'00:00'};
@@ -98,4 +116,8 @@ export async function seedMetadataSchedules(pool){
  const config={cadence:'weekly',weekday:0,time:'03:00'};
  await client.query("INSERT INTO scheduled_tasks(id,name,kind,config,next_run_at,enabled) SELECT 'default-scan','资源有效性扫描','scan',$1,$2,false WHERE NOT EXISTS (SELECT 1 FROM scheduled_tasks WHERE kind='scan') ON CONFLICT DO NOTHING",[JSON.stringify(config),nextScheduleTime(config)]);
  });
+}
+async function setSubscriptionTiming(client,config){
+ await client.query("INSERT INTO schedule_settings(key,value) VALUES('subscription-frequency',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[JSON.stringify(config)]);
+ await client.query("UPDATE scheduled_tasks SET config=config||$1::jsonb,next_run_at=$2,updated_at=now() WHERE kind='subscription' AND (config->>'cadence' IS DISTINCT FROM $1::jsonb->>'cadence' OR config->>'time' IS DISTINCT FROM $1::jsonb->>'time' OR config->>'weekday' IS DISTINCT FROM $1::jsonb->>'weekday')",[JSON.stringify(config),nextScheduleTime(config)]);
 }

@@ -30,33 +30,41 @@ export function pickCredits(entries){
 export function makeCatalog(songs,collectedAt){
  const catalog=emptyCatalog();catalog.projects=[projects[2]];
  for(const s of songs){
-  const track=addTrack(catalog,projects[2],{song_id:s.songId,name:s.title,music_type:s.musicType,link:s.sourceUrl},collectedAt);track.songType='original';track.fuji=s;
+  const observedAt=s.collectedAt??collectedAt;
+  const track=addTrack(catalog,projects[2],{song_id:s.songId,name:s.title,music_type:s.musicType,link:s.sourceUrl},observedAt);track.songType='original';track.fuji=s;
   const performerIds=s.credits.map(p=>{
    const id=p.tax_id!=null?`fujiwarahaji:${p.type??'idol'}:${p.tax_id}`:`fujiwarahaji:local-performer:${key(p.name)}`;
-   if(!catalog.performers.some(q=>q.id===id))catalog.performers.push({id,projectId:'idolmaster',name:p.name,kind:p.type==='unit'?'group':'person',cv:p.cv??null,source:sourceRef(projects[2],p.tax_id!=null?`${p.type}:${p.tax_id}`:`local-name:${p.name}`,p.link??s.sourceUrl,collectedAt)});
+   if(!catalog.performers.some(q=>q.id===id))catalog.performers.push({id,projectId:'idolmaster',name:p.name,kind:p.type==='unit'?'group':'person',cv:p.cv??null,source:sourceRef(projects[2],p.tax_id!=null?`${p.type}:${p.tax_id}`:`local-name:${p.name}`,p.link??s.sourceUrl,observedAt)});
    return id;
   });
-  catalog.versions.push({id:`fujiwarahaji:associated:${s.songId}`,trackId:track.id,projectId:'idolmaster',performerIds:[...new Set(performerIds)],songType:'original',variant:[],fuji:s,recordingLevel:false,localKey:`local:song-associated:${s.songId}`,sources:[sourceRef(projects[2],`music:${s.songId}:associated-members`,s.sourceUrl,collectedAt)]});
+  catalog.versions.push({id:`fujiwarahaji:associated:${s.songId}`,trackId:track.id,projectId:'idolmaster',performerIds:[...new Set(performerIds)],songType:'original',variant:[],fuji:s,recordingLevel:false,localKey:`local:song-associated:${s.songId}`,sources:[sourceRef(projects[2],`music:${s.songId}:associated-members`,s.sourceUrl,observedAt)]});
  }
  validateCatalog(catalog);return catalog;
 }
 class SongClient extends FujiClient {
- constructor(out,options){super(out,options);this.refreshDirectory=options.refreshDirectory;}
+ constructor(out,options){super(out,options);this.refreshDirectory=options.refreshDirectory;this.refreshDetails=options.refreshDetails;this.changedIds=options.changedIds;}
  valid(d,k,id){if(k==='tax')return ['disc','live','unit'].includes(d?.type)&&String(d.tax_id)===String(id);return super.valid(d,k,id);}
- async cached(k,id){if(k==='list'&&this.refreshDirectory&&!this.offline)return null;return super.cached(k,id);}
+ async cached(k,id){if(!this.offline&&((k==='list'&&this.refreshDirectory)||(k==='music'&&(this.refreshDetails||this.changedIds?.has(String(id))))))return null;return super.cached(k,id);}
 }
-export async function sync({out=process.env.FUJI_OUT??'outputs/idolmaster-originals',offline=false,delay=Number(process.env.FUJI_DELAY_MS??1000)}={}){
+export async function sync({out=process.env.FUJI_OUT??'outputs/idolmaster-originals',offline=false,mode='incremental',delay=Number(process.env.FUJI_DELAY_MS??1000)}={}){
+ if(!['incremental','full'].includes(mode))throw Error('Unsupported Fuji sync mode');
  out=resolve(out);await mkdir(join(out,'raw'),{recursive:true});const started=Date.now();
  const read=async p=>JSON.parse(await readFile(join(out,p),'utf8'));
  const stopped=await read('STOP.json').catch(()=>null);if(stopped&&!offline)throw Error('Access previously stopped; inspect STOP.json before explicitly retrying');
  const overrides=await read('song-overrides.json').catch(()=>({excludedSongIds:[],unitAssociations:{}}));
  const seed=await read('supplemental-members.json').catch(()=>({songs:[]}));const seedById=new Map(seed.songs.map(s=>[String(s.songId),s]));
- const client=new SongClient(out,{delay,offline,ttl:6*86400000,refreshDirectory:true});
+ const previous=mode==='incremental'?await read('selected-songs.json').catch(error=>{if(error.code==='ENOENT')return [];throw error;}):[];
+ if(!Array.isArray(previous)||previous.some(song=>!song.songId||!song.title||!Object.hasOwn(labels,song.musicType)||!song.credits?.length))throw Error('Invalid Fuji incremental baseline');
+ const previousById=new Map(previous.map(song=>[String(song.songId),song])),changedIds=new Set();
+ const client=new SongClient(out,{delay,offline,ttl:6*86400000,refreshDirectory:true,refreshDetails:mode==='full',changedIds});
  const listing=await client.get('list','music');if(!listing?.data.length)throw Error('Music directory missing/empty');
  const identity=planDirectory(listing.data,overrides.excludedSongIds);
- const {directory}=identity,songs=[],pending=[],failures=[];let pageCalls=0,pageHits=0;
+ const {directory}=identity,songs=[],pending=[],failures=[];let pageCalls=0,pageHits=0,reusedSongDetails=0;
  for(const [index,row] of directory.entries()){
   try{
+   const prior=previousById.get(String(row.song_id));
+   if(prior&&prior.title===row.name&&prior.musicType===row.music_type){songs.push({...prior,sourceUrl:row.link});reusedSongDetails++;continue;}
+   if(prior)changedIds.add(String(row.song_id));
    const response=await client.get('music',row.song_id);if(!response)throw Error('Missing song cache');const d=response.data;
    let selected={members:(d.member??[]).filter(p=>p.name),units:[],credits:(d.member??[]).filter(p=>p.name),kind:'歌曲级关联成员（可能跨版本）',sourceUrls:[response.url]};
    if(!selected.credits.length){
@@ -94,6 +102,7 @@ export async function sync({out=process.env.FUJI_OUT??'outputs/idolmaster-origin
   if((index+1)%100===0)console.log(`fuji: ${index+1}/${directory.length}, HTTP ${JSON.stringify(client.stats.calls)}`);
  }
  const report={at:new Date().toISOString(),elapsedSeconds:(Date.now()-started)/1000,directorySongs:listing.data.length,selectedDirectory:directory.length,retained:songs.length,pending:pending.length,excludedCover:listing.data.filter(s=>s.music_type==='cover').length,excludedRemix:listing.data.filter(s=>s.music_type==='remix').length,deletedByUser:overrides.excludedSongIds.length,deduplicated:listing.data.filter(s=>Object.hasOwn(labels,s.music_type)&&!overrides.excludedSongIds.map(String).includes(String(s.song_id))).length-directory.length,stats:client.stats,pageCalls,pageHits,failures,status:failures.length?'failed':'success'};
+ Object.assign(report,{mode,reusedSongDetails,refreshedSongDetails:songs.length-reusedSongDetails});
  report.identity={merged:identity.merged,nameCollisions:identity.nameCollisions};
  await atomicJson(join(out,'song-identity-review.json'),report.identity);
  await atomicJson(join(out,'sync-report.json'),report);await atomicJson(join(out,'pending-review.json'),pending);await atomicJson(join(out,`sync-report-${Date.now()}.json`),report);
@@ -105,4 +114,4 @@ export async function sync({out=process.env.FUJI_OUT??'outputs/idolmaster-origin
  await writeFile(join(out,'server-songs.csv'),'\uFEFF'+[headers,...songs.map(s=>[s.songId,s.title,s.series,s.credits.map(p=>p.name).join('、'),s.kind,s.sourceUrl,s.sourceUrls.join('；'),'アイマス楽曲DB ふじわらはじめ / CC BY-NC 4.0'])].map(r=>r.map(q).join(',')).join('\r\n')+'\r\n');
  console.log(JSON.stringify(report));return {songs,catalog,report};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)await sync({offline:process.argv.includes('--offline')});
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)await sync({offline:process.argv.includes('--offline'),mode:process.argv.includes('--full')?'full':'incremental'});

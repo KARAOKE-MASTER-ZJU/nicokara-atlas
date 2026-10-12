@@ -3,6 +3,7 @@ import {createResourceCheck,checkIdentity} from './resource-check.mjs';
 import {createImportJob} from './import-jobs.mjs';
 import {nextScheduleTime} from './schedules.mjs';
 import {resourceUnavailable} from './resource-status.mjs';
+import {refreshSubscriptionInfo} from './subscription-info.mjs';
 
 const metadataScripts={bandori:'bandori-server-update.mjs',llfans:'llfans-server-update.mjs',fuji:'fuji-server-update.mjs'};
 export async function runScheduledTask(pool,task,{runMetadata=executeMetadata}={}){
@@ -12,6 +13,7 @@ export async function runScheduledTask(pool,task,{runMetadata=executeMetadata}={
   return {status:'completed',...(result||{summary:'来源更新完成，结果已保存到曲库。'})};
  }
  if(task.kind==='subscription'){
+  await refreshSubscriptionInfo(pool,task);
   const job=await createImportJob(pool,{kind:task.config.sourceKind,input:task.config.input},actor);
   return {status:'submitted',summary:'已加入链接录入队列；匹配不确定的资源进入待手动核对。',jobIds:[job.id],queue:'resource'};
  }
@@ -38,7 +40,7 @@ export function metadataUpdateResult(output){
  const reports=[];
  for(const line of output.split('\n')){try{const value=JSON.parse(line);for(const key of ['libraryImport','songLibraryImport','coverLibraryImport'])if(value[key])reports.push(value[key]);}catch{/* Progress lines are not reports. */}}
  if(!reports.length)throw Error('数据库更新未返回导入统计，请检查运行报告。');
- const sum=key=>reports.reduce((total,report)=>total+(Number(report[key])||0),0);
+ const sum=key=>reports.reduce((total,report)=>total+((key==='updatedTracks'||key==='updatedVersions')&&report.changed===false?0:Number(report[key])||0),0);
  const stats={addedTracks:sum('addedTracks'),updatedTracks:sum('updatedTracks'),addedVersions:sum('addedVersions'),updatedVersions:sum('updatedVersions'),pendingReviews:sum('pendingReviews'),searchSongs:reports.reduce((n,r)=>n+(r.resourceSearch?.songs||0),0)};
  return {summary:`新增 ${stats.addedTracks} 首歌曲，更新 ${stats.updatedTracks} 首；新增 ${stats.addedVersions} 个演唱版本，更新 ${stats.updatedVersions} 个。${stats.pendingReviews?'待核对 '+stats.pendingReviews+' 项。':''}${stats.searchSongs?'已自动将 '+stats.searchSongs+' 首新歌加入资源搜索队列。':'本次没有新歌，无需搜索资源。'}`,stats};
 }

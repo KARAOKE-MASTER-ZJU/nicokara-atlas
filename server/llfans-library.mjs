@@ -7,6 +7,7 @@ import {splitLlFansSingers,llFansSingerKey} from '../scripts/metadata/llfans-sin
 import {appendImportedTrack,findSourceTrack} from './import-review.mjs';
 import {excludedLlSongs} from '../scripts/metadata/llfans-policy.mjs';
 import {applyLlLibraryPolicy,remapLlPolicyReferences} from './llfans-policy.mjs';
+import {finalImportUpdates} from './library-import-stats.mjs';
 export function mergeLlFansLibrary(current,selected,previous=[]) {
  const library=structuredClone(current),old=new Map(previous.map(r=>[String(r.song_id),r]));
  const report={addedTracks:0,updatedTracks:0,addedVersions:0,updatedVersions:0,manualOverrides:[],sourceRemovedIds:previous.filter(r=>!excludedLlSongs.has(String(r.song_id))&&!selected.some(s=>s.song_id===r.song_id)).map(r=>r.song_id)};
@@ -47,6 +48,7 @@ export function mergeLlFansLibrary(current,selected,previous=[]) {
  let index=0;library.tracks=library.tracks.map(t=>/^llfans:track:\d+$/.test(t.id)?ll[index++]:t);
  report.policy=applyLlLibraryPolicy(library);
  enforceRecordingStatus(library);cleanupUnusedLibraryTags(library);
+ Object.assign(report,finalImportUpdates(current,library));
  return {library:validateLibrary(library),report};
 }
 export async function importLlFansLibrary(pool,selected,existingClient=null) {

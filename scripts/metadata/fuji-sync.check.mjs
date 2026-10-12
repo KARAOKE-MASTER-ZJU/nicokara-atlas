@@ -20,6 +20,10 @@ test('offline source import preserves same-title compositions, repeatability, ma
  await cache('list','music',rows);
  for(const row of rows)await cache('music',row.song_id,{...row,type:'music',member:[{type:'idol',tax_id:row.song_id,name:row.song_id===8538?'315 ALLSTARS':`Singer ${row.song_id}`} ]});
  const result=await sync({out,offline:true});assert.equal(result.songs.length,3);
+ const repeated=await sync({out,offline:true});assert.equal(repeated.report.reusedSongDetails,3);assert.equal(repeated.report.stats.cacheHits.music,0);assert.deepEqual(repeated.songs,result.songs);
+ await cache('list','music',rows.map(row=>row.song_id===5728?{...row,name:'メッセージ（更新）'}:row));
+ const renamed=await sync({out,offline:true});assert.equal(renamed.report.reusedSongDetails,2);assert.equal(renamed.report.stats.cacheHits.music,1);assert.equal(renamed.songs.find(song=>song.songId==='5728').title,'メッセージ（更新）');
+ const full=await sync({out,offline:true,mode:'full'});assert.equal(full.report.reusedSongDetails,0);assert.equal(full.report.stats.cacheHits.music,3);
  const fixture=JSON.parse(await readFile('tests/fixtures/published-library.json','utf8'));
  const a=mergeFujiLibrary(fixture,result.songs);assert.equal(a.report.addedTracks,3);assert.equal(a.report.addedVersions,3);
  assert.deepEqual(Array.from(a.library.tags.filter(t=>t.id.startsWith('fujiwarahaji:series:')),t=>t.name).sort(),['cg','sc','sidem'].map(type=>labels[type]).sort());

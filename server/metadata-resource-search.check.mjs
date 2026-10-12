@@ -24,5 +24,7 @@ test('metadata summaries aggregate song and version imports without counting sou
  assert.match(result.summary,/新增 3 首歌曲/);assert.match(result.summary,/3 首新歌/);
  const unchanged=metadataUpdateResult(JSON.stringify({libraryImport:{addedTracks:0,updatedTracks:7,addedVersions:0,updatedVersions:1}}));
  assert.match(unchanged.summary,/更新 7 首/);assert.match(unchanged.summary,/没有新歌/);
+ const intermediate=metadataUpdateResult(JSON.stringify({libraryImport:{addedTracks:0,updatedTracks:369,updatedVersions:4,changed:false}}));
+ assert.equal(intermediate.stats.updatedTracks,0);assert.equal(intermediate.stats.updatedVersions,0);
  assert.throws(()=>metadataUpdateResult('progress only'),/未返回导入统计/);
 });

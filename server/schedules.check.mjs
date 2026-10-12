@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateSchedule,nextScheduleTime} from './schedules.mjs';
+import {validateSchedule,nextScheduleTime,saveSchedule} from './schedules.mjs';
 import {runScheduledTask} from './schedule-runner.mjs';
 import {createApi} from './api.mjs';
 test('Beijing schedule boundaries roll strictly into the future',()=>{
@@ -9,6 +9,14 @@ test('Beijing schedule boundaries roll strictly into the future',()=>{
  assert.equal(nextScheduleTime({cadence:'weekly',time:'00:00',weekday:1},'2026-10-11T16:00:00Z'),'2026-10-18T16:00:00.000Z');
  assert.equal(nextScheduleTime({cadence:'weekly',time:'03:30',weekday:3},'2026-10-12T00:00:00Z'),'2026-10-13T19:30:00.000Z');
  assert.equal(nextScheduleTime({cadence:'hourly'},'2026-12-31T15:59:59Z'),'2026-12-31T16:00:00.000Z');
+});
+test('shared subscription timing updates the shared setting and every subscription together',async()=>{
+ const queries=[],client={query:async(sql,values)=>{queries.push({sql,values});return {rows:[]};},release(){}};
+ const result=await saveSchedule({connect:async()=>client},{kind:'subscription',sharedTiming:true,config:{cadence:'daily',time:'04:30',weekday:1}},{id:'test'});
+ assert.deepEqual(result.config,{cadence:'daily',time:'04:30',weekday:1});
+ assert(queries.some(q=>q.sql.startsWith('INSERT INTO schedule_settings')));
+ const update=queries.find(q=>q.sql.startsWith('UPDATE scheduled_tasks'));assert(update.sql.includes("kind='subscription'"));assert.equal(JSON.parse(update.values[0]).time,'04:30');
+ await assert.rejects(saveSchedule({connect:async()=>client},{kind:'subscription',sharedTiming:true,config:{cadence:'daily',time:'24:00'}},{id:'test'}),/时间/);
 });
 test('only supported sources and valid schedules can be saved',()=>{
  const base={name:'test',kind:'metadata',config:{cadence:'weekly',time:'04:00',weekday:3,source:'fuji'}};
