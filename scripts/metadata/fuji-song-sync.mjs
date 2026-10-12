@@ -103,6 +103,7 @@ export async function sync({out=process.env.FUJI_OUT??'outputs/idolmaster-origin
  }
  const report={at:new Date().toISOString(),elapsedSeconds:(Date.now()-started)/1000,directorySongs:listing.data.length,selectedDirectory:directory.length,retained:songs.length,pending:pending.length,excludedCover:listing.data.filter(s=>s.music_type==='cover').length,excludedRemix:listing.data.filter(s=>s.music_type==='remix').length,deletedByUser:overrides.excludedSongIds.length,deduplicated:listing.data.filter(s=>Object.hasOwn(labels,s.music_type)&&!overrides.excludedSongIds.map(String).includes(String(s.song_id))).length-directory.length,stats:client.stats,pageCalls,pageHits,failures,status:failures.length?'failed':'success'};
  Object.assign(report,{mode,reusedSongDetails,refreshedSongDetails:songs.length-reusedSongDetails});
+ report.deletedByUser=identity.excludedIds.length;report.deduplicated=identity.merged.length;
  report.identity={merged:identity.merged,nameCollisions:identity.nameCollisions};
  await atomicJson(join(out,'song-identity-review.json'),report.identity);
  await atomicJson(join(out,'sync-report.json'),report);await atomicJson(join(out,'pending-review.json'),pending);await atomicJson(join(out,`sync-report-${Date.now()}.json`),report);

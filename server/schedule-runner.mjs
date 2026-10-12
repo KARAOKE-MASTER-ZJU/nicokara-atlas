@@ -56,14 +56,24 @@ export async function refreshSubmittedSchedules(pool){
   await pool.query('UPDATE scheduled_tasks SET last_status=$2,last_result=$3,updated_at=now() WHERE id=$1 AND last_status=\'submitted\'',[task.id,cancelled?'cancelled':'completed',JSON.stringify(result)]);
  }
 }
-export async function scheduleTick(pool,{runTask=runScheduledTask}={}){
+export async function scheduleTick(pool,{runTask=runScheduledTask,skipMetadata=false,dispatchMetadata}={}){
  await refreshSubmittedSchedules(pool);
- const row=(await pool.query("SELECT * FROM scheduled_tasks WHERE (requested OR (enabled AND next_run_at<=now())) AND COALESCE(last_status,'') NOT IN ('running','submitted') ORDER BY requested DESC,next_run_at,id LIMIT 1")).rows[0];
+ const row=(await pool.query("SELECT * FROM scheduled_tasks WHERE (requested OR (enabled AND next_run_at<=now())) AND COALESCE(last_status,'') NOT IN ('running','submitted')"+(skipMetadata?" AND kind<>'metadata'":"")+" ORDER BY requested DESC,next_run_at,id LIMIT 1")).rows[0];
  if(!row)return false;
  // Worker owns a process-wide advisory lock; API actions lock this row independently.
  const claimed=(await pool.query("UPDATE scheduled_tasks SET requested=false,last_status='running',last_run_at=now(),last_result=NULL,next_run_at=$2,updated_at=now() WHERE id=$1 AND (requested OR (enabled AND next_run_at<=now())) AND COALESCE(last_status,'') NOT IN ('running','submitted') RETURNING *",[row.id,nextScheduleTime(row.config)])).rows[0];
  if(!claimed)return false;
- let result;try{result=await runTask(pool,claimed);}catch(error){console.error('Scheduled task failed:',claimed.id,error.message);result={status:'failed',summary:'执行失败，请检查来源或网络后重试。'};}
- await pool.query('UPDATE scheduled_tasks SET last_status=$2,last_result=$3,updated_at=now() WHERE id=$1',[claimed.id,result.status,JSON.stringify(result)]);
+ const complete=async()=>{
+  let result;try{result=await runTask(pool,claimed);}catch(error){console.error('Scheduled task failed:',claimed.id,error.message);result={status:'failed',summary:'执行失败，请检查来源或网络后重试。'};}
+  await pool.query('UPDATE scheduled_tasks SET last_status=$2,last_result=$3,updated_at=now() WHERE id=$1',[claimed.id,result.status,JSON.stringify(result)]);
+ };
+ if(claimed.kind==='metadata'&&dispatchMetadata)dispatchMetadata(complete);else await complete();
  return true;
+}
+export function createScheduleDispatcher(pool,{runTask=runScheduledTask}={}){
+ let metadataWork=null,failure=null;
+ return {
+  async tick(){if(failure)throw failure;return scheduleTick(pool,{runTask,skipMetadata:!!metadataWork,dispatchMetadata:operation=>{metadataWork=operation().catch(error=>{failure=error;}).finally(()=>{metadataWork=null;});}});},
+  async drain(){await metadataWork;if(failure)throw failure;},
+ };
 }

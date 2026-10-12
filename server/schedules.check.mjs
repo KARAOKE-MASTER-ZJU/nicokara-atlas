@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateSchedule,nextScheduleTime,saveSchedule,controlSchedule} from './schedules.mjs';
+import {validateSchedule,nextScheduleTime,saveSchedule,controlSchedule,seedMetadataSchedules} from './schedules.mjs';
 import {runScheduledTask} from './schedule-runner.mjs';
 import {createApi} from './api.mjs';
 test('Beijing schedule boundaries roll strictly into the future',()=>{
@@ -18,6 +18,15 @@ test('shared subscription timing updates the shared setting and every subscripti
  const update=queries.find(q=>q.sql.startsWith('UPDATE scheduled_tasks'));assert(update.sql.includes("kind='subscription'"));assert.equal(JSON.parse(update.values[0]).time,'04:30');
  await assert.rejects(saveSchedule({connect:async()=>client},{kind:'subscription',sharedTiming:true,config:{cadence:'daily',time:'24:00'}},{id:'test'}),/时间/);
 });
+test('initial 05:00 migration preserves weekly days and pause state, converts legacy hourly to daily',async()=>{
+ const tasks=[{id:'weekly',config:{cadence:'weekly',weekday:3,time:'00:00'},enabled:false},{id:'legacy',config:{cadence:'hourly',weekday:1,time:'03:00'},enabled:true}],queries=[];
+ const client={release(){},query:async(sql,values=[])=>{queries.push({sql,values});if(sql==='SELECT id,config FROM scheduled_tasks FOR UPDATE')return {rows:structuredClone(tasks)};return {rows:[]};}};
+ await seedMetadataSchedules({connect:async()=>client});
+ const updates=queries.filter(q=>q.sql.startsWith('UPDATE scheduled_tasks SET config=$2'));
+ assert.equal(updates.length,2);const weekly=JSON.parse(updates[0].values[1]),hourly=JSON.parse(updates[1].values[1]);
+ assert.equal(weekly.time,'05:00');assert.equal(weekly.weekday,3);assert.equal(weekly.cadence,'weekly');assert.equal(hourly.cadence,'daily');
+ assert(updates.every(q=>!q.sql.includes('enabled=')));assert(queries.some(q=>q.sql.includes("VALUES('unified-0500-v1')")));
+});
 test('subscription pause and update act on the whole group without affecting fixed tasks',async()=>{
  const queries=[],client={query:async(sql,values)=>{queries.push({sql,values});return {rows:sql.startsWith('UPDATE scheduled_tasks')?[{id:'one'},{id:'two'}]:[]};},release(){}};
  const pool={connect:async()=>client};
@@ -31,7 +40,7 @@ test('subscription pause and update act on the whole group without affecting fix
 test('only supported sources and valid schedules can be saved',()=>{
  const base={name:'test',kind:'metadata',config:{cadence:'weekly',time:'04:00',weekday:3,source:'fuji'}};
  assert.equal(validateSchedule(base).config.source,'fuji');
- for(const config of [{source:'arbitrary-file'},{cadence:'never'},{time:'24:00'},{weekday:7}])assert.throws(()=>validateSchedule({...base,config:{...base.config,...config}}));
+ for(const config of [{source:'arbitrary-file'},{cadence:'never'},{cadence:'hourly'},{time:'24:00'},{weekday:7}])assert.throws(()=>validateSchedule({...base,config:{...base.config,...config}}));
  assert.throws(()=>validateSchedule({...base,kind:'subscription',config:{...base.config,input:'https://evil.example/video/BV1fpv6BaEHD/'}}));
  assert.throws(()=>validateSchedule({...base,kind:'subscription',config:{...base.config,input:'https://www.bilibili.com/video/BV1fpv6BaEHD/'}}));
  assert.equal(validateSchedule({...base,kind:'subscription',config:{...base.config,input:'https://space.bilibili.com/123/favlist?fid=456'}}).config.sourceKind,'favorite');

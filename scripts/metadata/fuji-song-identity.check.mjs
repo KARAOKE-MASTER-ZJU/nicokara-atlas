@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {planDirectory,duplicateWorks} from './fuji-song-identity.mjs';
 const row=(song_id,name,music_type='as')=>({song_id,name,music_type});
-test('reviewed same works merge but the two Message compositions survive',()=>{
+test('reviewed same works merge but distinct same-title compositions survive',()=>{
  const rows=duplicateWorks.flatMap(r=>[row(r.canonical,r.title,r.musicType),row(r.duplicate,r.title,r.musicType)]);
- rows.push(row(194,'メッセージ','cg'),row(5728,'メッセージ','sc'));
+ rows.push(row(194,'メッセージ','cg'),row(5729,'メッセージ','sc'));
  const result=planDirectory(rows);
- assert.deepEqual(result.directory.map(r=>String(r.song_id)),['194','3484','3506','5728']);
+ assert.deepEqual(result.directory.map(r=>String(r.song_id)),['194','3484','3506','5729']);
  assert.equal(result.merged.length,2);assert.equal(result.nameCollisions.length,1);
 });
 test('unknown same names and case variants are preserved even within a series',()=>{

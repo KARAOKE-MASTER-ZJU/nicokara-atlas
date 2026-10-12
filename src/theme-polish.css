@@ -187,6 +187,26 @@ body [data-subscription-add]{justify-self:start}
 body .subscription-management{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;min-width:0}
 body .schedule-fields .subscription-remove-option{flex-direction:row;align-items:center;gap:10px;min-height:44px;cursor:pointer}
 body .subscription-remove-option input[type=checkbox]{width:18px;height:18px;min-height:18px;flex:none;padding:0;accent-color:var(--accent)}
+/* Scheduled tasks: one panel, quiet dividers and consistent controls. */
+body .scheduled-tasks-panel .schedule-list{gap:0;margin-top:0}
+body .scheduled-tasks-panel .schedule-card{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:14px 0;background:transparent}
+body .scheduled-tasks-panel .schedule-card-heading{gap:10px}
+body .scheduled-tasks-panel .schedule-card-heading strong{font-size:14px;font-weight:600}
+body .scheduled-tasks-panel .schedule-state{border:0;background:var(--atlas-soft,#fff4f9);padding:4px 8px;font-size:12px}
+body .scheduled-tasks-panel .schedule-times{margin:10px 0 0;gap:8px}
+body .scheduled-tasks-panel .schedule-times dt{font-size:12px}
+body .scheduled-tasks-panel .schedule-times dd{font-size:13px}
+body .scheduled-tasks-panel .schedule-result{margin:8px 0 0;font-size:12px;color:var(--muted)}
+body .scheduled-tasks-panel .schedule-actions{padding-top:10px;gap:8px}
+body .scheduled-tasks-panel .schedule-subscriptions{border:0;border-radius:0;background:transparent}
+body .scheduled-tasks-panel .subscription-group-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;padding:14px 0 0;gap:8px 12px}
+body .scheduled-tasks-panel .subscription-group-heading h3{font-size:14px;font-weight:600}
+body .scheduled-tasks-panel .subscription-group-heading span{grid-column:1;font-size:12px}
+body .scheduled-tasks-panel .subscription-group-heading [data-schedule-new]{grid-column:2;grid-row:1}
+body .scheduled-tasks-panel .subscription-group-heading [data-subscriptions-toggle]{grid-column:2;grid-row:2}
+body .scheduled-tasks-panel .subscription-group-actions{align-items:center;padding-bottom:12px}
+body .scheduled-tasks-panel .subscription-row{border-top:1px solid var(--line);border-bottom:0}
+body .scheduled-tasks-panel .subscription-last-run{font-size:12px;color:var(--muted);margin:6px 0 0}
 body .schedule-times{gap:8px;margin:8px 0}
 body .schedule-times dd{margin-top:2px}
 body .schedule-card-heading strong{font-size:15px;line-height:1.5}

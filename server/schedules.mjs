@@ -20,7 +20,7 @@ export function validateSchedule(input){
  const name=typeof input.name==='string'?input.name.trim():'';
  if(!name||name.length>80||/[\u0000-\u001f]/.test(name))throw invalid('任务名称应为 1 到 80 个字符');
  const cfg=input.config||{},cadence=cfg.cadence;
- if(!['hourly','daily','weekly'].includes(cadence))throw invalid('请选择执行频率');
+ if(!['daily','weekly'].includes(cadence))throw invalid('请选择每天或每周执行');
  const time=cfg.time||'00:00';
  if(typeof time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw invalid('执行时间格式不正确');
  const weekday=cfg.weekday??1;
@@ -54,7 +54,7 @@ export function nextScheduleTime(config,after=new Date()){
  return new Date(local.getTime()-8*3600000).toISOString();
 }
 export const publicSchedule=({actor,requested,...row})=>row;
-export async function listSchedules(pool){return {tasks:(await pool.query('SELECT * FROM scheduled_tasks ORDER BY created_at,id')).rows.map(publicSchedule),subscriptionTiming:(await pool.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'00:00',weekday:1}};}
+export async function listSchedules(pool){return {tasks:(await pool.query('SELECT * FROM scheduled_tasks ORDER BY created_at,id')).rows.map(publicSchedule),subscriptionTiming:(await pool.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'05:00',weekday:1}};}
 export async function saveSchedule(pool,input,actor,{resolveInfo=resolveSubscriptionInfo}={}){
  if(input?.sharedTiming===true){
   if(input.kind!=='subscription')throw invalid('统一时间仅适用于收藏集订阅');
@@ -71,7 +71,7 @@ export async function saveSchedule(pool,input,actor,{resolveInfo=resolveSubscrip
  return transaction(pool,async client=>{
   await client.query('SELECT pg_advisory_xact_lock(742951)');
   if(value.kind==='subscription'){
-   const common=(await client.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'00:00',weekday:1};
+   const common=(await client.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'05:00',weekday:1};
    Object.assign(value.config,common);
   }
   const id=input.id||randomUUID();let row;
@@ -95,7 +95,7 @@ export async function controlSchedule(pool,input,actor){
   if(!['enable','disable','run'].includes(input.action))throw invalid('收藏集统一操作无效');
   return transaction(pool,async client=>{
    await client.query('SELECT pg_advisory_xact_lock(742951)');
-   const common=(await client.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'00:00',weekday:1};
+   const common=(await client.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'05:00',weekday:1};
    const rows=input.action==='run'?
     (await client.query("UPDATE scheduled_tasks SET requested=true,actor=$1,updated_at=now() WHERE kind='subscription' AND COALESCE(last_status,'') NOT IN ('running','submitted') RETURNING id",[JSON.stringify(actor)])).rows:
     (await client.query("UPDATE scheduled_tasks SET enabled=$1,requested=false,next_run_at=$2,actor=$3,updated_at=now() WHERE kind='subscription' RETURNING id",[input.action==='enable',nextScheduleTime(common),JSON.stringify(actor)])).rows;
@@ -119,15 +119,22 @@ export async function controlSchedule(pool,input,actor){
 export async function seedMetadataSchedules(pool){
  return transaction(pool,async client=>{
  await client.query('SELECT pg_advisory_xact_lock(742951)');
- const common=(await client.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'00:00',weekday:1};
+ const common=(await client.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'05:00',weekday:1};
  await setSubscriptionTiming(client,common);
  await client.query("UPDATE scheduled_tasks SET name='BanG Dream! 歌曲数据库同步',updated_at=now() WHERE kind='metadata' AND config->>'source'='bandori' AND name='BanG Dream! 数据库更新'");
  for(const [source,name,weekday] of [['bandori','BanG Dream! 歌曲数据库同步',1],['llfans','Love Live! 数据库更新',2],['fuji','偶像大师数据库更新',3]]){
-  const config={source,cadence:'weekly',weekday,time:'00:00'};
+  const config={source,cadence:'weekly',weekday,time:'05:00'};
   await client.query("INSERT INTO scheduled_tasks(id,name,kind,config,next_run_at) SELECT $1,$2,'metadata',$3,$4 WHERE NOT EXISTS (SELECT 1 FROM scheduled_tasks WHERE kind='metadata' AND config->>'source'=$5) ON CONFLICT DO NOTHING",['default-'+source,name,JSON.stringify(config),nextScheduleTime(config),source]);
  }
- const config={cadence:'weekly',weekday:0,time:'03:00'};
+ const config={cadence:'weekly',weekday:0,time:'05:00'};
  await client.query("INSERT INTO scheduled_tasks(id,name,kind,config,next_run_at,enabled) SELECT 'default-scan','资源有效性扫描','scan',$1,$2,false WHERE NOT EXISTS (SELECT 1 FROM scheduled_tasks WHERE kind='scan') ON CONFLICT DO NOTHING",[JSON.stringify(config),nextScheduleTime(config)]);
+ const migrated=(await client.query("SELECT key FROM schedule_settings WHERE key='unified-0500-v1'")).rows.length;
+ if(!migrated){
+  const tasks=(await client.query('SELECT id,config FROM scheduled_tasks FOR UPDATE')).rows;
+  for(const task of tasks){const config={...task.config,time:'05:00',cadence:task.config.cadence==='hourly'?'daily':task.config.cadence};await client.query('UPDATE scheduled_tasks SET config=$2,next_run_at=$3,updated_at=now() WHERE id=$1',[task.id,JSON.stringify(config),nextScheduleTime(config)]);}
+  await setSubscriptionTiming(client,{...common,time:'05:00',cadence:common.cadence==='hourly'?'daily':common.cadence});
+  await client.query("INSERT INTO schedule_settings(key) VALUES('unified-0500-v1') ON CONFLICT DO NOTHING");
+ }
  });
 }
 async function setSubscriptionTiming(client,config){

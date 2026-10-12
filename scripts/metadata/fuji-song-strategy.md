@@ -2,9 +2,9 @@
 
 当前线上入口为 `fuji-server-update.mjs`，使用 `fuji-song-sync.mjs`；早期 `idolmaster-originals.mjs` 的严格原唱版本筛选不是当前线上规则。
 
-最终规则：唯一来源ふじわらはじめ；一次 GET /list?type=music，不按系列分页。排除cover和remix；按来源song_id保留，歌名相同、大小写或标点相近均不自动合并；保留完整标题，不删除括号。四条用户删除记录在持久化song-overrides.json中。合同曲标签为アイマス合同。
+最终规则：唯一来源ふじわらはじめ；一次 GET /list?type=music，不按系列分页。排除cover和remix；按来源song_id保留，歌名相同、大小写或标点相近均不自动合并；保留完整标题，不删除括号。四条既有用户删除记录在持久化song-overrides.json中；SC「メッセージ」5728另由fuji-policy.mjs明确排除。合同曲标签为アイマス合同。
 
-2026-10-13歌曲身份核对：CG「メッセージ」194（远藤フビト／滝澤俊輔）与SC 5728（鈴木静那／amazuti）是不同作品，均保留。仅合并已确认创作署名一致且共享唱片的アクセルレーション7938→3484、Large Size Party8065→3506，规则见fuji-song-identity.mjs。如果保留ID消失或被人工排除，仍保留另一源条目；已核实规则的标题或系列变化则阻止导入。仅凭新同名标题不能新增合并规则，需要核对创作署名、发行信息并补充测试。
+2026-10-13歌曲身份核对：CG「メッセージ」194（远藤フビト／滝澤俊輔）与SC 5728（鈴木静那／amazuti）是不同作品；用户随后明确选择仅保留CG194，排除SC5728，避免后续重新导入。仅合并已确认创作署名一致且共享唱片的アクセルレーション7938→3484、Large Size Party8065→3506，规则见fuji-song-identity.mjs。如果保留ID消失或被人工排除，仍保留另一源条目；已核实规则的标题或系列变化则阻止导入。仅凭新同名标题不能新增合并规则，需要核对创作署名、发行信息并补充测试。
 
 每轮输出song-identity-review.json及sync-report.identity，列出已合并ID与仍保留的同名候选。未知同名曲保留不同ID；成员证据不足进入pending-review.json。成功导入的libraryImport报告新增/更新歌曲、版本、人工覆盖及来源消失项；新加入歌曲在同一事务中自动排队搜索资源，重复运行不重复排队。历史来源消失不直接删除曲库或资源。核对脚本metadata:fuji:audit复用同一目录策略。
 
@@ -18,6 +18,6 @@ Love Live的series与偶像大师的8个目录系列标签统一采用中文分�
 
 无缓存成本约1次/list、2022次/music及约39次补充/tax，即约2062次；1秒启动间隔的理论下限约34.4分钟，通常预留35–60分钟，网络延迟和Retry-After可能延长。正常周更时多数详情超过6天，仍接近全量请求成本；缓存主要减少首次迁移、失败续跑、共享唱片/LIVE/unit和短间隔重跑的重复请求，不宣称每周仅一次请求。线上实测37秒来自迁移缓存，不能当作冷启动下载速度。
 
-服务器：nicokara-fuji.service / nicokara-fuji.timer；北京时间每周三00:00，Persistent=true，错过时服务器恢复后补跑。下一次2026-10-14 00:00 Asia/Shanghai。脚本工作目录/opt/nicokara-atlas/current；缓存、CSV、候选证据与历史报告/var/lib/nicokara-atlas/metadata/idolmaster-originals。使用 `journalctl -u nicokara-fuji.service` 查日志。数据库及缓存无需重启网站才能更新歌曲。
+服务器：当前由 nicokara-scheduler.service 派发，默认北京时间每周三05:00。旧 nicokara-fuji.timer 保留但不同时启用。下次默认执行2026-10-14 05:00 Asia/Shanghai。脚本工作目录/opt/nicokara-atlas/current；缓存、CSV、候选证据与历史报告/var/lib/nicokara-atlas/metadata/idolmaster-originals。数据库及缓存无需重启网站才能更新歌曲。
 
 来源：アイマス楽曲DB ふじわらはじめ https://fujiwarahaji.me/；API文档 https://api.fujiwarahaji.me/doc/v4；许可CC BY-NC 4.0 https://creativecommons.org/licenses/by-nc/4.0/。曲库备注保留署名、来源URL与许可，本站收录范围不代表全企划绝对完整。
