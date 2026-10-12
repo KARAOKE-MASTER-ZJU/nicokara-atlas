@@ -64,7 +64,7 @@ function completeNameBoundary(title, songName, allowKanaTypo = false) {
     before=before.replace(/^\d+(?:st|nd|rd|th)?\s*单(?:曲)?\s*/u,'').trim();
     const quoted = /[「『“"]$/u.test(before) && /^[」』”"]/u.test(after) || /^[【[]$/u.test(before) && /^[】\]]/u.test(after);
     const short=[...compact(song)].length<=2;
-    const prefix = !before || isBracket(before.at(-1)) || /[-/|]$/u.test(before) || (!short && /[\s「『"(]$/u.test(text.slice(0,start)));
+    const prefix = !before || isBracket(before.at(-1)) || /[-|]$/u.test(before) || /\s\/\s*$/u.test(text.slice(0,start));
     // A hyphen immediately followed by a digit is not an artist separator (r-906).
     const description=/^(?:full[ ._-]*(?:ver(?:sion)?|版)|(?:covered?\s+)?by\b|cover\b|anime\b|live(?:\b|版)|on[ _-]*vocal\b|off[ _-]*vocal\b|vocal\b|ins\b|日语字幕|卡拉ok|ktv字幕|完整版|修车曲|应援|动画|武道馆)/u.test(after);
     const projectSuffix=/^(?:bang[ _]*dream!?|(?:tv)?动画第[一二三四五六七八九十\d]+季(?:插曲|主题曲|片头曲|片尾曲))(?:\s*\(\s*(?:on|off)[ _-]*vocal\s*(?:[&/]\s*(?:on|off)[ _-]*vocal)?\s*\))?$/u.test(after);
@@ -75,13 +75,13 @@ function completeNameBoundary(title, songName, allowKanaTypo = false) {
   }
   return false;
 }
-function matchesSongTitle(title, songName, forceBoundary = false, performerNames = []) {
+function matchesSongTitle(title, songName, forceBoundary = false, performerNames = [], allowKanaTypo = true) {
   if (performerNames.length && matchesCreditedSongTitle(title, songName, performerNames)) return true;
   const song = compact(songName);
   if (!song) return false;
   const exact = !forceBoundary && [...song].length > 2 ? compact(title).includes(song) : completeNameBoundary(title, songName);
   if (exact) return true;
-  return [...song].length >= 6 && /[ぁ-ゖァ-ヺー]/u.test(song) && completeNameBoundary(title, songName, true);
+  return allowKanaTypo && [...song].length >= 6 && /[ぁ-ゖァ-ヺー]/u.test(song) && completeNameBoundary(title, songName, true);
 }
 
 function matchesCreditedSongTitle(title, songName, performerNames) {

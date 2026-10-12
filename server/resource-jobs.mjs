@@ -37,7 +37,7 @@ export function appendSearchResources(library,trackId,items) {
  for(const item of items){
   const sourcePlan=new Map(planSourceImport(data.tracks,item,data.versions).map(entry=>[Number(entry.part.page)||1,entry]));
   const candidates=new Map([track.title,...track.aliases||[]].flatMap(name=>prepareNewResourceParts(name,item,null,performerNames)).map(part=>[resourceIdentity(part.url),part]));
-  const parts=[...candidates.values()].filter(p=>sourcePlan.get(Number(p.page)||1)?.candidateIds.includes(trackId)&&!existingUrls.has(resourceIdentity(p.url)));
+  const parts=[...candidates.values()].filter(p=>sourcePlan.get(Number(p.page)||1)?.trackId===trackId&&!existingUrls.has(resourceIdentity(p.url)));
   const multi=item.parts?.length>1;
   const added=parts.map(p=>({id:`video-background-${randomUUID()}`,songVersionId:version.id,title:item.title+(multi?` / ${p.part||'P'+p.page}`:''),sourceTitle:item.title,sourcePartTitle:multi?p.part||'':'',sourceTags:p.sourceTags,url:p.url,platform:'Bilibili',duration:p.duration||(multi?'':item.duration)||'',tagIds:[],note:'',uploader:item.author||'',uploaderId:/^[1-9][0-9]*$/.test(String(item.uploaderId??''))?String(item.uploaderId):null,priority:Number(item.videoWeight)||0,weightMetadata:item.weightMetadata,available:true,reviewEligible:true}));
   tagNewResources(added,data.videos,[track.title,...track.aliases||[]]);

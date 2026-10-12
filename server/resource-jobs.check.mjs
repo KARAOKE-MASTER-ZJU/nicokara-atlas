@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {appendSearchResources} from './resource-jobs.mjs';
-test('shared resources can be imported under different songs but only once per song',()=>{
+test('same-name songs are not automatically shared; credited singer selects one song',()=>{
  const library={tags:[],tracks:[{id:'a',title:'FIRE BIRD',aliases:[],tagIds:[]},{id:'b',title:'Fire Bird',aliases:[],tagIds:[]}],versions:[{id:'va',trackId:'a',displayName:'Roselia',tagIds:[]},{id:'vb',trackId:'b',displayName:'朝香果林',tagIds:[]}],videos:[]};
- const items=[{title:'【ニコカラ】FIRE BIRD',bvid:'BV1cVmKYLEn3',parts:[{page:1,part:'On Vocal',duration:'3:00'},{page:2,part:'Off Vocal',duration:'3:00'}]}];
+ assert.equal(appendSearchResources(library,'a',[{title:'【ニコカラ】FIRE BIRD',bvid:'BV1cVmKYLEn3'}]).added,0);
+ const items=[{title:'【ニコカラ】FIRE BIRD - Roselia',bvid:'BV1cVmKYLEn3',parts:[{page:1,part:'On Vocal',duration:'3:00'},{page:2,part:'Off Vocal',duration:'3:00'}]}];
  const first=appendSearchResources(library,'a',items);
  const second=appendSearchResources(first.data,'b',items);
- assert.equal(first.added,2);assert.equal(second.added,2);
- assert.deepEqual(second.data.videos.map(v=>v.songVersionId),['va','va','vb','vb']);
+ assert.equal(first.added,2);assert.equal(second.added,0);
+ assert.deepEqual(second.data.videos.map(v=>v.songVersionId),['va','va']);
  assert.equal(appendSearchResources(second.data,'a',items).added,0);
  assert.equal(appendSearchResources(second.data,'b',items).added,0);
 });
