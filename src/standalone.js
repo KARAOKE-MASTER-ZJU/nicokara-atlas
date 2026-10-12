@@ -3720,7 +3720,7 @@ const scheduleWeekdays=['周日','周一','周二','周三','周四','周五','�
 function scheduleDate(value){return value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'尚未执行';}
 function scheduleFrequency(config){return config.cadence==='hourly'?'每小时整点':(config.cadence==='weekly'?scheduleWeekdays[config.weekday]:'每天')+' '+config.time;}
 function scheduledTasksPanel(){
- return `<section class="scheduled-tasks-panel" aria-labelledby="scheduled-tasks-title"><header class="schedule-heading"><div><h2 id="scheduled-tasks-title">定时任务</h2><p>按北京时间执行，关闭网页后仍会运行。</p></div></header><div data-schedule-form-host>${scheduleDraft?.kind==='subscription'?'':scheduleFormMarkup()}</div><div data-schedule-list-host>${scheduleListMarkup()}</div><p class="schedule-notice" data-schedule-notice role="status"></p></section>`;
+ return `<section class="scheduled-tasks-panel" aria-labelledby="scheduled-tasks-title"><header class="schedule-heading"><div><h2 id="scheduled-tasks-title">定时任务</h2></div></header><div data-schedule-form-host>${scheduleDraft?.kind==='subscription'?'':scheduleFormMarkup()}</div><div data-schedule-list-host>${scheduleListMarkup()}</div><p class="schedule-notice" data-schedule-notice role="status"></p></section>`;
 }
 function scheduleListMarkup(){
  if(scheduleError)return `<p class="schedule-error" role="alert">${esc(scheduleError)}</p>`;
