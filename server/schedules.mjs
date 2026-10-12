@@ -84,12 +84,25 @@ export async function saveSchedule(pool,input,actor,{resolveInfo=resolveSubscrip
    row=(await client.query('UPDATE scheduled_tasks SET name=$2,kind=$3,config=$4,actor=$5,next_run_at=$6,updated_at=now() WHERE id=$1 RETURNING *',[id,value.name,value.kind,JSON.stringify(value.config),JSON.stringify(actor),nextScheduleTime(value.config)])).rows[0];
   }else{
    if(Number((await client.query('SELECT count(*) AS count FROM scheduled_tasks')).rows[0].count)>=100)throw invalid('最多配置 100 个定时任务');
-   row=(await client.query('INSERT INTO scheduled_tasks(id,name,kind,config,actor,next_run_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[id,value.name,value.kind,JSON.stringify(value.config),JSON.stringify(actor),nextScheduleTime(value.config)])).rows[0];
+   const enabled=(await client.query("SELECT value FROM schedule_settings WHERE key='subscription-enabled'")).rows[0]?.value!==false;
+   row=(await client.query('INSERT INTO scheduled_tasks(id,name,kind,config,actor,next_run_at,enabled) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',[id,value.name,value.kind,JSON.stringify(value.config),JSON.stringify(actor),nextScheduleTime(value.config),enabled])).rows[0];
   }
   await recordActivity(client,actor,'schedule.save',{id,...value});return publicSchedule(row);
  });
 }
 export async function controlSchedule(pool,input,actor){
+ if(input.scope==='subscriptions'){
+  if(!['enable','disable','run'].includes(input.action))throw invalid('收藏集统一操作无效');
+  return transaction(pool,async client=>{
+   await client.query('SELECT pg_advisory_xact_lock(742951)');
+   const common=(await client.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'00:00',weekday:1};
+   const rows=input.action==='run'?
+    (await client.query("UPDATE scheduled_tasks SET requested=true,actor=$1,updated_at=now() WHERE kind='subscription' AND COALESCE(last_status,'') NOT IN ('running','submitted') RETURNING id",[JSON.stringify(actor)])).rows:
+    (await client.query("UPDATE scheduled_tasks SET enabled=$1,requested=false,next_run_at=$2,actor=$3,updated_at=now() WHERE kind='subscription' RETURNING id",[input.action==='enable',nextScheduleTime(common),JSON.stringify(actor)])).rows;
+   if(input.action!=='run')await client.query("INSERT INTO schedule_settings(key,value) VALUES('subscription-enabled',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[JSON.stringify(input.action==='enable')]);
+   await recordActivity(client,actor,'schedule.subscriptions.'+input.action,{count:rows.length});return {success:true,count:rows.length};
+  });
+ }
  if(typeof input.id!=='string'||!input.id||input.id.length>100)throw invalid('任务 ID 无效');
  if(!['enable','disable','run','delete'].includes(input.action))throw invalid('操作无效');
  return transaction(pool,async client=>{

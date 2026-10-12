@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateSchedule,nextScheduleTime,saveSchedule} from './schedules.mjs';
+import {validateSchedule,nextScheduleTime,saveSchedule,controlSchedule} from './schedules.mjs';
 import {runScheduledTask} from './schedule-runner.mjs';
 import {createApi} from './api.mjs';
 test('Beijing schedule boundaries roll strictly into the future',()=>{
@@ -17,6 +17,16 @@ test('shared subscription timing updates the shared setting and every subscripti
  assert(queries.some(q=>q.sql.startsWith('INSERT INTO schedule_settings')));
  const update=queries.find(q=>q.sql.startsWith('UPDATE scheduled_tasks'));assert(update.sql.includes("kind='subscription'"));assert.equal(JSON.parse(update.values[0]).time,'04:30');
  await assert.rejects(saveSchedule({connect:async()=>client},{kind:'subscription',sharedTiming:true,config:{cadence:'daily',time:'24:00'}},{id:'test'}),/时间/);
+});
+test('subscription pause and update act on the whole group without affecting fixed tasks',async()=>{
+ const queries=[],client={query:async(sql,values)=>{queries.push({sql,values});return {rows:sql.startsWith('UPDATE scheduled_tasks')?[{id:'one'},{id:'two'}]:[]};},release(){}};
+ const pool={connect:async()=>client};
+ const paused=await controlSchedule(pool,{scope:'subscriptions',action:'disable'},{id:'test'});assert.equal(paused.count,2);
+ assert(queries.find(q=>q.sql.startsWith('UPDATE scheduled_tasks')).sql.includes("kind='subscription'"));
+ assert(queries.some(q=>q.sql.includes('subscription-enabled')&&q.values[0]==='false'));
+ queries.length=0;const updated=await controlSchedule(pool,{scope:'subscriptions',action:'run'},{id:'test'});assert.equal(updated.count,2);
+ assert(queries.find(q=>q.sql.startsWith('UPDATE scheduled_tasks')).sql.includes("NOT IN ('running','submitted')"));
+ assert(!queries.some(q=>q.sql.includes('subscription-enabled')));
 });
 test('only supported sources and valid schedules can be saved',()=>{
  const base={name:'test',kind:'metadata',config:{cadence:'weekly',time:'04:00',weekday:3,source:'fuji'}};
