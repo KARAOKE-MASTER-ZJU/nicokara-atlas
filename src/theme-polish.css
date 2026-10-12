@@ -225,5 +225,17 @@
   body :is(.search-box,.tag-search) { display: flex !important; align-items: center !important; }
   body :is(.search-box,.tag-search) input { box-sizing: border-box; line-height: 1.5 !important; margin-block: 0 !important; padding-block: 0 !important; }
   body input:not([type=checkbox]):not([type=radio]):not([type=file]), body select { box-sizing: border-box; line-height: normal !important; }
+  body .resource-search-page :is(.search-box,.tag-search) input:not([type=checkbox]):not([type=file]) {
+    min-height: 0 !important;
+    height: 100%;
+    line-height: normal !important;
+    padding-block: 0 !important;
+    align-self: center;
+  }
+  body .resource-search-page :is(#aTitle,#aPerformer,#sourceImportInput) {
+    font-family: inherit !important;
+    font-weight: 400 !important;
+    font-style: normal !important;
+  }
   body .song-pagination :is(.page-jump,input,select) { align-self: center !important; }
 }

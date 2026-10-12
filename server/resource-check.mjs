@@ -1,4 +1,4 @@
-import {saveHistorySnapshot} from './history.mjs';
+import {historyPolicy} from './history.mjs';
 import {enforceResourceStatus} from './resource-status.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaction} from './database.mjs';
@@ -31,6 +31,7 @@ export async function inspectVideo(key,{fetchImpl=fetch,signal}={}){
   redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(10000)]):AbortSignal.timeout(10000),
   headers:{Referer:'https://www.bilibili.com/','User-Agent':'Mozilla/5.0'}
  });
+ if(!response.ok)throw Object.assign(Error('资源检查请求失败：HTTP '+response.status),{searchRejected:[412,429].includes(response.status)});
  const body=await response.json();
  if(!response.ok||[-352,-412,-509].includes(body.code)||body.data?.v_voucher)throw Object.assign(Error('平台暂时拒绝检查，请稍后重试'),{searchRejected:[412,429].includes(response.status)||[-352,-412,-509].includes(body.code)||!!body.data?.v_voucher});
  if([-404,62002,62004].includes(body.code))return {available:false,reason:'视频已删除或不可访问',code:body.code};
@@ -43,8 +44,8 @@ export async function inspectVideo(key,{fetchImpl=fetch,signal}={}){
  const weighted=applyVideoWeight({favorites,publishedDate,play:Number(data.stat?.view)||0,parts:data.pages});
  return {available:true,pages:data.pages.map(p=>({page:p.page,cid:String(p.cid)})),weighted};
 }
-export function applyResourceInspection(data,item,result,checkedAt=new Date().toISOString()){
- const byId=new Map(data.videos.map(v=>[v.id,v]));let checked=0,unavailable=0,skipped=0;
+export function applyResourceInspection(data,item,result,checkedAt=new Date().toISOString(),{byId=new Map(data.videos.map(v=>[v.id,v])),enforce=true}={}){
+ let checked=0,unavailable=0,skipped=0;
  for(const target of item.resources){
   const video=byId.get(target.videoId);
   if(!video||video.url!==target.url){skipped++;continue;}
@@ -61,10 +62,10 @@ export function applyResourceInspection(data,item,result,checkedAt=new Date().to
   }else{unavailable++;video.tagIds.push(unavailableTag);video.resourceCheck.unavailableAt=unavailableAt||checkedAt;}
  }
  if(unavailable&&!data.tags.some(t=>t.id===unavailableTag))data.tags.push({id:unavailableTag,name:'资源不可用',scope:'video',category:'资源状态'});
- enforceResourceStatus(data,checkedAt);
+ if(enforce)enforceResourceStatus(data,checkedAt);
  return {checked,unavailable,skipped};
 }
-export function publicResourceCheck(row){const remaining=Math.max(0,row.items.length-row.completed),average=row.completed&&row.elapsed_seconds>0?row.elapsed_seconds/row.completed:5;return {id:row.id,status:row.status,total:row.items.reduce((n,i)=>n+i.resources.length,0),groups:row.items.length,completedGroups:row.completed,estimated_seconds:['completed','cancelled'].includes(row.status)?0:Math.ceil(remaining*Math.max(2,average)),estimate_provisional:!(row.completed&&row.elapsed_seconds>0),checked:row.checked,unavailable:row.unavailable,failed:row.failed,skipped:row.skipped,current_title:row.current_title,last_error:row.last_error};}
+export function publicResourceCheck(row){const remaining=Math.max(0,row.items.length-row.completed),average=row.completed&&row.elapsed_seconds>0?row.elapsed_seconds/row.completed:5;return {id:row.id,status:row.status,total:row.items.reduce((n,i)=>n+i.resources.length,0),groups:row.items.length,completedGroups:row.completed,estimated_seconds:['completed','cancelled'].includes(row.status)?0:Math.ceil(remaining*Math.max(.1,average)),estimate_provisional:!(row.completed&&row.elapsed_seconds>0),checked:row.checked,unavailable:row.unavailable,failed:row.failed,skipped:row.skipped,current_title:row.current_title,last_error:row.last_error};}
 export async function createResourceCheck(pool,videoIds,actor){
  if(!Array.isArray(videoIds)||!videoIds.length||videoIds.length>20000||videoIds.some(id=>typeof id!=='string'||!id||id.length>200))throw Object.assign(Error('请选择资源'),{status:400});
  return transaction(pool,async client=>{
@@ -103,39 +104,89 @@ export async function cancelResourceCheck(pool,id){
  if(!row)throw Object.assign(Error('任务已结束或不存在'),{status:404});return publicResourceCheck(row);
 }
 export async function finishResourceCheck(pool,job,item,result){
+ return finishResourceCheckBatch(pool,job,[{index:job.completed??0,key:item.key,result}],Math.max(0,Number(result.elapsedSeconds)||0));
+}
+export async function finishResourceCheckBatch(pool,job,entries,elapsedSeconds=0){
  return transaction(pool,async client=>{
   const current=(await client.query('SELECT * FROM resource_check_jobs WHERE id=$1 FOR UPDATE',[job.id])).rows[0];
-  if(!['running','paused'].includes(current?.status)||current.items[current.completed]?.key!==item.key)return;
-  item=current.items[current.completed];
-  let counts={checked:0,unavailable:0,skipped:0},failed=0;
-  if(result.error){failed=item.resources.length;}else{
+  if(!['running','paused'].includes(current?.status))return {committed:0,status:current?.status};
+  const accepted=[];
+  for(const entry of entries){if(entry.index!==current.completed+accepted.length||current.items[entry.index]?.key!==entry.key)break;accepted.push(entry);}
+  if(!accepted.length)return {committed:0,status:current.status};
+  const counts={checked:0,unavailable:0,skipped:0};let failed=0,lastError=null,version;
+  const successful=accepted.filter(entry=>!entry.result.error);
+  if(successful.length){
    const row=(await client.query("SELECT data,version FROM library_state WHERE id='main' FOR UPDATE")).rows[0];
-   const data=structuredClone(row.data);counts=applyResourceInspection(data,item,result);
+   const data=structuredClone(row.data),byId=new Map(data.videos.map(v=>[v.id,v]));
+   for(const entry of successful){const added=applyResourceInspection(data,current.items[entry.index],entry.result,entry.checkedAt,{byId,enforce:false});for(const name of Object.keys(counts))counts[name]+=added[name];}
    if(counts.checked+counts.unavailable){
-    validateLibrary(data);const version=randomUUID();
-    await saveHistorySnapshot(client,row.version,row.data,{background:true});
+    enforceResourceStatus(data);validateLibrary(data);version=randomUUID();
+    // Copy the already locked library inside PostgreSQL, rather than sending
+    // its 12+ MiB JSON back again for the throttled history check.
+    await client.query(`INSERT INTO library_history(version,data)
+     SELECT version,data FROM library_state WHERE id='main' AND version=$1
+     AND NOT EXISTS (SELECT 1 FROM library_history WHERE saved_at>now()-($2*interval '1 second'))
+     ON CONFLICT DO NOTHING`,[row.version,historyPolicy.backgroundIntervalSeconds]);
     await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[data,version]);
-    await recordActivity(client,current.actor,'resource-check.result',{jobId:job.id,key:item.key,...counts,version});
+    await recordActivity(client,current.actor,'resource-check.result',{jobId:job.id,key:accepted.length===1?accepted[0].key:undefined,keys:accepted.map(entry=>entry.key),groups:accepted.length,...counts,version});
    }
   }
-  await client.query("UPDATE resource_check_jobs SET completed=completed+1,checked=checked+$2,unavailable=unavailable+$3,failed=failed+$4,skipped=skipped+$5,last_error=$6,elapsed_seconds=elapsed_seconds+$7,current_title=NULL,status=CASE WHEN completed+1>=jsonb_array_length(items) THEN 'completed' ELSE status END,updated_at=now() WHERE id=$1",[job.id,counts.checked,counts.unavailable,failed,counts.skipped,result.error||null,Math.max(0,Number(result.elapsedSeconds)||0)]);
+  for(const entry of accepted)if(entry.result.error){failed+=current.items[entry.index].resources.length;lastError=entry.result.error;}
+  await client.query("UPDATE resource_check_jobs SET completed=completed+$2,checked=checked+$3,unavailable=unavailable+$4,failed=failed+$5,skipped=skipped+$6,last_error=$7,elapsed_seconds=elapsed_seconds+$8,current_title=NULL,status=CASE WHEN completed+$2>=jsonb_array_length(items) THEN 'completed' ELSE status END,updated_at=now() WHERE id=$1",[job.id,accepted.length,counts.checked,counts.unavailable,failed,counts.skipped,lastError,Math.max(0,elapsedSeconds)]);
+  return {committed:accepted.length,completed:current.completed+accepted.length,status:current.completed+accepted.length>=current.items.length?'completed':current.status};
  });
 }
-export function startResourceCheckRunner(pool,{inspect=inspectVideo,policy=searchPolicy,tickIntervalMs=2000}={}){
- let busy=false;
+const scanSleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+export async function runResourceCheckWindow(pool,job,{inspect=inspectVideo,policy=searchPolicy,concurrency=1,batchSize=20,flushIntervalMs=10000,controlIntervalMs=250,signal}={}){
+ const controller=new AbortController(),abort=()=>controller.abort(signal?.reason);signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
+ concurrency=concurrency===2?2:1;batchSize=Math.min(20,Math.max(1,Math.trunc(batchSize)||20));flushIntervalMs=Math.max(1,Number(flushIntervalMs)||10000);
+ const start=job.completed,end=Math.min(job.items.length,start+batchSize),ready=new Map();
+ let next=start,cursor=start,lastFlush=Date.now(),done=false,stopped=false;
+ const worker=async()=>{
+  while(next<end&&!stopped&&!controller.signal.aborted){
+   const index=next++,item=job.items[index];
+   try{
+    const operation=()=>inspect(item.key,{signal:controller.signal});
+    const result=concurrency>1&&policy.runConcurrent?await policy.runConcurrent(operation,controller.signal,{maxConcurrency:concurrency}):await policy.run(operation,controller.signal);
+    if(!controller.signal.aborted)ready.set(index,{index,key:item.key,result,checkedAt:new Date().toISOString()});
+   }catch(error){if(!controller.signal.aborted)ready.set(index,{index,key:item.key,result:{error:error.message||'检测失败，请稍后重试'}});}
+  }
+ };
+ const workers=Promise.all(Array.from({length:Math.min(2,Math.max(1,concurrency))},worker)).finally(()=>{done=true;});
+ try{
+  while(!done||ready.size){
+   const state=(await pool.query('SELECT status FROM resource_check_jobs WHERE id=$1',[job.id])).rows[0];
+   if(!['running','queued'].includes(state?.status)){stopped=true;controller.abort();}
+   const prefix=[];for(let index=cursor;ready.has(index);index++)prefix.push(ready.get(index));
+   if(prefix.length&&(done||stopped||prefix.length>=batchSize||Date.now()-lastFlush>=flushIntervalMs)){
+    const result=await finishResourceCheckBatch(pool,job,prefix,(Date.now()-lastFlush)/1000);
+    if(!result.committed){stopped=true;controller.abort();ready.clear();}
+    else{for(const entry of prefix)ready.delete(entry.index);cursor+=result.committed;lastFlush=Date.now();}
+   }
+   if(done&&!ready.has(cursor)){ready.clear();break;}
+   if(!done)await Promise.race([workers,scanSleep(controlIntervalMs)]);
+  }
+  await workers;return {completed:cursor,stopped};
+ }finally{controller.abort();await workers;signal?.removeEventListener('abort',abort);}
+}
+export function startResourceCheckRunner(pool,{inspect=inspectVideo,policy=searchPolicy,tickIntervalMs=2000,concurrency=Number(process.env.RESOURCE_CHECK_CONCURRENCY||1),batchSize=20,flushIntervalMs=10000,controlIntervalMs=250}={}){
+ let busy=false,stopping=false,controller;
  const tick=async()=>{
-  if(busy)return;busy=true;let lease,locked=false;
+  if(busy||stopping)return;busy=true;let lease,locked=false;
   try{
    lease=await pool.connect();locked=(await lease.query('SELECT pg_try_advisory_lock(742915) AS locked')).rows[0]?.locked;if(!locked)return;
-   const job=(await lease.query("SELECT * FROM resource_check_jobs WHERE status IN ('queued','running') ORDER BY created_at,id LIMIT 1")).rows[0];if(!job)return;
-   const item=job.items[job.completed];if(!item)return;
-   const claimed=(await lease.query("UPDATE resource_check_jobs SET status='running',current_title=$2,updated_at=now() WHERE id=$1 AND status IN ('queued','running') RETURNING id",[job.id,item.title])).rows[0];if(!claimed)return;
-   const started=Date.now();let result;try{result=await policy.run(()=>inspect(item.key));}catch(error){result={error:error.message||'检测失败，请稍后重试'};}result.elapsedSeconds=(Date.now()-started)/1000+tickIntervalMs/1000;
-   await finishResourceCheck(pool,job,item,result);
+   controller=new AbortController();
+   while(!stopping){
+    const job=(await lease.query("SELECT * FROM resource_check_jobs WHERE status IN ('queued','running') ORDER BY created_at,id LIMIT 1")).rows[0];if(!job)return;
+    const item=job.items[job.completed];if(!item)return;
+    const claimed=(await lease.query("UPDATE resource_check_jobs SET status='running',current_title=$2,updated_at=now() WHERE id=$1 AND status IN ('queued','running') RETURNING id",[job.id,item.title])).rows[0];if(!claimed)continue;
+    const result=await runResourceCheckWindow(pool,job,{inspect,policy,concurrency,batchSize,flushIntervalMs,controlIntervalMs,signal:controller.signal});
+    if(result.stopped)return;
+   }
   }catch(error){console.error('Resource check:',error.message);}
   finally{try{if(locked)await lease.query('SELECT pg_advisory_unlock(742915)');}catch(error){console.error('Resource check lease:',error.message);}finally{lease?.release();busy=false;}}
  };
- const timer=setInterval(()=>void tick(),tickIntervalMs);timer.unref();void tick();return timer;
+ const timer=setInterval(()=>void tick(),tickIntervalMs);timer.unref();timer.stop=()=>{stopping=true;clearInterval(timer);controller?.abort();};void tick();return timer;
 }
 
 export async function setResourceCheckPaused(pool,id,paused){

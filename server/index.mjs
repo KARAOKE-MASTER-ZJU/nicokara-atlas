@@ -1,4 +1,5 @@
 import {resourceCheckSchema,startResourceCheckRunner} from './resource-check.mjs';
+import {scheduleSchema,seedMetadataSchedules} from './schedules.mjs';
 import {historySchema,startHistoryRetention} from './history.mjs';
 import http from 'node:http';
 import {readRequestBody} from './request-body.mjs';
@@ -60,6 +61,8 @@ await pool.query(auditSchema);
 await pool.query(vocalJobSchema);
 await pool.query(ktvBatchSchema);
 await pool.query(resourceCheckSchema);
+await pool.query(scheduleSchema);
+await seedMetadataSchedules(pool);
 await initializeSearchRuntime(pool);
 await pool.query(historySchema);
 startHistoryRetention(pool);

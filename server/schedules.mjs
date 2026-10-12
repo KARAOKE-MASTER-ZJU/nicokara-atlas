@@ -1,0 +1,96 @@
+import {randomUUID} from 'node:crypto';
+import {transaction} from './database.mjs';
+import {recordActivity} from './audit.mjs';
+import {detectImportSource,parseImportSource} from '../worker/source-import.mjs';
+
+export const scheduleSchema=`CREATE TABLE IF NOT EXISTS scheduled_tasks (
+ id text PRIMARY KEY,name text NOT NULL,kind text NOT NULL,config jsonb NOT NULL,
+ enabled boolean NOT NULL DEFAULT true,actor jsonb,next_run_at timestamptz NOT NULL,
+ requested boolean NOT NULL DEFAULT false,last_run_at timestamptz,last_status text,
+ last_result jsonb,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
+ CREATE INDEX IF NOT EXISTS scheduled_tasks_due ON scheduled_tasks(next_run_at) WHERE enabled;
+ CREATE TABLE IF NOT EXISTS schedule_settings (key text PRIMARY KEY);`;
+const invalid=message=>Object.assign(Error(message),{status:400});
+export function validateSchedule(input){
+ if(!input||typeof input!=='object')throw invalid('定时任务格式不正确');
+ const {kind}=input;
+ if(!['scan','metadata','subscription'].includes(kind))throw invalid('请选择任务类型');
+ const name=typeof input.name==='string'?input.name.trim():'';
+ if(!name||name.length>80||/[\u0000-\u001f]/.test(name))throw invalid('任务名称应为 1 到 80 个字符');
+ const cfg=input.config||{},cadence=cfg.cadence;
+ if(!['hourly','daily','weekly'].includes(cadence))throw invalid('请选择执行频率');
+ const time=cfg.time||'00:00';
+ if(typeof time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw invalid('执行时间格式不正确');
+ const weekday=cfg.weekday??1;
+ if(!Number.isInteger(weekday)||weekday<0||weekday>6)throw invalid('请选择星期');
+ const config={cadence,time,weekday};
+ if(kind==='metadata'){
+  if(!['bandori','llfans','fuji'].includes(cfg.source))throw invalid('请选择已有元数据来源');
+  config.source=cfg.source;
+ }
+ if(kind==='subscription'){
+  if(typeof cfg.input!=='string'||cfg.input.length>2000)throw invalid('请输入收藏夹或合集的完整链接');
+  let source;try{source=detectImportSource(cfg.input.trim());parseImportSource(source.kind,source.input);}catch(error){throw invalid(error.message);}
+  if(!['favorite','season','series'].includes(source.kind))throw invalid('订阅仅支持 Bilibili 收藏夹或合集');
+  config.input=source.input;config.sourceKind=source.kind;
+ }
+ return {name,kind,config};
+}
+// All calendar times are Beijing time; execution hosts may use a different zone.
+export function nextScheduleTime(config,after=new Date()){
+ const now=new Date(after).getTime();
+ if(!Number.isFinite(now))throw Error('Invalid schedule date');
+ const local=new Date(now+8*3600000);
+ if(config.cadence==='hourly'){
+  local.setUTCMinutes(0,0,0);local.setUTCHours(local.getUTCHours()+1);
+ }else{
+  const [hour,minute]=config.time.split(':').map(Number);
+  local.setUTCHours(hour,minute,0,0);
+  if(config.cadence==='weekly')local.setUTCDate(local.getUTCDate()+(config.weekday-local.getUTCDay()+7)%7);
+  if(local.getTime()-8*3600000<=now)local.setUTCDate(local.getUTCDate()+(config.cadence==='weekly'?7:1));
+ }
+ return new Date(local.getTime()-8*3600000).toISOString();
+}
+export const publicSchedule=({actor,requested,...row})=>row;
+export async function listSchedules(pool){return {tasks:(await pool.query('SELECT * FROM scheduled_tasks ORDER BY created_at,id')).rows.map(publicSchedule)};}
+export async function saveSchedule(pool,input,actor){
+ const value=validateSchedule(input);
+ if(input.id!=null&&(typeof input.id!=='string'||input.id.length>100))throw invalid('任务 ID 无效');
+ return transaction(pool,async client=>{
+  await client.query('SELECT pg_advisory_xact_lock(742951)');
+  const id=input.id||randomUUID();let row;
+  if(input.id){
+   const old=(await client.query('SELECT * FROM scheduled_tasks WHERE id=$1 FOR UPDATE',[id])).rows[0];
+   if(!old)throw Object.assign(Error('定时任务不存在'),{status:404});
+   if(['running','submitted'].includes(old.last_status))throw Object.assign(Error('请等待本次执行结束后再编辑任务'),{status:409});
+   row=(await client.query('UPDATE scheduled_tasks SET name=$2,kind=$3,config=$4,actor=$5,next_run_at=$6,updated_at=now() WHERE id=$1 RETURNING *',[id,value.name,value.kind,JSON.stringify(value.config),JSON.stringify(actor),nextScheduleTime(value.config)])).rows[0];
+  }else{
+   if(Number((await client.query('SELECT count(*) AS count FROM scheduled_tasks')).rows[0].count)>=100)throw invalid('最多配置 100 个定时任务');
+   row=(await client.query('INSERT INTO scheduled_tasks(id,name,kind,config,actor,next_run_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[id,value.name,value.kind,JSON.stringify(value.config),JSON.stringify(actor),nextScheduleTime(value.config)])).rows[0];
+  }
+  await recordActivity(client,actor,'schedule.save',{id,...value});return publicSchedule(row);
+ });
+}
+export async function controlSchedule(pool,input,actor){
+ if(typeof input.id!=='string'||!input.id||input.id.length>100)throw invalid('任务 ID 无效');
+ if(!['enable','disable','run','delete'].includes(input.action))throw invalid('操作无效');
+ return transaction(pool,async client=>{
+  const row=(await client.query('SELECT * FROM scheduled_tasks WHERE id=$1 FOR UPDATE',[input.id])).rows[0];
+  if(!row)throw Object.assign(Error('定时任务不存在'),{status:404});
+  if(['run','delete'].includes(input.action)&&['running','submitted'].includes(row.last_status))throw Object.assign(Error('本次任务仍在执行，请稍后操作'),{status:409});
+  if(input.action==='delete')await client.query('DELETE FROM scheduled_tasks WHERE id=$1',[row.id]);
+  else if(input.action==='run')await client.query('UPDATE scheduled_tasks SET requested=true,actor=$2,updated_at=now() WHERE id=$1',[row.id,JSON.stringify(actor)]);
+  else await client.query('UPDATE scheduled_tasks SET enabled=$2,requested=false,next_run_at=$3,actor=$4,updated_at=now() WHERE id=$1',[row.id,input.action==='enable',nextScheduleTime(row.config),JSON.stringify(actor)]);
+  await recordActivity(client,actor,'schedule.'+input.action,{id:row.id});return {success:true};
+ });
+}
+export async function seedMetadataSchedules(pool){
+ return transaction(pool,async client=>{
+ const inserted=await client.query("INSERT INTO schedule_settings(key) VALUES('metadata-defaults') ON CONFLICT DO NOTHING RETURNING key");
+ if(!inserted.rows.length)return;
+ for(const [source,name,weekday] of [['bandori','BanG Dream! 数据库更新',1],['llfans','Love Live! 数据库更新',2],['fuji','偶像大师数据库更新',3]]){
+  const config={source,cadence:'weekly',weekday,time:'00:00'};
+  await client.query("INSERT INTO scheduled_tasks(id,name,kind,config,next_run_at) VALUES($1,$2,'metadata',$3,$4) ON CONFLICT DO NOTHING",['default-'+source,name,JSON.stringify(config),nextScheduleTime(config)]);
+ }
+ });
+}

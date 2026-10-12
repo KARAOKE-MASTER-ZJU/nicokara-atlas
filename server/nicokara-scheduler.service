@@ -1,0 +1,25 @@
+[Unit]
+Description=Nicokara scheduled resources, metadata and subscriptions
+After=network-online.target postgresql-17.service nicokara-ecs.service
+
+[Service]
+Type=simple
+User=nicokara
+Group=nicokara
+WorkingDirectory=/opt/nicokara-atlas/current
+EnvironmentFile=/etc/nicokara-atlas/app.env
+Environment=FUJI_DELAY_MS=1000
+ExecStart=/opt/node-v24.19.0-linux-x64/bin/node server/schedule-worker.mjs
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=30
+KillMode=control-group
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/nicokara-atlas/metadata
+
+[Install]
+WantedBy=multi-user.target
