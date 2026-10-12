@@ -207,7 +207,7 @@ function bind() {
         query = pick.r.track.title;
         expanded = [pick.v.version.id];
         render();
-    } }; bindCopyButtons(); bindEditor(); bindSongEntry(); bindCollectionImport(); bindSourceImport(); }
+    } }; bindCopyButtons(); bindEditor(); bindSongEntry(); bindCollectionImport(); bindSourceImport(); bindScheduledTasks(); }
 
 function moveSidebarTag(id,scope,group,beforeId){
  if(!editMode||!Object.hasOwn(sidebarTagGroups,scope)||!group.trim())return;

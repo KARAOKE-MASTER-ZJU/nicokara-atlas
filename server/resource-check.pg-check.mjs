@@ -2,12 +2,12 @@ import '../scripts/test-database-env.mjs';
 // Session-local temporary tables shadow production tables; no production rows are changed.
 import assert from 'node:assert/strict';
 import {createPool} from './database.mjs';
-const {resourceCheckSchema,createResourceCheck,finishResourceCheck,cancelResourceCheck,startResourceCheckRunner}=await import(process.env.RESOURCE_CHECK_TEST_MODULE||'./resource-check.mjs');
+const {resourceCheckSchema,createResourceCheck,finishResourceCheck,finishResourceCheckBatch,cancelResourceCheck,startResourceCheckRunner}=await import(process.env.RESOURCE_CHECK_TEST_MODULE||'./resource-check.mjs');
 const pool=createPool(),client=await pool.connect(),query=client.query.bind(client),temporary={query,connect:async()=>({query,release(){}})};
 const url='https://www.bilibili.com/video/BV1fpv6BaEHD/';
 const fixture={tags:[],tracks:[{id:'t',title:'Test',aliases:[],tagIds:[]}],versions:[{id:'v',trackId:'t',displayName:'',tagIds:[]}],videos:[{id:'a',songVersionId:'v',title:'P1',url,tagIds:[],priority:5},{id:'b',songVersionId:'v',title:'P2',url:url+'?p=2',tagIds:[],priority:9}]};
 try{
- await query('CREATE TEMP TABLE library_state(id text PRIMARY KEY,data jsonb,version text);CREATE TEMP TABLE library_history(version text PRIMARY KEY,data jsonb);CREATE TEMP TABLE account_activity(id uuid PRIMARY KEY,actor_id text,actor_name text,actor_kind text,action text,details jsonb)');
+ await query('CREATE TEMP TABLE library_state(id text PRIMARY KEY,data jsonb,version text);CREATE TEMP TABLE library_history(version text PRIMARY KEY,data jsonb,saved_at timestamptz NOT NULL DEFAULT now());CREATE TEMP TABLE account_activity(id uuid PRIMARY KEY,actor_id text,actor_name text,actor_kind text,action text,details jsonb)');
  await query(resourceCheckSchema.replace('CREATE TABLE IF NOT EXISTS','CREATE TEMP TABLE'));
  await query('INSERT INTO library_state VALUES($1,$2,$3)',['main',JSON.stringify(fixture),'baseline']);
  const job=await createResourceCheck(temporary,['a','b'],{id:'test',username:'Test'});
@@ -38,5 +38,21 @@ try{
  await query("UPDATE resource_check_jobs SET status='running' WHERE id=$1",[failed.id]);
  await finishResourceCheck(temporary,raw,raw.items[0],{error:'timeout'});
  assert.deepEqual((await query("SELECT data FROM library_state WHERE id='main'")).rows[0].data,library);
+ const bulk=Array.from({length:20},(_,i)=>({id:'bulk-'+i,songVersionId:'v',title:'bulk '+i,url:'https://www.bilibili.com/video/BV'+String(i).padStart(10,'0')+'/',tagIds:[],priority:1}));
+ library.videos.push(...bulk);await query("UPDATE library_state SET data=$1 WHERE id='main'",[JSON.stringify(library)]);
+ const batch=await createResourceCheck(temporary,bulk.map(v=>v.id),{id:'test',username:'Test'});await query("UPDATE resource_check_jobs SET status='running' WHERE id=$1",[batch.id]);
+ raw=(await query('SELECT * FROM resource_check_jobs WHERE id=$1',[batch.id])).rows[0];
+ const entries=raw.items.map((item,index)=>({index,key:item.key,result:{available:true,pages:[{page:1,cid:'22'}],weighted:{videoWeight:55,weightMetadata:{favorites:100}}}}));
+ await query(`CREATE FUNCTION pg_temp.reject_scan_save() RETURNS trigger LANGUAGE plpgsql AS $check$ BEGIN RAISE EXCEPTION 'injected batch failure'; END $check$;
+ CREATE TRIGGER reject_save BEFORE UPDATE ON library_state FOR EACH ROW EXECUTE FUNCTION pg_temp.reject_scan_save()`);
+ await assert.rejects(finishResourceCheckBatch(temporary,raw,entries),/injected batch failure/);
+ assert.equal((await query('SELECT completed FROM resource_check_jobs WHERE id=$1',[batch.id])).rows[0].completed,0);
+ assert.deepEqual((await query("SELECT data FROM library_state WHERE id='main'")).rows[0].data,library);
+ await query('DROP TRIGGER reject_save ON library_state');
+ await finishResourceCheckBatch(temporary,raw,entries);
+ const finished=(await query('SELECT * FROM resource_check_jobs WHERE id=$1',[batch.id])).rows[0];assert.equal(finished.completed,20);assert.equal(finished.checked,20);assert.equal(finished.status,'completed');
+ assert.equal((await query("SELECT count(*)::int n FROM account_activity WHERE action='resource-check.result' AND details->>'jobId'=$1",[batch.id])).rows[0].n,1);
+ const persisted=(await query("SELECT data FROM library_state WHERE id='main'")).rows[0].data;assert(persisted.videos.filter(v=>v.id.startsWith('bulk-')).every(v=>v.priority===55));
+ await finishResourceCheckBatch(temporary,raw,entries);assert.equal((await query('SELECT completed FROM resource_check_jobs WHERE id=$1',[batch.id])).rows[0].completed,20);
  console.log('PostgreSQL temporary tables: submission, grouping, deduplication, runner, score refresh, unavailable label, recovery, audit, cancellation and failure isolation passed');
 }finally{client.release();await pool.end();}

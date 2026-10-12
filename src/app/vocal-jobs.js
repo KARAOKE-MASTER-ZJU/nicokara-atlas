@@ -1,11 +1,12 @@
 let vocalJobs=[],vocalSubmitting=false,vocalPolling=false;
-function vocalProgressPanel(){return '<section class="entry-task-section vocal-task-section" data-vocal-job-host aria-label="Vocal标注进度"></section>';}
+function vocalProgressPanel(){return '<section class="entry-task-section vocal-task-section" data-vocal-job-host aria-label="Vocal标注进度" hidden></section>';}
 function vocalTime(seconds){if(!Number.isFinite(seconds))return '计算中';if(seconds<=0)return '已完成';if(seconds<60)return Math.ceil(seconds)+' 秒';if(seconds<3600)return Math.ceil(seconds/60)+' 分钟';return Math.floor(seconds/3600)+' 小时 '+Math.ceil(seconds%3600/60)+' 分钟';}
 function displayVocalProgress(){
  const host=document.querySelector('[data-vocal-job-host]');if(!host)return;
  const active=vocalJobs.filter(job=>['queued','running','paused'].includes(job.status));
  const shown=active.length?active:vocalJobs.filter(job=>!dismissedTaskIds('vocal').includes(job.id)).slice(0,1);
- if(!shown.length&&vocalJobs.length){host.innerHTML='';host.taskStructure=null;return;}if(!shown.length){host.taskStructure=null;host.innerHTML='<div class="vocal-empty"><strong>Vocal标注</strong><p>暂无任务。在编辑中批量选择资源后，点击“标注Vocal”。</p></div>';return;}
+ host.hidden=!shown.length;
+ if(!shown.length){host.innerHTML='';host.taskStructure=null;return;}
  const markup=shown.map(job=>{
   const done=['completed','cancelled'].includes(job.status),fraction=job.current_phase==='inference'&&job.current_duration?Math.min(.95,job.current_seconds/job.current_duration):0;
   const status=job.status==='completed'?'标注完成':job.status==='cancelled'?'已中断':job.current_phase==='memory-wait'?'等待服务器空闲':job.status==='paused'?'已暂停':job.status==='queued'?'等待开始':'正在标注Vocal';
