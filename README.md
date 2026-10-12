@@ -70,6 +70,8 @@ npm run check:repository
 
 GitHub Actions 在 Windows 和 Linux 上运行锁文件安装、仓库检查、类型检查、测试、Lint、构建及本地模拟点歌浏览器检查。Actions 只有读取仓库权限，无生产 Secrets，无部署步骤；推送或合并不会自动部署。
 
+私有 fork 的 PR 自动检查需要单独授权。2026-10-12 核验时，组织策略仍禁止该类 PR 运行 Actions；组织主仓 `main` 的推送检查可正常运行。请先在本地执行与改动相关的检查，在 PR 中记录结果，不要把“没有 CI 结果”当作检查通过。要启用 PR 自动检查，需组织所有者允许 `Run workflows from fork pull requests`，再由仓库启用；保持写令牌、Secrets / 变量传递关闭，无写权限贡献者的运行需审批。个人 fork 的推送也应以实际 Actions 记录为准。
+
 可选浏览器检查：
 
 ```bash
@@ -138,7 +140,7 @@ git commit -m "说明本次修改"
 git push -u origin codex/my-task
 ```
 
-在 GitHub 从 **`NSH1RO/nicokara-atlas:codex/my-task`** 向 **`KARAOKE-MASTER-ZJU/nicokara-atlas:main`** 建立 PR，核对差异并等待相关 CI 通过，再合并。`codex/my-task` 是示例名称，每个任务换一个分支名。合并后，两台电脑分别重新执行上面的 `main` 同步步骤；个人 fork 不会仅因组织主仓合并了 PR 就自动同步。
+在 GitHub 从 **`NSH1RO/nicokara-atlas:codex/my-task`** 向 **`KARAOKE-MASTER-ZJU/nicokara-atlas:main`** 建立 PR，核对差异和相关检查结果后再合并；CI 可用性及当前限制见上面的“检查”。`codex/my-task` 是示例名称，每个任务换一个分支名。合并后，两台电脑分别重新执行上面的 `main` 同步步骤；个人 fork 不会仅因组织主仓合并了 PR 就自动同步。
 
 另一台电脑接续尚未合并的任务时，先保存当前工作，再运行：
 
