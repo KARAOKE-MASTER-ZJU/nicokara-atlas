@@ -90,7 +90,8 @@ export async function controlSchedule(pool,input,actor){
 export async function seedMetadataSchedules(pool){
  return transaction(pool,async client=>{
  await client.query('SELECT pg_advisory_xact_lock(742951)');
- for(const [source,name,weekday] of [['bandori','BanG Dream! 数据库更新',1],['llfans','Love Live! 数据库更新',2],['fuji','偶像大师数据库更新',3]]){
+ await client.query("UPDATE scheduled_tasks SET name='BanG Dream! 歌曲数据库同步',updated_at=now() WHERE kind='metadata' AND config->>'source'='bandori' AND name='BanG Dream! 数据库更新'");
+ for(const [source,name,weekday] of [['bandori','BanG Dream! 歌曲数据库同步',1],['llfans','Love Live! 数据库更新',2],['fuji','偶像大师数据库更新',3]]){
   const config={source,cadence:'weekly',weekday,time:'00:00'};
   await client.query("INSERT INTO scheduled_tasks(id,name,kind,config,next_run_at) SELECT $1,$2,'metadata',$3,$4 WHERE NOT EXISTS (SELECT 1 FROM scheduled_tasks WHERE kind='metadata' AND config->>'source'=$5) ON CONFLICT DO NOTHING",['default-'+source,name,JSON.stringify(config),nextScheduleTime(config),source]);
  }
