@@ -15,7 +15,8 @@ const listing=JSON.parse(await readFile(join(out,'raw/list-music.json'),'utf8'))
 const overrides=JSON.parse(await readFile(join(out,'song-overrides.json'),'utf8').catch(()=>'{}'));
 const excluded=new Set((overrides.excludedSongIds||[]).map(String));
 const group=(items,key)=>{const map=new Map();for(const item of items){const id=key(item);map.set(id,[...(map.get(id)||[]),item]);}return [...map].filter(([,rows])=>rows.length>1).map(([key,items])=>({key,items}));};
-const sourceDuplicates=group(listing.filter(s=>Object.hasOwn(labels,s.music_type)&&!excluded.has(String(s.song_id))),s=>s.name).map(({key,items})=>({title:key,keptId:String(Math.min(...items.map(s=>Number(s.song_id)))),songs:items.map(s=>({id:String(s.song_id),series:s.music_type,url:s.link}))}));
+const selectedIds=new Set(selectDirectory(listing,overrides.excludedSongIds||[]).map(s=>String(s.song_id)));
+const sourceDuplicates=group(listing.filter(s=>Object.hasOwn(labels,s.music_type)&&!excluded.has(String(s.song_id))),s=>s.name).map(({key,items})=>({title:key,keptIds:items.filter(s=>selectedIds.has(String(s.song_id))).map(s=>String(s.song_id)),songs:items.map(s=>({id:String(s.song_id),series:s.music_type,url:s.link}))}));
 let fresh=0,expired=0;
 for(const song of selectDirectory(listing,overrides.excludedSongIds||[])){
  const cached=JSON.parse(await readFile(join(cache,'raw',`music-${song.song_id}.json`),'utf8').catch(()=>'null'));

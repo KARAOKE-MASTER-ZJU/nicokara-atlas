@@ -6,11 +6,10 @@ import {atomicJson} from './http.mjs';
 import {emptyCatalog,projects,addTrack,key,sourceRef} from './model.mjs';
 import {validateCatalog} from '../../server/metadata.mjs';
 import {labels} from './fuji-labels.mjs';
+import {planDirectory} from './fuji-song-identity.mjs';
 export {labels} from './fuji-labels.mjs';
 export function selectDirectory(list,excluded=[]){
- const lowest=new Map(),skip=new Set(excluded.map(String));
- for(const s of list)if(Object.hasOwn(labels,s.music_type)&&!skip.has(String(s.song_id))&&(!lowest.has(s.name)||Number(s.song_id)<Number(lowest.get(s.name).song_id)))lowest.set(s.name,s);
- return [...lowest.values()].sort((a,b)=>Number(a.song_id)-Number(b.song_id));
+ return planDirectory(list,excluded).directory;
 }
 export function extractEvidence(response,songId){
  const d=response.data,entries=[];
@@ -54,7 +53,8 @@ export async function sync({out=process.env.FUJI_OUT??'outputs/idolmaster-origin
  const seed=await read('supplemental-members.json').catch(()=>({songs:[]}));const seedById=new Map(seed.songs.map(s=>[String(s.songId),s]));
  const client=new SongClient(out,{delay,offline,ttl:6*86400000,refreshDirectory:true});
  const listing=await client.get('list','music');if(!listing?.data.length)throw Error('Music directory missing/empty');
- const directory=selectDirectory(listing.data,overrides.excludedSongIds),songs=[],pending=[],failures=[];let pageCalls=0,pageHits=0;
+ const identity=planDirectory(listing.data,overrides.excludedSongIds);
+ const {directory}=identity,songs=[],pending=[],failures=[];let pageCalls=0,pageHits=0;
  for(const [index,row] of directory.entries()){
   try{
    const response=await client.get('music',row.song_id);if(!response)throw Error('Missing song cache');const d=response.data;
@@ -94,6 +94,8 @@ export async function sync({out=process.env.FUJI_OUT??'outputs/idolmaster-origin
   if((index+1)%100===0)console.log(`fuji: ${index+1}/${directory.length}, HTTP ${JSON.stringify(client.stats.calls)}`);
  }
  const report={at:new Date().toISOString(),elapsedSeconds:(Date.now()-started)/1000,directorySongs:listing.data.length,selectedDirectory:directory.length,retained:songs.length,pending:pending.length,excludedCover:listing.data.filter(s=>s.music_type==='cover').length,excludedRemix:listing.data.filter(s=>s.music_type==='remix').length,deletedByUser:overrides.excludedSongIds.length,deduplicated:listing.data.filter(s=>Object.hasOwn(labels,s.music_type)&&!overrides.excludedSongIds.map(String).includes(String(s.song_id))).length-directory.length,stats:client.stats,pageCalls,pageHits,failures,status:failures.length?'failed':'success'};
+ report.identity={merged:identity.merged,nameCollisions:identity.nameCollisions};
+ await atomicJson(join(out,'song-identity-review.json'),report.identity);
  await atomicJson(join(out,'sync-report.json'),report);await atomicJson(join(out,'pending-review.json'),pending);await atomicJson(join(out,`sync-report-${Date.now()}.json`),report);
  if(failures.length)throw Error(`Source failures (${failures.length}); production unchanged`);
  const catalog=makeCatalog(songs,listing.collectedAt);
