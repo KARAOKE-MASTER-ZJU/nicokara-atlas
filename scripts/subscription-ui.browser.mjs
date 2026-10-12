@@ -51,6 +51,7 @@ try{
   assert.match(await page.locator('.subscription-group-heading').textContent(),/每天 04:30/);
   await page.locator('[data-subscription-timing]').click();assert.equal(await page.locator('[data-subscription-add]').count(),0);
   assert.equal(await page.locator('[name=removeSubscription]').count(),4);
+  assert(await page.locator('[name=removeSubscription]').first().evaluate(element=>element.getBoundingClientRect().width<30));
   await page.locator('[name=removeSubscription]').last().check();await page.locator('[data-schedule-form] [type=submit]').click();await page.waitForFunction(()=>!scheduleBusy&&!scheduleDraft);
   assert.equal(await page.locator('.subscription-row').count(),3);
   await page.locator('[data-subscriptions-toggle]').click();assert.equal(await page.locator('#subscription-list').isVisible(),true);

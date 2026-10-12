@@ -184,6 +184,9 @@ body .subscription-input-row{display:flex;align-items:flex-end;gap:8px;min-width
 body .subscription-input-row label{flex:1;min-width:0}
 body .subscription-input-row button{flex:none;min-width:44px}
 body [data-subscription-add]{justify-self:start}
+body .subscription-management{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;min-width:0}
+body .schedule-fields .subscription-remove-option{flex-direction:row;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+body .subscription-remove-option input[type=checkbox]{width:18px;height:18px;min-height:18px;flex:none;padding:0;accent-color:var(--accent)}
 body .schedule-times{gap:8px;margin:8px 0}
 body .schedule-times dd{margin-top:2px}
 body .schedule-card-heading strong{font-size:15px;line-height:1.5}
