@@ -22,6 +22,14 @@ const confirmedTieUps=new Map([
   ['bestdori:music:561',{title:'Stellar Stellar',targetId:'bandori:music:8fa7d0250f230c8a2a26bba3cfdda29c',credit:'RAISE A SUILEN×星街すいせい'}],
 ]);
 
+export function applyBandoriCoverLabels(data){
+  const coverIds=new Set(data.tags.filter(t=>t.id==='bandori-cover'||(t.name==='邦多利翻唱'&&t.scope==='track')).map(t=>t.id));
+  const projectIds=new Set(data.tags.filter(t=>t.id==='metadata-project:bang-dream'||(t.name==='BanG Dream!'&&t.scope==='track')).map(t=>t.id));
+  let changed=0;
+  for(const track of data.tracks)if(track.tagIds.some(id=>coverIds.has(id))&&track.tagIds.some(id=>projectIds.has(id))){track.tagIds=track.tagIds.filter(id=>!projectIds.has(id));changed++;}
+  return changed;
+}
+
 export function appendBandoriCovers(current, full) {
   const {catalog, excluded}=excludeTaggedBandoriTracks(full);
   const covers=catalog.tracks.filter(isBandoriCover);
@@ -68,10 +76,9 @@ export function appendBandoriCovers(current, full) {
     mapping.set(source.id,target.id);
   }
   for(const source of catalog.versions.filter(v=>mapping.has(v.trackId))) {
-    const project=tag('metadata-project:bang-dream','BanG Dream!','企划','track');
     const special=tag('bandori-cover','邦多利翻唱','特殊','track');
     const track=data.tracks.find(t=>t.id===mapping.get(source.trackId));
-    track.tagIds=[...new Set([...track.tagIds,project,special])];
+    track.tagIds=[...new Set([...track.tagIds,special])];
     if(data.versions.some(v=>v.id===source.id)){report.existingVersions++;continue;}
     const confirmation=confirmedVersions.get(source.trackId);
     if(confirmation?.versionId===source.id){
@@ -84,6 +91,7 @@ export function appendBandoriCovers(current, full) {
     data.versions.push({id:source.id,trackId:track.id,displayName:'',note:'',tagIds:[pending]});
     report.addedVersions++;
   }
+  report.reclassifiedTracks=applyBandoriCoverLabels(data);
   return {library:data,report,reviews};
 }
 

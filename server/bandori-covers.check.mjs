@@ -1,9 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appendBandoriCovers,isBandoriCover} from './bandori-covers.mjs';
+import {appendBandoriCovers,isBandoriCover,applyBandoriCoverLabels} from './bandori-covers.mjs';
 const source={source:'moenotes',id:'moenotes:1'};
 function catalog(){return {tracks:[{id:'new',title:'ALIVE',aliases:[],songType:null,sourceType:'アニメ',sources:[source]}],versions:[{id:'new-v',trackId:'new',songType:null,performerIds:[],vocalistIds:[]}],performers:[],reviews:[]};}
 function library(){return {tags:[{id:'performer-old',name:'日高愛',category:'performer',scope:'songVersion'}],tracks:[{id:'old',title:'ALIVE',aliases:[],note:'manual',tagIds:[]}],versions:[{id:'old-v',trackId:'old',displayName:'日高愛',tagIds:['performer-old'],note:''}],videos:[]};}
+
+test('cover labels remove the BanG Dream project even when old IDs are reused, preserving other categories and originals',()=>{
+ const data=library();data.tags.push({id:'project-old',name:'BanG Dream!',scope:'track'}, {id:'cover-old',name:'邦多利翻唱',scope:'track'});
+ data.tracks[0].tagIds=['project-old','cover-old','other'];data.tracks.push({id:'original',tagIds:['project-old']});
+ const versions=structuredClone(data.versions);
+ assert.equal(applyBandoriCoverLabels(data),1);assert.deepEqual(data.tracks[0].tagIds,['cover-old','other']);assert.deepEqual(data.tracks[1].tagIds,['project-old']);assert.deepEqual(data.versions,versions);assert.equal(applyBandoriCoverLabels(data),0);
+});
 test('Our Notes inclusion excludes originals, conflicts and unrelated unknown types',()=>{
  const t=catalog().tracks[0];assert.equal(isBandoriCover(t),true);
  for(const change of [{songType:'original'},{typeConflict:true},{sourceType:'unknown'},{sources:[{source:'bestdori'}]}])assert.equal(isBandoriCover({...t,...change}),false);
@@ -16,6 +23,7 @@ test('Bestdori tie-up is cover scope without treating other unknown tags as cove
  const input=library();input.tracks=[];input.versions=[];
  const full=catalog();full.tracks=[track];const result=appendBandoriCovers(input,full);
  assert.equal(result.report.addedTracks,1);assert.equal(result.report.addedVersions,1);
+ assert(!result.library.tracks[0].tagIds.includes('metadata-project:bang-dream'));assert(result.library.tracks[0].tagIds.includes('bandori-cover'));
  assert.equal(track.songType,null);
  assert.deepEqual(appendBandoriCovers(result.library,full).library,result.library);
 });
