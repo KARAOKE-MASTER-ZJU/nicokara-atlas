@@ -106,6 +106,8 @@ Bestdori 歌曲 bandId 的官方字典是演唱组合（包括命名联合组合
 
 2026-10-13 按用户指定的[萌娘百科翻唱曲列表](https://zh.moegirl.org.cn/BanG_Dream!%E7%BF%BB%E5%94%B1%E6%9B%B2%E5%88%97%E8%A1%A8)核对线上缺失的原唱。主列表 354 条游戏曲目的原唱栏没有覆盖剩余 19 个未填写版本；继续读取其直接链接的[额外歌曲](https://zh.moegirl.org.cn/BanG_Dream!%E9%A2%9D%E5%A4%96%E6%AD%8C%E6%9B%B2)逐曲「原唱」信息框，核对后保存 bandori-moegirl-original-credits.json（只包含事实、精确歌曲/版本 ID 和来源锚点）。铃木木乃美复用既有「鈴木このみ」标签；成海萌奈保留 CV 名义；ブレンド・A 使用来源明确的组合名义，不把组合成员另加成原唱。运行 `node scripts/metadata/bandori-original-credits-update.mjs` 预览，`--apply` 执行；仅补充仍缺失的对应版本，已填写的歌手、人工标签或原唱证据一律保留，标签名称匹配存在歧义则跳过。执行时保存本地备份及 library_history，原有歌曲标签、版本 ID、备注和资源不变，重复执行不再写入。此批次为用户指定来源的原唱补全，不改变每周同步先显示「未添加」的规则。
 
+后续每次邦多利同步，在翻唱导入后、同一曲库事务内自动补全萌娘百科原唱。`moegirl-bandori.mjs` 在事务外按 robots.txt、限速和一天 HTTP 缓存读取主列表及额外歌曲页，只解析明确的「原唱」栏，不使用唱片／联动「演唱」栏；解析支持模板容器、表头跨行跨列和 HTML 实体。按已关联的来源作品 ID、Bestdori 歌曲 ID（可用时）及曲名交叉匹配；不抹去感叹号等实质曲名差异。仅更新仍为空或占位「未添加」的版本，有已填歌手名、歌手标签或原唱证据就跳过。原唱缺失、冲突、无法可靠拆分的复合署名及标签歧义均保留「未添加」；来源读取失败只记录失败，不阻断邦多利同步，不用过期缓存补全。已核对的 19 条名称转换继续复用，其他姓名保留来源写法。来源快照写入 `bang-dream-originals/moegirl-original-credits.json`，补全、未匹配及来源失败统计进入 `cover-import-review.json` 的 `originalCreditImport`，变更前保存 library_history；重复同步不新增版本或覆盖已有填写。
+
 用户将正式收录范围收紧为明确标注原创。完整策略见 [bandori-original-strategy.md](bandori-original-strategy.md)。运行 `node scripts/metadata/bandori-original-sync.mjs`，每日任务须使用这个命令，不带 `--from-snapshot`。它重新验证来源，筛选原创并生成增量、历史报告和可入库 catalog。`--from-snapshot` 仅用于基于已采集数据建立基线，不能当作每日刷新。
 
 # 翻唱录入同名规则（2026-10-10）

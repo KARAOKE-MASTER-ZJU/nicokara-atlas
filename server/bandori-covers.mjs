@@ -5,6 +5,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {transaction} from './database.mjs';
 import {validateLibrary,enforceRecordingStatus} from './library.mjs';
 import {appendImportedTrack,findSourceTrack} from './import-review.mjs';
+import {applyAutomaticBandoriOriginalCredits} from './bandori-original-credits.mjs';
 
 // Our Notes separates Original from the named non-original music categories.
 // This inclusion policy is explicit user scope; it does not rewrite source songType.
@@ -95,11 +96,12 @@ export function appendBandoriCovers(current, full) {
   return {library:data,report,reviews};
 }
 
-export async function importBandoriCoversLibrary(pool,full) {
+export async function importBandoriCoversLibrary(pool,full,originalCredits={records:[],failures:[]}) {
   return transaction(pool,async client=>{
     const current=(await client.query("SELECT data,version FROM library_state WHERE id='main' FOR UPDATE")).rows[0];
     if(!current)throw new Error('Missing main library');
     const result=appendBandoriCovers(current.data,full);
+    const originalCreditImport=applyAutomaticBandoriOriginalCredits(result.library,full,originalCredits);
     enforceRecordingStatus(result.library);
     const data=validateLibrary(result.library);
     const changed=JSON.stringify(data)!==JSON.stringify(current.data);
@@ -108,6 +110,6 @@ export async function importBandoriCoversLibrary(pool,full) {
       await saveHistorySnapshot(client,current.version,current.data,{background:true});
       await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[data,randomUUID()]);
     }
-    return {...result.report,changed,reviews:result.reviews,resourceSearch:await queueImportedSongs(client,current.data,data)};
+    return {...result.report,changed,reviews:result.reviews,originalCreditImport,resourceSearch:await queueImportedSongs(client,current.data,data)};
   });
 }
