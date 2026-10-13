@@ -19,6 +19,7 @@ export function excludeTaggedBandoriTracks(catalog) {
     const versions=catalog.versions.filter(v=>v.trackId===track.id);
     const labels=cleanBandoriTitle(track.title).removed.map(t=>t.label);
     if(track.title.normalize('NFKC').trim()==='Mystic Light Quest')labels.push('单独排除：Mystic Light Quest');
+    if(track.title.normalize('NFKC').trim()==='Stellar Stellar')labels.push('单独排除：Stellar Stellar（仅保留已有原唱）');
     if(track.title.normalize('NFKC').trim()==='合縁事変'&&versions.some(v=>[...v.performerIds,...v.vocalistIds||[]].some(id=>names.get(id)?.normalize('NFKC').trim()==='ラプラス・ダークネス')))labels.push('单独排除：合縁事変 - ラプラス・ダークネス');
     if(!labels.length)return true;
     excluded.push({trackId:track.id,original:track.title,labels,singerDisplay:versions.length?versions.map(v=>v.performerIds.map(id=>names.get(id)).join('、')).join(' / '):null,sources:track.sources||[track.source],versionIds:versions.map(v=>v.id)});

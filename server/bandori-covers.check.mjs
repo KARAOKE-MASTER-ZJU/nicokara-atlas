@@ -28,7 +28,7 @@ test('Bestdori tie-up is cover scope without treating other unknown tags as cove
  assert.deepEqual(appendBandoriCovers(result.library,full).library,result.library);
 });
 
-test('reviewed tie-up links the existing work and appends collaboration without replacing original',()=>{
+test('reviewed tie-up links the existing work but leaves imported singer unadded without replacing original',()=>{
  const old=library();old.tracks[0].id='LOCAL-1791524761131-3808';old.tracks[0].title='スカイクラッドの観測者';
  old.versions[0].trackId=old.tracks[0].id;old.versions[0].displayName='いとうかなこ';
  const full=catalog();full.tracks[0]={...full.tracks[0],title:old.tracks[0].title,sourceType:'tie_up',sources:[{id:'bestdori:music:450',source:'bestdori'}]};
@@ -36,10 +36,14 @@ test('reviewed tie-up links the existing work and appends collaboration without 
  const a=appendBandoriCovers(old,full);
  assert.equal(a.report.addedTracks,0);assert.equal(a.report.linkedKnownWorks,1);assert.equal(a.report.addedVersions,1);
  assert.deepEqual(a.library.versions[0],old.versions[0]);
- assert.equal(a.library.versions[1].displayName,'Roselia×いとうかなこ');
+ assert.equal(a.library.versions[1].displayName,'');
+ assert.deepEqual(a.library.versions[1].tagIds,['performer-unadded']);
+ assert(!a.library.tags.some(t=>t.name==='Roselia'));
  assert.equal(a.library.versions[1].trackId,old.tracks[0].id);
  assert.deepEqual(a.library.tracks[0].additionalIds,['new']);
  assert.deepEqual(appendBandoriCovers(a.library,full).library,a.library);
+ const edited=structuredClone(a.library);edited.versions[1].displayName='人工歌手';edited.versions[1].tagIds=['performer-old'];
+ assert.deepEqual(appendBandoriCovers(edited,full).library,edited);
  full.performers[0].name='different performer';
  const unverified=appendBandoriCovers(old,full);assert.equal(unverified.report.addedVersions,0);assert.equal(unverified.reviews.length,1);
 });

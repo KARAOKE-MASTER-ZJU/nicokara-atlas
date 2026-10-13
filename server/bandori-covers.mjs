@@ -19,7 +19,6 @@ export function isBandoriCover(track) {
 const confirmedTieUps=new Map([
   ['bestdori:music:450',{title:'スカイクラッドの観測者',targetId:'LOCAL-1791524761131-3808',credit:'Roselia×いとうかなこ'}],
   ['bestdori:music:462',{title:'シル・ヴ・プレジデント',targetId:'bandori:music:e25dab2f541aab17fdea7912e269effe',credit:'ハロー、ハッピーワールド！×P丸様。'}],
-  ['bestdori:music:561',{title:'Stellar Stellar',targetId:'bandori:music:8fa7d0250f230c8a2a26bba3cfdda29c',credit:'RAISE A SUILEN×星街すいせい'}],
 ]);
 
 export function applyBandoriCoverLabels(data){
@@ -83,8 +82,9 @@ export function appendBandoriCovers(current, full) {
     const confirmation=confirmedVersions.get(source.trackId);
     if(confirmation?.versionId===source.id){
       if(data.versions.some(v=>v.trackId===track.id&&v.displayName===confirmation.credit)){report.existingVersions++;continue;}
-      const actorIds=confirmation.credit.split('×').map(name=>tag('performer-bandori:'+createHash('sha256').update(name).digest('hex').slice(0,16),name,'performer','songVersion'));
-      data.versions.push({id:source.id,trackId:track.id,displayName:confirmation.credit,note:'Bestdori tie-up 联动演唱版本',tagIds:actorIds});report.addedVersions++;continue;
+      // Source credits confirm work identity, but are not reviewed library credits.
+      const pending=tag('performer-unadded','未添加','performer','songVersion');
+      data.versions.push({id:source.id,trackId:track.id,displayName:'',note:'',tagIds:[pending]});report.addedVersions++;continue;
     }
     if(data.versions.some(v=>v.trackId===track.id)){report.existingVersions++;continue;}
     const pending=tag('performer-unadded','未添加','performer','songVersion');
