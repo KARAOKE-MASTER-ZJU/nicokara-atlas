@@ -16,7 +16,7 @@ cpSync('src/app/import-review.js',path.join(target,'src/app/import-review.js'));
 cpSync('src/app/ktv-title.js',path.join(target,'src/app/ktv-title.js'));
 cpSync('server/cloud-config.ecs.js',path.join(target,'dist/src/cloud-config.js'));
 const rootPackage=JSON.parse(readFileSync('package.json','utf8'));
-const dependencies={pg:rootPackage.dependencies.pg,bcryptjs:rootPackage.dependencies.bcryptjs,'@neteasecloudmusicapienhanced/api':rootPackage.dependencies['@neteasecloudmusicapienhanced/api']};
+const dependencies={pg:rootPackage.dependencies.pg,bcryptjs:rootPackage.dependencies.bcryptjs,parse5:rootPackage.dependencies.parse5,'@neteasecloudmusicapienhanced/api':rootPackage.dependencies['@neteasecloudmusicapienhanced/api']};
 writeFileSync(path.join(target,'package.json'),JSON.stringify({name:'nicokara-atlas-ecs',version:rootPackage.version,private:true,type:'module',dependencies},null,2));
 const copied=new Set();
 function copyDependency(name){

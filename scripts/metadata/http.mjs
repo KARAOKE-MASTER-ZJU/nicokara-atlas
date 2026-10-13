@@ -46,7 +46,7 @@ export class HttpClient {
   }
   async request(url, {json = true, policyProbe = false, force = false} = {}) {
     const u = new URL(url);
-    const allowed = ['llwiki.org', 'bandori.miraheze.org', 'api.fujiwarahaji.me', 'fujiwarahaji.me', 'bestdori.com', 'bdon.moe', 'metadata.bdon.moe'];
+    const allowed = ['llwiki.org', 'bandori.miraheze.org', 'api.fujiwarahaji.me', 'fujiwarahaji.me', 'bestdori.com', 'bdon.moe', 'metadata.bdon.moe', 'zh.moegirl.org.cn'];
     if (!allowed.includes(u.hostname) || u.protocol !== 'https:') throw new Error('Source URL outside allowlist');
     if (!policyProbe) {
       const policy = this.policies.get(u.origin);
