@@ -104,6 +104,8 @@ Bestdori 歌曲 bandId 的官方字典是演唱组合（包括命名联合组合
 
 翻唱纳入每周同步：Bestdori `anime`、用户于 2026-10-12 指定的 `tie_up`，以及 Our Notes / Moenotes 非原创分类，均纳入翻唱范围。来源原始类型保留，范围规则不冒充来源分类。2026-10-12 完整 JP 目录合并后有 400 条翻唱记录；其中 22 条是 tie-up。歌曲层添加「邦多利翻唱」，所有新增版本（包括 tie-up）先关联歌手占位「未添加」（performer-unadded），不自动显示来源歌手/乐队。已核对的 Bestdori 450、462 分别关联已有的「スカイクラッドの観測者」「シル・ヴ・プレジデント」，来源演唱者仅用于身份核对，保留原唱、人工编辑和资源。该关联同时校验来源 ID、目标 ID、曲名和来源演唱者，其余同名曲仍待核对。2026-10-13 用户指定「Stellar Stellar」仅保留已有原唱版本及「邦多利翻唱」标签，排除后续邦多利来源再导入；stellar-original-only.mjs 为带历史备份、资源与身份保护的一次性调整脚本，默认预览，--apply 执行。server/bandori-covers.mjs 负责事务追加及标签迁移，保存 library_history，重复执行不新增。每周任务 bandori-server-update.mjs 使用同一次成功的 JP 来源刷新，完成原创导入后追加翻唱。已有标题版本排除和单独排除继续生效。
 
+2026-10-13 按用户指定的[萌娘百科翻唱曲列表](https://zh.moegirl.org.cn/BanG_Dream!%E7%BF%BB%E5%94%B1%E6%9B%B2%E5%88%97%E8%A1%A8)核对线上缺失的原唱。主列表 354 条游戏曲目的原唱栏没有覆盖剩余 19 个未填写版本；继续读取其直接链接的[额外歌曲](https://zh.moegirl.org.cn/BanG_Dream!%E9%A2%9D%E5%A4%96%E6%AD%8C%E6%9B%B2)逐曲「原唱」信息框，核对后保存 bandori-moegirl-original-credits.json（只包含事实、精确歌曲/版本 ID 和来源锚点）。铃木木乃美复用既有「鈴木このみ」标签；成海萌奈保留 CV 名义；ブレンド・A 使用来源明确的组合名义，不把组合成员另加成原唱。运行 `node scripts/metadata/bandori-original-credits-update.mjs` 预览，`--apply` 执行；仅补充仍缺失的对应版本，已填写的歌手、人工标签或原唱证据一律保留，标签名称匹配存在歧义则跳过。执行时保存本地备份及 library_history，原有歌曲标签、版本 ID、备注和资源不变，重复执行不再写入。此批次为用户指定来源的原唱补全，不改变每周同步先显示「未添加」的规则。
+
 用户将正式收录范围收紧为明确标注原创。完整策略见 [bandori-original-strategy.md](bandori-original-strategy.md)。运行 `node scripts/metadata/bandori-original-sync.mjs`，每日任务须使用这个命令，不带 `--from-snapshot`。它重新验证来源，筛选原创并生成增量、历史报告和可入库 catalog。`--from-snapshot` 仅用于基于已采集数据建立基线，不能当作每日刷新。
 
 # 翻唱录入同名规则（2026-10-10）
