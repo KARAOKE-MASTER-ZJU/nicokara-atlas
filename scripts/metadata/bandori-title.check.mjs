@@ -40,3 +40,12 @@ test('recurring exclusion removes Aien Jihen by Laplus while retaining other tit
  assert.ok(result.excluded[0].labels.includes('单独排除：合縁事変 - ラプラス・ダークネス'));
  assert.deepEqual(excludeTaggedBandoriTracks(result.catalog).catalog,result.catalog);
 });
+
+test('Stellar Stellar collaboration stays excluded from recurring Bandori imports',()=>{
+ const c={tracks:[{id:'stellar',title:'Stellar Stellar'},{id:'keep',title:'Other'}],versions:[{id:'joint',trackId:'stellar',performerIds:['ras']},{id:'keep-v',trackId:'keep',performerIds:['ras']}],performers:[{id:'ras',name:'RAISE A SUILEN×星街すいせい'}],reviews:[]};
+ const result=excludeTaggedBandoriTracks(c);
+ assert.deepEqual(result.catalog.tracks.map(t=>t.id),['keep']);
+ assert.deepEqual(result.catalog.versions.map(v=>v.id),['keep-v']);
+ assert.equal(result.excluded[0].trackId,'stellar');
+ assert.equal(c.tracks.length,2);
+});

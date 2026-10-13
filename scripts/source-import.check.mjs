@@ -102,3 +102,52 @@ test('forced review refresh is retried when it overlaps an existing poll and can
  const context=vm.createContext({tracks:[],document:{getElementById:id=>elements[id],querySelectorAll:()=>[]},cloud:{getImportReviews:async()=>{calls++;return calls===1?pending:{items:[],total:0,page:1};}},collectionSearchCandidates:()=>{scans++;return[];}});vm.runInContext(fs.readFileSync('src/app/source-import.js','utf8'),context);
  const first=context.refreshImportReviews(true);await context.refreshImportReviews(true);release({items:[],total:0,page:1});await first;await new Promise(r=>setTimeout(r,0));assert.equal(calls,2);context.cachedImportReviewCandidates('query');context.cachedImportReviewCandidates('query');assert.equal(scans,1);
 });
+
+for(const action of ['match','unclassified'])test(action+' saves only the processed review and preserves remaining selections after reordering',async()=>{
+ const rows=Array.from({length:4},(_,i)=>({id:'review-'+i,payload:{item:{title:'Song '+i,bvid},part:{page:1,part:'Song '+i}}}));
+ let pending=rows.slice(),scans=0;const saved=[],panel={},elements={importReviewCount:{},importReviewPagination:{},importReviewStatus:{}};
+ const results={dataset:{},children:[],closest:()=>panel,querySelectorAll:()=>results.children,
+  insertBefore(node,before){node.remove();const position=before?this.children.indexOf(before):this.children.length;this.children.splice(position,0,node);},
+  set innerHTML(value){this.children=[];}};
+ elements.importReviewResults=results;
+ function article(html){
+  const holder={innerHTML:'',querySelectorAll:()=>[]},input={value:''},unclassified={},ignore={},select={disabled:false};
+  const node={dataset:{importReview:html.match(/data-import-review="([^"]+)"/)[1]},holder,input,select,
+   querySelector:s=>s==='[data-review-candidates]'?holder:s==='[data-review-query]'?input:s==='[data-review-unclassified]'?unclassified:ignore,
+   querySelectorAll:()=>[input,select,unclassified,ignore],setAttribute(){},removeAttribute(){},
+   remove(){const index=results.children.indexOf(this);if(index>=0)results.children.splice(index,1);},
+   replaceWith(replacement){results.children.splice(results.children.indexOf(this),1,replacement);}};
+  return node;
+ }
+ const context=vm.createContext({tracks:[],versionsByTrack:new Map(),esc:String,formatDuration:()=>'',editMode:false,hasUnsavedEditChanges:()=>false,adminSession:null,
+  collectionSearchCandidates:()=>{scans++;return[];},
+  cloud:{getImportReviews:async()=>({items:pending.slice(0,3),total:pending.length}),resolveImportReview:async input=>{saved.push(input);pending=pending.filter(row=>row.id!==input.id);return{added:1};}},
+  document:{getElementById:id=>elements[id],querySelectorAll:()=>[],createElement:()=>({content:{},set innerHTML(html){this.content.firstElementChild=article(html);}})}});
+ vm.runInContext(fs.readFileSync('src/app/source-import.js','utf8'),context);
+ // Supply a matching candidate for the first row to exercise its real confirm handler.
+ if(action==='match'){
+  context.tracks=[{id:'song',title:'Song',aliases:[]}];
+  context.collectionCandidateAllowed=()=>true;
+  context.collectionSearchCandidates=query=>{scans++;return query==='Song 0'?[{track:context.tracks[0],kind:'匹配'}]:[];};
+  const create=context.document.createElement;
+  context.document.createElement=type=>{
+   if(type==='button')return{};
+   const template=create();const descriptor=Object.getOwnPropertyDescriptor(template,'innerHTML');
+   Object.defineProperty(template,'innerHTML',{set(html){descriptor.set.call(this,html);const holder=this.content.firstElementChild.holder;
+    const match={parentElement:{querySelector:()=>({value:'version'})},dataset:{reviewMatch:'song'}};
+    holder.append=()=>{};holder.querySelectorAll=s=>s==='[data-review-match]'?[match]:[];holder.match=match;}});
+   return template;
+  };
+ }
+ await context.refreshImportReviews(true);
+ const remaining=results.children[1];remaining.input.value='my search';remaining.select.value='chosen-version';remaining.select.disabled=true;
+ if(action==='match')results.children[0].holder.match.onclick();
+ else results.children[0].querySelector('[data-review-unclassified]').onclick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(saved[0].action,action);assert.equal(saved[0].id,'review-0');
+ assert.equal(scans,4,'only the newly revealed row searches candidates');
+ assert.equal(results.children[0],remaining);assert.equal(remaining.input.value,'my search');assert.equal(remaining.select.value,'chosen-version');assert.equal(remaining.select.disabled,true);
+ // Retained handlers must still target the correct review even though its index moved.
+ remaining.querySelector('[data-review-ignore]').onclick();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(saved[1].id,'review-1');assert.equal(results.children.length,2);
+});
