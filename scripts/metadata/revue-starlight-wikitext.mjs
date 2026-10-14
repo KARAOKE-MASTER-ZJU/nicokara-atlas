@@ -42,6 +42,7 @@ export function parseRevueWikitext(text, sourceName = 'manual.wikitext') {
     const title = canonical(match[2] || match[1] || match[3]);
     if (soundtrackRow) { ignored.push({source: sourceName, line: index + 1, value: title, reason: 'instrumental_album'}); continue; }
     if (!title || /^楽曲ストーリー(?:\s|$)/i.test(title)) { ignored.push({source: sourceName, line: index + 1, value: line.trim(), reason: 'not_a_song'}); continue; }
+    if (!match[1]) { ignored.push({source: sourceName, line: index + 1, value: title, reason: 'unlinked'}); continue; }
     if (instrumental.test(title)) { ignored.push({source: sourceName, line: index + 1, value: title, reason: 'instrumental'}); continue; }
     entries.push({title, source: sourceName, line: index + 1, section: headings.filter(Boolean)});
   }
@@ -59,7 +60,7 @@ export function dedupeRevueEntries(parsed) {
   return [...byTitle.values()].sort((a, b) => a.title.localeCompare(b.title, 'ja'));
 }
 
-export async function createRevueInventory({sources, out = 'outputs/revue-starlight', catalog, ostReview} = {}) {
+export async function createRevueInventory({sources, out = 'outputs/revue-starlight', catalog} = {}) {
   if (!Array.isArray(sources) || !sources.length) throw new Error('At least one --source file is required');
   const parsed = await Promise.all(sources.map(async (path, index) => parseRevueWikitext(await readFile(path, 'utf8'), `${index + 1}:${basename(path)}`)));
   const songs = dedupeRevueEntries(parsed);
@@ -69,17 +70,7 @@ export async function createRevueInventory({sources, out = 'outputs/revue-starli
   await mkdir(out, {recursive: true});
   await writeFile(`${out}/inventory.json`, JSON.stringify({report, songs}, null, 2) + '\n');
   await writeFile(`${out}/INVENTORY.md`, ['# 少女歌剧手动曲目清单', '', `来源条目：${report.sourceEntries}`, `去重后曲目：${report.uniqueSongs}`, `重复条目：${report.duplicatesRemoved}`, `已忽略：${ignored.length}`, '', '## 曲目', '', ...songs.map((entry, index) => `${index + 1}. ${entry.title}（${entry.occurrences.length} 次：${entry.occurrences.map(value => `${value.source}:${value.line}`).join('；')}）`), '', '此清单来自维护者手动提供的 wikitext；仅用于本地审核，尚未写入应用曲库。'].join('\n'));
-  await writeFile(`${out}/OST-REVIEW.md`, ['# OST / 伴奏待核对', '', '以下来自标注为原声带或伴奏专辑的行，暂不进入可唱曲目清单。', '', ...ignored.filter(item => item.reason === 'instrumental_album').map(item => `- ${item.value}（${item.source}:${item.line}）`), ''].join('\n'));
   if (catalog) await writeFile(resolve(catalog), JSON.stringify(songs.map(revueCatalogEntry), null, 2) + '\n');
-  if (ostReview) {
-    const ost = new Map();
-    for (const item of ignored.filter(value => value.reason === 'instrumental_album')) {
-      const title = canonical(item.value);
-      ost.set(title, (ost.get(title) || 0) + 1);
-    }
-    const known = new Set(songs.map(song => song.title));
-    await writeFile(resolve(ostReview), JSON.stringify([...ost].map(([title, occurrences]) => ({title, occurrences, alsoInCatalog: known.has(title)})).sort((a, b) => a.title.localeCompare(b.title, 'ja')), null, 2) + '\n');
-  }
   return {report, songs};
 }
 
@@ -88,7 +79,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const sources = args.filter(arg => arg.startsWith('--source=')).map(arg => arg.slice('--source='.length));
   const out = args.find(arg => arg.startsWith('--out='))?.slice('--out='.length);
   const catalog = args.find(arg => arg.startsWith('--catalog='))?.slice('--catalog='.length);
-  const ostReview = args.find(arg => arg.startsWith('--ost-review='))?.slice('--ost-review='.length);
-  const {report} = await createRevueInventory({sources, out, catalog, ostReview});
+  const {report} = await createRevueInventory({sources, out, catalog});
   console.log(JSON.stringify(report, null, 2));
 }

@@ -5,10 +5,10 @@
 萌娘百科不作为自动采集来源。维护者手动保存的 wikitext 可在本机转换为去重曲目清单，不访问网站、不写入数据库或应用曲库：
 
 ```bash
-npm run metadata:revue:inventory -- --source=/path/to/part-one.txt --source=/path/to/part-two.txt --out=outputs/revue-starlight --catalog=data/revue-starlight-candidates.json --ost-review=data/revue-starlight-ost-review.json
+npm run metadata:revue:inventory -- --source=/path/to/part-one.txt --source=/path/to/part-two.txt --out=outputs/revue-starlight --catalog=data/revue-starlight-candidates.json
 ```
 
-输出的 `inventory.json` 保留每个曲目的来源文件、行号和章节；`INVENTORY.md` 是可审核的编号列表。相同日文曲名仅保留一项，并记录全部出现位置；明确的伴奏曲与“乐曲故事”行会被排除。原声带及伴奏专辑的曲目留在 `OST-REVIEW.md`，`--ost-review` 可导出可提交的去重待核对列表。`--catalog` 更新可提交的候选歌名及来源分组清单。当前三份手动材料生成 301 首主库候选、68 首 OST 待核对（其中 10 首也有演唱来源）；确认演唱版本和资源后，再单独建立正式导入数据。
+输出的 `inventory.json` 保留每个曲目的来源文件、行号和章节，并在报告中记录被排除的行；`INVENTORY.md` 是可审核的编号列表。只有带 `[[…]]` 曲目链接的条目进入候选清单；明确的伴奏曲、原声带及伴奏专辑曲目继续排除。相同日文曲名仅保留一项，并记录全部出现位置。当前三份手动材料生成 265 首候选，比上一版少 36 首。这个规则也会排除没有链接的演唱版本，日后可根据明确证据单独补录。`--catalog` 更新可提交的候选歌名及来源分组清单；确认演唱版本和资源后，再单独建立正式导入数据。
 
 运行 `npm start`，在浏览器打开 [Atlas 本地主界面](http://127.0.0.1:8787/)。无后端代理的本地服务把候选曲目叠加到主曲库；左侧“少女☆歌劇 レヴュースタァライト”企划标签和学校、组合标签可以筛选。每首候选歌卡片上的“搜索 B 站”会调用现有 `/api/bilibili-search`，显示视频候选链接，不会自动录入或写入账户曲库。来源只指向“舞台・映像特典”或“Re LIVE”的曲目暂标“演唱者待核对”，不凭发行物推断歌手。B 站公开接口若拒绝请求，页面会显示失败原因。
 

@@ -13,10 +13,17 @@ test('manual Revue Starlight wikitext keeps songs, skips instrumentals and retai
   assert.deepEqual(songs[0].occurrences[0].section, ['学校', '单曲']);
 });
 
-test('soundtrack rows stay in review instead of entering the singable catalog', () => {
-  const parsed = parseRevueWikitext('! 电视动画OST\n#星のおどり場\n|-\n! 剧中歌\n#[[星のダイアローグ]]');
+test('soundtrack rows stay out of the singable catalog even when linked', () => {
+  const parsed = parseRevueWikitext('! 电视动画OST\n#星のおどり場\n#[[伴奏版]]\n|-\n! 剧中歌\n#[[星のダイアローグ]]');
   assert.deepEqual(parsed.entries.map(item => item.title), ['星のダイアローグ']);
   assert.equal(parsed.ignored[0].reason, 'instrumental_album');
+  assert.equal(parsed.ignored[1].reason, 'instrumental_album');
+});
+
+test('unlinked track lines are excluded even when the album is otherwise vocal', () => {
+  const parsed = parseRevueWikitext('! 剧中歌专辑\n#child stars\n#[[星のダイアローグ]]\n#楽曲ストーリー vol.1');
+  assert.deepEqual(parsed.entries.map(item => item.title), ['星のダイアローグ']);
+  assert.deepEqual(parsed.ignored.map(item => item.reason), ['unlinked', 'not_a_song']);
 });
 
 test('school releases receive a group while stage CDs keep performer unconfirmed', () => {

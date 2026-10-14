@@ -24,12 +24,6 @@
     "performerConfirmed": true
   },
   {
-    "title": "A-xolotl ネオテニー",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
     "title": "Attendance Confirmation",
     "occurrences": 1,
     "group": "舞台・映像特典",
@@ -78,20 +72,8 @@
     "performerConfirmed": true
   },
   {
-    "title": "child stars",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
     "title": "Circle of the Revue",
     "occurrences": 2,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "color temperature",
-    "occurrences": 1,
     "group": "スタァライト九九組",
     "performerConfirmed": true
   },
@@ -100,12 +82,6 @@
     "occurrences": 1,
     "group": "舞台・映像特典",
     "performerConfirmed": false
-  },
-  {
-    "title": "Disaster",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
   },
   {
     "title": "Dream of You",
@@ -133,12 +109,6 @@
   },
   {
     "title": "Fly Me to the Star(9人ver)",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "focus",
     "occurrences": 1,
     "group": "スタァライト九九組",
     "performerConfirmed": true
@@ -204,18 +174,6 @@
     "performerConfirmed": false
   },
   {
-    "title": "ki-ring-twilight",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "ki-ringtrain",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
     "title": "King's Back",
     "occurrences": 1,
     "group": "舞台・映像特典",
@@ -235,36 +193,6 @@
   },
   {
     "title": "LIFE IS LIKE A VOYAGE",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "LIFE IS LIKE A VOYAGE(ひかり×華恋ver.)",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "LIFE IS LIKE A VOYAGE(まひる×ななver.)",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "LIFE IS LIKE A VOYAGE(香子×真矢ver.)",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "LIFE IS LIKE A VOYAGE(双葉×クロディーヌver.)",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "luminance",
     "occurrences": 1,
     "group": "スタァライト九九組",
     "performerConfirmed": true
@@ -432,12 +360,6 @@
     "performerConfirmed": false
   },
   {
-    "title": "Royal Guard",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
     "title": "Saltation",
     "occurrences": 1,
     "group": "舞台・映像特典",
@@ -500,12 +422,6 @@
   {
     "title": "Star Parade",
     "occurrences": 2,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "station zero",
-    "occurrences": 1,
     "group": "スタァライト九九組",
     "performerConfirmed": true
   },
@@ -600,12 +516,6 @@
     "performerConfirmed": true
   },
   {
-    "title": "アルハンブラの黒刀",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
     "title": "イサベルの勅命",
     "occurrences": 1,
     "group": "舞台・映像特典",
@@ -696,12 +606,6 @@
     "performerConfirmed": false
   },
   {
-    "title": "キラキラ!キラミラ",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
     "title": "キラキラ未来",
     "occurrences": 1,
     "group": "舞台・映像特典",
@@ -724,12 +628,6 @@
     "occurrences": 1,
     "group": "舞台・映像特典",
     "performerConfirmed": false
-  },
-  {
-    "title": "キリンのためのレクイエム",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
   },
   {
     "title": "クラウディア・シュバルツヴォルフ",
@@ -1104,26 +1002,8 @@
     "performerConfirmed": false
   },
   {
-    "title": "夏合宿",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
     "title": "花咲か唄",
     "occurrences": 2,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "廻 -MEGURU-",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "海にたゆたう叙情詩",
-    "occurrences": 1,
     "group": "スタァライト九九組",
     "performerConfirmed": true
   },
@@ -1218,26 +1098,8 @@
     "performerConfirmed": false
   },
   {
-    "title": "砂とアラベスク",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "再生産 -Revenge-",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
     "title": "再生讃美曲",
     "occurrences": 2,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "再生讃美曲(movie ver.)",
-    "occurrences": 1,
     "group": "スタァライト九九組",
     "performerConfirmed": true
   },
@@ -1262,12 +1124,6 @@
   {
     "title": "私たちはもう舞台の上",
     "occurrences": 2,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "私たちは大海原へ",
-    "occurrences": 1,
     "group": "スタァライト九九組",
     "performerConfirmed": true
   },
@@ -1360,12 +1216,6 @@
     "occurrences": 1,
     "group": "舞台・映像特典",
     "performerConfirmed": false
-  },
-  {
-    "title": "世界は私たちの...",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
   },
   {
     "title": "世界を灰にするまで",
@@ -1512,27 +1362,9 @@
     "performerConfirmed": false
   },
   {
-    "title": "嘆き",
-    "occurrences": 1,
-    "group": "舞台・映像特典",
-    "performerConfirmed": false
-  },
-  {
     "title": "蝶になってみませんか",
     "occurrences": 1,
     "group": "凛明館女子学校",
-    "performerConfirmed": true
-  },
-  {
-    "title": "蝶の舞う庭",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "蝶の舞う庭 -Summer-",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
     "performerConfirmed": true
   },
   {
@@ -1540,12 +1372,6 @@
     "occurrences": 1,
     "group": "Re LIVE",
     "performerConfirmed": false
-  },
-  {
-    "title": "灯台がてらす岬",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
   },
   {
     "title": "憧れた空からの眺め",
@@ -1638,12 +1464,6 @@
     "performerConfirmed": true
   },
   {
-    "title": "舞台奏像科",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
     "title": "舞台裏のレヴュー",
     "occurrences": 1,
     "group": "スタァライト九九組",
@@ -1657,30 +1477,6 @@
   },
   {
     "title": "復讐の剣",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "復讐の剣(ひかり×華恋ver.)",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "復讐の剣(まひる×ななver.)",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "復讐の剣(香子×真矢ver.)",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "復讐の剣(双葉×クロディーヌver.)",
     "occurrences": 1,
     "group": "スタァライト九九組",
     "performerConfirmed": true
@@ -1740,18 +1536,6 @@
     "performerConfirmed": true
   },
   {
-    "title": "約束タワー ~echo~",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
-    "title": "翼の生え変わる季節",
-    "occurrences": 1,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
-  },
-  {
     "title": "藍より出でよ",
     "occurrences": 1,
     "group": "舞台・映像特典",
@@ -1795,9 +1579,9 @@
   },
   {
     "title": "遙かなるエルドラド",
-    "occurrences": 2,
-    "group": "スタァライト九九組",
-    "performerConfirmed": true
+    "occurrences": 1,
+    "group": "舞台・映像特典",
+    "performerConfirmed": false
   },
   {
     "title": "遙かなるエルドラド〜序曲〜",
