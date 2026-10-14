@@ -123,3 +123,22 @@ test('karaoke tags cannot turn a format block into an artist credit and original
  assert.equal(planSourceImport(tracks,{title:'【卡拉OK/Live】Song Alpha - Singer',tags:['卡拉OK','Live'],parts:[{page:1,part:'on vocal'}]})[0].trackId,'a');
  assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Re_birthday（On vocal）'})[0].trackId,'re');
 });
+
+test('quoted albums, franchise names and karaoke news are not song identity evidence',()=>{
+ const cases=[
+  ['Ray of hope','【ニコカラ】0g - 明透【from 「ray of hope」-全曲同時視聴会-】'],
+  ['Freedom','【歌枠】劇場版「機動戦士ガンダムSEED FREEDOM」公開記念！カラオケするぞ'],
+  ['Little Busters!','【ニコカラ/纯k投屏】「僕らの旅」- 北沢綾香 《Little Busters!》印象曲'],
+  ['新宝島','Perfumeがサカナクション『新宝島』を熱唱！車内がカラオケ状態！？'],
+  ['R','(纯K自用）R-15 OP マジヤバもーそうLOVE♥'],
+  ['Ave Mujica','【暗黑天国／Ave mujica】纯k投屏自用 ニコカラ']
+ ];
+ for(const [song,title] of cases)assert.equal(planSourceImport([{id:'target',title:song}],{title,tags:['カラオケ','0g','暗黑天国','劇場版']})[0]?.trackId??null,null,title);
+});
+
+test('karaoke streams need subtitle-resource evidence while labelled live karaoke stays eligible',()=>{
+ const tracks=[{id:'a',title:'Song Alpha'}];
+ assert.equal(planSourceImport(tracks,{title:'【歌枠】Singer「Song Alpha」カラオケ配信',parts:[{page:1,part:'off vocal -5'}]})[0].trackId,null);
+ assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Song Alpha (live ver.)',parts:[{page:1,part:'off vocal -5'}]})[0].trackId,'a');
+ for(const title of ['【ニコカラ】SteinsGate OP 『Song Alpha』フル','【ニコカラ】ペルソナ3ED 「Song Alpha」'])assert.equal(planSourceImport(tracks,{title})[0].trackId,'a',title);
+});
