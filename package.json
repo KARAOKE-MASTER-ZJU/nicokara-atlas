@@ -10,7 +10,7 @@
     "metadata:preview:test": "node --test scripts/metadata/local-preview.check.mjs",
     "search:benchmark": "node scripts/search-benchmark.mjs",
     "search:benchmark:replay": "node scripts/search-benchmark-replay.mjs",
-    "search:benchmark:test": "node --test scripts/search-benchmark.check.mjs",
+    "search:benchmark:test": "node --test scripts/search-benchmark.check.mjs scripts/search-credit-query.check.mjs",
     "metadata:fuji-sync": "node scripts/metadata/fuji-song-sync.mjs",
     "metadata:release-dates": "node scripts/metadata/song-release-backfill.mjs",
     "metadata:release-dates:test": "node --test server/song-release.check.mjs",

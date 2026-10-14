@@ -3,11 +3,11 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {benchmarkSongs} from './search-benchmark.mjs';
-import {prepareNewResourceParts,planSourceImport} from './new-resource-rules.mjs';
-import {resourceIdentity} from './search-rules.mjs';
+import {prepareAssignedResourceParts,planSourceImport} from './new-resource-rules.mjs';
+import {resourceIdentity,songSearchVariants} from './search-rules.mjs';
 
 const root=path.resolve(process.argv[2]||'outputs/search-benchmark');
-const baselineRef=process.argv[3]||'053ba273d3956a64ee8fbc25043772f9330be37c';
+const baselineRef=process.argv[3]||'ae60d1f';
 if(!/^[a-zA-Z0-9./_-]+$/u.test(baselineRef))throw Error('Invalid baseline Git ref');
 await fs.mkdir(path.join(root,'legacy'),{recursive:true});
 for(const file of ['search-rules.mjs','new-resource-rules.mjs','tag-rules.mjs'])await fs.writeFile(path.join(root,'legacy',file),execFileSync('git',['show',baselineRef+':scripts/'+file]));
@@ -15,9 +15,9 @@ const raw=JSON.parse(await fs.readFile(path.join(root,'library.json'),'utf8')),l
 const songs=benchmarkSongs(library),cache=JSON.parse(await fs.readFile(path.join(root,'cache.json'),'utf8'));
 const cached=new Map(cache.map(r=>[r.key,r]));
 const legacy=await import(pathToFileURL(path.join(root,'legacy/new-resource-rules.mjs')));
-const policies=[['legacy',legacy.prepareNewResourceParts,legacy.planSourceImport],['formats-and-credits',prepareNewResourceParts,planSourceImport]];
+const policies=[['previous-release',legacy.prepareNewResourceParts,legacy.planSourceImport],['single-source-decision',null,planSourceImport]];
 const normalize=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\s_]+/gu,'');
-const trackIndex=library.tracks.map(track=>({track,names:[track.title,...track.aliases||[]].map(normalize).filter(Boolean)}));
+const trackIndex=library.tracks.map(track=>({track,names:[track.title,...track.aliases||[]].flatMap(songSearchVariants).map(normalize).filter(Boolean)}));
 const plans=new Map();
 const report={baselineRef,libraryVersion:raw.version,songs:songs.length,resources:songs.reduce((n,s)=>n+s.resources.length,0),cachedSongs:0,knownVideoRecall:0,knownPartRecall:0,policies:[],missingRetrieval:[],dates:{},limitations:['This is a replay of completed production searches, not a fresh search crawl.','Unlabelled candidates are unknown; their correctness cannot be estimated from positive labels alone.','Candidate-part recall is measured independently of global track/version assignment.']};
 const counters=new Map(policies.map(([name])=>[name,{name,reference:0,kept:0,retrievedReference:0,keptRetrieved:0,unknownParts:0,unknownCandidates:[],crossSongConflicts:[],missing:[],groups:{}}]));
@@ -34,9 +34,11 @@ for(const song of songs){
    if(!mapped){
     const texts=[item.title,...(item.parts||[]).map(p=>p.part)].map(normalize);
     const candidates=trackIndex.filter(t=>t.names.some(n=>texts.some(text=>text.includes(n)))).map(t=>t.track);
-    mapped=new Map(plan(candidates,item,library.versions).map(p=>[Number(p.part.page)||1,p.trackId]));plans.set(key,mapped);
+    const entries=plan(candidates,item,library.versions);
+    mapped={entries,ids:new Map(entries.map(p=>[Number(p.part.page)||1,p.trackId]))};plans.set(key,mapped);
    }
-   return [song.title,...song.aliases||[]].flatMap(n=>prepare(n,item,null,song.performers)).filter(p=>mapped.get(Number(p.page)||1)===song.id);
+   if(!prepare)return prepareAssignedResourceParts(song.id,item,mapped.entries);
+   return [song.title,...song.aliases||[]].flatMap(n=>prepare(n,item,null,song.performers)).filter(p=>mapped.ids.get(Number(p.page)||1)===song.id);
   }).map(p=>resourceIdentity(p.url)));
   const references=new Set(song.resources.map(r=>r.identity));
   for(const r of song.resources){c.reference++;c.groups[song.group].reference++;if(foundParts.has(r.identity))c.retrievedReference++;if(accepted.has(r.identity)){c.kept++;c.groups[song.group].kept++;if(foundParts.has(r.identity))c.keptRetrieved++;}else c.missing.push({id:song.id,song:song.title,resource:r,retrieved:foundParts.has(r.identity)});}
@@ -53,6 +55,6 @@ report.policies=[...counters.values()].map(c=>{
  return {...c,recall:c.kept/c.reference,conditionalRecall:c.keptRetrieved/c.retrievedReference,songsWithReference:withResources.length,songsWithAnyKnownAccepted:withResources.filter(s=>(missingCounts.get(s.id)||0)<s.resources.length).length,songsFullyRecovered:withResources.filter(s=>!missingCounts.has(s.id)).length};
 });
 report.knownVideoRecall/=report.resources;report.knownPartRecall/=report.resources;
-report.limitations[2]='Includes global source assignment against all library songs; compact-name indexing preserves the exact-title candidate set (typo matching disabled).';
+report.limitations[2]='Includes global source assignment against all library songs; index includes exact titles, aliases and constrained long-vowel variants. Exact identity outranks variants; general kana typo matching is disabled.';
 await fs.writeFile(path.join(root,'replay.json'),JSON.stringify(report,null,2));
 console.log(JSON.stringify({...report,dates:undefined,missingRetrieval:report.missingRetrieval.length,policies:report.policies.map(({missing,crossSongConflicts,unknownCandidates,...c})=>({...c,missing:missing.length,crossSongConflicts:crossSongConflicts.length}))},null,2));

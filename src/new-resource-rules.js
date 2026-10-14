@@ -1,6 +1,6 @@
 // Generated from scripts/new-resource-rules.mjs
 (function(){
-const {matchesSongTitle, matchedKaraokeKeywords, resourceIdentity} = window.NicokaraSearchRules;
+const {matchesSongTitle, matchedKaraokeKeywords, resourceIdentity, songSearchVariants} = window.NicokaraSearchRules;
 const {inferVideoTags, inferSiblingVocalTags, screenVideoDurations} = window.NicokaraVocalTags;
 
 function videoSourceTags(item) {
@@ -11,23 +11,44 @@ function videoSourceTags(item) {
 // Match the song field, never a later artist, franchise or source tag. Exact
 // known titles outrank typo guesses; same-name songs need identity evidence.
 function primarySongField(title,tracks,artists=new Set()){
- let text=String(title||'').normalize('NFKC').trim().replace(/^(?:自用|卡拉OK字幕|纯K\/(?:on|off) vocal)\s*/iu,'');
+ let text=String(title||'').normalize('NFKC').replace(/[‐‑‒–—―−－]/gu,'-').trim().replace(/^(?:自用|卡拉OK字幕|纯K\/(?:on|off) vocal)\s*/iu,'');
+ const stripMarker=value=>value.replace(/^(?:(?:ニコカラ|カラオケ|ビリカラ|ktv|纯k(?:投屏)?|卡拉ok(?:字幕)?)\s*[/|-]?\s*)+/iu,'');
+ const artistCredit=value=>{
+  const name=String(value).replace(/\([^)]*\)/gu,'').trim();
+  if(artists.has(sourceCandidateKey(name)))return true;
+  const pieces=name.split(/\s*×\s*|\s+[xX]\s+/u).filter(Boolean);
+  return pieces.length>1&&pieces.some(p=>artists.has(sourceCandidateKey(p)))&&!pieces.some(p=>!artists.has(sourceCandidateKey(p))&&tracks.some(t=>sourceCandidateKey(t.title)===sourceCandidateKey(p)));
+ };
  while(true){
+  text=stripMarker(text);
   const block=text.match(/^[【[「『《"]([^】\]」』》"]+)[】\]」』》"]\s*/u);
   if(!block)break;
   const rest=text.slice(block[0].length);
-  const artistBlock=artists.has(sourceCandidateKey(block[1]));
+  const creditedBlock=block[1].match(/^(.+?)\s*[/|]\s*(.+)$/u);
+  if(creditedBlock){
+   const [left,right]=creditedBlock.slice(1);
+   if(artistCredit(right)&&tracks.some(t=>[t.title,...t.aliases||[]].some(n=>sourceCandidateKey(n)===sourceCandidateKey(left))))return left;
+   if(artistCredit(left)&&tracks.some(t=>[t.title,...t.aliases||[]].some(n=>sourceCandidateKey(n)===sourceCandidateKey(right))))return right;
+  }
+  // Quotes may be part of the actual title: "UNIONS" Road is not metadata.
+  if(tracks.some(t=>[t.title,...t.aliases||[]].some(name=>sourceCandidateKey(name).length>sourceCandidateKey(block[1]).length&&sourceCandidateKey(name).startsWith(sourceCandidateKey(block[1]))&&matchesSongTitle(text,name,true,[],false))))break;
+  const artistBlock=artistCredit(block[1]);
   const otherSong=artistBlock&&tracks.some(t=>[t.title,...t.aliases||[]].some(name=>sourceCandidateKey(name)!==sourceCandidateKey(block[1])&&matchesSongTitle(rest,name,true,[],false)));
   if(!otherSong&&tracks.some(t=>[t.title,...t.aliases||[]].some(name=>sourceCandidateKey(name)===sourceCandidateKey(block[1]))))return block[1];
   text=text.slice(block[0].length);
  }
  text=text.replace(/^自用\s*/u,'').replace(/^动画\s*(?:《[^》]+》|.{1,80}?)\s+(?:op|ed|插曲|片头曲|片尾曲)\d*\s+/iu,'');
- const quotedCredit=text.match(/^(.*?)\s*[「『“"]([^」』”"]+)[」』”"]/u);
- if(quotedCredit&&artists.has(sourceCandidateKey(quotedCredit[1])))return quotedCredit[2];
+ text=stripMarker(text);
+ text=text.replace(/^(?:op|ed)\d*\s*[-:|]+\s*/iu,'');
+ const quotedCredit=text.match(/^(.*?)\s*[「『“"《]([^」』”"》]+)[」』”"》]/u);
+ if(quotedCredit){
+  const prefix=quotedCredit[1].replace(/(?:\([^)]*\)|\d+(?:st|nd|rd|th)?单(?:曲)?(?:cd)?|主打曲|插入歌|插曲|完整版|动画mv|音乐视频)\s*/giu,'').trim();
+  if(artistCredit(prefix)||/(?:\b(?:op|ed)\d*|(?:OP|ED)\d*|片头曲|片尾曲|插曲|插入歌|主打曲|カラオケ(?:で)?|(?:生で)?歌う|翻唱|カバー)\s*(?:完整版)?$/u.test(quotedCredit[1]))return quotedCredit[2];
+ }
  text=text.replace(/[【[《『「].*$/u,'').trim();
  const key=sourceCandidateKey(text);
  const creditedSplit=text.match(/^(.*?)\s*[-/|]\s*(.+)$/u);
- if(creditedSplit&&artists.has(sourceCandidateKey(creditedSplit[1])))return creditedSplit[2];
+ if(creditedSplit&&artistCredit(creditedSplit[1]))return creditedSplit[2];
  const leading=tracks.flatMap(t=>[t.title,...t.aliases||[]]).filter(name=>key.startsWith(sourceCandidateKey(name))&&matchesSongTitle(text,name,true,[],false)).sort((a,b)=>sourceCandidateKey(b).length-sourceCandidateKey(a).length)[0];
  if(leading)return leading;
  const split=text.match(/^(.*?)\s*[-/|]\s*(.+)$/u);
@@ -44,22 +65,32 @@ function projectEvidence(track,context){
  if(track.id.startsWith('bestdori:'))return /bang[ _]*dream|バンドリ|邦邦|roselia|poppin.?party|mygo/iu.test(context);
  return true;
 }
-function planSourceImport(tracks,item,versions=[]){
+function planSourceImport(tracks,item,versions=[],{allowPageFallback=true}={}){
  const sourceTags=videoSourceTags(item);
  const candidates=tracks.filter(track=>track.id!=='unclassified-resources'&&track.title!=='未归类');
  const performerNames=new Map();for(const version of versions){if(!performerNames.has(version.trackId))performerNames.set(version.trackId,[]);performerNames.get(version.trackId).push(version.displayName);}
- const artists=new Set(versions.flatMap(v=>String(v.displayName||'').split(/[、，,]/u)).map(sourceCandidateKey));
+ const artists=new Set(versions.flatMap(v=>String(v.displayName||'').split(/[、，,]/u)).map(sourceCandidateKey).filter(Boolean));
  return (item.parts?.length?item.parts:[{page:1,part:'',duration:item.duration}]).filter(part=>matchedKaraokeKeywords(item.title,part.part,...sourceTags).length>0).map(part=>{
   const matching=title=>{
    const field=primarySongField(title,candidates,artists),key=sourceCandidateKey(field);
-   const found=candidates.map(track=>({track,names:[track.title,...track.aliases||[]].filter(name=>matchesSongTitle(field,name,true,performerNames.get(track.id)||[],false))})).filter(entry=>entry.names.length);
+   const exact=candidates.map(track=>({track,names:[track.title,...track.aliases||[]].filter(name=>matchesSongTitle(field,name,true,performerNames.get(track.id)||[],false))})).filter(entry=>entry.names.length);
+   const found=exact.length?exact:candidates.map(track=>({track,names:[track.title,...track.aliases||[]].flatMap(songSearchVariants).filter(name=>key.includes(sourceCandidateKey(name))&&matchesSongTitle(field,name,true,performerNames.get(track.id)||[],false))})).filter(entry=>entry.names.length);
    if(!found.length)return [];
    const position=entry=>Math.min(...entry.names.map(name=>key.indexOf(sourceCandidateKey(name))).filter(index=>index>=0));
    const first=Math.min(...found.map(position));
    return found.filter(entry=>position(entry)===first).map(entry=>entry.track);
   };
-  const partMatches=matching(part.part);
-  const matches=sourceCandidateQuery(item,part)===item.title?matching(item.title):partMatches;
+  const query=sourceCandidateQuery(item,part),rawPartMatches=matching(part.part);
+  const caption=String(part.part||'').normalize('NFKC').replace(/(?:\s+|_+|\()(?:on|off)(?:[ _-]*vocal)?\s*\)?\s*$/iu,'').replace(/(?:\s+|_+)(?:原唱|伴奏|和声)\s*$/u,'').trim();
+  const queryMatches=matching(query===item.title?caption:query);
+  const partMatches=rawPartMatches.length?rawPartMatches:queryMatches.length?queryMatches:matching(caption);
+  const parentMatches=matching(item.title);
+  const technical=/_(?:x26[45]|h26[45]|(?:[a-z]{2}_)?lyrics|ニコカラメーカー\d*出力)/iu.test(String(part.part||''))||/^[^\r\n]{1,12}(?:音源|音频)$/u.test(String(part.part||''))||/^.{1,12}\d{8,}[_-]\d+$/u.test(String(part.part||''));
+  const core=sourceCandidateKey(caption);
+  const translatedLabel=core.length>=3&&/[（(][^）)]*[）)]/u.test(item.title)&&[...String(item.title).matchAll(/[（(]([^）)]+)[）)]/gu)].some(m=>sourceCandidateKey(m[1]).includes(core));
+  const collection=/合集|串烧|メドレー|medley|collection|歌单|playlist/iu.test(item.title);
+  const fallback=allowPageFallback&&!collection&&parentMatches.length===1&&(technical||translatedLabel);
+  const matches=query===item.title?parentMatches:partMatches.length?partMatches:fallback?parentMatches:partMatches;
   const context=[item.title,item.description||item.desc||'',...sourceTags].join(' ');
   const credited=matches.filter(track=>performerEvidence(track,context,versions));
   const selected=matches.length>1?(credited.length===1?credited[0]:null):matches[0];
@@ -70,11 +101,20 @@ function planSourceImport(tracks,item,versions=[]){
  });
 }
 
+// The global association decision already validates the song field, page and
+// karaoke marker. Do not reject it again with a different title parser.
+function prepareAssignedResourceParts(trackId,item,plan){
+ const all=item.parts?.length?item.parts:[{page:1,part:'',duration:item.duration}];
+ const sourceTags=videoSourceTags(item);
+ return plan.filter(entry=>entry.trackId===trackId).map(({part})=>({...part,sourceTags,url:`https://www.bilibili.com/video/${item.bvid}/${all.length>1?`?p=${Number(part.page)||1}`:''}`}));
+}
+
 function prepareNewResourceParts(songName, item, selectedParts = null, performerNames = item.performerNames || []) {
   const all = item.parts?.length ? item.parts : [{page: 1, part: '', duration: item.duration}];
   const sourceTags = videoSourceTags(item);
+  const parsedPages=new Set(planSourceImport([{id:'source-target',title:songName}],item,performerNames.map(displayName=>({trackId:'source-target',displayName})),{allowPageFallback:false}).filter(p=>p.trackId==='source-target').map(p=>Number(p.part.page)||1));
   return (selectedParts || all).filter(part =>
-    matchesSongTitle(sourceCandidateQuery(item,part), songName, true, performerNames,false) &&
+    (matchesSongTitle(sourceCandidateQuery(item,part), songName, true, performerNames,false)||parsedPages.has(Number(part.page)||1)) &&
     matchedKaraokeKeywords(item.title, part.part, ...sourceTags).length > 0
   ).map(part => ({...part, sourceTags, url: `https://www.bilibili.com/video/${item.bvid}/${all.length > 1 ? `?p=${Number(part.page) || 1}` : ''}`}));
 }
@@ -134,16 +174,17 @@ function sourceImportCandidates(tracks,query) {
 
 
 function sourceCandidateQuery(item,part){
- const title=String(part?.part||'').trim();
+ const title=String(part?.part||'').trim().replace(/_(?:x26[45]|h26[45]|(?:[a-z]{2}_)?lyrics|ニコカラメーカー\d*出力)(?:\s*\(\d+\))?$/iu,'').replace(/^(.{1,12})\d{8,}[_-]\d+$/u,'$1');
  // Strip wrappers and separators only for recognizing a page's format label.
  // A song name plus a format label must still match the page's own song.
  const label=title.normalize('NFKC').toLowerCase().replace(/[【】[\]()（）「」『』]/gu,' ').replace(/[+/_|.\-\s]+/gu,' ').trim();
- const token='(?:on|off|vocal|vol|full|ver|version|live|cd|mv|inst|instrumental|chorus|ハモリ|official|tv|anime|pitch|midi|piano|sub|原唱|原声|伴奏|和声|字幕|无字幕|假名|假音|注音|罗马音|罗马字|音源|音频|原曲|混剪|版|ニコカラ|自用|\\d+(?:st|nd|rd|th)|p\\d+)';
+ const token='(?:on|off|vocal|vol|full|ver|version|live|cd|mv|ins|inst|instrumental|chorus|ハモリ|official|tv|anime|pitch|midi|piano|sub|virtual|pjsk|ktv|原唱|原声|伴奏|和声|字幕|无字幕|无|假名|假音|注音|罗马音|罗马字|音源|音频|原曲|混剪|封面|剧场版|动画版|版|ニコカラ|自用|\\d+(?:st|nd|rd|th)|p\\d+)';
  const formatOnly=!!label&&new RegExp(`^(?:${token}\\s*)+$`,'u').test(label);
- const exportLabel=item.parts?.length===1&&/^(?:render|export|output)[_. -](?:\d+[_. -]*)+(?:final|[ab]\d*)?$/iu.test(title);
+ const exportLabel=item.parts?.length===1&&/^(?:(?:render|export|output|video)[_. -](?:\d+[_. -]*)+(?:final|[ab]\d*)?|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/iu.test(title);
+ const symbolLabel=!!title&&/^[\p{P}\p{S}\s]+$/u.test(title);
  const makerLabel=/^\d+月\d+日(?:\s*\(\d+\))?[_\s-]*ニコカラメーカー\d*出力$/u.test(title.normalize('NFKC'));
- return !title||formatOnly||exportLabel||makerLabel||/^(?:(?:full[ _-]*ver[ _-]*)?\.?(?:(?:on|off)(?:[ _-]*vocal)?|vocal)[\s_]*(?:live|\([^)]*\))?|伴奏(?:[（(][^）)]*[）)])?|原唱|原声|字幕|假名|假名注音|和声|无字幕|ニコカラ|(?:现地)?mv|live|nicovideo[-_].*|_avs.*|\d+月\d+日(?:\s*\(\d+\))?)$/iu.test(title)?item.title:title;
+ return !title||formatOnly||exportLabel||symbolLabel||makerLabel||/^(?:(?:full[ _-]*ver[ _-]*)?\.?(?:(?:on|off)(?:[ _-]*vocal)?|vocal)[\s_]*(?:live|\([^)]*\))?|伴奏(?:[（(][^）)]*[）)])?|原唱|原声|字幕|假名|假名注音|和声|无字幕|ニコカラ|(?:现地)?mv|live|nicovideo[-_].*|_avs.*|\d+月\d+日(?:\s*\(\d+\))?)$/iu.test(title)?item.title:title;
 }
 
-window.NicokaraNewResources = {prepareNewResourceParts, tagNewResources, isExistingResource, videoSourceTags, planSourceImport, sourceImportCandidates, sourceCandidateQuery};
+window.NicokaraNewResources = {prepareNewResourceParts, prepareAssignedResourceParts, tagNewResources, isExistingResource, videoSourceTags, planSourceImport, sourceImportCandidates, sourceCandidateQuery};
 })();

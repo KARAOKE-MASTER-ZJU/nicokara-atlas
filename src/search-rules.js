@@ -150,5 +150,5 @@ function songSearchVariants(songName) {
   return [...forms].filter(Boolean);
 }
 
-window.NicokaraSearchRules = {matchesSongTitle, matchedKaraokeKeywords, resourceIdentity};
+window.NicokaraSearchRules = {matchesSongTitle, matchedKaraokeKeywords, resourceIdentity, songSearchVariants};
 })();
