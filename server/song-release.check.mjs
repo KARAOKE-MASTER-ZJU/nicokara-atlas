@@ -24,6 +24,8 @@ test('song date has priority over selected version discs; fallback is explicitly
 test('automatic updates preserve manual dates, explicit unknowns and other sources',()=>{
  for(const old of [null,{...release,source:'manual'},{...release,source:'fujiwarahaji'}]){const track={releaseDate:old};assert.equal(assignSongRelease(track,release),false);assert.deepEqual(track.releaseDate,old);}
  const track={};assert(assignSongRelease(track,release));assert.equal(assignSongRelease(track,release),false);
+ const jsonbTrack={releaseDate:{basis:release.basis,date:release.date,source:release.source,sourceUrl:release.sourceUrl}};
+ assert.equal(assignSongRelease(jsonbTrack,release),false);
  assert(assignSongRelease(track,{...release,date:'2020-03-01'}));
 });
 test('backfill matches source IDs and aliases without touching names, resources or same-title songs',()=>{

@@ -20,7 +20,8 @@
     // Null is an explicit human decision to leave the date unknown.
     if (track.releaseDate === null || track.releaseDate?.source === 'manual') return false;
     if (track.releaseDate && track.releaseDate.source !== release.source) return false;
-    if (JSON.stringify(track.releaseDate) === JSON.stringify(release)) return false;
+    // PostgreSQL JSONB reorders keys; compare values rather than serialized property order.
+    if (track.releaseDate && ['date', 'source', 'sourceUrl', 'basis'].every(field => track.releaseDate[field] === release[field])) return false;
     track.releaseDate = JSON.parse(JSON.stringify(release));
     return true;
   }
