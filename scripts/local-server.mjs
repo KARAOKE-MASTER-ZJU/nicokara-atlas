@@ -8,6 +8,7 @@ import {localUpstream as upstream} from './local-config.mjs';
 import {readRequestBody} from '../server/request-body.mjs';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
+const revueCandidates = fileURLToPath(new URL('../data/revue-starlight-candidates.json', import.meta.url));
 const entries = new Map();
 globalThis.caches = { default: {
   async match(request) {
@@ -32,7 +33,12 @@ const assets = { async fetch(request) {
   if (relative.startsWith('..') || path.isAbsolute(relative)) return new Response('Forbidden', { status: 403 });
   try {
     if ((await stat(target)).isDirectory()) target = path.join(target, 'index.html');
-    const body = await readFile(target);
+    let body = await readFile(target);
+    if (!upstream && (pathname === '/' || pathname === '/index.html')) {
+      const catalog = JSON.parse(await readFile(revueCandidates, 'utf8'));
+      const script = `<script>window.NICOKARA_LOCAL_REVUE=${JSON.stringify(catalog).replace(/</g, '\\u003c')};</script>`;
+      body = Buffer.from(body.toString('utf8').replace('<script src="./src/standalone.js', `${script}<script src="./src/standalone.js`));
+    }
     return new Response(request.method === 'HEAD' ? null : body, { headers: { 'Content-Type': types[path.extname(target)] || 'application/octet-stream', 'Cache-Control': 'no-store' } });
   } catch { return new Response('Not found', { status: 404 }); }
 } };

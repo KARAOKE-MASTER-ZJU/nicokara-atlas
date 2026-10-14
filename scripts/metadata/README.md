@@ -1,5 +1,25 @@
 # 歌曲元数据采集
 
+## 少女歌剧（手动 wikitext 曲目清单）
+
+萌娘百科不作为自动采集来源。维护者手动保存的 wikitext 可在本机转换为去重曲目清单，不访问网站、不写入数据库或应用曲库：
+
+```bash
+npm run metadata:revue:inventory -- --source=/path/to/part-one.txt --source=/path/to/part-two.txt --out=outputs/revue-starlight --catalog=data/revue-starlight-candidates.json --ost-review=data/revue-starlight-ost-review.json
+```
+
+输出的 `inventory.json` 保留每个曲目的来源文件、行号和章节；`INVENTORY.md` 是可审核的编号列表。相同日文曲名仅保留一项，并记录全部出现位置；明确的伴奏曲与“乐曲故事”行会被排除。原声带及伴奏专辑的曲目留在 `OST-REVIEW.md`，`--ost-review` 可导出可提交的去重待核对列表。`--catalog` 更新可提交的候选歌名及来源分组清单。当前三份手动材料生成 301 首主库候选、68 首 OST 待核对（其中 10 首也有演唱来源）；确认演唱版本和资源后，再单独建立正式导入数据。
+
+运行 `npm start`，在浏览器打开 [Atlas 本地主界面](http://127.0.0.1:8787/)。无后端代理的本地服务把候选曲目叠加到主曲库；左侧“少女☆歌劇 レヴュースタァライト”企划标签和学校、组合标签可以筛选。每首候选歌卡片上的“搜索 B 站”会调用现有 `/api/bilibili-search`，显示视频候选链接，不会自动录入或写入账户曲库。来源只指向“舞台・映像特典”或“Re LIVE”的曲目暂标“演唱者待核对”，不凭发行物推断歌手。B 站公开接口若拒绝请求，页面会显示失败原因。
+
+官网增量检查仅查询指定日期之后的音乐相关页面，并输出待人工核对的链接；不会用官网反向重建既往完整曲目清单，也不会改动曲库：
+
+```bash
+npm run metadata:revue:official-check -- --since=2026-10-14
+```
+
+该命令先从 `https://revuestarlight.com/wp-json/` 发现 WordPress REST 路由，再读取新增页面。若官网关闭或变更此接口，命令会明确报错，不能把失败当作“没有新曲”。
+
 当前可自动更新的曲库范围、每周定时配置及无数据库的本地效果预览见 [automatic-updates.md](automatic-updates.md)。先运行 `npm run metadata:preview` 检查差异；`*-server-update.mjs` 是生产写入入口，不用于预览。
 
 2026-10-12 LL-Fans 已改用官网当前的 `https://ll-fans.jp/api/graphql`，旧 `api.ll-fans.jp/graphql` 返回503。当前接口完整分页实测为917首、3,329个版本。歌曲来源增量、来源内同名及当前曲库跨企划同名核对使用 `npm run metadata:llfans:audit`，示例见下文。
