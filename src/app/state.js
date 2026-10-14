@@ -36,7 +36,7 @@ const videos = publicPreview?.videos || savedLibrary?.videos || imported?.videos
     ['v1', 'senbon-miku', '官方 MV 字幕版', ['mv', 'on', 'full']], ['v2', 'senbon-miku', '练习伴奏', ['still', 'off', 'full']], ['v3', 'senbon-popipa', '游戏 MV 伴奏版', ['mv', 'off', 'full']], ['v4', 'senbon-popipa', 'Live 精华', ['live', 'on', 'short']], ['v5', 'senbon-roselia', 'Live 字幕版', ['live', 'on', 'full']], ['v6', 'gurenge-lisa', '官方 MV', ['mv', 'on', 'full']], ['v7', 'gurenge-lisa', '卡拉 OK 伴奏', ['still', 'off', 'full']], ['v8', 'dramaturgy-eve', '官方 MV', ['mv', 'on', 'full']], ['v9', 'moon-cover', '卡拉 OK', ['still', 'off', 'full']]
 ].map(([id, songVersionId, title, tagIds]) => ({ id, songVersionId, title, tagIds, url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(title), platform: 'YouTube' }));
 
-// The loopback server injects a review-only catalog into the main library view.
+// The loopback server injects the Revue catalog and saved resources into the main library view.
 // Keep it in memory so local browsing never modifies a saved or remote library.
 if (Array.isArray(window.NICOKARA_LOCAL_REVUE)) {
     const projectId = 'metadata-project:revue-starlight';
@@ -76,7 +76,12 @@ if (Array.isArray(window.NICOKARA_LOCAL_REVUE)) {
             creditTagIds.push(singerTagId(credit.character, `performer-revue-character:${encodeURIComponent(credit.character)}`));
             creditTagIds.push(singerTagId(credit.voiceActor, `performer-revue-voice-actor:${encodeURIComponent(credit.voiceActor)}`));
         }
-        versions.push({id: `${trackId}:version`, trackId, displayName: credits.length ? credits.map(item => item.character).join('、') : song.performerConfirmed ? song.group : '演唱者待核对', tagIds: credits.length ? [...new Set(creditTagIds)] : song.performerConfirmed ? [performerId] : [], note: '本地预览，未核验具体演唱版本'});
+        const versionId = `${trackId}:version`;
+        versions.push({id: versionId, trackId, displayName: credits.length ? credits.map(item => item.character).join('、') : song.performerConfirmed ? song.group : '演唱者待核对', tagIds: credits.length ? [...new Set(creditTagIds)] : song.performerConfirmed ? [performerId] : [], note: '本地预览，未核验具体演唱版本'});
+        for (const resource of song.resources || []) {
+            if (videos.some(video => video.songVersionId === versionId && video.url === resource.url)) continue;
+            videos.push({...resource, songVersionId: versionId});
+        }
     }
 }
 

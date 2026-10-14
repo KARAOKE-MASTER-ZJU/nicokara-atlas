@@ -134,18 +134,22 @@ async function enrichCandidates(items, enrich) {
   return results;
 }
 
-async function searchBilibili(keyword, signal) {
+async function searchBilibili(keyword, signal, maxPages=2) {
+  const pagePolicy=maxPages===1?'one-page':'two-pages';
+  const emptyKey=`empty-v9-ordinary-${pagePolicy}:`+keyword;
+  const empty=await searchStorage.get(emptyKey) || (maxPages===1 ? await searchStorage.get('empty-v9-ordinary-two-pages:'+keyword) : null);
+  if(empty?.expires>Date.now())return [];
   const session = await getSession(signal), songKey = normalize(keyword);
-  const checkpointKey='pages-v8-ordinary:'+keyword;
+  const checkpointKey=`pages-v9-ordinary-${pagePolicy}:`+keyword;
   const checkpoint=await searchStorage.get(checkpointKey)||{modifier:0,page:1,rows:[]};
   const found=new Map(checkpoint.rows.map(row=>[row.bvid,row]));
   const collect = async order => {
     for (let index=checkpoint.modifier;index<SEARCH_MODIFIERS.length;index++) {
       const modifier=SEARCH_MODIFIERS[index];
-      for (let page=index===checkpoint.modifier?checkpoint.page:1;page<=5;page++) {
+      for (let page=index===checkpoint.modifier?checkpoint.page:1;page<=maxPages;page++) {
         const rows = await searchPage(`${keyword} ${modifier}`, session, order, page, signal);
         for (const row of rows) if (row?.bvid&&!found.has(row.bvid)) found.set(row.bvid,row);
-        const finished=rows.searchPageFinished||page===5;
+        const finished=rows.searchPageFinished||page===maxPages;
         await searchStorage.put(checkpointKey,{modifier:finished?index+1:index,page:finished?1:page+1,rows:[...found.values()]});
         if (finished) break;
       }
@@ -163,6 +167,7 @@ async function searchBilibili(keyword, signal) {
   });
   const expanded=await enrichCandidates(ranked, item=>enrichSearchCandidate(item,session.cookie,signal));
   await searchStorage.delete(checkpointKey);
+  if(!expanded.length)await searchStorage.put(emptyKey,{expires:Date.now()+2*60*60*1000});
   return sortSearchResults(expanded.map(item=>applyVideoWeight(item,now)));
 }
 
@@ -230,11 +235,11 @@ async function handleSearch(request, context) {
   const url = new URL(request.url), keyword = (url.searchParams.get('keyword') || '').trim();
   if (keyword.length < 1 || keyword.length > 80) return json({success:false,message:'歌曲名称须为 1–80 个字符'},400);
   const cache = caches.default, cacheUrl = new URL(url.toString());
-  cacheUrl.searchParams.set('_cache', 'search-adaptive-v8-ordinary-five-pages');
+  cacheUrl.searchParams.set('_cache', 'search-adaptive-v9-ordinary-two-pages');
   cacheUrl.searchParams.delete('refresh');
   const cacheKey = new Request(cacheUrl.toString(), {method:'GET'}), cached = url.searchParams.get('refresh')==='1' ? null : await cache.match(cacheKey);
   if (cached) { const body=await cached.json(); console.info('Search cache:',JSON.stringify({keyword,source:'memory',elapsedMs:Date.now()-started})); return json({...body,items:sortSearchResults((body.items||[]).map(item=>applyVideoWeight(item)))}); }
-  const persistentKey='result-v8-ordinary:'+keyword;
+  const persistentKey='result-v9-ordinary-two-pages:'+keyword;
   const persistent=url.searchParams.get('refresh')==='1'?null:await searchStorage.get(persistentKey);
   if(persistent?.expires>Date.now()){console.info('Search cache:',JSON.stringify({keyword,source:'persistent',elapsedMs:Date.now()-started}));return json({...persistent.body,items:sortSearchResults((persistent.body.items||[]).map(item=>applyVideoWeight(item)))},200);}
   const respond = (items, source, maxAge) => {
@@ -246,13 +251,14 @@ async function handleSearch(request, context) {
     return response;
   };
   try {
-    for(const variant of songSearchVariants(keyword)) {
-      const items=await searchBilibili(variant, signal);
+    for(const [variantIndex,variant] of songSearchVariants(keyword).entries()) {
+      const items=await searchBilibili(variant, signal, variantIndex===0?2:1);
       if(items.length)return respond(items,'bilibili',1800);
     }
     return respond([], 'bilibili', 1800);
   } catch(error) {
     signal.throwIfAborted();
+    if (error?.searchRejected) sessionCache = null;
     console.warn('Bilibili search failed:',JSON.stringify({keyword,elapsedMs:Date.now()-started,message:error?.message,searchRejected:!!error.searchRejected}));
     return json({success:false,message:'主搜索失败：'+(error?.message||'服务不可用'),searchRejected:!!error.searchRejected,searchStrategy:searchPolicy.snapshot()},502);
   }

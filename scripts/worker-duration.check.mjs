@@ -57,7 +57,7 @@ for(const host of ['http://localhost:8787','https://nicokara-atlas.nsh1ro.worker
  try{const response=await worker.fetch(new Request(host+'/api/bilibili-search?keyword=Test'),{}, {waitUntil(){}});assert.equal(response.status,502);assert.equal((await response.json()).success,false);assert.equal(calls.length,1);assert.ok(calls.every(url=>url.startsWith('https://www.bilibili.com/')));}
  finally{globalThis.fetch=originalFetch;globalThis.caches=originalCaches;}
 });
-test('primary scans at most five pages per modifier and ignores old fallback cache keys',async()=>{
+test('primary scans at most two pages per modifier and ignores old fallback cache keys',async()=>{
  const originalFetch=globalThis.fetch,originalCaches=globalThis.caches;
  const worker=(await import('../worker/index.js?six-pages')).default;const pages=[];let cacheKey='';
  globalThis.caches={default:{match:async request=>{cacheKey=request.url;return null;},put:async()=>{}}};
@@ -69,7 +69,7 @@ test('primary scans at most five pages per modifier and ignores old fallback cac
   if(parsed.pathname.endsWith('/view'))return Response.json({code:0,data:{pages:[{page:1,duration:180}]}});
   throw new Error('Unexpected '+url);
  };
- try{const response=await worker.fetch(new Request('http://localhost/api/bilibili-search?keyword=Test'),{}, {waitUntil(){}});assert.equal(response.status,200);assert.equal((await response.json()).source,'bilibili');assert.equal(Math.max(...pages),5);assert.equal(pages.length,40);assert.ok(cacheKey.includes('search-adaptive-v8-ordinary-five-pages'));}
+ try{const response=await worker.fetch(new Request('http://localhost/api/bilibili-search?keyword=Test'),{}, {waitUntil(){}});assert.equal(response.status,200);assert.equal((await response.json()).source,'bilibili');assert.equal(Math.max(...pages),2);assert.equal(pages.length,16);assert.ok(cacheKey.includes('search-adaptive-v9-ordinary-two-pages'));}
  finally{globalThis.fetch=originalFetch;globalThis.caches=originalCaches;}
 });
 test('ordinary search finds 卡拉OK and prioritizes ニコカラ for Fancy You',async()=>{
@@ -95,5 +95,28 @@ test('ordinary search finds 卡拉OK and prioritizes ニコカラ for Fancy You'
   const items=(await response.json()).items;
   assert.deepEqual(items.map(item=>item.bvid),['BVnicokara','BV1QYWgeeE64']);
   assert.ok(keywords.includes('Fancy You 卡拉OK'));
+ }finally{globalThis.fetch=originalFetch;globalThis.caches=originalCaches;}
+});
+test('alternate spellings scan only their first page',async()=>{
+ const originalFetch=globalThis.fetch,originalCaches=globalThis.caches;
+ const worker=(await import('../worker/index.js?alternate-one-page')).default;const alternatePages=[];
+ globalThis.caches={default:{match:async()=>null,put:async()=>{}}};
+ globalThis.fetch=async value=>{
+  const url=new URL(value);
+  if(url.pathname==='/')return new Response('',{headers:{'set-cookie':'buvid3=test'}});
+  if(url.pathname.endsWith('/spi'))return Response.json({code:0,data:{b_3:'test',b_4:'four'}});
+  if(url.pathname.endsWith('/view'))return Response.json({code:0,data:{pages:[{page:1,duration:180}]}});
+  if(url.pathname.endsWith('/search/type')){
+   const keyword=url.searchParams.get('keyword'),page=Number(url.searchParams.get('page'));
+   if(keyword.startsWith('SpaceSong '))alternatePages.push(page);
+   const result=keyword==='SpaceSong ニコカラ'?[{bvid:'BV1QYWgeeE64',title:'SpaceSong ニコカラ',tag:'ニコカラ',duration:180}]:[];
+   return Response.json({code:0,data:{result}});
+  }
+  throw new Error(`Unexpected request: ${url.pathname}`);
+ };
+ try{
+  const response=await worker.fetch(new Request('http://localhost/api/bilibili-search?keyword=Space%20Song'),{},{waitUntil(p){p.catch(()=>{});}});
+  assert.equal(response.status,200);assert.equal((await response.json()).items.length,1);
+  assert.deepEqual([...new Set(alternatePages)],[1]);
  }finally{globalThis.fetch=originalFetch;globalThis.caches=originalCaches;}
 });
