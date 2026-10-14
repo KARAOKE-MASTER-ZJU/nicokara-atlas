@@ -10,6 +10,7 @@ import {loadPublicLibrary} from './public-library-preview.mjs';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
 const revueCandidates = fileURLToPath(new URL('../data/revue-starlight-candidates.json', import.meta.url));
+const revueEnrichment = fileURLToPath(new URL('../data/revue-starlight-enrichment.json', import.meta.url));
 const previewPublicLibrary = !upstream && process.env.NICOKARA_PREVIEW_PUBLIC_LIBRARY === 'true';
 let publicLibraryPromise;
 const entries = new Map();
@@ -51,7 +52,9 @@ const assets = { async fetch(request) {
     let body = await readFile(target);
     if (!upstream && (pathname === '/' || pathname === '/index.html')) {
       const catalog = JSON.parse(await readFile(revueCandidates, 'utf8'));
-      const script = `${previewPublicLibrary ? '<script src="./src/preview-public-library.js"></script>' : ''}<script>window.NICOKARA_LOCAL_REVUE=${JSON.stringify(catalog).replace(/</g, '\\u003c')};</script>`;
+      const metadata = JSON.parse(await readFile(revueEnrichment, 'utf8'));
+      const preview = catalog.map(song => song.performerConfirmed ? song : {...song, metadata: metadata[song.title] || null});
+      const script = `${previewPublicLibrary ? '<script src="./src/preview-public-library.js"></script>' : ''}<script>window.NICOKARA_LOCAL_REVUE=${JSON.stringify(preview).replace(/</g, '\\u003c')};</script>`;
       body = Buffer.from(body.toString('utf8').replace('<script src="./src/standalone.js', `${script}<script src="./src/standalone.js`));
     }
     return new Response(request.method === 'HEAD' ? null : body, { headers: { 'Content-Type': types[path.extname(target)] || 'application/octet-stream', 'Cache-Control': 'no-store' } });

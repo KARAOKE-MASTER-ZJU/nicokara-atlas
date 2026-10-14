@@ -176,4 +176,10 @@ html[data-skin="blue"] .auth-overlay:has(.original-lookup-dialog){--original-acc
 .revue-search-button:disabled{opacity:.55;cursor:wait}
 .revue-search-results{padding:12px 18px;border-top:1px solid #e2e7ef}
 .revue-search-results p{margin:0 0 8px}
+.revue-metadata{padding:10px 20px;border-top:1px solid #e2e7ef;color:#4d5669;font-size:12px}
+.revue-metadata summary{cursor:pointer;font-weight:600;color:#3454a0}
+.revue-metadata dl{display:grid;gap:7px;margin:12px 0}
+.revue-metadata dl>div{display:grid;grid-template-columns:58px minmax(0,1fr);gap:10px}
+.revue-metadata dt{color:#818b9c}.revue-metadata dd{margin:0;overflow-wrap:anywhere}
+.revue-metadata p{margin:8px 0;line-height:1.7}.revue-metadata a{color:#3454a0}
 @media(max-width:600px){.revue-search-results .bilibili-search-item a{display:inline-block}}

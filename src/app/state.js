@@ -53,11 +53,27 @@ if (Array.isArray(window.NICOKARA_LOCAL_REVUE)) {
         }
         const trackId = `revue-local:${index + 1}`;
         if (tracks.some(item => item.id === trackId)) continue;
-        tracks.push({id: trackId, title: song.title, aliases: [], note: '手动曲目清单；本地待核对', tagIds: [projectId, groupId]});
+        const metadata = song.performerConfirmed ? null : song.metadata;
+        const trackTagIds = [projectId, groupId];
+        if (metadata?.status === 'confirmed') for (const group of [...(metadata.groups || []), metadata.ensemble].filter(Boolean)) {
+            const groupTagId = `revue-metadata-group:${encodeURIComponent(group)}`;
+            if (!tags.some(item => item.id === groupTagId)) tags.push({id: groupTagId, name: group, scope: 'track', category: '系列与组合'});
+            trackTagIds.push(groupTagId);
+        }
+        tracks.push({id: trackId, title: song.title, aliases: [], note: metadata?.status === 'confirmed' ? '手动曲目清单；演唱资料来自萌娘百科镜像站' : '手动曲目清单；本地待核对', tagIds: trackTagIds, revueMetadata: metadata?.status === 'confirmed' ? metadata : null});
         const performerId = `performer-${groupId}`;
         if (song.performerConfirmed && !tags.some(item => item.id === performerId))
             tags.push({id: performerId, name: song.group, scope: 'songVersion'});
-        versions.push({id: `${trackId}:version`, trackId, displayName: song.performerConfirmed ? song.group : '演唱者待核对', tagIds: song.performerConfirmed ? [performerId] : [], note: '本地预览，未核验具体演唱版本'});
+        const credits = metadata?.status === 'confirmed' ? metadata.credits : [];
+        const creditTagIds = [];
+        for (const credit of credits) {
+            const characterId = `performer-revue-character:${encodeURIComponent(credit.character)}`;
+            const voiceActorId = `revue-voice-actor:${encodeURIComponent(credit.voiceActor)}`;
+            if (!tags.some(item => item.id === characterId)) tags.push({id: characterId, name: credit.character, scope: 'songVersion', category: '歌手/乐队'});
+            if (!tags.some(item => item.id === voiceActorId)) tags.push({id: voiceActorId, name: credit.voiceActor, scope: 'songVersion', category: '声优'});
+            creditTagIds.push(characterId, voiceActorId);
+        }
+        versions.push({id: `${trackId}:version`, trackId, displayName: credits.length ? credits.map(item => item.character).join('、') : song.performerConfirmed ? song.group : '演唱者待核对', tagIds: credits.length ? creditTagIds : song.performerConfirmed ? [performerId] : [], note: credits.length ? '萌娘百科镜像站角色及声优名单；本地待核对' : '本地预览，未核验具体演唱版本'});
     }
 }
 

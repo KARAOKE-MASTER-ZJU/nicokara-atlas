@@ -44,7 +44,7 @@ export function parseRevueWikitext(text, sourceName = 'manual.wikitext') {
     if (!title || /^楽曲ストーリー(?:\s|$)/i.test(title)) { ignored.push({source: sourceName, line: index + 1, value: line.trim(), reason: 'not_a_song'}); continue; }
     if (!match[1]) { ignored.push({source: sourceName, line: index + 1, value: title, reason: 'unlinked'}); continue; }
     if (instrumental.test(title)) { ignored.push({source: sourceName, line: index + 1, value: title, reason: 'instrumental'}); continue; }
-    entries.push({title, source: sourceName, line: index + 1, section: headings.filter(Boolean)});
+    entries.push({title, pageTitle: match[1], source: sourceName, line: index + 1, section: headings.filter(Boolean)});
   }
   return {entries, ignored};
 }

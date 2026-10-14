@@ -11,6 +11,7 @@ test('manual Revue Starlight wikitext keeps songs, skips instrumentals and retai
   assert.equal(songs[0].title, '曲名!');
   assert.equal(songs[0].occurrences.length, 2);
   assert.deepEqual(songs[0].occurrences[0].section, ['学校', '单曲']);
+  assert.equal(songs[0].occurrences[0].pageTitle, '中文名');
 });
 
 test('soundtrack rows stay out of the singable catalog even when linked', () => {

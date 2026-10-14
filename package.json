@@ -15,6 +15,7 @@
     "metadata:bandori-originals": "node scripts/metadata/bandori-original-sync.mjs",
     "metadata:collect": "node scripts/metadata/collect.mjs",
     "metadata:revue:inventory": "node scripts/metadata/revue-starlight-wikitext.mjs",
+    "metadata:revue:moegirl": "node scripts/metadata/revue-moegirl.mjs",
     "metadata:revue:official-check": "node scripts/metadata/revue-official-check.mjs",
     "metadata:import": "node scripts/metadata/import.mjs",
     "metadata:test": "node --test scripts/metadata/metadata.check.mjs scripts/metadata/bandori-original.check.mjs scripts/metadata/bandori-title.check.mjs",
