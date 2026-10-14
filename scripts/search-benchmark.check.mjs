@@ -91,14 +91,14 @@ test('unregistered cover credits need explicit credit evidence and cannot consum
  assert.equal(assign('【ニコカラ】Unknown Song - Song Alpha',['Song Alpha']),null);
 });
 
-test('audio and subtitle labels inherit a unique parent, free-form and named tails do not',()=>{
+test('small ordinary videos allow unknown pages to inherit a unique parent, named songs still win',()=>{
  const tracks=[{id:'a',title:'Song Alpha'},{id:'b',title:'Song Beta'}];
  const labels=['off vocal -5','On Vocal ±0','off vocal - tv size','off vocal with chorus','假名（合）','男调offvocal(+4)','MV&LIVE并排对比','offvocal_2mix+2','静态图片'];
  for(const part of labels){assert(resourceFormatLabel(part),part);assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Song Alpha',parts:[{page:1,part} ]})[0].trackId,'a',part);}
  assert(!resourceFormatLabel('off vocal Unknown Song'));
  assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'off vocal Song Beta'}]})[0].trackId,'b');
  assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Song Alpha 合集',parts:[{page:1,part:'off vocal -5'}]})[0].trackId,null);
- assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'a completely unrelated song'}]})[0].trackId,null);
+ assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'an unrecognised page label'}]})[0].trackId,'a');
 });
 
 test('OP context and structured quotes identify the actual song without selecting metadata',()=>{
@@ -115,7 +115,7 @@ test('page titles retain song identity after vocal prefixes and rendering suffix
  const single={title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'studio_video_1748067218336.mp4'}]};
  assert.equal(planSourceImport(tracks,single)[0].trackId,'a');
  single.parts.push({page:2,part:'IMG_0996'});
- assert.deepEqual(planSourceImport(tracks,single).map(p=>p.trackId),[null,null]);
+ assert.deepEqual(planSourceImport(tracks,single).map(p=>p.trackId),['a','a']);
 });
 
 test('karaoke tags cannot turn a format block into an artist credit and original punctuation wins',()=>{
@@ -141,4 +141,54 @@ test('karaoke streams need subtitle-resource evidence while labelled live karaok
  assert.equal(planSourceImport(tracks,{title:'【歌枠】Singer「Song Alpha」カラオケ配信',parts:[{page:1,part:'off vocal -5'}]})[0].trackId,null);
  assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Song Alpha (live ver.)',parts:[{page:1,part:'off vocal -5'}]})[0].trackId,'a');
  for(const title of ['【ニコカラ】SteinsGate OP 『Song Alpha』フル','【ニコカラ】ペルソナ3ED 「Song Alpha」'])assert.equal(planSourceImport(tracks,{title})[0].trackId,'a',title);
+});
+
+test('the eleventh page switches to explicit page matching, even without a collection keyword',()=>{
+ const tracks=[{id:'a',title:'Song Alpha',aliases:['Alias Alpha']},{id:'b',title:'Song Beta'},{id:'live',title:'live'}];
+ const item={bvid:'BVmany',title:'【ニコカラ】Song Alpha',parts:Array.from({length:10},(_,i)=>({page:i+1,part:i%2?'on vocal':'unknown filename'}))};
+ assert.deepEqual(planSourceImport(tracks,item).map(p=>p.trackId),Array(10).fill('a'));
+ item.parts.push({page:11,part:'Song Beta-k_off'});
+ item.parts[0].part='Alias Alpha on vocal';item.parts[1].part='live';item.parts[2].part='Song Alpha_yurika出力_copy';
+ assert.deepEqual(planSourceImport(tracks,item).map(p=>p.trackId),['a',null,'a',...Array(7).fill(null),'b']);
+ assert.deepEqual(prepareNewResourceParts('Song Alpha',item).map(p=>p.page),[3]);
+ assert.deepEqual(prepareAssignedResourceParts('a',item,planSourceImport(tracks,item)).map(p=>p.page),[1,3]);
+ item.parts[0].part=item.title;
+ assert.deepEqual(prepareNewResourceParts('Song Alpha',item).map(p=>p.page),[1,3]);
+});
+
+test('large single-song version sets keep explicit formats but never inherit arbitrary filenames',()=>{
+ const tracks=[{id:'a',title:'Song Alpha'}];
+ const item={title:'【ニコカラ】Song Alpha',parts:Array.from({length:11},(_,i)=>({page:i+1,part:i%2?'offvocal_2mix+2':'unknown filename'}))};
+ assert.deepEqual(planSourceImport(tracks,item).map(p=>p.trackId),[null,'a',null,'a',null,'a',null,'a',null,'a',null]);
+ // A new unsaved song has no global identity context for this fallback.
+ assert.equal(prepareNewResourceParts('Song Alpha',item).length,0);
+ item.title+=' 合集';assert(planSourceImport(tracks,item).every(p=>p.trackId===null));
+});
+
+test('small named collections still reject unknown-page fallback and same-name ambiguity stays unresolved',()=>{
+ const tracks=[{id:'a',title:'Song Alpha'},{id:'b',title:'Song Beta'}];
+ const parts=[{page:1,part:'unknown filename'},{page:2,part:'Song Beta'}];
+ assert.deepEqual(planSourceImport(tracks,{title:'【ニコカラ】Song Alpha 合集',parts}).map(p=>p.trackId),[null,'b']);
+ assert.equal(planSourceImport([{id:'a',title:'Same'},{id:'b',title:'Same'}],{title:'【ニコカラ】Same',parts:[{page:1,part:'unknown filename'}]})[0].trackId,null);
+ assert.equal(prepareNewResourceParts('Song Alpha',{title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'unknown filename'}]}).length,0);
+});
+
+test('explicitly named other pages remain protected even when their song is not registered',()=>{
+ const tracks=[{id:'a',title:'栞'},{id:'b',title:'顔'}],versions=[{trackId:'b',displayName:'Ave Mujica'}];
+ assert.equal(planSourceImport(tracks,{title:'【ニコカラ】栞',parts:[{page:1,part:'Ave Mujica - 顔-k_off'}]},versions)[0].trackId,'b');
+ assert.equal(planSourceImport([{id:'a',title:'春日影',aliases:['']}],{title:'【ニコカラ】春日影',parts:[{page:1,part:'井上大輔 - 哀 戦士-k_off'}]})[0].trackId,null);
+ assert.equal(planSourceImport([{id:'a',title:'君に届け'}],{title:'【卡拉OK】好想告诉你（君に届け）ED1 片想い（歌手：Chara）',parts:[{page:1,part:'片想い 伴奏'}]})[0].trackId,null);
+});
+
+test('unrecognised short pages may inherit the parent without a duration admission gate',()=>{
+ const item={bvid:'BVshort',title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'unknown filename',duration:'0:05'}]};
+ const plan=planSourceImport([{id:'a',title:'Song Alpha'}],item);
+ assert.equal(plan[0].trackId,'a');
+ assert.equal(prepareAssignedResourceParts('a',item,plan)[0].duration,'0:05');
+});
+
+test('OP/ED source suffixes cannot replace a complete leading song with or without a known artist',()=>{
+ const tracks=[{id:'a',title:'Song Alpha'},{id:'show',title:'Show Title'}],versions=[{trackId:'a',displayName:'Singer'}];
+ for(const title of ['【ニコカラ】Song Alpha『Some Show OP | 4K60帧』','【ニコカラ】Singer - Song Alpha -on/off vocal- Show OP 纯k投屏'])assert.equal(planSourceImport(tracks,{title,parts:[{page:1,part:'unknown file'}]},versions)[0].trackId,'a',title);
+ assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Show Title OP Unknown Song',parts:[{page:1,part:'unknown file'}]},versions)[0].trackId,null);
 });
