@@ -19,6 +19,7 @@
     }
     for (const track of library.tracks) {
       if (typeof track.title !== 'string' || !Array.isArray(track.aliases) || track.aliases.some(alias => typeof alias !== 'string')) throw new Error('歌曲名称或别名格式不正确');
+      if (track.releaseDate !== undefined && !window.NicokaraSongRelease.validRelease(track.releaseDate)) throw new Error('歌曲发布时间或来源格式不正确');
     }
     for (const version of library.versions) {
       if (!ids.tracks.has(version.trackId) || typeof version.displayName !== 'string') throw new Error('演唱版本指向不存在的歌曲或名称无效');
