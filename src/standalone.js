@@ -1456,12 +1456,12 @@ function relatedTagIds(track) { const vs = versionsByTrack.get(track.id) || []; 
 function songReleaseMarkup(track) {
  if(track.id==='unclassified-resources'||track.title==='未归类')return '';
  const release=track.releaseDate;
- if(!release||!window.NicokaraSongRelease.validRelease(release))return '<span class="song-release-date" aria-label="发布时间未知">未知</span>';
+ if(!release||!window.NicokaraSongRelease.validRelease(release))return '';
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date());
  const label=release.basis==='earliest-known-disc'?'已知唱片发行日':'发布时间';
  const description=label+'：'+release.date+(release.date>today?'（预计）':'');
  const date=`<time datetime="${release.date}">${release.date}</time>`;
- return `<span class="song-release-date" title="${description}" aria-label="${description}">${release.sourceUrl?`<a href="${esc(release.sourceUrl)}" target="_blank" rel="noopener noreferrer" aria-label="查看《${esc(track.title)}》的发布时间来源">${date}</a>`:date}</span>`;
+ return `<span class="song-release-date" title="${description}" aria-label="${description}">${date}</span>`;
 }
 
 function editor(track) { const current = relatedTagIds(track), options = tags.filter(t => !t.id.startsWith('performer-') && !t.id.startsWith('uploader-')).map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join(''); return `<div class="quick-editor"><div class="quick-editor-head"><strong>编辑歌曲</strong><button type="button" data-edit-close>关闭</button></div><div class="current-tags">${current.length ? current.map(id => `<span class="mini-tag">${esc(tag(id).name)}</span>`).join('') : '暂无标签'}</div><div class="edit-row"><label>添加现有标签<select id="editAdd-${esc(track.id)}"><option value="">请选择</option>${options}</select></label><button type="button" data-edit-add="${esc(track.id)}">添加</button></div><div class="edit-row"><label>新标签<input id="editNew-${esc(track.id)}" placeholder="自由输入标签名称"></label><label>类型<select id="editScope-${esc(track.id)}"><option value="video">视频资源</option><option value="track">歌曲</option></select></label><button type="button" data-edit-new="${esc(track.id)}">创建并添加</button></div><div class="edit-row"><label>替换<select id="editOld-${esc(track.id)}"><option value="">原标签</option>${current.map(id => `<option value="${esc(id)}">${esc(tag(id).name)}</option>`).join('')}</select></label><label>为<select id="editReplace-${esc(track.id)}"><option value="">新标签</option>${options}</select></label><button type="button" data-edit-replace="${esc(track.id)}">替换</button></div><button type="button" class="danger-button" data-edit-delete="${esc(track.id)}">删除歌曲及全部视频</button></div>`; }

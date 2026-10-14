@@ -30,17 +30,18 @@ try{
  browser=await chromium.launch({headless:true,channel:process.env.NICOKARA_BROWSER_CHANNEL||undefined});
  const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`http://127.0.0.1:${server.address().port}/`);
- await page.waitForFunction(()=>document.querySelectorAll('.song-release-date').length===3);
- assert.equal(await page.locator('.song-release-date').count(),3);
+ await page.waitForFunction(()=>document.querySelectorAll('.song-release-date').length===2);
+ assert.equal(await page.locator('.song-release-date').count(),2);
  assert.match(await page.locator('.song-release-date').nth(0).innerText(),/^2016-08-03$/);
  assert.match(await page.locator('.song-release-date').nth(1).innerText(),/^2099-01-01$/);
- assert.match(await page.locator('.song-release-date').nth(2).innerText(),/未知/);
+ assert.equal(await page.locator('.track-card').nth(2).locator('.song-release-date').count(),0);
  const checkAlignment=async()=>{
   const singer=await page.locator('.track-performers-inline').first().boundingBox();
   const date=await page.locator('.song-release-date').first().boundingBox();
   assert(date.x>=singer.x+singer.width,'Date follows performer');
   assert(Math.abs(date.y-singer.y)<2,'Date aligns with performer');
-  assert.equal(await page.locator('.song-release-date a').first().getAttribute('href'),'https://ll-fans.jp/data/song/1');
+  assert.equal(await page.locator('.song-release-date a').count(),0);
+  assert.equal(await page.locator('.song-release-date time').first().evaluate(el=>getComputedStyle(el).textDecorationLine),'none');
  };
  await checkAlignment();
  await page.setViewportSize({width:390,height:844});
@@ -61,7 +62,7 @@ try{
  await page.getByLabel('歌曲发布时间',{exact:true}).fill('');
  assert.equal(await page.getByLabel('日期来源链接（选填）').inputValue(),'');
  await page.getByRole('button',{name:'应用修改',exact:true}).click();
- assert.match(await page.locator('.song-release-date').first().innerText(),/未知/);
+ assert.equal(await page.locator('.track-card').first().locator('.song-release-date').count(),0);
  assert.deepEqual(errors,[]);
- console.log('Song release browser checks passed: date/source/future/unknown, mobile layout, manual edit and clear.');
+ console.log('Song release browser checks passed: plain date/future/hidden unknown, mobile layout, manual edit and clear.');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

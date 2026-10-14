@@ -53,12 +53,12 @@ test('dry run does not write; apply saves a recovery snapshot and writes atomica
  queries.length=0;assert.equal((await backfillSongReleases(pool,{apply:true})).applied,true);
  assert(queries.findIndex(s=>s.startsWith('INSERT INTO library_history'))<queries.findIndex(s=>s.startsWith('UPDATE library_state')));assert.equal(queries.at(-1),'COMMIT');
 });
-test('browser shows source links, unknown dates and future release status; rejects invalid manual inputs',()=>{
+test('browser shows plain dates, hides unknown dates and retains future release status; rejects invalid manual inputs',()=>{
  const ctx=vm.createContext({window:{},URL,Intl,Date,esc:s=>String(s).replaceAll('"','&quot;')});
  for(const part of ['song-release','view','interactions'])vm.runInContext(fs.readFileSync(`src/app/${part}.js`,'utf8'),ctx);
- assert.match(vm.runInContext('songReleaseMarkup({title:"Song"})',ctx),/未知/);
+ assert.equal(vm.runInContext('songReleaseMarkup({title:"Song"})',ctx),'');
  ctx.track={title:'Song',releaseDate:{...release,date:'2099-01-01'}};
- const html=vm.runInContext('songReleaseMarkup(track)',ctx);assert.match(html,/datetime="2099-01-01"/);assert.match(html,/title="发布时间：2099-01-01（预计）"/);assert.match(html,/查看《Song》的发布时间来源/);
+ const html=vm.runInContext('songReleaseMarkup(track)',ctx);assert.match(html,/datetime="2099-01-01"/);assert.match(html,/title="发布时间：2099-01-01（预计）"/);assert.doesNotMatch(html,/<a\b/);
  assert.equal(vm.runInContext('validSongReleaseInput("2021-02-29","")',ctx),false);
  assert.equal(vm.runInContext('validSongReleaseInput("2020-02-29","javascript:alert(1)")',ctx),false);
  assert.equal(vm.runInContext('validSongReleaseInput("2020-02-29","")',ctx),true);
