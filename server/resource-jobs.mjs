@@ -4,7 +4,7 @@ import worker from '../worker/index.js';
 import {searchPolicyStatus} from '../worker/index.js';
 import {transaction} from './database.mjs';
 import {validateLibrary,enforceRecordingStatus} from './library.mjs';
-import {prepareAssignedResourceParts,planSourceImport,tagNewResources} from '../scripts/new-resource-rules.mjs';
+import {prepareNewResourceParts,planSourceImport,tagNewResources} from '../scripts/new-resource-rules.mjs';
 import {enforceUploaderTags} from './uploader-tags.mjs';
 import {resourceIdentity} from '../scripts/search-rules.mjs';
 import {recordActivity} from './audit.mjs';
@@ -33,9 +33,11 @@ export function appendSearchResources(library,trackId,items) {
  let count=0;
  const trackVersionIds=new Set(data.versions.filter(v=>v.trackId===trackId).map(v=>v.id));
  const existingUrls=new Set(data.videos.filter(v=>trackVersionIds.has(v.songVersionId)).map(v=>resourceIdentity(v.url)));
+ const performerNames=[version.displayName,...data.tags.filter(t=>version.tagIds.includes(t.id)&&t.category==='performer').map(t=>t.name)];
  for(const item of items){
-  const sourcePlan=planSourceImport(data.tracks,item,data.versions);
-  const parts=prepareAssignedResourceParts(trackId,item,sourcePlan).filter(p=>!existingUrls.has(resourceIdentity(p.url)));
+  const sourcePlan=new Map(planSourceImport(data.tracks,item,data.versions).map(entry=>[Number(entry.part.page)||1,entry]));
+  const candidates=new Map([track.title,...track.aliases||[]].flatMap(name=>prepareNewResourceParts(name,item,null,performerNames)).map(part=>[resourceIdentity(part.url),part]));
+  const parts=[...candidates.values()].filter(p=>sourcePlan.get(Number(p.page)||1)?.trackId===trackId&&!existingUrls.has(resourceIdentity(p.url)));
   const multi=item.parts?.length>1;
   const added=parts.map(p=>({id:`video-background-${randomUUID()}`,songVersionId:version.id,title:item.title+(multi?` / ${p.part||'P'+p.page}`:''),sourceTitle:item.title,sourcePartTitle:multi?p.part||'':'',sourceTags:p.sourceTags,url:p.url,platform:'Bilibili',duration:p.duration||(multi?'':item.duration)||'',tagIds:[],note:'',uploader:item.author||'',uploaderId:/^[1-9][0-9]*$/.test(String(item.uploaderId??''))?String(item.uploaderId):null,priority:Number(item.videoWeight)||0,weightMetadata:item.weightMetadata,available:true,reviewEligible:true}));
   tagNewResources(added,data.videos,[track.title,...track.aliases||[]]);
@@ -134,10 +136,6 @@ export function setSearchRetryTag(data,trackId,pending){
  return true;
 }
 export const RESOURCE_SEARCH_MAX_ATTEMPTS=3;
-export function resourceSearchQueries(track,versions=[]){
- const performer=versions.find(v=>v.trackId===track.id&&v.displayName&&!/^(?:未添加|未标注|未知|不明|待确认演唱者|待补充|不详)$/u.test(v.displayName.trim()))?.displayName.trim();
- return [...new Set([track.title,...track.aliases||[]].filter(Boolean))].map(keyword=>new URLSearchParams({keyword,...(performer&&performer.length<=120?{performer}:{})}));
-}
 export async function searchResources(request,context,{wait=abortableSleep}={}){
  for(let attempt=1;attempt<=RESOURCE_SEARCH_MAX_ATTEMPTS;attempt++){
   request.signal.throwIfAborted();
@@ -196,12 +194,7 @@ export function startResourceJobRunner(pool,{now=Date.now,tickIntervalMs=3000,wa
 
      const started=await pool.query("UPDATE resource_search_jobs SET current_title=$2,updated_at=now() WHERE id=$1 AND status='running' RETURNING id",[job.id,track.title]);
      if(!started.rows.length)return;
-     const found=new Map();
-     for(const query of resourceSearchQueries(track,current.versions)){
-      const result=await searchResources(new Request(`http://127.0.0.1/api/bilibili-search?${query}`,{signal:controller.signal}),{waitUntil(p){p.catch(()=>{});}},{wait});
-      for(const item of result.items||[])if(!found.has(item.bvid))found.set(item.bvid,item);
-     }
-     const result={items:[...found.values()]};
+     const result=await searchResources(new Request(`http://127.0.0.1/api/bilibili-search?keyword=${encodeURIComponent(track.title)}`,{signal:controller.signal}),{waitUntil(p){p.catch(()=>{});}},{wait});
      await transaction(pool,async client=>{
       const state=(await client.query('SELECT status FROM resource_search_jobs WHERE id=$1 FOR UPDATE',[job.id])).rows[0];
       if(state?.status!=='running')return;

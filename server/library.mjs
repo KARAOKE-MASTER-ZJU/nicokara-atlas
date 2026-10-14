@@ -9,7 +9,6 @@ import {enforceUploaderTags} from './uploader-tags.mjs';
 import {recordActivity} from './audit.mjs';
 import {resourceIdentity} from '../scripts/search-rules.mjs';
 const context = vm.createContext({window: {}, URL});
-vm.runInContext(readFileSync(new URL('../src/app/song-release.js', import.meta.url), 'utf8'), context);
 vm.runInContext(readFileSync(new URL('../src/app/backup-data.js', import.meta.url), 'utf8'), context);
 vm.runInContext(readFileSync(new URL('../src/app/library-changes.js', import.meta.url), 'utf8'), context);
 export const validateLibrary = value => context.window.NicokaraBackup.validateLibrary(value);

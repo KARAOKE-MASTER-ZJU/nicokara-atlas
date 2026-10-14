@@ -8,7 +8,6 @@ import {appendImportedTrack,findSourceTrack} from './import-review.mjs';
 import {excludedLlSongs} from '../scripts/metadata/llfans-policy.mjs';
 import {applyLlLibraryPolicy,remapLlPolicyReferences} from './llfans-policy.mjs';
 import {finalImportUpdates} from './library-import-stats.mjs';
-import {assignSongRelease,llSongRelease} from './song-release.mjs';
 export function mergeLlFansLibrary(current,selected,previous=[]) {
  const library=structuredClone(current),old=new Map(previous.map(r=>[String(r.song_id),r]));
  const report={addedTracks:0,updatedTracks:0,addedVersions:0,updatedVersions:0,manualOverrides:[],sourceRemovedIds:previous.filter(r=>!excludedLlSongs.has(String(r.song_id))&&!selected.some(s=>s.song_id===r.song_id)).map(r=>r.song_id)};
@@ -28,7 +27,6 @@ export function mergeLlFansLibrary(current,selected,previous=[]) {
    if(before!==JSON.stringify(track))report.updatedTracks++;
   }
   // Stable library version ID keeps attached resources when source selection changes.
-  if(assignSongRelease(track,llSongRelease(r)))report.updatedReleaseDates=(report.updatedReleaseDates||0)+1;
   const versionId=`llfans:selected:${r.song_id}`;
   let version=library.versions.find(v=>v.id===versionId||(v.additionalIds||[]).includes(versionId));
   const singerIds=splitLlFansSingers(r.performer.name).map(name=>{

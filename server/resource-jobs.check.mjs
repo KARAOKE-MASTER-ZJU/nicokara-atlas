@@ -31,20 +31,3 @@ test('unknown background resources have a defined unmarked Vocal tag',()=>{
  assert.ok(result.data.videos[0].tagIds.includes('vocal-unmarked'));
  assert.equal(result.data.tags.find(t=>t.id==='vocal-unmarked').name,'未标注Vocal');
 });
-
-test('unknown pages inherit a unique parent, large collections require named pages and short resources stay pending',()=>{
- const library={tags:[],tracks:[{id:'a',title:'Song Alpha',aliases:[],tagIds:[]},{id:'b',title:'Song Beta',aliases:[],tagIds:[]}],versions:[{id:'va',trackId:'a',displayName:'Band',tagIds:[]},{id:'vb',trackId:'b',displayName:'Other Band',tagIds:[]}],videos:[]};
- const small={bvid:'BVsmall',title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'unknown filename',duration:'0:05'},{page:2,part:'Song Beta-k_off',duration:'3:00'}]};
- const accepted=appendSearchResources(library,'a',[small]);
- assert.equal(accepted.added,1);
- assert(accepted.data.videos[0].tagIds.includes('pending-review'));
- assert(accepted.data.videos[0].tagIds.includes('custom-time-anomaly'));
- assert.equal(appendSearchResources(accepted.data,'a',[small]).added,0);
- assert.equal(appendSearchResources(library,'b',[small]).added,1);
- const large={...small,bvid:'BVlarge',title:'【ニコカラ】Song Alpha【合集】',parts:Array.from({length:11},(_,i)=>({page:i+1,part:i===10?'Song Alpha on vocal':'on vocal',duration:'0:05'}))};
- assert.equal(appendSearchResources(library,'a',[large]).added,1);
- const existing=accepted.data;
- const original=JSON.stringify(existing);
- appendSearchResources(existing,'a',[large]);
- assert.equal(JSON.stringify(existing),original);
-});

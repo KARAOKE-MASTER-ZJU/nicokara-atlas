@@ -2,7 +2,6 @@ import {key, review} from '../scripts/metadata/model.mjs';
 import {transaction} from './database.mjs';
 import {splitBandoriPerformerCredits} from './metadata-performers.mjs';
 import {appendImportedTrack,findSourceTrack} from './import-review.mjs';
-import {applyCatalogReleaseDates,validRelease} from './song-release.mjs';
 
 // Sidecar tables preserve the existing library JSON and all manually maintained fields.
 export async function importMetadata(pool, catalog, existingClient = null) {
@@ -36,7 +35,6 @@ export function validateCatalog(catalog) {
     if (sets[field].size !== catalog[field].length) throw new Error(`Duplicate ${field} IDs`);
   }
   for (const item of [...catalog.tracks, ...catalog.performers, ...catalog.versions]) {
-    if(item.releaseDate!==undefined&&!validRelease(item.releaseDate))throw new Error('Invalid song release date');
     if (!sets.projects.has(item.projectId)) throw new Error('Unknown project');
     for (const source of item.sources || [item.source]) {
       const project = catalog.projects.find(p => p.id === item.projectId);
@@ -75,6 +73,5 @@ export function previewLibrary(catalog, library) {
     const creditIds = [...new Set([...version.performerIds, ...(version.vocalistIds || [])])];
     result.versions.push({id: version.id, trackId: trackIds.get(version.trackId), displayName: creditIds.map(id => catalog.performers.find(p => p.id === id).name).join(' × '), note: '', tagIds: creditIds.map(id => `performer-metadata:${key(id)}`)});
   }
-  applyCatalogReleaseDates(result,catalog);
   return {library: result, reviews: reviews.reviews};
 }

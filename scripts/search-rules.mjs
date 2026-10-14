@@ -67,7 +67,7 @@ function completeNameBoundary(title, songName, allowKanaTypo = false) {
     const description=/^(?:full[ ._-]*(?:ver(?:sion)?|版)|(?:covered?\s+)?by\b|cover\b|anime\b|live(?:\b|版)|on[ _-]*vocal\b|off[ _-]*vocal\b|vocal\b|ins\b|日语字幕|卡拉ok|ktv字幕|完整版|修车曲|应援|动画|武道馆)/u.test(after);
     const projectSuffix=/^(?:bang[ _]*dream!?|(?:tv)?动画第[一二三四五六七八九十\d]+季(?:插曲|主题曲|片头曲|片尾曲))(?:\s*\(\s*(?:on|off)[ _-]*vocal\s*(?:[&/]\s*(?:on|off)[ _-]*vocal)?\s*\))?$/u.test(after);
     const suffix = !after || isBracket(after[0]) || /[-/|]$/u.test(song) || /^[【[(「『"]/u.test(after) || /^[!?]+(?:$|\s*[【[(「『"])/u.test(after) || /^[/|]/u.test(after) || /^-(?!\d)/u.test(after) ||
-      /^_?\s*(?:on|off)(?:\s*[&/]\s*(?:on|off))?[ _-]*vocal\b/u.test(after) || (!short && /^\s/u.test(remainder) && (description||projectSuffix));
+      /^_?\s*(?:on|off)[ _-]*vocal\b/u.test(after) || (!short && /^\s/u.test(remainder) && (description||projectSuffix));
     if ((quoted || prefix && suffix) &&
         !(short && /^[-.・]/u.test(after) && /^-(?:\d|[a-z](?:[.・-]|$))/u.test(after))) return true;
   }
@@ -75,7 +75,6 @@ function completeNameBoundary(title, songName, allowKanaTypo = false) {
 }
 export function matchesSongTitle(title, songName, forceBoundary = false, performerNames = [], allowKanaTypo = true) {
   if (performerNames.length && matchesCreditedSongTitle(title, songName, performerNames)) return true;
-  if (performerNames.length && matchesLeadingCredit(title, songName, performerNames)) return true;
   const song = compact(songName);
   if (!song) return false;
   const exact = !forceBoundary && [...song].length > 2 ? compact(title).includes(song) : completeNameBoundary(title, songName);
@@ -83,34 +82,19 @@ export function matchesSongTitle(title, songName, forceBoundary = false, perform
   return allowKanaTypo && [...song].length >= 6 && /[ぁ-ゖァ-ヺー]/u.test(song) && completeNameBoundary(title, songName, true);
 }
 
-function matchesLeadingCredit(title,songName,performerNames){
- let text=boundaryText(title).replace(/^(?:(?:【[^】]*】|\[[^\]]*\]|《[^》]*》)\s*)+/u,'');
- // These prefixes are explicit context, not approximate song-name matches.
- const credits=[...performerNames,'BanG Dream!','BanG Dream'].map(compact).filter(n=>n.length>=3);
- let removed=false;
- for(let pass=0;pass<2;pass++){
-  let end=0;
-  for(let i=1;i<=Math.min(text.length,100);i++)if(credits.includes(compact(text.slice(0,i)))&&/^[\s\-/|:]/u.test(text.slice(i))){end=i;break;}
-  if(!end)break;
-  text=text.slice(end).replace(/^[\s\-/|:]+/u,'').replace(/^\d+(?:st|nd|rd|th)?\s*单(?:曲)?\s*/u,'');removed=true;
- }
- return removed&&completeNameBoundary(text,songName);
-}
-
 function matchesCreditedSongTitle(title, songName, performerNames) {
   const text = boundaryText(title), song = boundaryText(songName);
-  if (!song) return false;
+  if (!song || [...compact(song)].length <= 2) return false;
   const index = text.indexOf(song);
   if (index < 0) return false;
   const before = text.slice(0,index).replace(/(?:【[^】]*】|\[[^\]]*\]|《[^》]*》)/gu,'').replace(/[【】[\]《》「」『』()]/gu,'').trim();
   if (before) return false;
   let after = text.slice(index+song.length);
   if (!/^\s/u.test(after)) return false;
-  after=after.trim().replace(/^(?:小组\s*|by\s+)/u,'');
-  const performer = performerNames.map(boundaryText).filter(Boolean).sort((a,b)=>b.length-a.length).find(name=>after.startsWith(name)&&(!after[name.length]||/[\s【[(]/u.test(after[name.length])));
+  after=after.trim().replace(/^小组\s*/u,'');
+  const performer = performerNames.map(boundaryText).filter(Boolean).sort((a,b)=>b.length-a.length).find(name=>after.startsWith(name));
   if (!performer) return false;
   after=after.slice(performer.length).trim();
-  after=after.replace(/(?:【[^】]*】|\[[^\]]*\])/gu,'').trim();
   after=after.replace(/^(?:[一二三四五六七八九十\d]+单(?:曲)?|第[一二三四五六七八九十\d]+张单曲)\s*/u,'');
   return !after || /^\(\s*(?:on|off)\s*vocal\s*(?:[&/]\s*(?:on|off)\s*vocal)?\s*\)$/u.test(after);
 }
