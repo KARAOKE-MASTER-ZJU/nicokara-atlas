@@ -118,9 +118,9 @@ async function enrichCandidates(items, enrich) {
   return results;
 }
 
-async function searchBilibili(keyword, signal) {
+async function searchBilibili(keyword, signal, performer='') {
   const session = await getSession(signal), songKey = normalize(keyword);
-  const checkpointKey='pages-v6-ordinary:'+keyword;
+  const checkpointKey=performer?'pages-v7-credit:'+JSON.stringify([keyword,performer]):'pages-v6-ordinary:'+keyword;
   const checkpoint=await searchStorage.get(checkpointKey)||{modifier:0,page:1,rows:[]};
   const found=new Map(checkpoint.rows.map(row=>[row.bvid,row]));
   const collect = async order => {
@@ -140,6 +140,13 @@ async function searchBilibili(keyword, signal) {
     return (titleKey.includes(songKey)||matchesSongTitle(title,keyword,true))&&SEARCH_MODIFIERS.some(modifier=>titleAndTag.includes(normalize(modifier)));
   });
   await collect('stow');
+  if(performer&&!checkpoint.creditFinished){
+    // Keep the song name as the admission key. The artist narrows retrieval,
+    // but is not appended to the song identity or used as a whitelist.
+    const rows=await searchPage(`${keyword} ${performer}`,session,'stow',1,signal);
+    for(const row of rows)if(row?.bvid&&!found.has(row.bvid))found.set(row.bvid,row);
+    await searchStorage.put(checkpointKey,{modifier:SEARCH_MODIFIERS.length,page:1,rows:[...found.values()],creditFinished:true});
+  }
   const now=Date.now()/1000, ranked=accepted().map(row=>{
     const title=stripHtml(row.title),tag=stripHtml(row.tag);
     const play=Number(row.play)||0,favorites=Number(row.favorites)||0,videoWeight=calculateVideoWeight(play,favorites,row.pubdate,now);
@@ -212,13 +219,15 @@ async function handleSearch(request, context) {
   const started=Date.now();
   signal.throwIfAborted();
   const url = new URL(request.url), keyword = (url.searchParams.get('keyword') || '').trim();
+  const performer=(url.searchParams.get('performer')||'').trim();
   if (keyword.length < 1 || keyword.length > 80) return json({success:false,message:'歌曲名称须为 1–80 个字符'},400);
+  if(performer.length>120)return json({success:false,message:'歌手名称须不超过 120 个字符'},400);
   const cache = caches.default, cacheUrl = new URL(url.toString());
-  cacheUrl.searchParams.set('_cache', 'search-adaptive-v6-ordinary-five-pages');
+  cacheUrl.searchParams.set('_cache', performer?'search-adaptive-v7-credit-first-page':'search-adaptive-v6-ordinary-five-pages');
   cacheUrl.searchParams.delete('refresh');
   const cacheKey = new Request(cacheUrl.toString(), {method:'GET'}), cached = url.searchParams.get('refresh')==='1' ? null : await cache.match(cacheKey);
   if (cached) { const body=await cached.json(); console.info('Search cache:',JSON.stringify({keyword,source:'memory',elapsedMs:Date.now()-started})); return json({...body,items:(body.items||[]).map(item=>applyVideoWeight(item)).sort((a,b)=>b.videoWeight-a.videoWeight)}); }
-  const persistentKey='result-v6-ordinary:'+keyword;
+  const persistentKey=performer?'result-v7-credit:'+JSON.stringify([keyword,performer]):'result-v6-ordinary:'+keyword;
   const persistent=url.searchParams.get('refresh')==='1'?null:await searchStorage.get(persistentKey);
   if(persistent?.expires>Date.now()){console.info('Search cache:',JSON.stringify({keyword,source:'persistent',elapsedMs:Date.now()-started}));return json({...persistent.body,items:(persistent.body.items||[]).map(item=>applyVideoWeight(item)).sort((a,b)=>b.videoWeight-a.videoWeight)},200);}
   const respond = (items, source, maxAge) => {
@@ -231,7 +240,7 @@ async function handleSearch(request, context) {
   };
   try {
     for(const variant of songSearchVariants(keyword)) {
-      const items=await searchBilibili(variant, signal);
+      const items=await searchBilibili(variant, signal,performer);
       if(items.length)return respond(items,'bilibili',1800);
     }
     return respond([], 'bilibili', 1800);

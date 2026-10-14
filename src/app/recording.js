@@ -197,8 +197,9 @@ function autoImportBilibili(songTitle, item, selectedParts = null, providedPerfo
     const rules = window.NicokaraNewResources;
     const targetTrack = targetTrackId ? tracks.find(entry => entry.id === targetTrackId) : null;
     const targetVersions = new Set(versions.filter(entry => entry.trackId === targetTrack?.id).map(entry => entry.id));
-    const sourcePlan=targetTrack?new Map(rules.planSourceImport(tracks,item,versions).map(entry=>[Number(entry.part.page)||1,entry.trackId])):null;
-    const candidates = rules.prepareNewResourceParts(songTitle, item, selectedParts).filter(part => (!sourcePlan||sourcePlan.get(Number(part.page)||1)===targetTrack.id)&&!rules.isExistingResource(part.url, videos.filter(video => targetVersions.has(video.songVersionId))));
+    const sourcePlan=targetTrack?rules.planSourceImport(tracks,item,versions):null;
+    const plannedParts=sourcePlan?rules.prepareAssignedResourceParts(targetTrack.id,item,sourcePlan):rules.prepareNewResourceParts(songTitle,item,selectedParts,parseNewPerformers(providedPerformer));
+    const candidates=plannedParts.filter(part=>(!selectedParts||selectedParts.some(selected=>Number(selected.page)===Number(part.page)))&&!rules.isExistingResource(part.url,videos.filter(video=>targetVersions.has(video.songVersionId))));
     if (!candidates.length)
         return { track: findTrackForImport(songTitle), version: null, createdTrack: false, added: [] };
     let track = targetTrack, createdTrack = false;

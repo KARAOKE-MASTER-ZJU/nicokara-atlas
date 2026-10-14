@@ -11,6 +11,7 @@ cpSync('scripts/metadata',path.join(target,'scripts/metadata'),{recursive:true})
 for(const file of ['new-resource-rules.mjs','search-rules.mjs','tag-rules.mjs','relabel-vocals.mjs','reset-vocal-tags.mjs'])cpSync(path.join('scripts',file),path.join(target,'scripts',file));
 mkdirSync(path.join(target,'src/app'),{recursive:true});
 cpSync('src/app/backup-data.js',path.join(target,'src/app/backup-data.js'));
+cpSync('src/app/song-release.js',path.join(target,'src/app/song-release.js'));
 cpSync('src/app/library-changes.js',path.join(target,'src/app/library-changes.js'));
 cpSync('src/app/import-review.js',path.join(target,'src/app/import-review.js'));
 cpSync('src/app/ktv-title.js',path.join(target,'src/app/ktv-title.js'));
