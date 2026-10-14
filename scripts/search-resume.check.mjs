@@ -23,7 +23,7 @@ test('voucher is failure, successful pages persist and resume, only complete res
  const request=()=>new Request('http://localhost/api/bilibili-search?keyword=Resume');const context={waitUntil(p){p.catch(()=>{});}};
  try{
   const failed=await worker.fetch(request(),{},context);const body=await failed.json();assert.equal(failed.status,502);assert.equal(body.searchRejected,true);
-  assert.equal(storage.get('pages-v6-ordinary:Resume').page,2);assert.equal(storage.has('result-v6-ordinary:Resume'),false);
+  assert.equal(storage.get('pages-v8-ordinary:Resume').page,2);assert.equal(storage.has('result-v8-ordinary:Resume'),false);
   reject=false;const before=calls.length;
   const response=await worker.fetch(request(),{},context);assert.equal(response.status,200);assert.equal((await response.json()).items.length,1);assert.equal(calls[before].page,2);
   const total=calls.length;assert.equal((await worker.fetch(request(),{},context)).status,200);assert.equal(calls.length,total);

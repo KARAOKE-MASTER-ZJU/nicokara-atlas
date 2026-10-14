@@ -16,7 +16,23 @@ export function configureSearchStorage(storage){searchStorage=storage;}
 const API_BASE = 'https://api.bilibili.com';
 const REFERER = 'https://www.bilibili.com/';
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36';
-const SEARCH_MODIFIERS = ['纯k投屏','ニコカラ','カラオケ','ビリカラ','卡拉OK字幕'];
+const SEARCH_MODIFIER_GROUPS = [
+  ['ニコカラ'],
+  ['カラオケ'],
+  ['纯k自用'],
+  ['纯k投屏','投屏自用'],
+  ['卡拉OK','ktv字幕'],
+  ['ビリカラ'],
+];
+const SEARCH_MODIFIERS = SEARCH_MODIFIER_GROUPS.flat();
+function searchModifierPriority(item) {
+  const text = normalize(`${item.title} ${item.tag}`);
+  const index = SEARCH_MODIFIER_GROUPS.findIndex(group => group.some(modifier => text.includes(normalize(modifier))));
+  return index < 0 ? SEARCH_MODIFIER_GROUPS.length : index;
+}
+function sortSearchResults(items) {
+  return items.sort((a,b) => searchModifierPriority(a)-searchModifierPriority(b) || b.videoWeight-a.videoWeight || b.favorites-a.favorites);
+}
 
 let sessionCache = null;
 export async function waitForNextSearchPage(signal,{random=Math.random,sleep=(ms,signal)=>new Promise((resolve,reject)=>{
@@ -120,7 +136,7 @@ async function enrichCandidates(items, enrich) {
 
 async function searchBilibili(keyword, signal) {
   const session = await getSession(signal), songKey = normalize(keyword);
-  const checkpointKey='pages-v6-ordinary:'+keyword;
+  const checkpointKey='pages-v8-ordinary:'+keyword;
   const checkpoint=await searchStorage.get(checkpointKey)||{modifier:0,page:1,rows:[]};
   const found=new Map(checkpoint.rows.map(row=>[row.bvid,row]));
   const collect = async order => {
@@ -144,10 +160,10 @@ async function searchBilibili(keyword, signal) {
     const title=stripHtml(row.title),tag=stripHtml(row.tag);
     const play=Number(row.play)||0,favorites=Number(row.favorites)||0,videoWeight=calculateVideoWeight(play,favorites,row.pubdate,now);
     return {bvid:row.bvid,title,author:row.author||'',uploaderId:normalizeUploaderId(row.mid),duration:formatDuration(row.duration),play,favorites,pic:String(row.pic||'').replace(/^\/\//,'https://'),tag,publishedDate:Number(row.pubdate)||null,videoWeight:Number(videoWeight.toFixed(2)),matchedModifiers:SEARCH_MODIFIERS.filter(modifier=>normalize(`${title} ${tag}`).includes(normalize(modifier))),url:`https://www.bilibili.com/video/${row.bvid}/`};
-  }).sort((a,b)=>b.videoWeight-a.videoWeight||b.favorites-a.favorites);
+  });
   const expanded=await enrichCandidates(ranked, item=>enrichSearchCandidate(item,session.cookie,signal));
   await searchStorage.delete(checkpointKey);
-  return expanded.map(item=>applyVideoWeight(item,now)).sort((a,b)=>b.videoWeight-a.videoWeight);
+  return sortSearchResults(expanded.map(item=>applyVideoWeight(item,now)));
 }
 
 export async function enrichSearchCandidate(item,cookie='',signal){
@@ -214,13 +230,13 @@ async function handleSearch(request, context) {
   const url = new URL(request.url), keyword = (url.searchParams.get('keyword') || '').trim();
   if (keyword.length < 1 || keyword.length > 80) return json({success:false,message:'歌曲名称须为 1–80 个字符'},400);
   const cache = caches.default, cacheUrl = new URL(url.toString());
-  cacheUrl.searchParams.set('_cache', 'search-adaptive-v6-ordinary-five-pages');
+  cacheUrl.searchParams.set('_cache', 'search-adaptive-v8-ordinary-five-pages');
   cacheUrl.searchParams.delete('refresh');
   const cacheKey = new Request(cacheUrl.toString(), {method:'GET'}), cached = url.searchParams.get('refresh')==='1' ? null : await cache.match(cacheKey);
-  if (cached) { const body=await cached.json(); console.info('Search cache:',JSON.stringify({keyword,source:'memory',elapsedMs:Date.now()-started})); return json({...body,items:(body.items||[]).map(item=>applyVideoWeight(item)).sort((a,b)=>b.videoWeight-a.videoWeight)}); }
-  const persistentKey='result-v6-ordinary:'+keyword;
+  if (cached) { const body=await cached.json(); console.info('Search cache:',JSON.stringify({keyword,source:'memory',elapsedMs:Date.now()-started})); return json({...body,items:sortSearchResults((body.items||[]).map(item=>applyVideoWeight(item)))}); }
+  const persistentKey='result-v8-ordinary:'+keyword;
   const persistent=url.searchParams.get('refresh')==='1'?null:await searchStorage.get(persistentKey);
-  if(persistent?.expires>Date.now()){console.info('Search cache:',JSON.stringify({keyword,source:'persistent',elapsedMs:Date.now()-started}));return json({...persistent.body,items:(persistent.body.items||[]).map(item=>applyVideoWeight(item)).sort((a,b)=>b.videoWeight-a.videoWeight)},200);}
+  if(persistent?.expires>Date.now()){console.info('Search cache:',JSON.stringify({keyword,source:'persistent',elapsedMs:Date.now()-started}));return json({...persistent.body,items:sortSearchResults((persistent.body.items||[]).map(item=>applyVideoWeight(item)))},200);}
   const respond = (items, source, maxAge) => {
     signal.throwIfAborted();
     console.info('Search summary:',JSON.stringify({keyword,success:true,items:items.length,elapsedMs:Date.now()-started,source}));
