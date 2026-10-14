@@ -32,10 +32,19 @@ try{
  await page.goto(`http://127.0.0.1:${server.address().port}/`);
  await page.waitForFunction(()=>document.querySelectorAll('.song-release-date').length===3);
  assert.equal(await page.locator('.song-release-date').count(),3);
- assert.match(await page.locator('.song-release-date').nth(0).innerText(),/发布时间：.*2016-08-03/s);
- assert.match(await page.locator('.song-release-date').nth(1).innerText(),/已知唱片发行日：.*2099-01-01.*预计/s);
- assert.match(await page.locator('.song-release-date').nth(2).innerText(),/发布时间：未知/);
+ assert.match(await page.locator('.song-release-date').nth(0).innerText(),/^2016-08-03$/);
+ assert.match(await page.locator('.song-release-date').nth(1).innerText(),/^2099-01-01$/);
+ assert.match(await page.locator('.song-release-date').nth(2).innerText(),/未知/);
+ const checkAlignment=async()=>{
+  const singer=await page.locator('.track-performers-inline').first().boundingBox();
+  const date=await page.locator('.song-release-date').first().boundingBox();
+  assert(date.x>=singer.x+singer.width,'Date follows performer');
+  assert(Math.abs(date.y-singer.y)<2,'Date aligns with performer');
+  assert.equal(await page.locator('.song-release-date a').first().getAttribute('href'),'https://ll-fans.jp/data/song/1');
+ };
+ await checkAlignment();
  await page.setViewportSize({width:390,height:844});
+ await checkAlignment();
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
  await fs.mkdir('outputs/song-release-browser',{recursive:true});
  await page.screenshot({path:'outputs/song-release-browser/mobile.png',fullPage:true});
@@ -52,7 +61,7 @@ try{
  await page.getByLabel('歌曲发布时间',{exact:true}).fill('');
  assert.equal(await page.getByLabel('日期来源链接（选填）').inputValue(),'');
  await page.getByRole('button',{name:'应用修改',exact:true}).click();
- assert.match(await page.locator('.song-release-date').first().innerText(),/发布时间：未知/);
+ assert.match(await page.locator('.song-release-date').first().innerText(),/未知/);
  assert.deepEqual(errors,[]);
  console.log('Song release browser checks passed: date/source/future/unknown, mobile layout, manual edit and clear.');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
