@@ -42,6 +42,18 @@ if (Array.isArray(window.NICOKARA_LOCAL_REVUE)) {
     const projectId = 'metadata-project:revue-starlight';
     if (!tags.some(item => item.id === projectId))
         tags.push({id: projectId, name: '少女☆歌劇 レヴュースタァライト', scope: 'track', category: '企划'});
+    const singerTagId = (name, id) => {
+        const normalized = name.trim().normalize('NFKC');
+        const sameName = tags.filter(item => ['track', 'songVersion', 'custom'].includes(item.scope) && item.name?.trim().normalize('NFKC') === normalized);
+        const existing = sameName.find(item => item.id.startsWith('performer-') || item.category === '歌手/乐队' || item.sidebarGroup === '歌手/乐队') || sameName[0];
+        if (existing) {
+            existing.sidebarScope = 'song';
+            existing.sidebarGroup = '歌手/乐队';
+            return existing.id;
+        }
+        tags.push({id, name, scope: 'songVersion', category: '歌手/乐队'});
+        return id;
+    };
     const groupIds = new Map();
     for (const [index, song] of window.NICOKARA_LOCAL_REVUE.entries()) {
         if (!song?.title || !song?.group) continue;
@@ -54,26 +66,17 @@ if (Array.isArray(window.NICOKARA_LOCAL_REVUE)) {
         const trackId = `revue-local:${index + 1}`;
         if (tracks.some(item => item.id === trackId)) continue;
         const metadata = song.performerConfirmed ? null : song.metadata;
-        const trackTagIds = [projectId, groupId];
-        if (metadata?.status === 'confirmed') for (const group of [...(metadata.groups || []), metadata.ensemble].filter(Boolean)) {
-            const groupTagId = `revue-metadata-group:${encodeURIComponent(group)}`;
-            if (!tags.some(item => item.id === groupTagId)) tags.push({id: groupTagId, name: group, scope: 'track', category: '系列与组合'});
-            trackTagIds.push(groupTagId);
-        }
-        tracks.push({id: trackId, title: song.title, aliases: [], note: metadata?.status === 'confirmed' ? '手动曲目清单；演唱资料来自萌娘百科镜像站' : '手动曲目清单；本地待核对', tagIds: trackTagIds, revueMetadata: metadata?.status === 'confirmed' ? metadata : null});
+        tracks.push({id: trackId, title: song.title, aliases: [], note: '手动曲目清单；本地待核对', tagIds: [projectId, groupId]});
         const performerId = `performer-${groupId}`;
         if (song.performerConfirmed && !tags.some(item => item.id === performerId))
             tags.push({id: performerId, name: song.group, scope: 'songVersion'});
         const credits = metadata?.status === 'confirmed' ? metadata.credits : [];
         const creditTagIds = [];
         for (const credit of credits) {
-            const characterId = `performer-revue-character:${encodeURIComponent(credit.character)}`;
-            const voiceActorId = `revue-voice-actor:${encodeURIComponent(credit.voiceActor)}`;
-            if (!tags.some(item => item.id === characterId)) tags.push({id: characterId, name: credit.character, scope: 'songVersion', category: '歌手/乐队'});
-            if (!tags.some(item => item.id === voiceActorId)) tags.push({id: voiceActorId, name: credit.voiceActor, scope: 'songVersion', category: '声优'});
-            creditTagIds.push(characterId, voiceActorId);
+            creditTagIds.push(singerTagId(credit.character, `performer-revue-character:${encodeURIComponent(credit.character)}`));
+            creditTagIds.push(singerTagId(credit.voiceActor, `performer-revue-voice-actor:${encodeURIComponent(credit.voiceActor)}`));
         }
-        versions.push({id: `${trackId}:version`, trackId, displayName: credits.length ? credits.map(item => item.character).join('、') : song.performerConfirmed ? song.group : '演唱者待核对', tagIds: credits.length ? creditTagIds : song.performerConfirmed ? [performerId] : [], note: credits.length ? '萌娘百科镜像站角色及声优名单；本地待核对' : '本地预览，未核验具体演唱版本'});
+        versions.push({id: `${trackId}:version`, trackId, displayName: credits.length ? credits.map(item => item.character).join('、') : song.performerConfirmed ? song.group : '演唱者待核对', tagIds: credits.length ? [...new Set(creditTagIds)] : song.performerConfirmed ? [performerId] : [], note: '本地预览，未核验具体演唱版本'});
     }
 }
 
