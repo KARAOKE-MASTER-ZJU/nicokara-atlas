@@ -1,5 +1,6 @@
 // Browser application: state. See src/app/README.md.
 const imported = window.NICOKARA_IMPORTED;
+const publicPreview = window.NICOKARA_LOCAL_PUBLIC_LIBRARY;
 
 const preserveExistingResources = !window.NICOKARA_EXPERIMENT;
 
@@ -16,22 +17,22 @@ catch {
     savedLibrary = null;
 }
 
-const tags = savedLibrary?.tags || [
+const tags = publicPreview?.tags || savedLibrary?.tags || [
     ['live', 'LIVE', 'video'], ['on', 'On Vocal', 'video'], ['off', 'Off Vocal', 'video'], ['custom-time-anomaly', '时间异常', 'video']
 ].map(([id, name, scope]) => ({ id, name, scope })).concat(imported?.performerTags || []);
 
-const tracks = savedLibrary?.tracks || imported?.tracks || [
+const tracks = publicPreview?.tracks || savedLibrary?.tracks || imported?.tracks || [
     { id: 'senbon', title: '千本桜', aliases: ['千本樱', 'Senbonzakura'], note: '黒うさP 的经典 Vocaloid 曲目', tagIds: ['ja'] },
     { id: 'gurenge', title: '紅蓮華', aliases: ['红莲华', 'Gurenge'], note: '动画《鬼灭之刃》主题曲', tagIds: ['ja'] },
     { id: 'dramaturgy', title: 'ドラマツルギー', aliases: ['Dramaturgy'], note: 'Eve 原创曲', tagIds: ['ja'] },
     { id: 'moon', title: '但愿人长久', aliases: ['但願人長久'], note: '经典中文歌曲', tagIds: ['zh'] }
 ];
 
-const versions = savedLibrary?.versions || imported?.versions || [
+const versions = publicPreview?.versions || savedLibrary?.versions || imported?.versions || [
     ['senbon-miku', 'senbon', '初音未来', ['miku', 'orig'], '原版 Vocaloid 演唱'], ['senbon-popipa', 'senbon', "Poppin'Party", ['popipa', 'cover'], 'BanG Dream! 翻唱版本'], ['senbon-roselia', 'senbon', 'Roselia', ['roselia', 'cover'], 'Roselia 翻唱版本'], ['gurenge-lisa', 'gurenge', 'LiSA', ['lisa', 'orig'], '原唱版本'], ['dramaturgy-eve', 'dramaturgy', 'Eve', ['eve', 'orig'], '原唱版本'], ['moon-cover', 'moon', 'Nicokara 合唱团', ['cover'], '示例翻唱版本']
 ].map(([id, trackId, displayName, tagIds, note]) => ({ id, trackId, displayName, tagIds, note }));
 
-const videos = savedLibrary?.videos || imported?.videos || [
+const videos = publicPreview?.videos || savedLibrary?.videos || imported?.videos || [
     ['v1', 'senbon-miku', '官方 MV 字幕版', ['mv', 'on', 'full']], ['v2', 'senbon-miku', '练习伴奏', ['still', 'off', 'full']], ['v3', 'senbon-popipa', '游戏 MV 伴奏版', ['mv', 'off', 'full']], ['v4', 'senbon-popipa', 'Live 精华', ['live', 'on', 'short']], ['v5', 'senbon-roselia', 'Live 字幕版', ['live', 'on', 'full']], ['v6', 'gurenge-lisa', '官方 MV', ['mv', 'on', 'full']], ['v7', 'gurenge-lisa', '卡拉 OK 伴奏', ['still', 'off', 'full']], ['v8', 'dramaturgy-eve', '官方 MV', ['mv', 'on', 'full']], ['v9', 'moon-cover', '卡拉 OK', ['still', 'off', 'full']]
 ].map(([id, songVersionId, title, tagIds]) => ({ id, songVersionId, title, tagIds, url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(title), platform: 'YouTube' }));
 

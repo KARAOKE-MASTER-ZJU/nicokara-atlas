@@ -158,7 +158,7 @@ async function initializeCloud() {
       libraryStorage = window.NicokaraLibraryStorage.create();
       await libraryStorage.initialize();
       const cached = libraryStorage.getItem('nicokara-library');
-      if (cached) applyLibraryData(window.NicokaraBackup.validateLibrary(JSON.parse(cached)));
+      if (cached && !window.NICOKARA_LOCAL_PUBLIC_LIBRARY) applyLibraryData(window.NicokaraBackup.validateLibrary(JSON.parse(cached)));
     } catch (error) {
       render();
       showEditNotice(error.message);
