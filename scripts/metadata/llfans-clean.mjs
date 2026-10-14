@@ -3,7 +3,6 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {validateCatalog} from '../../server/metadata.mjs';
 import {ENDPOINT} from './llfans/endpoint.mjs';
-import {llSongRelease} from '../../server/song-release.mjs';
 const root='outputs/llfans';
 export function cleanSongs(songs,dictionary,evidence={}) {
  const artists=new Map(dictionary.artistVariants.map(a=>[String(a.id),a]));
@@ -58,8 +57,7 @@ export function toCatalog(records,reviews,collectedAt) {
  const seen=new Set();
  for(const r of records) {
   const s=source(`song:${r.song_id}`,r.source_url),trackId=`llfans:track:${r.song_id}`;
-  const releaseDate=llSongRelease(r);
-  catalog.tracks.push({id:trackId,projectId:'love-live',subproject:r.series.map(s=>s.id).join(','),title:r.title,aliases:null,language:null,songType:'original',sourceType:'verified original',source:s,llfans:r,...(releaseDate?{releaseDate}:{})});
+  catalog.tracks.push({id:trackId,projectId:'love-live',subproject:r.series.map(s=>s.id).join(','),title:r.title,aliases:null,language:null,songType:'original',sourceType:'verified original',source:s,llfans:r});
   const performerId=`llfans:artist-variant:${r.performer.variant_id}`;
   const add=(id,name,kind,source)=>{if(!seen.has(id)){seen.add(id);catalog.performers.push({id,projectId:'love-live',name,kind,source});}};
   add(performerId,r.performer.name,r.actual_members.length===1?'person':'group',source(`artist-variant:${r.performer.variant_id}`,`https://ll-fans.jp/data/artist/${r.performer.artist_id}`));

@@ -307,25 +307,15 @@ function bindSongNameEditing(){
  if(!editMode)return;
  document.querySelectorAll('[data-edit-song-name]').forEach(button=>button.onclick=()=>showSongNameEditor(button.dataset.editSongName));
 }
-function validSongReleaseInput(date,sourceUrl){
- return (!date||window.NicokaraSongRelease.validDate(date))&&(!sourceUrl||!!date&&window.NicokaraSongRelease.validUrl(sourceUrl));
-}
-
 function showSongNameEditor(id){
  if(!editMode)return;const track=tracks.find(t=>t.id===id);if(!track)return;
  const songVersions=versions.filter(v=>v.trackId===id);
  const performerIds=[...new Set(songVersions.flatMap(v=>v.tagIds||[]))].filter(id=>id.startsWith('performer-')&&id!=='performer-unadded'&&tag(id));
  const freeVersions=songVersions.filter(v=>!(v.tagIds||[]).some(id=>performerIds.includes(id)));
- const initialDate=track.releaseDate?.date||'',initialSource=track.releaseDate?.sourceUrl||'';
- const overlay=modal('<button class="auth-close" data-auth-close aria-label="关闭">×</button><h2>修改歌曲信息</h2><form><label>歌曲名称<input name="songTitle" value="'+esc(track.title)+'" required maxlength="300"></label>'+performerIds.map((id,i)=>'<label>歌手／乐队名称<input name="performer'+i+'" value="'+esc(tag(id).name)+'" required maxlength="120"></label>').join('')+freeVersions.map((v,i)=>'<label>歌手／乐队显示名称'+(freeVersions.length>1?'（版本 '+(i+1)+'）':'')+'<input name="version'+i+'" value="'+esc(v.displayName||'')+'" maxlength="300"></label>').join('')+'<label>歌曲发布时间<input type="date" name="releaseDate" min="1900-01-01" value="'+esc(initialDate)+'"></label><label>日期来源链接（选填）<input type="url" name="releaseSource" value="'+esc(initialSource)+'" maxlength="2000"></label><p>留空表示未知；修改日期后按人工记录保留。</p>'+(performerIds.length?'<label class="sync-related-option"><input type="checkbox" name="syncRelated">同步修改使用同一歌手／乐队标签的关联歌曲</label><p>不勾选时，只修改当前歌曲。</p>':'')+'<span class="auth-error" role="status"></span><button type="submit">应用修改</button></form>');
- const form=overlay.querySelector('form');
- form.elements.releaseDate.oninput=()=>{if(!form.elements.releaseDate.value)form.elements.releaseSource.value='';};
- form.onsubmit=event=>{event.preventDefault();
+ const overlay=modal('<button class="auth-close" data-auth-close aria-label="关闭">×</button><h2>修改歌曲与歌手名称</h2><form><label>歌曲名称<input name="songTitle" value="'+esc(track.title)+'" required maxlength="300"></label>'+performerIds.map((id,i)=>'<label>歌手／乐队名称<input name="performer'+i+'" value="'+esc(tag(id).name)+'" required maxlength="120"></label>').join('')+freeVersions.map((v,i)=>'<label>歌手／乐队显示名称'+(freeVersions.length>1?'（版本 '+(i+1)+'）':'')+'<input name="version'+i+'" value="'+esc(v.displayName||'')+'" maxlength="300"></label>').join('')+(performerIds.length?'<label class="sync-related-option"><input type="checkbox" name="syncRelated">同步修改使用同一歌手／乐队标签的关联歌曲</label><p>不勾选时，只修改当前歌曲。</p>':'')+'<span class="auth-error" role="status"></span><button type="submit">应用修改</button></form>');
+ const form=overlay.querySelector('form');form.onsubmit=event=>{event.preventDefault();
  const performers=performerIds.map((id,i)=>({id,name:form.elements['performer'+i].value}));
  const displays=freeVersions.map((v,i)=>({id:v.id,name:form.elements['version'+i].value}));
- const date=form.elements.releaseDate.value,sourceUrl=form.elements.releaseSource.value.trim();
- if(!validSongReleaseInput(date,sourceUrl)){form.querySelector('.auth-error').textContent='请填写有效日期和 HTTP 或 HTTPS 来源链接';return;}
  if(!applySongNameChanges(id,form.elements.songTitle.value,performers,displays,!!form.elements.syncRelated?.checked)){form.querySelector('.auth-error').textContent='请填写有效的歌曲和歌手名称';return;}
- if(date!==initialDate||sourceUrl!==initialSource)track.releaseDate=date?{date,source:'manual',sourceUrl,basis:'song-release'}:null;
- overlay.remove();render();showEditNotice('歌曲信息已修改，点击保存后生效');};
+ overlay.remove();render();showEditNotice('名称已修改，点击保存后生效');};
 }

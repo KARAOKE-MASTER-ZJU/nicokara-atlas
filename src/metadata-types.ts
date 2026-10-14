@@ -1,12 +1,10 @@
-/** Collection sidecar schema; song release metadata is shared with the library. */
-import type { SongReleaseDate } from './types';
+/** Collection sidecar schema. Existing Library/Track/SongVersion remains unchanged. */
 export interface MetadataSource {
   id: string; source: 'llfans' | 'llwiki' | 'bandori' | 'fujiwarahaji' | 'bestdori' | 'moenotes';
   sourceId: string; url: string; collectedAt: string;
 }
 export interface MetadataProject { id: string; name: string; source: MetadataSource['source']; sources?: MetadataSource['source'][]; origin: string; api: string }
 export interface MetadataTrack {
-  releaseDate?: SongReleaseDate | null;
   id: string; projectId: string; subproject: string | null; title: string;
   aliases: string[] | null; language: string | null;
   songType: 'original' | 'cover' | null; sourceType: string | null; source: MetadataSource;
