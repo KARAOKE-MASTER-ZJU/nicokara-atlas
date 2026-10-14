@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sourceCandidateQuery,prepareNewResourceParts,prepareAssignedResourceParts,planSourceImport} from './new-resource-rules.mjs';
+import {sourceCandidateQuery,prepareNewResourceParts,prepareAssignedResourceParts,planSourceImport,resourceFormatLabel} from './new-resource-rules.mjs';
 import {matchesSongTitle} from './search-rules.mjs';
 import {benchmarkSongs,filterCandidate} from './search-benchmark.mjs';
 
@@ -77,4 +77,49 @@ test('format words that happen to be registered songs still describe the parent 
  const tracks=[{id:'a',title:'Song Alpha'},{id:'live',title:'live'}];
  const plan=planSourceImport(tracks,{title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'live'},{page:2,part:'on vocal'}]});
  assert.deepEqual(plan.map(p=>p.trackId),['a','a']);
+});
+
+test('unregistered cover credits need explicit credit evidence and cannot consume a known song',()=>{
+ const tracks=[{id:'a',title:'Song Alpha'},{id:'b',title:'Song Beta'},{id:'artist',title:'Artist Name'}];
+ const versions=[{trackId:'artist',displayName:'Artist Name'}];
+ const assign=(title,tags=[])=>planSourceImport(tracks,{title,tags},versions)[0].trackId;
+ assert.equal(assign('【ニコカラ】New Singer - Song Alpha (cover)'),'a');
+ assert.equal(assign('【ニコカラ】New Singer - Song Alpha',['New Singer']),'a');
+ assert.equal(assign('【ニコカラ】Unknown Song - Song Alpha'),null);
+ assert.equal(assign('【ニコカラ】Song Beta x New Singer - Song Alpha (cover)'),null);
+ assert.equal(assign('【ニコカラ】未登记曲名 - Artist Name'),null);
+ assert.equal(assign('【ニコカラ】Unknown Song - Song Alpha',['Song Alpha']),null);
+});
+
+test('audio and subtitle labels inherit a unique parent, free-form and named tails do not',()=>{
+ const tracks=[{id:'a',title:'Song Alpha'},{id:'b',title:'Song Beta'}];
+ const labels=['off vocal -5','On Vocal ±0','off vocal - tv size','off vocal with chorus','假名（合）','男调offvocal(+4)','MV&LIVE并排对比','offvocal_2mix+2','静态图片'];
+ for(const part of labels){assert(resourceFormatLabel(part),part);assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Song Alpha',parts:[{page:1,part} ]})[0].trackId,'a',part);}
+ assert(!resourceFormatLabel('off vocal Unknown Song'));
+ assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'off vocal Song Beta'}]})[0].trackId,'b');
+ assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Song Alpha 合集',parts:[{page:1,part:'off vocal -5'}]})[0].trackId,null);
+ assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'a completely unrelated song'}]})[0].trackId,null);
+});
+
+test('OP context and structured quotes identify the actual song without selecting metadata',()=>{
+ const tracks=[{id:'a',title:'Song Alpha'},{id:'b',title:'Other Song'}];
+ for(const title of ['【ニコカラ】Some Series OP2 Song Alpha','【ニコカラ】New Singer #22「Song Alpha」','【ニコカラ】世界计划 多彩舞台 Song Alpha - Singer'])assert.equal(planSourceImport(tracks,{title})[0].trackId,'a',title);
+ assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Other Song【Song Alpha】'})[0].trackId,'b');
+ assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Other Song x Singer「Song Alpha」'})[0].trackId,null);
+});
+
+test('page titles retain song identity after vocal prefixes and rendering suffixes',()=>{
+ const tracks=[{id:'a',title:'Song Alpha'},{id:'b',title:'Song Beta'}];
+ const item={title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'OnVocal Song Beta'},{page:2,part:'Song Beta_4_yurika出力_copy'},{page:3,part:'Song Alpha ニコカラ'},{page:4,part:'Song Alpha_1out'}]};
+ assert.deepEqual(planSourceImport(tracks,item).map(p=>p.trackId),['b','b','a','a']);
+ const single={title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'studio_video_1748067218336.mp4'}]};
+ assert.equal(planSourceImport(tracks,single)[0].trackId,'a');
+ single.parts.push({page:2,part:'IMG_0996'});
+ assert.deepEqual(planSourceImport(tracks,single).map(p=>p.trackId),[null,null]);
+});
+
+test('karaoke tags cannot turn a format block into an artist credit and original punctuation wins',()=>{
+ const tracks=[{id:'a',title:'Song Alpha'},{id:'live',title:'live'},{id:'re',title:'Re:birth day'}];
+ assert.equal(planSourceImport(tracks,{title:'【卡拉OK/Live】Song Alpha - Singer',tags:['卡拉OK','Live'],parts:[{page:1,part:'on vocal'}]})[0].trackId,'a');
+ assert.equal(planSourceImport(tracks,{title:'【ニコカラ】Re_birthday（On vocal）'})[0].trackId,'re');
 });

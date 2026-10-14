@@ -15,7 +15,7 @@ const raw=JSON.parse(await fs.readFile(path.join(root,'library.json'),'utf8')),l
 const songs=benchmarkSongs(library),cache=JSON.parse(await fs.readFile(path.join(root,'cache.json'),'utf8'));
 const cached=new Map(cache.map(r=>[r.key,r]));
 const legacy=await import(pathToFileURL(path.join(root,'legacy/new-resource-rules.mjs')));
-const policies=[['previous-release',legacy.prepareNewResourceParts,legacy.planSourceImport],['single-source-decision',null,planSourceImport]];
+const policies=[['previous-release',legacy.prepareAssignedResourceParts?null:legacy.prepareNewResourceParts,legacy.planSourceImport],['single-source-decision',null,planSourceImport]];
 const normalize=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\s_]+/gu,'');
 const trackIndex=library.tracks.map(track=>({track,names:[track.title,...track.aliases||[]].flatMap(songSearchVariants).map(normalize).filter(Boolean)}));
 const plans=new Map();
@@ -37,7 +37,7 @@ for(const song of songs){
     const entries=plan(candidates,item,library.versions);
     mapped={entries,ids:new Map(entries.map(p=>[Number(p.part.page)||1,p.trackId]))};plans.set(key,mapped);
    }
-   if(!prepare)return prepareAssignedResourceParts(song.id,item,mapped.entries);
+   if(!prepare)return (name==='previous-release'?legacy.prepareAssignedResourceParts:prepareAssignedResourceParts)(song.id,item,mapped.entries);
    return [song.title,...song.aliases||[]].flatMap(n=>prepare(n,item,null,song.performers)).filter(p=>mapped.ids.get(Number(p.page)||1)===song.id);
   }).map(p=>resourceIdentity(p.url)));
   const references=new Set(song.resources.map(r=>r.identity));
@@ -55,6 +55,9 @@ report.policies=[...counters.values()].map(c=>{
  return {...c,recall:c.kept/c.reference,conditionalRecall:c.keptRetrieved/c.retrievedReference,songsWithReference:withResources.length,songsWithAnyKnownAccepted:withResources.filter(s=>(missingCounts.get(s.id)||0)<s.resources.length).length,songsFullyRecovered:withResources.filter(s=>!missingCounts.has(s.id)).length};
 });
 report.knownVideoRecall/=report.resources;report.knownPartRecall/=report.resources;
+const missedKey=r=>r.id+'|'+r.resource.identity;
+const previousMissing=new Set(report.policies[0].missing.map(missedKey)),currentMissing=new Set(report.policies[1].missing.map(missedKey));
+report.comparison={recovered:report.policies[0].missing.filter(r=>!currentMissing.has(missedKey(r))).length,lostPreviousPositives:report.policies[1].missing.filter(r=>!previousMissing.has(missedKey(r))),netGain:report.policies[1].kept-report.policies[0].kept};
 report.limitations[2]='Includes global source assignment against all library songs; index includes exact titles, aliases and constrained long-vowel variants. Exact identity outranks variants; general kana typo matching is disabled.';
 await fs.writeFile(path.join(root,'replay.json'),JSON.stringify(report,null,2));
 console.log(JSON.stringify({...report,dates:undefined,missingRetrieval:report.missingRetrieval.length,policies:report.policies.map(({missing,crossSongConflicts,unknownCandidates,...c})=>({...c,missing:missing.length,crossSongConflicts:crossSongConflicts.length}))},null,2));
