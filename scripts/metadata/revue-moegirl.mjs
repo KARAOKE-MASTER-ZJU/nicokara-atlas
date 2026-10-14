@@ -13,7 +13,7 @@ const schools = new Map([
   ['青岚综合艺术院', '青嵐総合芸術院'],
 ]);
 const schoolHeadings = [...schools.keys()].sort((a, b) => b.length - a.length);
-const groupNames = new Map([...schools, ['Starlight九九组', 'スタァライト九九組']]);
+const groupNames = new Map([...schools, ['Starlight九九组', 'スタァライト九九組'], ['99gumi', 'スタァライト九九組']]);
 
 function apiUrl(parameters) {
   const url = new URL(api);
@@ -105,7 +105,7 @@ export function extractSongMetadata(text, directory, pageTitle) {
   const groups = new Set();
   for (const alias of aliases) {
     const key = directory.aliases.get(alias.toLowerCase());
-    if (groupNames.has(key)) { groups.add(groupNames.get(key)); continue; }
+    if (groupNames.has(key) || groupNames.has(alias.toLowerCase())) { groups.add(groupNames.get(key) || groupNames.get(alias.toLowerCase())); continue; }
     const detail = directory.details.get(key);
     if (!detail) { unknownAliases.push(alias); continue; }
     if (detail.voiceActor && !credits.some(item => item.character === detail.character)) credits.push(detail);
@@ -115,9 +115,10 @@ export function extractSongMetadata(text, directory, pageTitle) {
   const duration = fields.get('时长')?.match(/\b(\d{1,2}):(\d{2})\b/);
   const ensemble = singer.match(/'''([^{}'<]+)'''/)?.[1]?.trim() || '';
   const status = credits.length && !unknownAliases.length ? 'confirmed' : 'needs_review';
+  const parsedTitle = plain(fields.get('歌曲名'));
   return {
     pageTitle, sourceUrl: source + encodeURIComponent(pageTitle.replaceAll(' ', '_')),
-    status, title: plain(fields.get('歌曲名')), ensemble,
+    status, title: parsedTitle.includes('{{') ? pageTitle : parsedTitle, ensemble,
     groups: [...groups], credits, unknownAliases,
     lyricist: plain(fields.get('作词')), composer: plain(fields.get('作曲')), arranger: plain(fields.get('编曲')),
     durationSeconds: duration ? Number(duration[1]) * 60 + Number(duration[2]) : null,

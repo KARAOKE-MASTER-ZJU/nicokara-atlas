@@ -33,6 +33,13 @@ test('song infobox keeps both fictional characters and voice actors', () => {
   assert.equal(metadata.durationSeconds, 172);
 });
 
+test('group alias 99gumi does not leave a full cast in review', () => {
+  const text = song.replace('{{少女歌剧/角色表述|乙}}', '{{少女歌剧/角色表述|99gumi}}');
+  const metadata = extractSongMetadata(text, parseCharacterDirectory(groups, characters), '例曲');
+  assert.equal(metadata.status, 'confirmed');
+  assert.deepEqual(metadata.groups, ['シークフェルト音楽学院中等部', 'スタァライト九九組']);
+});
+
 test('collection requests only songs whose performer needs review', async () => {
   const requested = [];
   const fetchImpl = async url => {
@@ -59,4 +66,5 @@ test('checked-in enrichment includes Fantasista role and actor pairs', async () 
   assert.equal(fantasista.status, 'confirmed');
   assert.ok(fantasista.credits.some(({character, voiceActor}) => character === '西條クロディーヌ' && voiceActor === '相羽あいな'));
   assert.equal(fantasista.credits.length, 10);
+  assert.equal(records['3·7·5·1·0'].status, 'confirmed');
 });

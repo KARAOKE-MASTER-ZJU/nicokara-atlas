@@ -41,10 +41,11 @@
   "3·7·5·1·0": {
     "pageTitle": "3·7·5·1·0",
     "sourceUrl": "https://moegirl.icu/3%C2%B77%C2%B75%C2%B71%C2%B70",
-    "status": "needs_review",
+    "status": "confirmed",
     "title": "3·7·5·1·0",
     "ensemble": "",
     "groups": [
+      "スタァライト九九組",
       "聖翔音楽学園"
     ],
     "credits": [
@@ -94,9 +95,7 @@
         "school": "聖翔音楽学園"
       }
     ],
-    "unknownAliases": [
-      "99gumi"
-    ],
+    "unknownAliases": [],
     "lyricist": "三浦香",
     "composer": "中村康隆",
     "arranger": "",
@@ -155,102 +154,6 @@
     "composer": "坂部剛",
     "arranger": "",
     "durationSeconds": 81
-  },
-  "BLUE ANTHEM~バラードver.": {
-    "pageTitle": "BLUE ANTHEM",
-    "sourceUrl": "https://moegirl.icu/BLUE_ANTHEM",
-    "status": "confirmed",
-    "title": "BLUE ANTHEM",
-    "ensemble": "",
-    "groups": [
-      "青嵐総合芸術院"
-    ],
-    "credits": [
-      {
-        "character": "柳小春",
-        "voiceActor": "七木奏音",
-        "school": "青嵐総合芸術院"
-      },
-      {
-        "character": "南風涼",
-        "voiceActor": "佃井皆美",
-        "school": "青嵐総合芸術院"
-      },
-      {
-        "character": "穂波氷雨",
-        "voiceActor": "門山葉子",
-        "school": "青嵐総合芸術院"
-      }
-    ],
-    "unknownAliases": [],
-    "lyricist": "三浦香",
-    "composer": "海津信志",
-    "arranger": "安岡洋一郎",
-    "durationSeconds": null
-  },
-  "Bright!Light!~ Climax ver.": {
-    "pageTitle": "Bright!Light!",
-    "sourceUrl": "https://moegirl.icu/Bright!Light!",
-    "status": "needs_review",
-    "title": "Bright!Light!",
-    "ensemble": "",
-    "groups": [
-      "聖翔音楽学園"
-    ],
-    "credits": [
-      {
-        "character": "愛城華恋",
-        "voiceActor": "小山百代",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "神楽ひかり",
-        "voiceActor": "三森すずこ",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "天堂真矢",
-        "voiceActor": "富田麻帆",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "星見純那",
-        "voiceActor": "佐藤日向",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "露崎まひる",
-        "voiceActor": "岩田陽葵",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "大場なな",
-        "voiceActor": "小泉萌香",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "西條クロディーヌ",
-        "voiceActor": "相羽あいな",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "石動双葉",
-        "voiceActor": "生田輝",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "花柳香子",
-        "voiceActor": "伊藤彩沙",
-        "school": "聖翔音楽学園"
-      }
-    ],
-    "unknownAliases": [
-      "99gumi"
-    ],
-    "lyricist": "三浦香 エンドウ.",
-    "composer": "Billy",
-    "arranger": "Billy",
-    "durationSeconds": null
   },
   "Disappearing Me": {
     "pageTitle": "Disappearing Me",
@@ -340,10 +243,11 @@
   "Glittering Stars": {
     "pageTitle": "Glittering Stars",
     "sourceUrl": "https://moegirl.icu/Glittering_Stars",
-    "status": "needs_review",
+    "status": "confirmed",
     "title": "Glittering Stars",
     "ensemble": "",
     "groups": [
+      "スタァライト九九組",
       "聖翔音楽学園"
     ],
     "credits": [
@@ -393,9 +297,7 @@
         "school": "聖翔音楽学園"
       }
     ],
-    "unknownAliases": [
-      "99gumi"
-    ],
+    "unknownAliases": [],
     "lyricist": "三浦香",
     "composer": "中村康隆",
     "arranger": "",
@@ -506,70 +408,6 @@
     "composer": "坂部剛",
     "arranger": "",
     "durationSeconds": 177
-  },
-  "Green Dazzling Light~ Climax ver.": {
-    "pageTitle": "Green Dazzling Light",
-    "sourceUrl": "https://moegirl.icu/Green_Dazzling_Light",
-    "status": "needs_review",
-    "title": "Green Dazzling Light",
-    "ensemble": "",
-    "groups": [
-      "聖翔音楽学園"
-    ],
-    "credits": [
-      {
-        "character": "愛城華恋",
-        "voiceActor": "小山百代",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "神楽ひかり",
-        "voiceActor": "三森すずこ",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "天堂真矢",
-        "voiceActor": "富田麻帆",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "星見純那",
-        "voiceActor": "佐藤日向",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "露崎まひる",
-        "voiceActor": "岩田陽葵",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "大場なな",
-        "voiceActor": "小泉萌香",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "西條クロディーヌ",
-        "voiceActor": "相羽あいな",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "石動双葉",
-        "voiceActor": "生田輝",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "花柳香子",
-        "voiceActor": "伊藤彩沙",
-        "school": "聖翔音楽学園"
-      }
-    ],
-    "unknownAliases": [
-      "99gumi"
-    ],
-    "lyricist": "三浦香 月蝕會議",
-    "composer": "月蝕會議",
-    "arranger": "月蝕會議",
-    "durationSeconds": 291
   },
   "Hard Mode": {
     "pageTitle": "Hard Mode",
@@ -799,10 +637,11 @@
   "My Path": {
     "pageTitle": "My Path",
     "sourceUrl": "https://moegirl.icu/My_Path",
-    "status": "needs_review",
+    "status": "confirmed",
     "title": "My Path",
     "ensemble": "",
     "groups": [
+      "スタァライト九九組",
       "聖翔音楽学園"
     ],
     "credits": [
@@ -852,9 +691,7 @@
         "school": "聖翔音楽学園"
       }
     ],
-    "unknownAliases": [
-      "99gumi"
-    ],
+    "unknownAliases": [],
     "lyricist": "三浦香",
     "composer": "中村康隆",
     "arranger": "",
@@ -1124,70 +961,6 @@
     "arranger": "",
     "durationSeconds": 67
   },
-  "Star Divine~ Climax ver.": {
-    "pageTitle": "Star Divine",
-    "sourceUrl": "https://moegirl.icu/Star_Divine",
-    "status": "needs_review",
-    "title": "Star Divine",
-    "ensemble": "",
-    "groups": [
-      "聖翔音楽学園"
-    ],
-    "credits": [
-      {
-        "character": "愛城華恋",
-        "voiceActor": "小山百代",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "神楽ひかり",
-        "voiceActor": "三森すずこ",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "天堂真矢",
-        "voiceActor": "富田麻帆",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "星見純那",
-        "voiceActor": "佐藤日向",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "露崎まひる",
-        "voiceActor": "岩田陽葵",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "大場なな",
-        "voiceActor": "小泉萌香",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "西條クロディーヌ",
-        "voiceActor": "相羽あいな",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "石動双葉",
-        "voiceActor": "生田輝",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "花柳香子",
-        "voiceActor": "伊藤彩沙",
-        "school": "聖翔音楽学園"
-      }
-    ],
-    "unknownAliases": [
-      "99gumi"
-    ],
-    "lyricist": "中村彼方",
-    "composer": "本多友紀（Arte Refact）",
-    "arranger": "本多友紀（Arte Refact）",
-    "durationSeconds": 253
-  },
   "Stay as you are": {
     "pageTitle": "Stay as you are",
     "sourceUrl": "https://moegirl.icu/Stay_as_you_are",
@@ -1235,10 +1008,11 @@
   "Still in a dream.": {
     "pageTitle": "Still in a dream",
     "sourceUrl": "https://moegirl.icu/Still_in_a_dream",
-    "status": "needs_review",
+    "status": "confirmed",
     "title": "Still in a dream.",
     "ensemble": "",
     "groups": [
+      "スタァライト九九組",
       "聖翔音楽学園",
       "青嵐総合芸術院"
     ],
@@ -1304,9 +1078,7 @@
         "school": "青嵐総合芸術院"
       }
     ],
-    "unknownAliases": [
-      "99gumi"
-    ],
+    "unknownAliases": [],
     "lyricist": "三浦香",
     "composer": "中村康隆",
     "arranger": "",
@@ -1319,10 +1091,11 @@
   "Tear": {
     "pageTitle": "Tear(少女歌剧)",
     "sourceUrl": "https://moegirl.icu/Tear(%E5%B0%91%E5%A5%B3%E6%AD%8C%E5%89%A7)",
-    "status": "needs_review",
+    "status": "confirmed",
     "title": "Tear",
     "ensemble": "",
     "groups": [
+      "スタァライト九九組",
       "聖翔音楽学園"
     ],
     "credits": [
@@ -1372,47 +1145,13 @@
         "school": "聖翔音楽学園"
       }
     ],
-    "unknownAliases": [
-      "99gumi"
-    ],
+    "unknownAliases": [],
     "lyricist": "三浦香",
     "composer": "中村康隆",
     "arranger": "",
     "durationSeconds": 187
   },
   "The Show Must Go On!": {
-    "pageTitle": "The Show Must Go On!(少女歌剧)",
-    "sourceUrl": "https://moegirl.icu/The_Show_Must_Go_On!(%E5%B0%91%E5%A5%B3%E6%AD%8C%E5%89%A7)",
-    "status": "confirmed",
-    "title": "The Show Must Go On！",
-    "ensemble": "",
-    "groups": [
-      "青嵐総合芸術院"
-    ],
-    "credits": [
-      {
-        "character": "柳小春",
-        "voiceActor": "七木奏音",
-        "school": "青嵐総合芸術院"
-      },
-      {
-        "character": "南風涼",
-        "voiceActor": "佃井皆美",
-        "school": "青嵐総合芸術院"
-      },
-      {
-        "character": "穂波氷雨",
-        "voiceActor": "門山葉子",
-        "school": "青嵐総合芸術院"
-      }
-    ],
-    "unknownAliases": [],
-    "lyricist": "三浦香",
-    "composer": "中村康隆",
-    "arranger": "",
-    "durationSeconds": 147
-  },
-  "The Show Must Go On!~ Climax ver.": {
     "pageTitle": "The Show Must Go On!(少女歌剧)",
     "sourceUrl": "https://moegirl.icu/The_Show_Must_Go_On!(%E5%B0%91%E5%A5%B3%E6%AD%8C%E5%89%A7)",
     "status": "confirmed",
@@ -1734,70 +1473,6 @@
   "コロンブス・サンバ": {
     "pageTitle": "哥伦布桑巴",
     "status": "no_infobox"
-  },
-  "サイカイ合図 ~ Climax ver.": {
-    "pageTitle": "再开信号",
-    "sourceUrl": "https://moegirl.icu/%E5%86%8D%E5%BC%80%E4%BF%A1%E5%8F%B7",
-    "status": "needs_review",
-    "title": "サイカイ合図",
-    "ensemble": "",
-    "groups": [
-      "聖翔音楽学園"
-    ],
-    "credits": [
-      {
-        "character": "愛城華恋",
-        "voiceActor": "小山百代",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "神楽ひかり",
-        "voiceActor": "三森すずこ",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "天堂真矢",
-        "voiceActor": "富田麻帆",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "星見純那",
-        "voiceActor": "佐藤日向",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "露崎まひる",
-        "voiceActor": "岩田陽葵",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "大場なな",
-        "voiceActor": "小泉萌香",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "西條クロディーヌ",
-        "voiceActor": "相羽あいな",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "石動双葉",
-        "voiceActor": "生田輝",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "花柳香子",
-        "voiceActor": "伊藤彩沙",
-        "school": "聖翔音楽学園"
-      }
-    ],
-    "unknownAliases": [
-      "99gumi"
-    ],
-    "lyricist": "三浦香",
-    "composer": "エンドウ.",
-    "arranger": "エンドウ.",
-    "durationSeconds": 270
   },
   "サルバトーレ愛してる": {
     "pageTitle": "萨尔瓦多我爱你",
@@ -2196,70 +1871,6 @@
     "arranger": "",
     "durationSeconds": 117
   },
-  "プレコール Growth ver.": {
-    "pageTitle": "Pre Call Growth ver.",
-    "sourceUrl": "https://moegirl.icu/Pre_Call_Growth_ver.",
-    "status": "needs_review",
-    "title": "プレコール Growth ver.",
-    "ensemble": "",
-    "groups": [
-      "聖翔音楽学園"
-    ],
-    "credits": [
-      {
-        "character": "愛城華恋",
-        "voiceActor": "小山百代",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "神楽ひかり",
-        "voiceActor": "三森すずこ",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "天堂真矢",
-        "voiceActor": "富田麻帆",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "星見純那",
-        "voiceActor": "佐藤日向",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "露崎まひる",
-        "voiceActor": "岩田陽葵",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "大場なな",
-        "voiceActor": "小泉萌香",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "西條クロディーヌ",
-        "voiceActor": "相羽あいな",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "石動双葉",
-        "voiceActor": "生田輝",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "花柳香子",
-        "voiceActor": "伊藤彩沙",
-        "school": "聖翔音楽学園"
-      }
-    ],
-    "unknownAliases": [
-      "99gumi"
-    ],
-    "lyricist": "三浦香",
-    "composer": "中村康隆",
-    "arranger": "",
-    "durationSeconds": null
-  },
   "ポジションゼロへ!": {
     "pageTitle": "向着Position Zero！",
     "sourceUrl": "https://moegirl.icu/%E5%90%91%E7%9D%80Position_Zero%EF%BC%81",
@@ -2399,70 +2010,6 @@
     "composer": "中村康隆",
     "arranger": "",
     "durationSeconds": 74
-  },
-  "わたしたちの居る理由 Growth ver.": {
-    "pageTitle": "我们存在的理由",
-    "sourceUrl": "https://moegirl.icu/%E6%88%91%E4%BB%AC%E5%AD%98%E5%9C%A8%E7%9A%84%E7%90%86%E7%94%B1",
-    "status": "needs_review",
-    "title": "私たちの居る理由",
-    "ensemble": "",
-    "groups": [
-      "聖翔音楽学園"
-    ],
-    "credits": [
-      {
-        "character": "愛城華恋",
-        "voiceActor": "小山百代",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "神楽ひかり",
-        "voiceActor": "三森すずこ",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "天堂真矢",
-        "voiceActor": "富田麻帆",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "星見純那",
-        "voiceActor": "佐藤日向",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "露崎まひる",
-        "voiceActor": "岩田陽葵",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "大場なな",
-        "voiceActor": "小泉萌香",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "西條クロディーヌ",
-        "voiceActor": "相羽あいな",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "石動双葉",
-        "voiceActor": "生田輝",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "花柳香子",
-        "voiceActor": "伊藤彩沙",
-        "school": "聖翔音楽学園"
-      }
-    ],
-    "unknownAliases": [
-      "99gumi"
-    ],
-    "lyricist": "三浦香",
-    "composer": "中村康隆",
-    "arranger": "",
-    "durationSeconds": 192
   },
   "愛になれ": {
     "pageTitle": "成为爱吧",
@@ -2810,10 +2357,11 @@
   "私たちの居る理由": {
     "pageTitle": "我们存在的理由",
     "sourceUrl": "https://moegirl.icu/%E6%88%91%E4%BB%AC%E5%AD%98%E5%9C%A8%E7%9A%84%E7%90%86%E7%94%B1",
-    "status": "needs_review",
+    "status": "confirmed",
     "title": "私たちの居る理由",
     "ensemble": "",
     "groups": [
+      "スタァライト九九組",
       "聖翔音楽学園"
     ],
     "credits": [
@@ -2863,9 +2411,7 @@
         "school": "聖翔音楽学園"
       }
     ],
-    "unknownAliases": [
-      "99gumi"
-    ],
+    "unknownAliases": [],
     "lyricist": "三浦香",
     "composer": "中村康隆",
     "arranger": "",
@@ -3078,70 +2624,6 @@
     "arranger": "",
     "durationSeconds": 235
   },
-  "青春トラベラー〜 Climax ver.": {
-    "pageTitle": "青春Traveler",
-    "sourceUrl": "https://moegirl.icu/%E9%9D%92%E6%98%A5Traveler",
-    "status": "needs_review",
-    "title": "青春トラベラー",
-    "ensemble": "",
-    "groups": [
-      "聖翔音楽学園"
-    ],
-    "credits": [
-      {
-        "character": "愛城華恋",
-        "voiceActor": "小山百代",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "神楽ひかり",
-        "voiceActor": "三森すずこ",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "天堂真矢",
-        "voiceActor": "富田麻帆",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "星見純那",
-        "voiceActor": "佐藤日向",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "露崎まひる",
-        "voiceActor": "岩田陽葵",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "大場なな",
-        "voiceActor": "小泉萌香",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "西條クロディーヌ",
-        "voiceActor": "相羽あいな",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "石動双葉",
-        "voiceActor": "生田輝",
-        "school": "聖翔音楽学園"
-      },
-      {
-        "character": "花柳香子",
-        "voiceActor": "伊藤彩沙",
-        "school": "聖翔音楽学園"
-      }
-    ],
-    "unknownAliases": [
-      "99gumi"
-    ],
-    "lyricist": "三浦香",
-    "composer": "河原嶺旭",
-    "arranger": "安岡洋一郎",
-    "durationSeconds": 266
-  },
   "雪代宣戦布告": {
     "pageTitle": "雪代宣战布告",
     "sourceUrl": "https://moegirl.icu/%E9%9B%AA%E4%BB%A3%E5%AE%A3%E6%88%98%E5%B8%83%E5%91%8A",
@@ -3204,10 +2686,6 @@
   },
   "太陽騎士団": {
     "pageTitle": "太阳骑士团",
-    "status": "no_infobox"
-  },
-  "待ちきれないTeaParty(劇中劇『花より餃子』ver.)": {
-    "pageTitle": "迫不及待TeaParty",
     "status": "no_infobox"
   },
   "追って追われてシリウス": {
@@ -3339,7 +2817,7 @@
     "pageTitle": "离别战记",
     "sourceUrl": "https://moegirl.icu/%E7%A6%BB%E5%88%AB%E6%88%98%E8%AE%B0",
     "status": "confirmed",
-    "title": "別れの戦記",
+    "title": "离别战记",
     "ensemble": "",
     "groups": [
       "聖翔音楽学園",
@@ -3421,48 +2899,6 @@
     "durationSeconds": null
   },
   "未完成な私たち": {
-    "pageTitle": "不成熟的我们",
-    "sourceUrl": "https://moegirl.icu/%E4%B8%8D%E6%88%90%E7%86%9F%E7%9A%84%E6%88%91%E4%BB%AC",
-    "status": "confirmed",
-    "title": "未完成な私たち",
-    "ensemble": "",
-    "groups": [
-      "シークフェルト音楽学院中等部"
-    ],
-    "credits": [
-      {
-        "character": "高千穂ステラ",
-        "voiceActor": "青木陽菜",
-        "school": "シークフェルト音楽学院中等部"
-      },
-      {
-        "character": "大賀美詩呂",
-        "voiceActor": "松澤可苑",
-        "school": "シークフェルト音楽学院中等部"
-      },
-      {
-        "character": "小鳩良子",
-        "voiceActor": "深川瑠華",
-        "school": "シークフェルト音楽学院中等部"
-      },
-      {
-        "character": "海辺みんく",
-        "voiceActor": "久家心",
-        "school": "シークフェルト音楽学院中等部"
-      },
-      {
-        "character": "森保クイナ",
-        "voiceActor": "佐當友莉亜",
-        "school": "シークフェルト音楽学院中等部"
-      }
-    ],
-    "unknownAliases": [],
-    "lyricist": "江嵜大兄",
-    "composer": "中島健作",
-    "arranger": "",
-    "durationSeconds": 154
-  },
-  "未完成な私たち(Remains Ver)": {
     "pageTitle": "不成熟的我们",
     "sourceUrl": "https://moegirl.icu/%E4%B8%8D%E6%88%90%E7%86%9F%E7%9A%84%E6%88%91%E4%BB%AC",
     "status": "confirmed",

@@ -3,6 +3,7 @@ import {basename, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 const instrumental = /(?:\b(?:instrumental|off[ -]?vocal|karaoke)\b|インスト|伴奏)/i;
+const versionVariant = /\bver(?:sion)?\.?(?=$|[\s)）\]-])/i;
 const instrumentalAlbum = /电视动画(?:<br\s*\/?\s*>)?OST|オリジナルサウンドトラック|剧中歌伴奏专辑|インストアルバム/i;
 const section = /^={2,}\s*(.*?)\s*={2,}\s*$/;
 const song = /^#\s*(?:\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|([^\n<]+))/;
@@ -44,6 +45,7 @@ export function parseRevueWikitext(text, sourceName = 'manual.wikitext') {
     if (!title || /^楽曲ストーリー(?:\s|$)/i.test(title)) { ignored.push({source: sourceName, line: index + 1, value: line.trim(), reason: 'not_a_song'}); continue; }
     if (!match[1]) { ignored.push({source: sourceName, line: index + 1, value: title, reason: 'unlinked'}); continue; }
     if (instrumental.test(title)) { ignored.push({source: sourceName, line: index + 1, value: title, reason: 'instrumental'}); continue; }
+    if (versionVariant.test(title)) { ignored.push({source: sourceName, line: index + 1, value: title, reason: 'version_variant'}); continue; }
     entries.push({title, pageTitle: match[1], source: sourceName, line: index + 1, section: headings.filter(Boolean)});
   }
   return {entries, ignored};

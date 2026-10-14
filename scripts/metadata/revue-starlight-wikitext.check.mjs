@@ -27,6 +27,12 @@ test('unlinked track lines are excluded even when the album is otherwise vocal',
   assert.deepEqual(parsed.ignored.map(item => item.reason), ['unlinked', 'not_a_song']);
 });
 
+test('version-labelled tracks are excluded while the base song stays', () => {
+  const parsed = parseRevueWikitext('#[[Green Dazzling Light]]\n#[[Green Dazzling Light|Green Dazzling Light~ Climax ver.]]\n#[[Fly Me to the Star|Fly Me to the Star(9人ver)]]\n#[[Never Ending Dance]]');
+  assert.deepEqual(parsed.entries.map(item => item.title), ['Green Dazzling Light', 'Never Ending Dance']);
+  assert.deepEqual(parsed.ignored.map(item => item.reason), ['version_variant', 'version_variant']);
+});
+
 test('school releases receive a group while stage CDs keep performer unconfirmed', () => {
   const school = revueCatalogEntry({title: 'BLUE ANTHEM', occurrences: [{section: ['青岚综合艺术院', '单曲']}]});
   const stage = revueCatalogEntry({title: '舞台曲', occurrences: [{section: ['影像BD', '舞台BD及特典CD']}]});
