@@ -6,14 +6,8 @@ import worker from '../worker/index.js';
 import {proxyLocalApi} from './local-api-proxy.mjs';
 import {localUpstream as upstream} from './local-config.mjs';
 import {readRequestBody} from '../server/request-body.mjs';
-import {loadPublicLibrary} from './public-library-preview.mjs';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
-const revueCandidates = fileURLToPath(new URL('../data/revue-starlight-candidates.json', import.meta.url));
-const revueEnrichment = fileURLToPath(new URL('../data/revue-starlight-enrichment.json', import.meta.url));
-const revueResources = fileURLToPath(new URL('../data/revue-starlight-resources.json', import.meta.url));
-const previewPublicLibrary = !upstream && process.env.NICOKARA_PREVIEW_PUBLIC_LIBRARY === 'true';
-let publicLibraryPromise;
 const entries = new Map();
 globalThis.caches = { default: {
   async match(request) {
@@ -33,36 +27,12 @@ const assets = { async fetch(request) {
   if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method not allowed', { status: 405 });
   const pathname = decodeURIComponent(new URL(request.url).pathname);
   if(pathname==='/src/cloud-config.js')return new Response('window.NICOKARA_CLOUD_CONFIG = '+JSON.stringify(upstream?{provider:'ecs',apiBase:''}:{})+';', {headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'}});
-  if (previewPublicLibrary && pathname === '/src/preview-public-library.js') {
-    try {
-      publicLibraryPromise ||= loadPublicLibrary();
-      const library = await publicLibraryPromise;
-      const script = `window.NICOKARA_LOCAL_PUBLIC_LIBRARY=${JSON.stringify(library).replace(/</g, '\\u003c')};`;
-      return new Response(request.method === 'HEAD' ? null : script, {headers: {'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store'}});
-    } catch (error) {
-      publicLibraryPromise = undefined;
-      console.error('Public library preview unavailable:', error.message);
-      return new Response('window.NICOKARA_LOCAL_PUBLIC_LIBRARY_ERROR=true;', {headers: {'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store'}});
-    }
-  }
   let target = path.resolve(root, '.' + pathname);
   const relative = path.relative(root, target);
   if (relative.startsWith('..') || path.isAbsolute(relative)) return new Response('Forbidden', { status: 403 });
   try {
     if ((await stat(target)).isDirectory()) target = path.join(target, 'index.html');
-    let body = await readFile(target);
-    if (!upstream && (pathname === '/' || pathname === '/index.html')) {
-      const catalog = JSON.parse(await readFile(revueCandidates, 'utf8'));
-      const metadata = JSON.parse(await readFile(revueEnrichment, 'utf8'));
-      const resources = JSON.parse(await readFile(revueResources, 'utf8'));
-      const preview = catalog.map(song => ({
-        ...song,
-        ...(!song.performerConfirmed ? {metadata: metadata[song.title] || null} : {}),
-        resources: resources.songs[song.title]?.resources || [],
-      }));
-      const script = `${previewPublicLibrary ? '<script src="./src/preview-public-library.js"></script>' : ''}<script>window.NICOKARA_LOCAL_REVUE=${JSON.stringify(preview).replace(/</g, '\\u003c')};</script>`;
-      body = Buffer.from(body.toString('utf8').replace('<script src="./src/standalone.js', `${script}<script src="./src/standalone.js`));
-    }
+    const body = await readFile(target);
     return new Response(request.method === 'HEAD' ? null : body, { headers: { 'Content-Type': types[path.extname(target)] || 'application/octet-stream', 'Cache-Control': 'no-store' } });
   } catch { return new Response('Not found', { status: 404 }); }
 } };

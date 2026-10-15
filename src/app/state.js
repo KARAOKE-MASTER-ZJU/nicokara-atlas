@@ -1,6 +1,5 @@
 // Browser application: state. See src/app/README.md.
 const imported = window.NICOKARA_IMPORTED;
-const publicPreview = window.NICOKARA_LOCAL_PUBLIC_LIBRARY;
 
 const preserveExistingResources = !window.NICOKARA_EXPERIMENT;
 
@@ -17,73 +16,24 @@ catch {
     savedLibrary = null;
 }
 
-const tags = publicPreview?.tags || savedLibrary?.tags || [
+const tags = savedLibrary?.tags || [
     ['live', 'LIVE', 'video'], ['on', 'On Vocal', 'video'], ['off', 'Off Vocal', 'video'], ['custom-time-anomaly', '时间异常', 'video']
 ].map(([id, name, scope]) => ({ id, name, scope })).concat(imported?.performerTags || []);
 
-const tracks = publicPreview?.tracks || savedLibrary?.tracks || imported?.tracks || [
+const tracks = savedLibrary?.tracks || imported?.tracks || [
     { id: 'senbon', title: '千本桜', aliases: ['千本樱', 'Senbonzakura'], note: '黒うさP 的经典 Vocaloid 曲目', tagIds: ['ja'] },
     { id: 'gurenge', title: '紅蓮華', aliases: ['红莲华', 'Gurenge'], note: '动画《鬼灭之刃》主题曲', tagIds: ['ja'] },
     { id: 'dramaturgy', title: 'ドラマツルギー', aliases: ['Dramaturgy'], note: 'Eve 原创曲', tagIds: ['ja'] },
     { id: 'moon', title: '但愿人长久', aliases: ['但願人長久'], note: '经典中文歌曲', tagIds: ['zh'] }
 ];
 
-const versions = publicPreview?.versions || savedLibrary?.versions || imported?.versions || [
+const versions = savedLibrary?.versions || imported?.versions || [
     ['senbon-miku', 'senbon', '初音未来', ['miku', 'orig'], '原版 Vocaloid 演唱'], ['senbon-popipa', 'senbon', "Poppin'Party", ['popipa', 'cover'], 'BanG Dream! 翻唱版本'], ['senbon-roselia', 'senbon', 'Roselia', ['roselia', 'cover'], 'Roselia 翻唱版本'], ['gurenge-lisa', 'gurenge', 'LiSA', ['lisa', 'orig'], '原唱版本'], ['dramaturgy-eve', 'dramaturgy', 'Eve', ['eve', 'orig'], '原唱版本'], ['moon-cover', 'moon', 'Nicokara 合唱团', ['cover'], '示例翻唱版本']
 ].map(([id, trackId, displayName, tagIds, note]) => ({ id, trackId, displayName, tagIds, note }));
 
-const videos = publicPreview?.videos || savedLibrary?.videos || imported?.videos || [
+const videos = savedLibrary?.videos || imported?.videos || [
     ['v1', 'senbon-miku', '官方 MV 字幕版', ['mv', 'on', 'full']], ['v2', 'senbon-miku', '练习伴奏', ['still', 'off', 'full']], ['v3', 'senbon-popipa', '游戏 MV 伴奏版', ['mv', 'off', 'full']], ['v4', 'senbon-popipa', 'Live 精华', ['live', 'on', 'short']], ['v5', 'senbon-roselia', 'Live 字幕版', ['live', 'on', 'full']], ['v6', 'gurenge-lisa', '官方 MV', ['mv', 'on', 'full']], ['v7', 'gurenge-lisa', '卡拉 OK 伴奏', ['still', 'off', 'full']], ['v8', 'dramaturgy-eve', '官方 MV', ['mv', 'on', 'full']], ['v9', 'moon-cover', '卡拉 OK', ['still', 'off', 'full']]
 ].map(([id, songVersionId, title, tagIds]) => ({ id, songVersionId, title, tagIds, url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(title), platform: 'YouTube' }));
-
-// The loopback server injects the Revue catalog and saved resources into the main library view.
-// Keep it in memory so local browsing never modifies a saved or remote library.
-if (Array.isArray(window.NICOKARA_LOCAL_REVUE)) {
-    const projectId = 'metadata-project:revue-starlight';
-    if (!tags.some(item => item.id === projectId))
-        tags.push({id: projectId, name: '少女☆歌劇 レヴュースタァライト', scope: 'track', category: '企划'});
-    const singerTagId = (name, id) => {
-        const normalized = name.trim().normalize('NFKC');
-        const sameName = tags.filter(item => ['track', 'songVersion', 'custom'].includes(item.scope) && item.name?.trim().normalize('NFKC') === normalized);
-        const existing = sameName.find(item => item.id.startsWith('performer-') || item.category === '歌手/乐队' || item.sidebarGroup === '歌手/乐队') || sameName[0];
-        if (existing) {
-            existing.sidebarScope = 'song';
-            existing.sidebarGroup = '歌手/乐队';
-            return existing.id;
-        }
-        tags.push({id, name, scope: 'songVersion', category: '歌手/乐队'});
-        return id;
-    };
-    const groupIds = new Map();
-    for (const [index, song] of window.NICOKARA_LOCAL_REVUE.entries()) {
-        if (!song?.title || !song?.group) continue;
-        const groupId = groupIds.get(song.group) || `revue-group:${groupIds.size + 1}`;
-        if (!groupIds.has(song.group)) {
-            groupIds.set(song.group, groupId);
-            if (!tags.some(item => item.id === groupId))
-                tags.push({id: groupId, name: song.group, scope: 'track', category: song.performerConfirmed ? '系列与组合' : '来源分类'});
-        }
-        const trackId = `revue-local:${index + 1}`;
-        if (tracks.some(item => item.id === trackId)) continue;
-        const metadata = song.performerConfirmed ? null : song.metadata;
-        tracks.push({id: trackId, title: song.title, aliases: [], note: '手动曲目清单；本地待核对', tagIds: [projectId, groupId]});
-        const performerId = `performer-${groupId}`;
-        if (song.performerConfirmed && !tags.some(item => item.id === performerId))
-            tags.push({id: performerId, name: song.group, scope: 'songVersion'});
-        const credits = metadata?.status === 'confirmed' ? metadata.credits : [];
-        const creditTagIds = [];
-        for (const credit of credits) {
-            creditTagIds.push(singerTagId(credit.character, `performer-revue-character:${encodeURIComponent(credit.character)}`));
-            creditTagIds.push(singerTagId(credit.voiceActor, `performer-revue-voice-actor:${encodeURIComponent(credit.voiceActor)}`));
-        }
-        const versionId = `${trackId}:version`;
-        versions.push({id: versionId, trackId, displayName: credits.length ? credits.map(item => item.character).join('、') : song.performerConfirmed ? song.group : '演唱者待核对', tagIds: credits.length ? [...new Set(creditTagIds)] : song.performerConfirmed ? [performerId] : [], note: '本地预览，未核验具体演唱版本'});
-        for (const resource of song.resources || []) {
-            if (videos.some(video => video.songVersionId === versionId && video.url === resource.url)) continue;
-            videos.push({...resource, songVersionId: versionId});
-        }
-    }
-}
 
 const importedDurationByUrl = new Map((imported?.videos || []).map(video => [video.url, video.duration]));
 

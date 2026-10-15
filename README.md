@@ -34,10 +34,6 @@
 
 新克隆无需任何生产凭据。默认读取仓库曲库，数据保存在当前浏览器；账户登录、云端收藏和后台任务需要独立后端。B 站搜索仍可能访问公开上游接口，但不会连接生产账户和数据库。`npm run dev:frontend` 提供 Vite 热更新，仅有前端功能。
 
-如需在 `8787` 首页同时预览主站现有的企划、组合和少女歌剧待核对曲目，在 `.env.local` 设置 `NICOKARA_PREVIEW_PUBLIC_LIBRARY=true` 并重启 `npm start`。此模式仅匿名读取主站公开的 `/api/library`，在内存中叠加少女歌剧候选曲；不启用远程编辑 API，也不将主站曲库写入仓库。公开接口暂不可用时，自动回退到仓库内置曲库。
-
-少女歌剧曲目中，标题标有 `ver.` / `Ver.` 的版本不会进入候选清单，保留无版本标记的主曲目。只有原先标记为“演唱者待核对”的歌曲会读取[萌娘百科镜像站](https://moegirl.icu/)曲目资料。已识别的虚拟角色和声优作为标签放在现有「歌手/乐队」分类；同名标签复用原有标签。资料不足的歌曲继续保留待核对状态。更新这份资料时，先用 `npm run metadata:revue:inventory -- --source=下载的文件路径` 根据本地手动下载的 wikitext 生成 `outputs/revue-starlight/inventory.json`（多个文件可重复传入 `--source`），再运行 `npm run metadata:revue:moegirl`。本地预览只读取仓库内的 `data/revue-starlight-enrichment.json`，打开页面时不会自动抓取镜像站。
-
 | 文件 / 环境变量 | 用途 |
 | --- | --- |
 | `.env.local.example` → `.env.local` | 可选本地 API 代理配置；默认留空，`npm start` 自动读取 |

@@ -540,7 +540,6 @@
 // ---- state ----
 // Browser application: state. See src/app/README.md.
 const imported = window.NICOKARA_IMPORTED;
-const publicPreview = window.NICOKARA_LOCAL_PUBLIC_LIBRARY;
 
 const preserveExistingResources = !window.NICOKARA_EXPERIMENT;
 
@@ -557,73 +556,24 @@ catch {
     savedLibrary = null;
 }
 
-const tags = publicPreview?.tags || savedLibrary?.tags || [
+const tags = savedLibrary?.tags || [
     ['live', 'LIVE', 'video'], ['on', 'On Vocal', 'video'], ['off', 'Off Vocal', 'video'], ['custom-time-anomaly', '时间异常', 'video']
 ].map(([id, name, scope]) => ({ id, name, scope })).concat(imported?.performerTags || []);
 
-const tracks = publicPreview?.tracks || savedLibrary?.tracks || imported?.tracks || [
+const tracks = savedLibrary?.tracks || imported?.tracks || [
     { id: 'senbon', title: '千本桜', aliases: ['千本樱', 'Senbonzakura'], note: '黒うさP 的经典 Vocaloid 曲目', tagIds: ['ja'] },
     { id: 'gurenge', title: '紅蓮華', aliases: ['红莲华', 'Gurenge'], note: '动画《鬼灭之刃》主题曲', tagIds: ['ja'] },
     { id: 'dramaturgy', title: 'ドラマツルギー', aliases: ['Dramaturgy'], note: 'Eve 原创曲', tagIds: ['ja'] },
     { id: 'moon', title: '但愿人长久', aliases: ['但願人長久'], note: '经典中文歌曲', tagIds: ['zh'] }
 ];
 
-const versions = publicPreview?.versions || savedLibrary?.versions || imported?.versions || [
+const versions = savedLibrary?.versions || imported?.versions || [
     ['senbon-miku', 'senbon', '初音未来', ['miku', 'orig'], '原版 Vocaloid 演唱'], ['senbon-popipa', 'senbon', "Poppin'Party", ['popipa', 'cover'], 'BanG Dream! 翻唱版本'], ['senbon-roselia', 'senbon', 'Roselia', ['roselia', 'cover'], 'Roselia 翻唱版本'], ['gurenge-lisa', 'gurenge', 'LiSA', ['lisa', 'orig'], '原唱版本'], ['dramaturgy-eve', 'dramaturgy', 'Eve', ['eve', 'orig'], '原唱版本'], ['moon-cover', 'moon', 'Nicokara 合唱团', ['cover'], '示例翻唱版本']
 ].map(([id, trackId, displayName, tagIds, note]) => ({ id, trackId, displayName, tagIds, note }));
 
-const videos = publicPreview?.videos || savedLibrary?.videos || imported?.videos || [
+const videos = savedLibrary?.videos || imported?.videos || [
     ['v1', 'senbon-miku', '官方 MV 字幕版', ['mv', 'on', 'full']], ['v2', 'senbon-miku', '练习伴奏', ['still', 'off', 'full']], ['v3', 'senbon-popipa', '游戏 MV 伴奏版', ['mv', 'off', 'full']], ['v4', 'senbon-popipa', 'Live 精华', ['live', 'on', 'short']], ['v5', 'senbon-roselia', 'Live 字幕版', ['live', 'on', 'full']], ['v6', 'gurenge-lisa', '官方 MV', ['mv', 'on', 'full']], ['v7', 'gurenge-lisa', '卡拉 OK 伴奏', ['still', 'off', 'full']], ['v8', 'dramaturgy-eve', '官方 MV', ['mv', 'on', 'full']], ['v9', 'moon-cover', '卡拉 OK', ['still', 'off', 'full']]
 ].map(([id, songVersionId, title, tagIds]) => ({ id, songVersionId, title, tagIds, url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(title), platform: 'YouTube' }));
-
-// The loopback server injects the Revue catalog and saved resources into the main library view.
-// Keep it in memory so local browsing never modifies a saved or remote library.
-if (Array.isArray(window.NICOKARA_LOCAL_REVUE)) {
-    const projectId = 'metadata-project:revue-starlight';
-    if (!tags.some(item => item.id === projectId))
-        tags.push({id: projectId, name: '少女☆歌劇 レヴュースタァライト', scope: 'track', category: '企划'});
-    const singerTagId = (name, id) => {
-        const normalized = name.trim().normalize('NFKC');
-        const sameName = tags.filter(item => ['track', 'songVersion', 'custom'].includes(item.scope) && item.name?.trim().normalize('NFKC') === normalized);
-        const existing = sameName.find(item => item.id.startsWith('performer-') || item.category === '歌手/乐队' || item.sidebarGroup === '歌手/乐队') || sameName[0];
-        if (existing) {
-            existing.sidebarScope = 'song';
-            existing.sidebarGroup = '歌手/乐队';
-            return existing.id;
-        }
-        tags.push({id, name, scope: 'songVersion', category: '歌手/乐队'});
-        return id;
-    };
-    const groupIds = new Map();
-    for (const [index, song] of window.NICOKARA_LOCAL_REVUE.entries()) {
-        if (!song?.title || !song?.group) continue;
-        const groupId = groupIds.get(song.group) || `revue-group:${groupIds.size + 1}`;
-        if (!groupIds.has(song.group)) {
-            groupIds.set(song.group, groupId);
-            if (!tags.some(item => item.id === groupId))
-                tags.push({id: groupId, name: song.group, scope: 'track', category: song.performerConfirmed ? '系列与组合' : '来源分类'});
-        }
-        const trackId = `revue-local:${index + 1}`;
-        if (tracks.some(item => item.id === trackId)) continue;
-        const metadata = song.performerConfirmed ? null : song.metadata;
-        tracks.push({id: trackId, title: song.title, aliases: [], note: '手动曲目清单；本地待核对', tagIds: [projectId, groupId]});
-        const performerId = `performer-${groupId}`;
-        if (song.performerConfirmed && !tags.some(item => item.id === performerId))
-            tags.push({id: performerId, name: song.group, scope: 'songVersion'});
-        const credits = metadata?.status === 'confirmed' ? metadata.credits : [];
-        const creditTagIds = [];
-        for (const credit of credits) {
-            creditTagIds.push(singerTagId(credit.character, `performer-revue-character:${encodeURIComponent(credit.character)}`));
-            creditTagIds.push(singerTagId(credit.voiceActor, `performer-revue-voice-actor:${encodeURIComponent(credit.voiceActor)}`));
-        }
-        const versionId = `${trackId}:version`;
-        versions.push({id: versionId, trackId, displayName: credits.length ? credits.map(item => item.character).join('、') : song.performerConfirmed ? song.group : '演唱者待核对', tagIds: credits.length ? [...new Set(creditTagIds)] : song.performerConfirmed ? [performerId] : [], note: '本地预览，未核验具体演唱版本'});
-        for (const resource of song.resources || []) {
-            if (videos.some(video => video.songVersionId === versionId && video.url === resource.url)) continue;
-            videos.push({...resource, songVersionId: versionId});
-        }
-    }
-}
 
 const importedDurationByUrl = new Map((imported?.videos || []).map(video => [video.url, video.duration]));
 
@@ -1455,7 +1405,6 @@ function render() {
     bindPaging();
     bindEditModeDnD();
     bindDurationCapture();
-    bindRevueSearch();
     if (page === 'admin')
         bindSongEntry();
     bindImportReviews();
@@ -1506,30 +1455,7 @@ function resourcePriority(video) {
  const age=Math.max(0,(Date.now()/1000-published)/86400),songs=Math.max(1,Number(metadata.songCount)||1);
  return Math.round(Math.max(0,favorites)*(0.5+0.5*2**(-age/365))*(1+Math.max(songs-4,0)/4)**(-0.75)*100)/100;
 }
-function card({ track, versions: vs }) { const resources = vs.flatMap(({ videos }) => videos), seen = new Set(), unique = resources.filter(v => !seen.has(v.id) && seen.add(v.id)).sort((a,b) => resourcePriority(b) - resourcePriority(a)), assigned = relatedTagIds(track), performers = singerDisplay(vs.map(({ version }) => version)), isExpanded = expandedVideos.includes(track.id), preferred = selectPreferredResource(unique), isFavorite = favorites.includes(track.id), isRevue = track.id.startsWith('revue-local:'); return `<article data-track-id="${esc(track.id)}" class="track-card ${editMode ? 'editing-card' : ''}" ${editMode ? `data-drop-track="${esc(track.id)}"` : ''}><header class="track-head"><div>${!editMode && preferred ? `<h2><a class="song-play-link" href="${esc(preferred.url)}" target="_blank" rel="noopener noreferrer" title="播放优先资源">${esc(track.title)}</a>${performers.full ? `<span class="track-performers-inline" title="${esc(performers.full)}">${esc(performers.short)}</span>` : ''}</h2>` : `<h2>${esc(track.title)}${performers.full ? `<span class="track-performers-inline" title="${esc(performers.full)}">${esc(performers.short)}</span>` : ''}</h2>`}${!editMode ? selectedSongTags(track, vs) : ''}${editMode ? `<div class="song-edit-tags">${assigned.map(id => `<span class="song-edit-tag">${esc(tag(id).name)}<button type="button" data-remove-song-tag="${esc(id)}" data-track-id="${esc(track.id)}" aria-label="删除标签">×</button></span>`).join('') || '<small>拖动左侧标签到这里</small>'}</div>` : ''}</div><div class="track-actions"><span class="resource-count">${unique.filter(video=>!resourceUnavailable(video)).length}个资源</span>${isRevue && !editMode ? `<button type="button" class="revue-search-button" data-revue-search="${esc(track.id)}">搜索 B 站</button>` : ''}${preferred ? AtlasKtv.button(preferred, true) : ''}${editMode ? `<button type="button" class="song-action-icon resource-toggle ${isExpanded ? 'expanded' : ''}" data-toggle-resources="${esc(track.id)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起资源' : '展开资源'}" aria-label="${isExpanded ? '收起资源' : '展开资源'}">⌄</button>` : ''}${editMode ? `<button type="button" class="song-action-icon" data-edit-song-name="${esc(track.id)}" title="修改歌曲与歌手名称" aria-label="修改歌曲与歌手名称">✎</button><button type="button" class="song-action-icon song-delete" data-delete-track="${esc(track.id)}" title="删除歌曲" aria-label="删除歌曲"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : `<button type="button" class="song-action-icon icon-button ${isFavorite ? 'liked' : ''}" data-fav="${track.id}" title="${isFavorite ? '取消收藏' : '收藏'}" aria-label="${isFavorite ? '取消收藏' : '收藏'}">♥</button><button type="button" class="song-action-icon resource-toggle ${isExpanded ? 'expanded' : ''}" data-toggle-resources="${esc(track.id)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起资源' : '展开资源'}" aria-label="${isExpanded ? '收起资源' : '展开资源'}">⌄</button>`}</div></header>${isRevue && !editMode ? '<div class="revue-search-results" role="status" hidden></div>' : ''}${isExpanded ? `<div class="video-list direct">${unique.map(videoRow).join('')}</div>` : ''}</article>`; }
-
-function bindRevueSearch() {
-    document.querySelectorAll('[data-revue-search]').forEach(button => button.onclick = async event => {
-        event.stopPropagation();
-        const track = tracks.find(item => item.id === button.dataset.revueSearch);
-        const panel = button.closest('.track-card')?.querySelector('.revue-search-results');
-        if (!track || !panel) return;
-        button.disabled = true;
-        panel.hidden = false;
-        panel.textContent = `正在搜索 B 站：${track.title}`;
-        try {
-            const response = await fetch(`${searchApiBase}/api/bilibili-search?keyword=${encodeURIComponent(track.title)}&spec=4`);
-            const data = await readBilibiliSearchResponse(response);
-            if (!response.ok || !data.success) throw new Error(data.message || '搜索失败');
-            const items = data.items || [];
-            panel.innerHTML = `<p>找到 ${items.length} 个视频候选；仅供核对，不会自动录入。</p>${items.map(item => {
-                const url = /^https:\/\/(?:www\.)?bilibili\.com\/video\//.test(item.url || '') ? item.url : '';
-                return `<article class="bilibili-search-item"><div><strong>${esc(item.title)}</strong><small>${esc(item.author || '未知 UP 主')} · ${esc(item.duration || '未知时长')}</small></div>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">预览</a>` : ''}</article>`;
-            }).join('')}`;
-        } catch (error) { panel.textContent = `搜索失败：${error.message}`; }
-        finally { button.disabled = false; }
-    });
-}
+function card({ track, versions: vs }) { const resources = vs.flatMap(({ videos }) => videos), seen = new Set(), unique = resources.filter(v => !seen.has(v.id) && seen.add(v.id)).sort((a,b) => resourcePriority(b) - resourcePriority(a)), assigned = relatedTagIds(track), performers = singerDisplay(vs.map(({ version }) => version)), isExpanded = expandedVideos.includes(track.id), preferred = selectPreferredResource(unique), isFavorite = favorites.includes(track.id); return `<article data-track-id="${esc(track.id)}" class="track-card ${editMode ? 'editing-card' : ''}" ${editMode ? `data-drop-track="${esc(track.id)}"` : ''}><header class="track-head"><div>${!editMode && preferred ? `<h2><a class="song-play-link" href="${esc(preferred.url)}" target="_blank" rel="noopener noreferrer" title="播放优先资源">${esc(track.title)}</a>${performers.full ? `<span class="track-performers-inline" title="${esc(performers.full)}">${esc(performers.short)}</span>` : ''}</h2>` : `<h2>${esc(track.title)}${performers.full ? `<span class="track-performers-inline" title="${esc(performers.full)}">${esc(performers.short)}</span>` : ''}</h2>`}${!editMode ? selectedSongTags(track, vs) : ''}${editMode ? `<div class="song-edit-tags">${assigned.map(id => `<span class="song-edit-tag">${esc(tag(id).name)}<button type="button" data-remove-song-tag="${esc(id)}" data-track-id="${esc(track.id)}" aria-label="删除标签">×</button></span>`).join('') || '<small>拖动左侧标签到这里</small>'}</div>` : ''}</div><div class="track-actions"><span class="resource-count">${unique.filter(video=>!resourceUnavailable(video)).length}个资源</span>${preferred ? AtlasKtv.button(preferred, true) : ''}${editMode ? `<button type="button" class="song-action-icon resource-toggle ${isExpanded ? 'expanded' : ''}" data-toggle-resources="${esc(track.id)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起资源' : '展开资源'}" aria-label="${isExpanded ? '收起资源' : '展开资源'}">⌄</button>` : ''}${editMode ? `<button type="button" class="song-action-icon" data-edit-song-name="${esc(track.id)}" title="修改歌曲与歌手名称" aria-label="修改歌曲与歌手名称">✎</button><button type="button" class="song-action-icon song-delete" data-delete-track="${esc(track.id)}" title="删除歌曲" aria-label="删除歌曲"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : `<button type="button" class="song-action-icon icon-button ${isFavorite ? 'liked' : ''}" data-fav="${track.id}" title="${isFavorite ? '取消收藏' : '收藏'}" aria-label="${isFavorite ? '取消收藏' : '收藏'}">♥</button><button type="button" class="song-action-icon resource-toggle ${isExpanded ? 'expanded' : ''}" data-toggle-resources="${esc(track.id)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起资源' : '展开资源'}" aria-label="${isExpanded ? '收起资源' : '展开资源'}">⌄</button>`}</div></header>${isExpanded ? `<div class="video-list direct">${unique.map(videoRow).join('')}</div>` : ''}</article>`; }
 
 function adminTags(ids, group, multi = false) { return `<div class="admin-tags">${ids.map(id => `<button type="button" class="tag" data-admin-tag="${id}" data-group="${group}" ${multi ? 'data-multi="true"' : ''}>${tag(id).name}</button>`).join('')}</div>`; }
 
@@ -3533,7 +3459,7 @@ async function initializeCloud() {
       libraryStorage = window.NicokaraLibraryStorage.create();
       await libraryStorage.initialize();
       const cached = libraryStorage.getItem('nicokara-library');
-      if (cached && !window.NICOKARA_LOCAL_PUBLIC_LIBRARY) applyLibraryData(window.NicokaraBackup.validateLibrary(JSON.parse(cached)));
+      if (cached) applyLibraryData(window.NicokaraBackup.validateLibrary(JSON.parse(cached)));
     } catch (error) {
       render();
       showEditNotice(error.message);

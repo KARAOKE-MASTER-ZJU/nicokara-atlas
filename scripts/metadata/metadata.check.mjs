@@ -4,7 +4,7 @@ import {addTrack, addDisc, emptyCatalog, projects} from './model.mjs';
 import {robotsPolicy} from './http.mjs';
 import {HttpClient} from './http.mjs';
 import {mkdir, mkdtemp, rm} from 'node:fs/promises';
-import {isAbsolute, join, relative, resolve} from 'node:path';
+import {join, resolve} from 'node:path';
 import {validateCatalog, previewLibrary, importMetadata} from '../../server/metadata.mjs';
 
 const p = projects[2], at = '2026-10-07T00:00:00Z';
@@ -72,8 +72,7 @@ test('HTTP caches successful metadata, rejects foreign sources and does not retr
     await assert.rejects(client.request(url, {force: true}), /403/); assert.equal(requests, 2);
   } finally {
     globalThis.fetch = previousFetch;
-    const within = relative(root, directory);
-    if (!within || within.startsWith('..') || isAbsolute(within)) throw new Error('Test cleanup path outside test workspace');
+    if (!resolve(directory).startsWith(root + '\\')) throw new Error('Test cleanup path outside test workspace');
     await rm(directory, {recursive: true, force: true});
   }
 });
