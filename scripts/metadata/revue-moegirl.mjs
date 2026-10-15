@@ -2,8 +2,8 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
-const api = 'https://moegirl.icu/api.php';
-const source = 'https://moegirl.icu/';
+const api = process.env.REVUE_MOEGIRL_API || 'https://moegirl.icu/api.php';
+const source = process.env.REVUE_MOEGIRL_SOURCE || 'https://moegirl.icu/';
 const schools = new Map([
   ['圣翔音乐学园', '聖翔音楽学園'],
   ['凛明馆女子学校', '凛明館女学校'],
