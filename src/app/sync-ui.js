@@ -1,6 +1,6 @@
 // Remote data updates must not replace the DOM the user is interacting with.
 function hasPendingEntryInput() {
-    return ['aTitle','aPerformer','collectionUrl','batchCsvFile'].some(id=>document.getElementById(id)?.value);
+    return ['aTitle','aPerformer','aProject','aGroup','collectionUrl','batchCsvFile'].some(id=>document.getElementById(id)?.value);
 }
 function clearLibraryViewUpdate() {
     document.getElementById('libraryViewUpdate')?.remove();

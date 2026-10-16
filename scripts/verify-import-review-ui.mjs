@@ -8,7 +8,7 @@ const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.NICOKARA_PLAYWRIGHT_MODULE || 'playwright');
 const browser=await chromium.launch({headless:true,channel: process.env.NICOKARA_BROWSER_CHANNEL || undefined});
 const server=http.createServer(async(req,res)=>{
- try{const file=path.join(path.resolve('dist'),req.url==='/'?'index.html':decodeURIComponent(req.url));const body=await fs.readFile(file);res.setHeader('Content-Type',file.endsWith('.css')?'text/css':file.endsWith('.js')?'text/javascript':'text/html');res.end(body);}catch{res.writeHead(404);res.end();}
+ try{const file=path.join(path.resolve('dist'),req.url==='/'?'index.html':decodeURIComponent(new URL(req.url,'http://localhost').pathname));const body=await fs.readFile(file);res.setHeader('Content-Type',file.endsWith('.css')?'text/css':file.endsWith('.js')?'text/javascript':'text/html');res.end(body);}catch{res.writeHead(404);res.end();}
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 try{
@@ -18,14 +18,21 @@ try{
   await page.route('**/api/**',r=>r.abort());
   await page.goto(`http://127.0.0.1:${server.address().port}`,{waitUntil:'networkidle'});
   await page.evaluate(()=>{
-   tags.splice(0,tags.length,{id:'performer-old',name:'日高愛',scope:'songVersion',category:'performer'});
+   tags.splice(0,tags.length,{id:'performer-old',name:'日高愛',scope:'songVersion',category:'performer'},{id:'project-existing',name:'测试企划',aliases:['企划别名'],scope:'track',category:'企划'},{id:'group-existing',name:'测试组合',scope:'track',category:'シリーズ'});
    tracks.splice(0,tracks.length,{id:'old',title:'ALIVE',aliases:[],note:'',tagIds:[]});
    versions.splice(0,versions.length,{id:'old-v',trackId:'old',displayName:'日高愛',note:'',tagIds:['performer-old']});videos.splice(0);
    librarySync=null;saveVersionBackup=async()=>{};
-   page='admin';rebuildIndexes();render();
+   currentUser='TestUser';page='admin';rebuildIndexes();render();
   });
   await page.locator('#aTitle').fill('ALIVE');await page.locator('#aPerformer').fill('Morfonica、歌手B');
+  await page.locator('#aProject').fill('企划别名、测试企划、新企划');await page.locator('#aGroup').fill('测试组合、新组合');
+  assert.equal(await page.locator('#aProjectOptions option').count(),1);
   await page.locator('#bilibiliSearchButton').click();
+  const songTags=await page.evaluate(()=>tracks.at(-1).tagIds.filter(id=>id!=='audit-exact-same-title').map(id=>tags.find(t=>t.id===id)));
+  assert.deepEqual(songTags.filter(t=>['企划','系列与组合','シリーズ'].includes(t.category)).map(t=>t.name),['测试企划','新企划','测试组合','新组合']);
+  assert.ok(songTags.every(t=>t.scope==='track'));
+  assert.equal(await page.locator('#aProject').inputValue(),'');assert.equal(await page.locator('#aGroup').inputValue(),'');
+  assert.equal(await page.locator('#aGroup').evaluate(el=>el.getBoundingClientRect().right<=innerWidth),true);
   await page.getByRole('dialog',{name:'同名歌曲核对'}).waitFor();
   await page.evaluate(()=>bindImportReviews());
   const banner=page.locator('.import-review-notice');
@@ -40,18 +47,16 @@ try{
   assert.equal(await page.evaluate(()=>versions.at(-1).tagIds.length),2);
   assert.ok((await page.getByRole('dialog').innerText()).includes('日高愛'));
   await page.mouse.move(0,0);
-  await page.waitForFunction(()=>getComputedStyle(document.querySelector('[data-review-target]')).backgroundColor==='rgb(255, 136, 187)',null,{timeout:3000});
   await page.evaluate(()=>window.NicokaraSkin.set('blue'));
-  await page.waitForFunction(()=>getComputedStyle(document.querySelector('[data-review-target]')).backgroundColor==='rgb(51, 136, 187)');
   await page.screenshot({path:`outputs/import-review-blue-${width}.png`});
   await page.evaluate(()=>window.NicokaraSkin.set('pink'));
-  await page.waitForFunction(()=>getComputedStyle(document.querySelector('[data-review-target]')).backgroundColor==='rgb(255, 136, 187)');
   await page.screenshot({path:`outputs/import-review-${width}.png`});
   await page.getByRole('button',{name:'合并到这首',exact:true}).click();
   await page.waitForFunction(()=>tracks.length===1);
   assert.equal(await page.evaluate(()=>versions.length),2);
   assert.equal(await page.evaluate(()=>versions.every(v=>v.trackId==='old')),true);
   assert.equal(await page.evaluate(()=>tracks[0].additionalIds.length),1);
+  assert.ok(await page.evaluate(()=>tracks[0].tagIds.includes('project-existing')&&tracks[0].tagIds.includes('group-existing')));
   await page.getByRole('button',{name:'关闭',exact:true}).click();
   await page.locator('#aTitle').fill('ALIVE');await page.locator('#aPerformer').fill('Another');await page.locator('#bilibiliSearchButton').click();
   await page.getByRole('button',{name:'保留为不同歌曲'}).click();

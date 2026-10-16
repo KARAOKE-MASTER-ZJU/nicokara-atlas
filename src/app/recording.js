@@ -9,6 +9,19 @@ function newPerformerTags(names) {
     return [placeholder];
 }
 
+function newSongEntryTags(value, category) {
+    return parseNewPerformers(value).map(name => {
+        let found = tags.find(item => item.scope === 'track' &&
+            (item.category === category || (category === '系列与组合' && item.category === 'シリーズ')) &&
+            [item.name, ...(item.aliases || [])].some(alias => norm(alias) === norm(name)));
+        if (!found) {
+            found = {id:`song-entry-${Date.now()}-${tags.length}`, name, scope:'track', category};
+            tags.push(found);
+        }
+        return found.id;
+    });
+}
+
 function addSongsToLibrary(records) {
     let added = 0, existing = 0, pending = 0;
     for (const record of records) {
@@ -16,7 +29,8 @@ function addSongsToLibrary(records) {
         if (!title) continue;
         if (!tags.some(item => item.id === 'new-recorded-song'))
             tags.push({id:'new-recorded-song', name:'新录入的歌曲', scope:'track', category:'收录状态'});
-        const track = {id:`LOCAL-${Date.now()}-${tracks.length}`, title, aliases:[], note:'', tagIds:['new-recorded-song'], additionalIds:[]};
+        const songTagIds = [...newSongEntryTags(record.project, '企划'), ...newSongEntryTags(record.group, '系列与组合')];
+        const track = {id:`LOCAL-${Date.now()}-${tracks.length}`, title, aliases:[], note:'', tagIds:[...new Set(['new-recorded-song', ...songTagIds])], additionalIds:[]};
         const performerTags = newPerformerTags(performerNames);
         window.NicokaraImportReview.append(importReviewData(),track);
         if(track.importReview?.status==='pending')pending++;
@@ -48,11 +62,12 @@ function bindSongEntry() {
     };
     button.onclick = () => {
         if (!title.value.trim()) { status.textContent = '请填写歌名；歌手可留空，多位歌手用「、」分隔。'; title.focus(); return; }
-        const result = report([{title:title.value, performer:performer.value}]);
-        if (result.added) { title.value = ''; performer.value = ''; }
+        const project = document.getElementById('aProject'), group = document.getElementById('aGroup');
+        const result = report([{title:title.value, performer:performer.value, project:project.value, group:group.value}]);
+        if (result.added) { title.value = ''; performer.value = ''; project.value = ''; group.value = ''; }
         status.textContent = '歌手可留空，多位歌手用「、」分隔。';
     };
-    [title, performer].forEach(input => input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); button.click(); } });
+    [title, performer, document.getElementById('aProject'), document.getElementById('aGroup')].forEach(input => input.onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); button.click(); } });
     const file = document.getElementById('batchCsvFile'), preview = document.getElementById('batchCsvPreview'), batchButton = document.getElementById('batchCsvImport'), batchStatus = document.getElementById('batchSongStatus');
     let records = [];
     const load = selected => {
