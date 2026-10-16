@@ -74,7 +74,7 @@ function bindSongEntry() {
         if (!selected) return;
         records = []; batchButton.disabled = true;
         const reader = new FileReader();
-        reader.onload = () => { records = parseSongCsv(String(reader.result || '')); preview.textContent = records.length ? `已读取 ${records.length} 首歌曲` : '没有有效数据，请检查歌名、歌手/乐队两列。'; batchButton.disabled = !records.length; };
+        reader.onload = () => { records = parseSongCsv(String(reader.result || '')); preview.textContent = records.length ? `已读取 ${records.length} 首歌曲` : '没有有效数据，请检查歌曲名称列；歌手/乐队、企划、组合可留空。'; batchButton.disabled = !records.length; };
         reader.onerror = () => { preview.textContent = '文件读取失败'; };
         reader.readAsText(selected, 'utf-8');
     };
@@ -472,7 +472,7 @@ function parseSongCsv(text) {
     const rows = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim()).map(parseCsvRow);
     if (rows.length && /歌曲|歌名|title/i.test(rows[0][0]))
         rows.shift();
-    return rows.map(row => ({ title: (row[0] || '').trim(), performer: (row[1] || '').trim() })).filter(row => row.title);
+    return rows.map(row => ({ title: (row[0] || '').trim(), performer: (row[1] || '').trim(), project: (row[2] || '').trim(), group: (row[3] || '').trim() })).filter(row => row.title);
 }
 
 function bindAutoAdminV2() {
@@ -533,7 +533,7 @@ function bindAutoAdminV2() {
         if (!file)
             return;
         const reader = new FileReader();
-        reader.onload = () => { records = parseSongCsv(String(reader.result || '')); preview.innerHTML = records.length ? `<strong>已读取 ${records.length} 首歌曲</strong>${records.slice(0, 8).map(row => `<span>${esc(row.title)} · ${esc(row.performer)}</span>`).join('')}${records.length > 8 ? `<small>另有 ${records.length - 8} 首…</small>` : ''}` : '没有读取到有效数据，请使用两列 CSV 模板'; importButton.disabled = !records.length; };
+        reader.onload = () => { records = parseSongCsv(String(reader.result || '')); preview.innerHTML = records.length ? `<strong>已读取 ${records.length} 首歌曲</strong>${records.slice(0, 8).map(row => `<span>${esc(row.title)} · ${esc(row.performer)}</span>`).join('')}${records.length > 8 ? `<small>另有 ${records.length - 8} 首…</small>` : ''}` : '没有读取到有效数据，请使用 CSV 模板（歌名必填，其他列可留空）'; importButton.disabled = !records.length; };
         reader.onerror = () => { preview.textContent = 'CSV 文件读取失败'; records = []; importButton.disabled = true; };
         reader.readAsText(file, 'utf-8');
     };
@@ -627,7 +627,7 @@ function bindAutoImportAll() {
         if (!file)
             return;
         const reader = new FileReader();
-        reader.onload = () => { records = window.parseSongCsv(String(reader.result || '')); preview.innerHTML = records.length ? `<strong>已读取 ${records.length} 首歌曲</strong>${records.slice(0, 8).map(row => `<span>${esc(row.title)} · ${esc(row.performer)}</span>`).join('')}${records.length > 8 ? `<small>另有 ${records.length - 8} 首…</small>` : ''}` : '没有读取到有效数据，请使用两列 CSV 模板'; importButton.disabled = !records.length; };
+        reader.onload = () => { records = window.parseSongCsv(String(reader.result || '')); preview.innerHTML = records.length ? `<strong>已读取 ${records.length} 首歌曲</strong>${records.slice(0, 8).map(row => `<span>${esc(row.title)} · ${esc(row.performer)}</span>`).join('')}${records.length > 8 ? `<small>另有 ${records.length - 8} 首…</small>` : ''}` : '没有读取到有效数据，请使用 CSV 模板（歌名必填，其他列可留空）'; importButton.disabled = !records.length; };
         reader.onerror = () => { preview.textContent = 'CSV 文件读取失败'; records = []; importButton.disabled = true; };
         reader.readAsText(file, 'utf-8');
     };

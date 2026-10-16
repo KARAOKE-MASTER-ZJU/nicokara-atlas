@@ -66,6 +66,14 @@ try{
   await page.locator('#aTitle').fill('无歌手测试');await page.locator('#aPerformer').fill('');await page.locator('#bilibiliSearchButton').click();
   const optional=await page.evaluate(()=>{const t=tracks.find(t=>t.title==='无歌手测试'),v=versions.find(v=>v.trackId===t.id);return {name:v.displayName,ids:v.tagIds,singer:singerDisplay([v]).full,html:card({track:t,versions:[{version:v,videos:[]}]})};});
   assert.equal(optional.name,'');assert.ok(optional.ids.includes('performer-unadded'));assert.equal(optional.singer,'');assert.ok(!optional.html.includes('track-performers-inline'));assert.equal(await page.evaluate(()=>tags.find(t=>t.id==='performer-unadded').name),'未添加');
+  await page.locator('[data-entry-mode="batch"]').click();
+  const template=await page.locator('a[download="nicokara-import-template.csv"]').getAttribute('href');
+  assert.equal(decodeURIComponent(template.split(',').slice(1).join(',')),'\uFEFF歌曲名称,歌手/乐队,企划,组合\r\n');
+  await page.locator('#batchCsvFile').setInputFiles({name:'songs.csv',mimeType:'text/csv',buffer:Buffer.from('歌曲名称,歌手/乐队,企划,组合\n批量标签测试,,测试企划,测试组合\n批量空标签,,,')});
+  await page.locator('#batchCsvImport').click();
+  await page.waitForFunction(()=>tracks.some(t=>t.title==='批量空标签'));
+  assert.ok(await page.evaluate(()=>{const t=tracks.find(t=>t.title==='批量标签测试');return t.tagIds.includes('project-existing')&&t.tagIds.includes('group-existing');}));
+  assert.equal(await page.evaluate(()=>tracks.find(t=>t.title==='批量空标签').tagIds.some(id=>['企划','系列与组合','シリーズ'].includes(tag(id)?.category))),false);
   assert.equal(errors.length,0,errors.join('\n'));await page.close();
  }
  console.log('Desktop/mobile: same-title prompt, manual merge and separate choice verified.');
