@@ -1,7 +1,7 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {splitLlFansSingers} from './llfans-singers.mjs';
-const url=process.env.ATLAS_VERIFY_URL||'https://nshiro.umi-cv.com';
+const url=process.env.ATLAS_VERIFY_URL||'https://nicokara-atlas.com';
 const response=await fetch(`${url}/api/library`);assert.equal(response.status,200);
 const current=await response.json();
 if(process.argv.includes('--snapshot')) {

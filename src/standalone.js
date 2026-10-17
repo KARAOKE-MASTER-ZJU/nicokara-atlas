@@ -1460,8 +1460,12 @@ function card({ track, versions: vs }) { const resources = vs.flatMap(({ videos 
 function adminTags(ids, group, multi = false) { return `<div class="admin-tags">${ids.map(id => `<button type="button" class="tag" data-admin-tag="${id}" data-group="${group}" ${multi ? 'data-multi="true"' : ''}>${tag(id).name}</button>`).join('')}</div>`; }
 
 function admin() {
- const template = 'data:text/csv;charset=utf-8,%EF%BB%BF%E6%AD%8C%E6%9B%B2%E5%90%8D%E7%A7%B0%2C%E6%AD%8C%E6%89%8B%0A';
- return `<section class="admin-page song-entry-panel"><div class="admin-wrap auto-import-wrap"><div class="admin-intro"><h2>添加歌曲</h2></div><section class="auto-import-panel"><div class="entry-mode-switch" role="group" aria-label="歌曲录入方式"><button type="button" data-entry-mode="single" aria-pressed="true">单首添加</button><button type="button" data-entry-mode="batch" aria-pressed="false">批量添加</button></div><input type="checkbox" id="adminMultiImport" aria-controls="adminBatchImport" aria-expanded="false" hidden><div data-admin-single><div class="single-import-fields"><label for="aTitle">歌曲名称<input id="aTitle" autocomplete="off" placeholder="填写正式歌名"></label><label for="aPerformer">歌手/乐队<input id="aPerformer" autocomplete="off" placeholder="选填；多位歌手用「、」分隔"></label></div><div class="entry-action-row"><small id="bilibiliSearchStatus" class="field-help" role="status">歌名必填；歌手可留空，多位歌手用「、」分隔。</small><button type="button" class="batch-search-button" id="bilibiliSearchButton">添加歌曲</button></div><div id="bilibiliSearchResults" class="bilibili-search-results" hidden></div></div><div id="adminBatchImport" data-admin-batch hidden><div class="csv-import-head"><div><strong>上传歌曲清单</strong><small>CSV 两列：歌名、歌手/乐队（可留空）；多位歌手用「、」分隔</small></div><a href="${template}" download="nicokara-import-template.csv">下载模板</a></div><label class="csv-file-button"><span>选择文件或拖放 CSV 到此处</span><input id="batchCsvFile" type="file" accept=".csv,text/csv"></label><div id="batchCsvPreview" class="csv-preview" role="status">尚未选择文件</div><div class="entry-action-row"><small id="batchSongStatus" class="field-help">新增歌曲标记为“新录入的歌曲”。</small><button type="button" class="batch-search-button" id="batchCsvImport" disabled>添加歌曲清单</button></div></div><div id="adminSaved" class="saved" role="status" hidden></div></section></div></section>`;
+ const songTagFields = [['aProject','企划',['企划']],['aGroup','组合 / 系列',['系列与组合','シリーズ']]].map(([id,label,categories]) => {
+  const options = tags.filter(item => item.scope === 'track' && categories.includes(item.category) && item.status !== 'archived').sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'));
+  return '<label for="'+id+'">'+label+'（选填）<input id="'+id+'" list="'+id+'Options" autocomplete="off" aria-describedby="songEntryTagsHelp" placeholder="选择已有标签或输入新标签"><datalist id="'+id+'Options">'+options.map(item=>'<option value="'+esc(item.name)+'"></option>').join('')+'</datalist></label>';
+ }).join('');
+ const template = 'data:text/csv;charset=utf-8,' + encodeURIComponent('﻿歌曲名称,歌手/乐队,企划,组合\r\n');
+ return `<section class="admin-page song-entry-panel"><div class="admin-wrap auto-import-wrap"><div class="admin-intro"><h2>添加歌曲</h2></div><section class="auto-import-panel"><div class="entry-mode-switch" role="group" aria-label="歌曲录入方式"><button type="button" data-entry-mode="single" aria-pressed="true">单首添加</button><button type="button" data-entry-mode="batch" aria-pressed="false">批量添加</button></div><input type="checkbox" id="adminMultiImport" aria-controls="adminBatchImport" aria-expanded="false" hidden><div data-admin-single><div class="single-import-fields"><label for="aTitle">歌曲名称<input id="aTitle" autocomplete="off" placeholder="填写正式歌名"></label><label for="aPerformer">歌手/乐队<input id="aPerformer" autocomplete="off" placeholder="选填；多位歌手用「、」分隔"></label>${songTagFields}</div><small id="songEntryTagsHelp" class="field-help">企划、组合标签会加入歌曲；可选择已有标签或输入新标签，多个用「、」分隔。</small><div class="entry-action-row"><small id="bilibiliSearchStatus" class="field-help" role="status">歌名必填；歌手可留空，多位歌手用「、」分隔。</small><button type="button" class="batch-search-button" id="bilibiliSearchButton">添加歌曲</button></div><div id="bilibiliSearchResults" class="bilibili-search-results" hidden></div></div><div id="adminBatchImport" data-admin-batch hidden><div class="csv-import-head"><div><strong>上传歌曲清单</strong><small>CSV 四列：歌曲名称、歌手/乐队、企划、组合；仅歌名必填，其余可留空；多个歌手或标签用「、」分隔</small></div><a href="${template}" download="nicokara-import-template.csv">下载模板</a></div><label class="csv-file-button"><span>选择文件或拖放 CSV 到此处</span><input id="batchCsvFile" type="file" accept=".csv,text/csv"></label><div id="batchCsvPreview" class="csv-preview" role="status">尚未选择文件</div><div class="entry-action-row"><small id="batchSongStatus" class="field-help">新增歌曲标记为“新录入的歌曲”。</small><button type="button" class="batch-search-button" id="batchCsvImport" disabled>添加歌曲清单</button></div></div><div id="adminSaved" class="saved" role="status" hidden></div></section></div></section>`;
 }
 
 
@@ -2075,6 +2079,19 @@ function newPerformerTags(names) {
     return [placeholder];
 }
 
+function newSongEntryTags(value, category) {
+    return parseNewPerformers(value).map(name => {
+        let found = tags.find(item => item.scope === 'track' &&
+            (item.category === category || (category === '系列与组合' && item.category === 'シリーズ')) &&
+            [item.name, ...(item.aliases || [])].some(alias => norm(alias) === norm(name)));
+        if (!found) {
+            found = {id:`song-entry-${Date.now()}-${tags.length}`, name, scope:'track', category};
+            tags.push(found);
+        }
+        return found.id;
+    });
+}
+
 function addSongsToLibrary(records) {
     let added = 0, existing = 0, pending = 0;
     for (const record of records) {
@@ -2082,7 +2099,8 @@ function addSongsToLibrary(records) {
         if (!title) continue;
         if (!tags.some(item => item.id === 'new-recorded-song'))
             tags.push({id:'new-recorded-song', name:'新录入的歌曲', scope:'track', category:'收录状态'});
-        const track = {id:`LOCAL-${Date.now()}-${tracks.length}`, title, aliases:[], note:'', tagIds:['new-recorded-song'], additionalIds:[]};
+        const songTagIds = [...newSongEntryTags(record.project, '企划'), ...newSongEntryTags(record.group, '系列与组合')];
+        const track = {id:`LOCAL-${Date.now()}-${tracks.length}`, title, aliases:[], note:'', tagIds:[...new Set(['new-recorded-song', ...songTagIds])], additionalIds:[]};
         const performerTags = newPerformerTags(performerNames);
         window.NicokaraImportReview.append(importReviewData(),track);
         if(track.importReview?.status==='pending')pending++;
@@ -2114,18 +2132,19 @@ function bindSongEntry() {
     };
     button.onclick = () => {
         if (!title.value.trim()) { status.textContent = '请填写歌名；歌手可留空，多位歌手用「、」分隔。'; title.focus(); return; }
-        const result = report([{title:title.value, performer:performer.value}]);
-        if (result.added) { title.value = ''; performer.value = ''; }
+        const project = document.getElementById('aProject'), group = document.getElementById('aGroup');
+        const result = report([{title:title.value, performer:performer.value, project:project.value, group:group.value}]);
+        if (result.added) { title.value = ''; performer.value = ''; project.value = ''; group.value = ''; }
         status.textContent = '歌手可留空，多位歌手用「、」分隔。';
     };
-    [title, performer].forEach(input => input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); button.click(); } });
+    [title, performer, document.getElementById('aProject'), document.getElementById('aGroup')].forEach(input => input.onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); button.click(); } });
     const file = document.getElementById('batchCsvFile'), preview = document.getElementById('batchCsvPreview'), batchButton = document.getElementById('batchCsvImport'), batchStatus = document.getElementById('batchSongStatus');
     let records = [];
     const load = selected => {
         if (!selected) return;
         records = []; batchButton.disabled = true;
         const reader = new FileReader();
-        reader.onload = () => { records = parseSongCsv(String(reader.result || '')); preview.textContent = records.length ? `已读取 ${records.length} 首歌曲` : '没有有效数据，请检查歌名、歌手/乐队两列。'; batchButton.disabled = !records.length; };
+        reader.onload = () => { records = parseSongCsv(String(reader.result || '')); preview.textContent = records.length ? `已读取 ${records.length} 首歌曲` : '没有有效数据，请检查歌曲名称列；歌手/乐队、企划、组合可留空。'; batchButton.disabled = !records.length; };
         reader.onerror = () => { preview.textContent = '文件读取失败'; };
         reader.readAsText(selected, 'utf-8');
     };
@@ -2523,7 +2542,7 @@ function parseSongCsv(text) {
     const rows = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim()).map(parseCsvRow);
     if (rows.length && /歌曲|歌名|title/i.test(rows[0][0]))
         rows.shift();
-    return rows.map(row => ({ title: (row[0] || '').trim(), performer: (row[1] || '').trim() })).filter(row => row.title);
+    return rows.map(row => ({ title: (row[0] || '').trim(), performer: (row[1] || '').trim(), project: (row[2] || '').trim(), group: (row[3] || '').trim() })).filter(row => row.title);
 }
 
 function bindAutoAdminV2() {
@@ -2584,7 +2603,7 @@ function bindAutoAdminV2() {
         if (!file)
             return;
         const reader = new FileReader();
-        reader.onload = () => { records = parseSongCsv(String(reader.result || '')); preview.innerHTML = records.length ? `<strong>已读取 ${records.length} 首歌曲</strong>${records.slice(0, 8).map(row => `<span>${esc(row.title)} · ${esc(row.performer)}</span>`).join('')}${records.length > 8 ? `<small>另有 ${records.length - 8} 首…</small>` : ''}` : '没有读取到有效数据，请使用两列 CSV 模板'; importButton.disabled = !records.length; };
+        reader.onload = () => { records = parseSongCsv(String(reader.result || '')); preview.innerHTML = records.length ? `<strong>已读取 ${records.length} 首歌曲</strong>${records.slice(0, 8).map(row => `<span>${esc(row.title)} · ${esc(row.performer)}</span>`).join('')}${records.length > 8 ? `<small>另有 ${records.length - 8} 首…</small>` : ''}` : '没有读取到有效数据，请使用 CSV 模板（歌名必填，其他列可留空）'; importButton.disabled = !records.length; };
         reader.onerror = () => { preview.textContent = 'CSV 文件读取失败'; records = []; importButton.disabled = true; };
         reader.readAsText(file, 'utf-8');
     };
@@ -2678,7 +2697,7 @@ function bindAutoImportAll() {
         if (!file)
             return;
         const reader = new FileReader();
-        reader.onload = () => { records = window.parseSongCsv(String(reader.result || '')); preview.innerHTML = records.length ? `<strong>已读取 ${records.length} 首歌曲</strong>${records.slice(0, 8).map(row => `<span>${esc(row.title)} · ${esc(row.performer)}</span>`).join('')}${records.length > 8 ? `<small>另有 ${records.length - 8} 首…</small>` : ''}` : '没有读取到有效数据，请使用两列 CSV 模板'; importButton.disabled = !records.length; };
+        reader.onload = () => { records = window.parseSongCsv(String(reader.result || '')); preview.innerHTML = records.length ? `<strong>已读取 ${records.length} 首歌曲</strong>${records.slice(0, 8).map(row => `<span>${esc(row.title)} · ${esc(row.performer)}</span>`).join('')}${records.length > 8 ? `<small>另有 ${records.length - 8} 首…</small>` : ''}` : '没有读取到有效数据，请使用 CSV 模板（歌名必填，其他列可留空）'; importButton.disabled = !records.length; };
         reader.onerror = () => { preview.textContent = 'CSV 文件读取失败'; records = []; importButton.disabled = true; };
         reader.readAsText(file, 'utf-8');
     };
@@ -4281,7 +4300,7 @@ function showBackupDialog() {
 // ---- sync-ui ----
 // Remote data updates must not replace the DOM the user is interacting with.
 function hasPendingEntryInput() {
-    return ['aTitle','aPerformer','collectionUrl','batchCsvFile'].some(id=>document.getElementById(id)?.value);
+    return ['aTitle','aPerformer','aProject','aGroup','collectionUrl','batchCsvFile'].some(id=>document.getElementById(id)?.value);
 }
 function clearLibraryViewUpdate() {
     document.getElementById('libraryViewUpdate')?.remove();

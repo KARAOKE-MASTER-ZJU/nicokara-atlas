@@ -6,7 +6,7 @@
 
 组织主仓：[KARAOKE-MASTER-ZJU/nicokara-atlas](https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas)。项目关系与协作要求参考[组织飞书首页](https://jcntv1iqoo5s.feishu.cn/wiki/SG9vw1JOViCrQfkl9tbcNqClnXe)、[内部开发说明](https://jcntv1iqoo5s.feishu.cn/wiki/FozEw4uCki4Q2ik4vcYc1znknAe)及[点歌项目说明](https://jcntv1iqoo5s.feishu.cn/wiki/C8wvw4bGYi5cokkMFJDcAar3nZg)（2026-10-12 已核对；访问遵循飞书权限）。Nicokara Atlas 提供曲库检索、标签筛选和向房间提交资源；`ktv-song-web` 管理排队，`ktv-casting-android-app` / `ktv-casting` 负责投屏。连接房间使用 `https://ktv.starfreedomx.top/room?roomId=...`，投屏仍按现有工具教程操作。
 
-生产入口：[nshiro.umi-cv.com](https://nshiro.umi-cv.com)。网站、账户和曲库由 ECS + PostgreSQL 提供，Supabase 仅用于加密备份。当前开发步骤如下；旧 Cloudflare/Supabase 建站、匿名写入等方案已移入[历史说明](docs/history/README-before-github.md)，不要按历史方案配置新电脑。
+生产入口：[nicokara-atlas.com](https://nicokara-atlas.com)。网站、账户和曲库由 ECS + PostgreSQL 提供，Supabase 仅用于加密备份。当前开发步骤如下；旧 Cloudflare/Supabase 建站、匿名写入等方案已移入[历史说明](docs/history/README-before-github.md)，不要按历史方案配置新电脑。
 
 ## 新电脑：克隆到启动
 
@@ -169,7 +169,7 @@ npm run deploy:check
 npm run deploy
 ```
 
-也可直接执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1`。脚本构建并打包，上传新 release，原子切换 `current`，执行健康检查，失败自动回滚旧代码；正常发布不覆盖生产配置和数据库。不要使用账户重置参数。发布后检查 <https://nshiro.umi-cv.com/api/health> 及本次变更的实际线上资产。更详细的服务、备份恢复和数据库说明见 [ECS 运维说明](server/README.md)。
+也可直接执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1`。脚本构建并打包，上传新 release，原子切换 `current`，执行健康检查，失败自动回滚旧代码；正常发布不覆盖生产配置和数据库。不要使用账户重置参数。发布后检查 <https://nicokara-atlas.com/api/health> 及本次变更的实际线上资产。更详细的服务、备份恢复和数据库说明见 [ECS 运维说明](server/README.md)。
 
 ## 项目结构与业务说明
 
