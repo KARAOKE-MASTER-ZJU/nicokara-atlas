@@ -9,11 +9,11 @@ test('strict same-title matching preserves case punctuation whitespace and Unico
  assert.deepEqual(exactHomonymGroups(tracks).map(g=>({title:g.title,ids:g.tracks.map(t=>t.id)})),[{title:'ALIVE',ids:['0','1']}]);
  assert.deepEqual(tracks.map(t=>t.title),titles);
 });
-test('same-title song label is visible and filterable without prior filter selection',()=>{
+test('same-title song label is visible as a passive badge without prior filter selection',()=>{
  const ctx=vm.createContext({esc:String,tag:id=>id==='audit-exact-same-title'?{name:'同名歌曲'}:{name:id},selected:[]});
  vm.runInContext(fs.readFileSync('src/app/view.js','utf8'),ctx);
  ctx.track={tagIds:['audit-exact-same-title','project']};const before=JSON.stringify(ctx.track);
  const html=vm.runInContext('selectedSongTags(track, [])',ctx);
- assert.ok(html.includes('同名歌曲'));assert.ok(html.includes('data-filter-tag="audit-exact-same-title"'));assert.ok(!html.includes('project'));assert.equal(JSON.stringify(ctx.track),before);
+ assert.ok(html.includes('同名歌曲'));assert.ok(!html.includes('data-filter-tag="audit-exact-same-title"'));assert.ok(!html.includes('project'));assert.equal(JSON.stringify(ctx.track),before);
  ctx.track={tagIds:['project']};assert.equal(vm.runInContext('selectedSongTags(track, [])',ctx),'');
 });

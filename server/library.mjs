@@ -1,3 +1,5 @@
+import {enforcePerformerTags} from './performer-tags.mjs';
+export {enforcePerformerTags} from './performer-tags.mjs';
 import {saveHistorySnapshot} from './history.mjs';
 import {enforceResourceStatus} from './resource-status.mjs';
 import {resolveMergedTagReferences} from './tag-merges.mjs';
@@ -50,22 +52,6 @@ export function enforceRecordingStatus(data) {
     if(!recorded.has(track.id))track.tagIds.push('unrecorded');
   }
   resolveMergedTagReferences(data);
-}
-export function enforcePerformerTags(data){
- const placeholders=new Set(['performer-unadded',...data.tags.filter(t=>['performer','歌手/乐队'].includes(t.category)&&['未添加','未标注','未知'].includes(t.name)).map(t=>t.id)]);
- const key=s=>String(s||'').normalize('NFKC').trim().toLowerCase();
- for(const version of data.versions){
-  const names=[...new Set(String(version.displayName||'').split('、').map(s=>s.trim()).filter(s=>s&&!['未添加','未标注','未知','待确认演唱者'].includes(s)))];
-  if(!names.length)continue;
-  const actual=(version.tagIds||[]).filter(id=>!placeholders.has(id)&&data.tags.some(t=>t.id===id&&!t.mergedInto&&(id.startsWith('performer-')||['performer','歌手/乐队'].includes(t.category))));
-  const ids=actual.length?actual:names.map(name=>{
-   let tag=data.tags.find(t=>!t.mergedInto&&!placeholders.has(t.id)&&(t.id.startsWith('performer-')||['performer','歌手/乐队'].includes(t.category))&&key(t.name)===key(name));
-   if(!tag){tag={id:'performer-local-'+randomUUID(),name,category:'performer',scope:'songVersion',tagIds:[]};data.tags.push(tag);}
-   return tag.id;
-  });
-  version.tagIds=[...new Set([...(version.tagIds||[]).filter(id=>!placeholders.has(id)),...ids])];
- }
- for(const track of data.tracks){const vs=data.versions.filter(v=>v.trackId===track.id);if(vs.length&&vs.every(v=>(v.tagIds||[]).some(id=>!placeholders.has(id)&&data.tags.some(t=>t.id===id&&(id.startsWith('performer-')||['performer','歌手/乐队'].includes(t.category))))))track.tagIds=(track.tagIds||[]).filter(id=>!placeholders.has(id));}
 }
 export function cleanupUnusedLibraryTags(data) {
   const used = new Set([...data.tracks,...data.versions,...data.videos].flatMap(item => item.tagIds));

@@ -8,13 +8,13 @@ import {videoSourceTags} from './new-resource-rules.mjs';
 import {calculateVideoWeight} from '../worker/video-weight.mjs';
 import {collectionWeightChanges} from '../server/collection-weights.mjs';
 test('collection import appears under resource search',()=>{
- const context=vm.createContext({tracks:[],versionsByTrack:new Map(),resourceSearchJob:null,resourceSearchSubmitting:false,tags:[],norm:String,esc:String,searchTerms:()=>[],sortSongSearchResults:rows=>rows});
+ const context=vm.createContext({vocalProgressPanel:()=>'',resourceCheckProgressPanel:()=>'',importReviewPanel:()=>'',scheduledTasksPanel:()=>'',tracks:[],versionsByTrack:new Map(),resourceSearchJob:null,resourceSearchSubmitting:false,tags:[],norm:String,esc:String,searchTerms:()=>[],sortSongSearchResults:rows=>rows});
  vm.runInContext(fs.readFileSync('src/app/collection-import.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/source-import.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/resource-search.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/view.js','utf8'),context);
  const markup=context.resourceSearchPage();
- assert.match(markup,/<h1>录入<\/h1>/);
+ assert.match(markup,/<h1>任务<\/h1>/);
  assert.match(markup,/id="sourceImportStart"/);
  assert.match(markup,/链接录入/);
  assert.doesNotMatch(markup,/id="collectionRead"/);

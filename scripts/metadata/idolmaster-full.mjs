@@ -1,4 +1,4 @@
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {mkdir, writeFile} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
 import {HttpClient, atomicJson, readJson} from './http.mjs';
 import {projects, emptyCatalog, addTrack, addDisc, key, sourceRef, review} from './model.mjs';

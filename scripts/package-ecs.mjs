@@ -1,30 +1,21 @@
 import {mkdirSync,readFileSync,writeFileSync,cpSync,existsSync} from 'node:fs';
 import path from 'node:path';
+import {stampDirectAssets} from './direct-assets.mjs';
+import {copyRuntimeDependencies} from './copy-runtime-dependencies.mjs';
 const target=process.argv[2];
 if(!target||!path.resolve(target).startsWith(path.resolve('outputs')+path.sep))throw new Error('Package destination must be within outputs');
+if(existsSync(target))throw new Error('Package destination must be new to avoid stale release files');
 mkdirSync(target,{recursive:true});
-for(const directory of ['dist','server','worker'])cpSync(directory,path.join(target,directory),{recursive:true});
-mkdirSync(path.join(target,'scripts'),{recursive:true});
-mkdirSync(path.join(target,'scripts/vocal-detect'),{recursive:true});
-for(const file of ['try_panns.py','panns_policy.py','panns-policy.json','panns-class-labels.csv'])cpSync(path.join('scripts/vocal-detect',file),path.join(target,'scripts/vocal-detect',file));
-cpSync('scripts/metadata',path.join(target,'scripts/metadata'),{recursive:true});
-for(const file of ['new-resource-rules.mjs','search-rules.mjs','tag-rules.mjs','relabel-vocals.mjs','reset-vocal-tags.mjs'])cpSync(path.join('scripts',file),path.join(target,'scripts',file));
-mkdirSync(path.join(target,'src/app'),{recursive:true});
-cpSync('src/app/backup-data.js',path.join(target,'src/app/backup-data.js'));
-cpSync('src/app/library-changes.js',path.join(target,'src/app/library-changes.js'));
-cpSync('src/app/import-review.js',path.join(target,'src/app/import-review.js'));
-cpSync('src/app/ktv-title.js',path.join(target,'src/app/ktv-title.js'));
+cpSync('dist',path.join(target,'dist'),{recursive:true});
+const runtimeFiles=JSON.parse(readFileSync('config/runtime-files.json','utf8'));
+for(const file of runtimeFiles){
+  if(path.isAbsolute(file)||file.split(/[\\/]/).includes('..'))throw new Error('Invalid runtime file: '+file);
+  const destination=path.join(target,file);mkdirSync(path.dirname(destination),{recursive:true});cpSync(file,destination);
+}
 cpSync('server/cloud-config.ecs.js',path.join(target,'dist/src/cloud-config.js'));
+stampDirectAssets(path.join(target,'dist'));
 const rootPackage=JSON.parse(readFileSync('package.json','utf8'));
 const dependencies={pg:rootPackage.dependencies.pg,bcryptjs:rootPackage.dependencies.bcryptjs,parse5:rootPackage.dependencies.parse5,'@neteasecloudmusicapienhanced/api':rootPackage.dependencies['@neteasecloudmusicapienhanced/api']};
 writeFileSync(path.join(target,'package.json'),JSON.stringify({name:'nicokara-atlas-ecs',version:rootPackage.version,private:true,type:'module',dependencies},null,2));
-const copied=new Set();
-function copyDependency(name){
-  if(copied.has(name))return;
-  const source=path.join('node_modules',name),meta=JSON.parse(readFileSync(path.join(source,'package.json'),'utf8'));
-  cpSync(source,path.join(target,'node_modules',name),{recursive:true});copied.add(name);
-  for(const dependency of Object.keys(meta.dependencies||{}))copyDependency(dependency);
-  for(const dependency of Object.keys(meta.optionalDependencies||{}))if(existsSync(path.join('node_modules',dependency)))copyDependency(dependency);
-}
-for(const name of Object.keys(dependencies))copyDependency(name);
-console.log(JSON.stringify({target,packages:copied.size}));
+const packages=copyRuntimeDependencies({projectRoot:process.cwd(),target,dependencies:Object.keys(dependencies)});
+console.log(JSON.stringify({target,packages}));

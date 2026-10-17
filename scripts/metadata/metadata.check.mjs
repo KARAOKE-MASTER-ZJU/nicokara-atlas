@@ -4,7 +4,7 @@ import {addTrack, addDisc, emptyCatalog, projects} from './model.mjs';
 import {robotsPolicy} from './http.mjs';
 import {HttpClient} from './http.mjs';
 import {mkdir, mkdtemp, rm} from 'node:fs/promises';
-import {join, resolve} from 'node:path';
+import {join, resolve,relative,sep} from 'node:path';
 import {validateCatalog, previewLibrary, importMetadata} from '../../server/metadata.mjs';
 
 const p = projects[2], at = '2026-10-07T00:00:00Z';
@@ -60,6 +60,7 @@ test('HTTP caches successful metadata, rejects foreign sources and does not retr
   const directory = await mkdtemp(join(root, 'atlas-metadata-'));
   const previousFetch = globalThis.fetch;
   let requests = 0;
+  assert(!relative(root,directory).split(sep).includes('..'),'Test cleanup stays in workspace');
   try {
     const client = new HttpClient(directory, {delay: 0});
     client.policies.set('https://llwiki.org', {delay: 0, allowed: () => true});
@@ -72,7 +73,6 @@ test('HTTP caches successful metadata, rejects foreign sources and does not retr
     await assert.rejects(client.request(url, {force: true}), /403/); assert.equal(requests, 2);
   } finally {
     globalThis.fetch = previousFetch;
-    if (!resolve(directory).startsWith(root + '\\')) throw new Error('Test cleanup path outside test workspace');
     await rm(directory, {recursive: true, force: true});
   }
 });

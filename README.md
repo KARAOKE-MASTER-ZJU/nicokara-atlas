@@ -26,7 +26,7 @@
    npm start
    ```
 
-3. 打开 <http://127.0.0.1:8787>。`npm start` / `npm run dev` 会构建并启动本地服务，按 Ctrl+C 停止。Windows 也可双击 `start-local.bat` / `启动项目.bat`，它会在后台启动服务，日志位于 `outputs/local-server/`。已有旧服务或配置不一致时，先停止旧进程再启动；启动器不会复用不明配置的旧代理。
+3. 打开 <http://127.0.0.1:8787>。`npm start` / `npm run dev` 会构建并启动本地服务，按 Ctrl+C 停止。Windows 也可双击 `start-local.bat`，它会在后台启动服务，日志位于 `outputs/local-server/`。已有旧服务或配置不一致时，先停止旧进程再启动；启动器不会复用不明配置的旧代理。
 
 标准 Node/npm 安装不依赖 Codex。根目录 `npm.cmd` 优先使用 Node 自带 npm，保留 `.tools/npm` 与旧运行库作为这台电脑的兼容回退。PowerShell 遇到 `npm.ps1` 执行策略限制时使用 `npm.cmd`（或 `./npm.cmd`）。不要同步 `node_modules`；依赖变更时同时提交 `package.json` 和锁文件，其余电脑重新 `npm ci`。
 
@@ -66,9 +66,11 @@ npm run test:local
 npm run check:repository
 ```
 
-`npm test` 包括 Vitest 和指定的 Node 回归检查，使用固定快照 / 模拟接口，不需要数据库和生产凭据。`pretest` / `prelint` 自动生成浏览器入口。请修改 `src/app/`，不要直接手改生成的 `src/standalone.js`；构建生成的已跟踪文件要随源码一起提交。
+`npm test` 使用 Node 测试运行器，只发现 `scripts/`、`server/`、`worker/` 下的自动化 `*.check.mjs`，不会扫描 `outputs/` 中的旧副本。浏览器、数据库、启动集成检查和依赖历史输出的工具明确排除；可用 `npm run test:list` 查看实际清单。默认测试使用固定快照 / 模拟接口，不需要数据库和生产凭据。`typecheck` 检查构建配置、共享类型，以及已接入检查的任务轮询和歌手标签模块；其余经典浏览器脚本由 ESLint 和回归测试检查。
 
-GitHub Actions 在 Windows 和 Linux 上运行锁文件安装、仓库检查、类型检查、测试、Lint、构建及本地模拟点歌浏览器检查。Actions 只有读取仓库权限，无生产 Secrets，无部署步骤；推送或合并不会自动部署。
+`pretest` / `prelint` / 构建均从源文件生成浏览器入口、规则和内置曲库。请修改 `src/app/`、`scripts/*-rules.mjs` 等原始规则及 `src/imported-data.json`，不要直接手改生成的 `src/standalone.js`、浏览器规则和 `src/imported-data.js`；已跟踪的生成文件要随源码一起提交。内置 JSON 是默认本地曲库的唯一来源，构建或发布不会用它覆盖 ECS 数据库。
+
+GitHub Actions 在 Windows 和 Linux 上运行锁文件安装、仓库检查、类型检查、测试、Lint、构建及本地模拟点歌、主题和视口浏览器检查。Actions 只有读取仓库权限，无生产 Secrets，无部署步骤；推送或合并不会自动部署。
 
 私有 fork 的 PR 自动检查需要单独授权。2026-10-12 核验时，组织策略仍禁止该类 PR 运行 Actions；组织主仓 `main` 的推送检查可正常运行。请先在本地执行与改动相关的检查，在 PR 中记录结果，不要把“没有 CI 结果”当作检查通过。要启用 PR 自动检查，需组织所有者允许 `Run workflows from fork pull requests`，再由仓库启用；保持写令牌、Secrets / 变量传递关闭，无写权限贡献者的运行需审批。个人 fork 的推送也应以实际 Actions 记录为准。
 
@@ -77,9 +79,10 @@ GitHub Actions 在 Windows 和 Linux 上运行锁文件安装、仓库检查、�
 ```bash
 npx playwright install chromium
 npm run test:browser
+npm run test:appearance
 ```
 
-标准 Playwright 已锁定为开发依赖，默认使用 Chromium。其他 `scripts/verify-*.mjs` 包含历史布局检查、真实线上只读检查及依赖旧输出的工具，不属于默认 CI；运行前阅读各脚本的目标地址和模拟范围。[历史检查说明](docs/history/README-before-github.md)中的 Supabase 浏览器恢复检查也不适用于当前 ECS 模式。
+标准 Playwright 已锁定为开发依赖，默认使用 Chromium。外观检查覆盖两套主题、320/390/820/1440 像素视口和曲库、展开资源、备份、任务页；可给 `node scripts/appearance.browser.mjs <旧构建目录>` 传入基准，逐项对比最终样式和布局。其他 `scripts/verify-*.mjs` 包含历史布局检查、真实线上只读检查及依赖旧输出的工具，不属于默认 CI；运行前阅读各脚本的目标地址和模拟范围。一次性历史修复归档在 [scripts/legacy/](scripts/legacy/README.md)。[历史检查说明](docs/history/README-before-github.md)中的 Supabase 浏览器恢复检查也不适用于当前 ECS 模式。
 
 真实 PostgreSQL 检查是独立选项：先创建仅本机可访问、专用角色拥有的一次性 `atlas_test` 数据库，填写 `.env.test.local`，再运行例如：
 
@@ -171,6 +174,8 @@ npm run deploy
 
 也可直接执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1`。脚本构建并打包，上传新 release，原子切换 `current`，执行健康检查，失败自动回滚旧代码；正常发布不覆盖生产配置和数据库。不要使用账户重置参数。发布后检查 <https://nicokara-atlas.com/api/health> 及本次变更的实际线上资产。更详细的服务、备份恢复和数据库说明见 [ECS 运维说明](server/README.md)。
 
+`config/runtime-files.json` 明确列出发布所需的服务端、采集和共享源码，测试、历史报告与一次性修复不会打入生产包。添加运行时模块或文件依赖时同步更新清单，`npm test` 会校验静态依赖。运行依赖保留 npm 实际安装的嵌套版本与解析路径。打包目录必须是新目录；替换云端配置后会重新计算直出资产的缓存版本。
+
 ## 项目结构与业务说明
 
 | 目录 | 内容 |
@@ -181,6 +186,7 @@ npm run deploy
 | `scripts/` | 构建、启动、回归、部署与采集工具 |
 | `tests/fixtures/` | 固定曲库测试数据，无真实账户及会话 |
 | `public/` | 必要静态素材 |
+| `assets/` | 素材原图，不直接发布；图标由 `scripts/build-icons.ps1` 生成到 `public/icons/` |
 | `supabase/`、`docs/history/` | 历史迁移 SQL 与方案记录 |
 | `.tools/`、`.cache/`、`outputs/`、`archives/` | 本机工具、缓存、输出与旧归档，均不上传 |
 

@@ -1,10 +1,7 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
-import {pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.NICOKARA_PLAYWRIGHT_MODULE || 'playwright');
-const library=JSON.parse(await fs.readFile('tests/fixtures/published-library.json','utf8'));
 const output='outputs/original-ui';await fs.mkdir(output,{recursive:true});
 const browser=await chromium.launch({headless:true,channel: process.env.NICOKARA_BROWSER_CHANNEL || undefined});const report=[];
 try{for(const [width,height] of [[320,740],[390,844],[430,932],[768,1024],[820,1180],[1024,768],[1366,768],[1920,1080],[2560,1440]]){

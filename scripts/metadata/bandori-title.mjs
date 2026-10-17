@@ -1,7 +1,7 @@
 // A display transformation only: source titles, IDs and version evidence remain intact.
 export function cleanBandoriTitle(original) {
   const removed=[];
-  const clean=original.replace(/[\[［]([^\]］]*)[\]］]|[（(]([^()（）]*)[)）]/gu,(label,square,round)=>{
+  const clean=original.replace(/[[［]([^\]］]*)[\]］]|[（(]([^()（）]*)[)）]/gu,(label,square,round)=>{
     const text=(square??round).normalize('NFKC').trim();
     const compact=text.replace(/\s+/g,'');
     const squareTag=square!==undefined&&(/^(?:原曲|FULL)$/i.test(compact)||/^超高難易度(?:新)?SPECIAL$/i.test(compact)||/^期間限定SPECIAL$/i.test(compact));

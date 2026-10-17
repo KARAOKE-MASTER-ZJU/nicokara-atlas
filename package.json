@@ -19,47 +19,40 @@
     "dev": "node scripts/start.mjs",
     "build": "node scripts/build.mjs",
     "lint": "eslint .",
-    "test": "vitest run && node --test scripts/background-sync-ui.check.mjs scripts/search-rules.check.mjs scripts/new-resource-rules.check.mjs scripts/source-import.check.mjs scripts/worker-duration.check.mjs scripts/search-efficiency.check.mjs scripts/library-reliability.check.mjs scripts/library-storage.check.mjs scripts/library-changes.check.mjs scripts/library-update.check.mjs scripts/library-performance.check.mjs scripts/favorite-performance.check.mjs scripts/video-navigation.check.mjs scripts/resource-queue-ui.check.mjs server/review-tags.check.mjs server/resource-queue.check.mjs server/resource-job-cancel.check.mjs server/resource-retry.check.mjs server/resource-jobs.check.mjs server/resource-association-review.check.mjs server/import-jobs.check.mjs server/subscription-info.check.mjs server/library-import-stats.check.mjs server/netease-originals.check.mjs server/qq-originals.check.mjs server/resource-check.check.mjs server/resource-check-speed.check.mjs scripts/adaptive-search.check.mjs scripts/search-reset.check.mjs server/resource-status.check.mjs server/account-access.check.mjs server/vocal-jobs.check.mjs scripts/vocal-queue-ui.check.mjs server/task-history.check.mjs server/schedules.check.mjs server/schedule-dispatch.check.mjs server/metadata-resource-search.check.mjs scripts/task-dismissal.check.mjs server/vocal-files.check.mjs server/ktv.check.mjs server/ktv-batches.check.mjs server/review-fixes.check.mjs scripts/local-api-proxy.check.mjs scripts/review-fixes.check.mjs scripts/development-safety.check.mjs server/llfans-policy.check.mjs server/fuji-library-policy.check.mjs scripts/metadata/fuji-song-identity.check.mjs scripts/metadata/fuji-sync.check.mjs scripts/metadata/moegirl-bandori.check.mjs server/bandori-original-credits.check.mjs server/bandori-covers.check.mjs",
+    "test": "node scripts/run-tests.mjs",
     "typecheck": "tsc -b",
-    "pretest": "node scripts/build-browser-app.mjs",
+    "pretest": "node scripts/prepare-browser.mjs",
     "start": "node scripts/start.mjs",
     "start:server": "node scripts/local-server.mjs",
     "dev:frontend": "vite",
     "deploy": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1",
     "deploy:check": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1 -DryRun",
     "cloudflare:login": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1 -Login",
-    "prelint": "node scripts/build-browser-tag-rules.mjs && node scripts/build-browser-app.mjs",
+    "prelint": "node scripts/prepare-browser.mjs",
     "dev:backend": "node scripts/local-backend.mjs",
     "test:browser": "node scripts/ktv-browser.check.mjs",
     "check:repository": "node scripts/check-repository.mjs",
     "test:local": "node scripts/local-start.check.mjs",
-    "metadata:fuji:audit": "node scripts/metadata/fuji-audit.mjs"
+    "metadata:fuji:audit": "node scripts/metadata/fuji-audit.mjs",
+    "test:list": "node scripts/run-tests.mjs --list",
+    "test:appearance": "node scripts/appearance.browser.mjs"
   },
   "dependencies": {
     "@neteasecloudmusicapienhanced/api": "4.41.1",
-    "@vitejs/plugin-react": "6.1.1",
     "bcryptjs": "3.0.3",
-    "lucide-react": "1.49.0",
     "parse5": "7.3.0",
-    "pg": "8.23.1",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "typescript": "6.0.3",
-    "vite": "8.3.2"
+    "pg": "8.23.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.3",
-    "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0",
     "eslint": "10.11.0",
-    "eslint-plugin-react-hooks": "7.1.1",
-    "eslint-plugin-react-refresh": "0.5.7",
     "globals": "17.13.0",
     "playwright": "1.62.1",
     "typescript-eslint": "8.71.0",
-    "vitest": "5.0.3",
-    "wrangler": "4.147.0"
+    "wrangler": "4.147.0",
+    "typescript": "6.0.3",
+    "vite": "8.3.2"
   },
   "engines": {
     "node": "^24.19.0"

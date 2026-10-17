@@ -6,7 +6,7 @@ function setup() {
  const tags=[{id:'off',name:'Off Vocal',scope:'video'},{id:'custom-a',name:'Alpha',scope:'custom'},{id:'custom-b',name:'Beta',scope:'custom'},{id:'performer-band',name:'Band',aliases:['乐队'],scope:'songVersion'},{id:'custom-hidden',name:'Hidden Name',aliases:['别名'],scope:'custom'}];
  const track={id:'song',title:'Song Name',aliases:['Alternate'],tagIds:[]},version={id:'version',displayName:'Band',tagIds:['performer-band']};
  const videos=[{id:'a',title:'Needle',tagIds:['custom-a']},{id:'b',title:'Other',tagIds:['off','custom-b']}];
- const c=vm.createContext({tags,tracks:[track],versionsByTrack:new Map([['song',[version]]]),videosByVersion:new Map([['version',videos]]),tagsById:new Map(tags.map(t=>[t.id,t])),searchTextByVersion:new Map(),filterResultCache:new Map(),tagTrackCounts:new Map(),selected:[],query:'',tagQuery:'',editMode:false,page:'library',countCache:{},favorites:[],ensureVocalTagDefinitions(){},ensureUploaderTagDefinitions(){},localStorage:{getItem:()=>null},esc:String});
+ const c=vm.createContext({tags,tracks:[track],versionsByTrack:new Map([['song',[version]]]),videosByVersion:new Map([['version',videos]]),tagsById:new Map(tags.map(t=>[t.id,t])),searchTextByVersion:new Map(),filterResultCache:new Map(),tagTrackCounts:new Map(),tagResourceCounts:new Map(),selected:[],query:'',tagQuery:'',editMode:false,page:'library',countCache:{},favorites:[],ensureVocalTagDefinitions(){},ensureUploaderTagDefinitions(){},localStorage:{getItem:()=>null},esc:String});
  c.tag=id=>tags.find(t=>t.id===id);
  const state=fs.readFileSync('src/app/state.js','utf8');
  vm.runInContext(state.slice(state.indexOf('const norm ='),state.indexOf('\n',state.indexOf('const norm ='))),c);
@@ -14,8 +14,8 @@ function setup() {
  vm.runInContext(fs.readFileSync('src/app/resource-search.js','utf8'),c);
  return c;
 }
-test('tag aliases, fullwidth input and multiple terms find zero-count tags',()=>{
- const c=setup();c.query='missing';c.tagQuery=' 别名 ';
+test('editing can search zero-count tags by aliases and fullwidth terms',()=>{
+ const c=setup();c.editMode=true;c.query='missing';c.tagQuery=' 别名 ';
  assert.match(vm.runInContext('tagGroups()',c),/Hidden Name/);
  c.tagQuery=' ＨＩＤＤＥＮ　ｎａｍｅ ';
  assert.match(vm.runInContext('tagGroups()',c),/Hidden Name/);

@@ -20,7 +20,7 @@ function displayVocalProgress(){
 }
 async function pollVocalJobs(){
  if(!cloud.getVocalJobs||!currentUser||vocalPolling)return;vocalPolling=true;
- try{await syncDismissedTasks('vocal');const state=await cloud.getVocalJobs();vocalJobs=state.jobs||[];displayVocalProgress();}catch{/* Retry on the next poll without changing the local editing draft. */}finally{vocalPolling=false;}
+ try{await syncDismissedTasks('vocal');const state=await cloud.getVocalJobs();vocalJobs=state.jobs||[];displayVocalProgress();}catch{/* Retry on the next poll without changing the local editing draft. */}finally{vocalPolling=false;if(typeof taskPollers!=='undefined')taskPollers[2]?.reschedule();}
 }
 async function startSelectedVocalJob(){
  if(vocalSubmitting||!batchSelectedVideoIds.size)return;

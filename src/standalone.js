@@ -3701,7 +3701,7 @@ function displayVocalProgress(){
 }
 async function pollVocalJobs(){
  if(!cloud.getVocalJobs||!currentUser||vocalPolling)return;vocalPolling=true;
- try{await syncDismissedTasks('vocal');const state=await cloud.getVocalJobs();vocalJobs=state.jobs||[];displayVocalProgress();}catch{/* Retry on the next poll without changing the local editing draft. */}finally{vocalPolling=false;}
+ try{await syncDismissedTasks('vocal');const state=await cloud.getVocalJobs();vocalJobs=state.jobs||[];displayVocalProgress();}catch{/* Retry on the next poll without changing the local editing draft. */}finally{vocalPolling=false;if(typeof taskPollers!=='undefined')taskPollers[2]?.reschedule();}
 }
 async function startSelectedVocalJob(){
  if(vocalSubmitting||!batchSelectedVideoIds.size)return;
@@ -3735,7 +3735,7 @@ function displayResourceChecks(){
 }
 async function pollResourceChecks(){
  if(!currentUser||!cloud.getResourceChecks||resourceCheckPolling)return;resourceCheckPolling=true;
- try{await syncDismissedTasks('check');resourceCheckJobs=(await cloud.getResourceChecks()).jobs||[];displayResourceChecks();}catch{/* Retry without changing an editing draft. */}finally{resourceCheckPolling=false;}
+ try{await syncDismissedTasks('check');resourceCheckJobs=(await cloud.getResourceChecks()).jobs||[];displayResourceChecks();}catch{/* Retry without changing an editing draft. */}finally{resourceCheckPolling=false;if(typeof taskPollers!=='undefined')taskPollers[1]?.reschedule();}
 }
 async function startSelectedResourceCheck(){
  if(resourceCheckSubmitting||!batchSelectedVideoIds.size)return;
@@ -3962,7 +3962,7 @@ async function pollResourceSearch() {
     resourceSearchPolling=true;
     // Poll progress only. Pull the shared library when the page opens or reloads.
     try{await syncDismissedTasks('resource');resourceSearchJob=await cloud.getResourceSearch();displayResourceSearchProgress();if(typeof refreshImportReviews==='function')void refreshImportReviews();}catch{/* Keep the last known progress during temporary network loss. */}
-    finally{resourceSearchPolling=false;}
+    finally{resourceSearchPolling=false;if(typeof taskPollers!=='undefined')taskPollers[0]?.reschedule();}
 }
 async function researchSelectedTracks(selectedIds) {
     if(resourceSearchSubmitting)return;
@@ -4442,19 +4442,61 @@ function bindBilibiliAppLinks() {
     }, {capture: true});
 }
 
+// ---- task-poller ----
+/**
+ * Poll only visible pages. Idle queues still discover work started elsewhere.
+ * @param {{poll: () => unknown | Promise<unknown>, active: () => boolean,
+ *   enabled?: () => boolean, interval?: number, idleInterval?: number,
+ *   visibility?: Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener'>}} options
+ */
+function createTaskPoller({poll, active, enabled = () => true, interval = 3000, idleInterval = 30000, visibility = document}) {
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    let running = false, stopped = false, refreshPending = false;
+    const schedule = () => {
+        clearTimeout(timer);
+        if (!stopped && !visibility.hidden) timer = setTimeout(tick, active() ? interval : idleInterval);
+    };
+    async function tick() {
+        clearTimeout(timer);
+        if (stopped || visibility.hidden) return;
+        if (running) { refreshPending = true; return; }
+        running = true;
+        try { if (enabled()) await poll(); }
+        catch { /* Preserve the last progress snapshot; retry on the next tick. */ }
+        finally {
+            running = false;
+            if (refreshPending && !stopped && !visibility.hidden) { refreshPending = false; void tick(); }
+            else { refreshPending = false; schedule(); }
+        }
+    }
+    const onVisibility = () => {
+        clearTimeout(timer);
+        if (!visibility.hidden) void tick();
+    };
+    visibility.addEventListener('visibilitychange', onVisibility);
+    void tick();
+    return {
+        refresh: tick,
+        reschedule: schedule,
+        stop() { stopped = true; clearTimeout(timer); visibility.removeEventListener('visibilitychange', onVisibility); }
+    };
+}
+
 // ---- bootstrap ----
 // Browser application: bootstrap. See src/app/README.md.
 void initializeCloud().then(backfillCollectionResourceWeights).catch(error => console.warn('合集权重补算暂未完成', error.message));
 window.addEventListener('beforeunload', guardEditUnload);
 window.addEventListener('pagehide', () => { if (favoriteStorageTimer !== null) saveFavoriteCache(); });
 
-void pollResourceSearch();
-setInterval(pollResourceSearch, 3000);
-void pollResourceChecks();
-setInterval(pollResourceChecks,3000);
-void pollVocalJobs();
-setInterval(pollVocalJobs,3000);
-setInterval(refreshScheduledTasks,15000);
+const hasActiveTasks = jobs => jobs.some(job => ['queued', 'running', 'submitted'].includes(job?.status || job?.last_status));
+const taskPollers = [
+    createTaskPoller({poll: pollResourceSearch, active: () => hasActiveTasks([resourceSearchJob, ...(resourceSearchJob?.queued_jobs || [])]), enabled: () => Boolean(cloud.getResourceSearch)}),
+    createTaskPoller({poll: pollResourceChecks, active: () => hasActiveTasks(resourceCheckJobs), enabled: () => Boolean(currentUser && cloud.getResourceChecks)}),
+    createTaskPoller({poll: pollVocalJobs, active: () => hasActiveTasks(vocalJobs), enabled: () => Boolean(currentUser && cloud.getVocalJobs)}),
+    createTaskPoller({poll: refreshScheduledTasks, active: () => hasActiveTasks(scheduledTasks), interval:15000, enabled: () => Boolean(currentUser && cloud.getSchedules)})
+];
+window.addEventListener('pageshow', event => { if (event.persisted) taskPollers.forEach(poller => { void poller.refresh(); }); });
 
 bindBilibiliAppLinks();
 AtlasKtv.bind();

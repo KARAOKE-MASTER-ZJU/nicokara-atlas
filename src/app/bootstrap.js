@@ -3,13 +3,14 @@ void initializeCloud().then(backfillCollectionResourceWeights).catch(error => co
 window.addEventListener('beforeunload', guardEditUnload);
 window.addEventListener('pagehide', () => { if (favoriteStorageTimer !== null) saveFavoriteCache(); });
 
-void pollResourceSearch();
-setInterval(pollResourceSearch, 3000);
-void pollResourceChecks();
-setInterval(pollResourceChecks,3000);
-void pollVocalJobs();
-setInterval(pollVocalJobs,3000);
-setInterval(refreshScheduledTasks,15000);
+const hasActiveTasks = jobs => jobs.some(job => ['queued', 'running', 'submitted'].includes(job?.status || job?.last_status));
+const taskPollers = [
+    createTaskPoller({poll: pollResourceSearch, active: () => hasActiveTasks([resourceSearchJob, ...(resourceSearchJob?.queued_jobs || [])]), enabled: () => Boolean(cloud.getResourceSearch)}),
+    createTaskPoller({poll: pollResourceChecks, active: () => hasActiveTasks(resourceCheckJobs), enabled: () => Boolean(currentUser && cloud.getResourceChecks)}),
+    createTaskPoller({poll: pollVocalJobs, active: () => hasActiveTasks(vocalJobs), enabled: () => Boolean(currentUser && cloud.getVocalJobs)}),
+    createTaskPoller({poll: refreshScheduledTasks, active: () => hasActiveTasks(scheduledTasks), interval:15000, enabled: () => Boolean(currentUser && cloud.getSchedules)})
+];
+window.addEventListener('pageshow', event => { if (event.persisted) taskPollers.forEach(poller => { void poller.refresh(); }); });
 
 bindBilibiliAppLinks();
 AtlasKtv.bind();

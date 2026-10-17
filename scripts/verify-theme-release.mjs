@@ -14,7 +14,7 @@ assert.equal(health.success,true);
 console.log('Online health verified');
 const html=(await get('/')).toString();
 assert(html.includes('src/skin.js'));
-const css=html.match(/href="([^\"]+\.css)"/)?.[1];
+const css=html.match(/href="([^"]+\.css)"/)?.[1];
 assert(css);
 for(const path of [css.replace(/^\.\//,'/'),'/src/standalone.js','/src/skin.js']) {
   const remote=await get(path),local=await fs.readFile(`dist${path}`);
