@@ -109,7 +109,7 @@ async function pollResourceSearch() {
     resourceSearchPolling=true;
     // Poll progress only. Pull the shared library when the page opens or reloads.
     try{await syncDismissedTasks('resource');resourceSearchJob=await cloud.getResourceSearch();displayResourceSearchProgress();if(typeof refreshImportReviews==='function')void refreshImportReviews();}catch{/* Keep the last known progress during temporary network loss. */}
-    finally{resourceSearchPolling=false;}
+    finally{resourceSearchPolling=false;if(typeof taskPollers!=='undefined')taskPollers[0]?.reschedule();}
 }
 async function researchSelectedTracks(selectedIds) {
     if(resourceSearchSubmitting)return;

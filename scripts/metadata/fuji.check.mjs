@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile} from 'node:fs/promises';
-import {join,resolve} from 'node:path';
+import {mkdir,mkdtemp,rm,readFile} from 'node:fs/promises';
+import {join,resolve,relative,sep} from 'node:path';
 import {discCandidates,selectSong} from './fuji-select.mjs';
 import {FujiClient} from './fuji-client.mjs';
 const p=id=>({tax_id:id,type:'idol',name:`歌手${id}`,cv:`CV${id}`,link:`https://fujiwarahaji.me/idol/${id}`});
@@ -49,7 +49,9 @@ test('same title source IDs remain separate and directory-only coverage is expli
   assert.ok(one.selected);assert.equal(c.candidates[1].songId,'90000002');
 });
 test('HTTP persistent cache, inflight dedup, 429 and immediate 403 stop',async()=>{
+  await mkdir('outputs',{recursive:true});
   const out=await mkdtemp(join(resolve('outputs'),'fuji-check-')),original=globalThis.fetch;
+  assert(!relative(resolve('outputs'),out).split(sep).includes('..'),'Test cleanup stays in workspace');
   try{
     let calls=0;globalThis.fetch=async()=>{calls++;return new Response(JSON.stringify({...row,type:'music'}),{status:200});};
     const c=new FujiClient(out,{delay:0});await Promise.all([c.get('music',90000001),c.get('music',90000001)]);assert.equal(calls,1);
@@ -60,5 +62,5 @@ test('HTTP persistent cache, inflight dedup, 429 and immediate 403 stop',async()
     await assert.rejects(c.get('music',90000002),/challenge_or_403/);assert.equal(c.blocked,true);
     assert.equal(JSON.parse(await readFile(join(out,'STOP.json'),'utf8')).status,403);
     await assert.rejects(c.get('music',90000003),/Access stopped/);
-  }finally{globalThis.fetch=original;if(!out.startsWith(resolve('outputs')+'\\'))throw new Error('Test cleanup escaped workspace');await rm(out,{recursive:true,force:true});}
+  }finally{globalThis.fetch=original;await rm(out,{recursive:true,force:true});}
 });

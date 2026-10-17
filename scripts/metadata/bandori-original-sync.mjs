@@ -11,7 +11,7 @@ const workspace=resolve(fileURLToPath(new URL('../../',import.meta.url)));
 const outputRoot=process.env.BANDORI_OUTPUT_ROOT||join(workspace,'outputs');
 const out=join(outputRoot,'bang-dream-originals');await mkdir(join(out,'runs'),{recursive:true});
 const lockPath=join(out,'sync.lock');let lock;
-try{lock=await open(lockPath,'wx');}catch(e){if(e.code==='EEXIST')throw new Error('Another sync is running, or an interrupted run left sync.lock; inspect the recorded PID before removing it');throw e;}
+try{lock=await open(lockPath,'wx');}catch(e){if(e.code==='EEXIST')throw new Error('Another sync is running, or an interrupted run left sync.lock; inspect the recorded PID before removing it',{cause:e});throw e;}
 await lock.writeFile(JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));
 try{
  const runAt=new Date().toISOString(),runId=runAt.replace(/[:.]/g,'-');

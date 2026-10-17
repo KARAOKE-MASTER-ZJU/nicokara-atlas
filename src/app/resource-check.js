@@ -15,7 +15,7 @@ function displayResourceChecks(){
 }
 async function pollResourceChecks(){
  if(!currentUser||!cloud.getResourceChecks||resourceCheckPolling)return;resourceCheckPolling=true;
- try{await syncDismissedTasks('check');resourceCheckJobs=(await cloud.getResourceChecks()).jobs||[];displayResourceChecks();}catch{/* Retry without changing an editing draft. */}finally{resourceCheckPolling=false;}
+ try{await syncDismissedTasks('check');resourceCheckJobs=(await cloud.getResourceChecks()).jobs||[];displayResourceChecks();}catch{/* Retry without changing an editing draft. */}finally{resourceCheckPolling=false;if(typeof taskPollers!=='undefined')taskPollers[1]?.reschedule();}
 }
 async function startSelectedResourceCheck(){
  if(resourceCheckSubmitting||!batchSelectedVideoIds.size)return;

@@ -4,8 +4,7 @@ import process from 'node:process';
 const root = fileURLToPath(new URL('../', import.meta.url));
 process.chdir(root);
 const steps = [
-  ['scripts/build-browser-tag-rules.mjs'],
-  ['scripts/build-browser-app.mjs'],
+  ['scripts/prepare-browser.mjs'],
   ['node_modules/typescript/bin/tsc', '-b'],
   ['node_modules/vite/bin/vite.js', 'build'],
   ['scripts/copy-direct-assets.mjs'],

@@ -40,5 +40,6 @@ jobs:
       - run: npm run test:local
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      - run: npm run test:appearance
       - name: Generated sources are committed
-        run: git diff --exit-code -- src/standalone.js src/search-rules.js src/new-resource-rules.js src/vocal-tags.js
+        run: git diff --exit-code -- src/standalone.js src/search-rules.js src/new-resource-rules.js src/vocal-tags.js src/imported-data.js worker/search-rules.mjs

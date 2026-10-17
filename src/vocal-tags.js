@@ -46,7 +46,7 @@ const sourceEvidence = text => {
   return [];
 };
 
-function inferVideoTags(title, partTitle = '', url = '', songNames = []) {
+function inferVideoTags(title, partTitle = '', _url = '', songNames = []) {
   const full = withoutSongNames(normalize(title),songNames);
   const part = withoutSongNames(normalize(partTitle),songNames);
   if(/\b(?:on|off)\s*(?:\/|&|and|\+)\s*(?:on|off)\b/.test(part))return [];
