@@ -134,3 +134,7 @@ ICP备案和公安备案已通过，主入口恢复为 https://nicokara-atlas.co
 公网核验：正式域名首页、API、备案号和图标、canonical、同源登录参数校验通过；HTTP/www、临时域名 HTTPS 和 IP HTTPS 均 308 跳转到正式域名并保留路径和查询参数。域名证书覆盖根域名及 www，有效期至 2027-01-05。旧 Worker 已发布版本 0dc23299-af85-4e7e-93aa-aafea741537e；当前测试网络访问 workers.dev 连接失败，尚未完成公网跳转验证。
 
 已知外部限制：临时域名的纯 HTTP 入口返回 Cloudflare 522，HTTPS 入口正常。该域名所属 umi-cv.com 区域不在现有 Cloudflare OAuth 账户可见区域内，需由该域名管理方启用 HTTP 到 HTTPS/正式域名的边缘跳转，或提供对应区域权限后处理。
+
+## 关闭两个旧入口（2026-10-17）
+
+按用户要求停用 nicokara-atlas.nsh1ro.workers.dev 和直接 IP 访问。两个 Wrangler 配置均设置 workers_dev=false、preview_urls=false，保留 Worker 代码供回滚。Nginx 对直接 IP 的 HTTP/HTTPS 应用请求返回 410，且不含 Location；仅 nshiro.umi-cv.com 的 Host 保留到正式域名的 308 跳转。保留 ACME 路径以维护临时域名代理使用的源站证书。此节取代前述 IP/Worker 跳转状态。
