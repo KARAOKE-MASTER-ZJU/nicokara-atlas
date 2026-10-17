@@ -1,6 +1,6 @@
 # ECS 后端与运维
 
-> 当前开发入口与配置隔离规则以[根目录 README](../README.md)为准。新克隆默认本地模式；生产仍使用本机 `/etc/nicokara-atlas/app.env`。下文带日期的迁移记录保留历史事实，不作为新电脑启动步骤。生产当前入口为 https://nshiro.umi-cv.com 。
+> 当前开发入口与配置隔离规则以[根目录 README](../README.md)为准。新克隆默认本地模式；生产仍使用本机 `/etc/nicokara-atlas/app.env`。下文带日期的迁移记录保留历史事实，不作为新电脑启动步骤。生产当前入口为 https://nicokara-atlas.com 。
 
 ## LL-Fans 在线曲库更新
 
@@ -124,3 +124,9 @@ API 服务启动及每分钟独立清理历史，按 saved_at 和 version 排序
 本地启动服务对 /api 请求使用固定 ECS 上游代理，将线上会话 Cookie 映射为仅限本地开发的 HttpOnly、SameSite=Strict Cookie；仅接受 localhost/127.0.0.1 的同源请求。线上 Cookie 安全属性保持不变。允许列表中的跨源响应包含凭据许可。
 
 server/review-fixes.pg-check.mjs 使用独立连接的 PostgreSQL 临时表，验证旧账号密码、会话、收藏不变及批量收藏隔离；不会写入真实账户表。普通部署不要添加 -ResetLegacyUsers。
+
+## 正式域名恢复（2026-10-17）
+
+ICP备案和公安备案已通过，主入口恢复为 https://nicokara-atlas.com ，页脚展示两项备案信息。HTTP 和 www 使用 308 跳转到主入口。临时域名 nshiro.umi-cv.com 及原 IP 入口由 server/legacy-entry-redirect.conf 重定向，旧 Cloudflare Worker 使用 wrangler.redirect.jsonc 发布 worker/legacy-redirect.js；均保留路径及查询参数。
+
+先使用 scripts/deploy-ecs.ps1 发布，再通过 scripts/ecs-command.ps1 执行 scripts/activate-primary-domain.sh 激活旧源站跳转。激活前备份 Nginx 配置，检查失败自动恢复配置；保留 IP 证书的 ACME 验证路径。证书续期由 nicokara-certbot.timer 和原有 Nginx deploy hook 负责。
