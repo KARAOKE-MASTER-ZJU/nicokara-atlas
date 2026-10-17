@@ -15,9 +15,18 @@ nginx -t
 systemctl reload nginx
 curl -fsS https://nicokara-atlas.com/api/health
 for entry in https://47.114.43.254 https://nshiro.umi-cv.com; do
-  headers=$(curl -fsS -D - -o /dev/null --max-time 30 "$entry/?source=domain-switch")
+  # Nginx reload returns before the new workers replace the old listeners.
+  redirected=false
+  for attempt in $(seq 1 10); do
+    headers=$(curl -fsS -D - -o /dev/null --max-time 10 "$entry/?source=domain-switch")
+    if printf '%s\n' "$headers" | grep -qi '^location: https://nicokara-atlas.com/?source=domain-switch'; then
+      redirected=true
+      break
+    fi
+    sleep 1
+  done
   printf '%s\n' "$headers"
-  printf '%s\n' "$headers" | grep -qi '^location: https://nicokara-atlas.com/?source=domain-switch'
+  test "$redirected" = true
 done
 trap - ERR
 printf 'Primary domain enabled; rollback configuration: %s\n' "$backup/previous.conf"
