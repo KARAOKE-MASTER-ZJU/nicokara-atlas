@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-const source=fs.readFileSync('src/app/state.js','utf8');
+const source=fs.readFileSync('src/app/state.js','utf8').replace(/\r\n/g,'\n');
 const cleanup=source.slice(source.indexOf('function cleanupUnusedTags('),source.indexOf('\n\nrebuildIndexes();',source.indexOf('function cleanupUnusedTags(')));
 test('explicit save cleanup removes unused tags including custom tags',()=>{
  const ctx=vm.createContext({editMode:false,newCustomTagIds:[],selected:['custom-new','unused'],tracks:[],versions:[],videos:[],tags:[{id:'custom-new',scope:'custom'},{id:'unused',scope:'video'}]});
