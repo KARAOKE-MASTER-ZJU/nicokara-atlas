@@ -10,7 +10,7 @@
 
 连接房间时必须设置点歌用户名（1–20 字符），登录用户默认预填本站用户名，可自行修改；此名称作为 ktv.starfreedomx.top 歌单的点歌者显示。未连接房间时保留复制按钮，连接后切换为话筒点歌图标，断开后恢复复制。批量模式隐藏单首话筒按钮，在操作栏通过“批量点歌”提交所选歌曲的优先资源和所选具体资源，同一 B 站视频及分 P 去重，逐首入队；成功项取消选择，失败项保留，重试复用原点歌 ID。
 
-点歌：顶部“连接房间”接受 `https://ktv.starfreedomx.top/room?roomId=...` 链接或房间号。歌曲卡片及资源行的复制按钮在连接房间后切换为话筒点歌图标，卡片选择与标题播放相同的优先资源，资源行使用对应视频及分 P。房间连接保存在当前浏览器，可切换或断开；匿名用户也可点歌。本站 ECS 通过固定平台地址转发请求，点歌前检查房间 UUID；房间过期或更换后要求重新连接。超时重试复用同一次歌曲 ID 和 request-id，并查询队列确认结果，刷新页面后仍保留待确认请求。平台沿用原有投屏方式。检查：`node --test server/ktv.check.mjs scripts/song-resource-choice.check.mjs`，浏览器检查：`node scripts/ktv-browser.check.mjs`（仅本地模拟接口）。
+点歌：顶部“连接房间”接受 `https://ktv.starfreedomx.top/room?roomId=...` 链接或房间号。歌曲卡片及资源行的复制按钮在连接房间后切换为话筒点歌图标，卡片选择与标题播放相同的优先资源，资源行使用对应视频及分 P。房间连接保存在当前浏览器，可切换或断开；匿名用户也可点歌。本站 ECS 通过固定平台地址转发请求，点歌前检查房间 UUID；房间过期或更换后要求重新连接。超时重试复用同一次歌曲 ID 和 request-id，并查询队列确认结果，刷新页面后仍保留待确认请求。平台沿用原有投屏方式。检查：`node --test server/ktv/ktv.check.mjs tests/unit/song-resource-choice.check.mjs`，浏览器检查：`node tests/browser/ktv-browser.check.mjs`（仅本地模拟接口）。
 
 歌曲元数据采集、统一来源模型、失败报告和 PostgreSQL 附加表入库说明见 [采集说明](scripts/metadata/README.md)。采集结果保存在 `outputs/song-metadata/`，与人工曲库分开维护。
 
@@ -52,7 +52,7 @@ npm run build
 
 目录分工：`src` 为前端源码和曲库，`worker` 为搜索后端，`scripts` 为构建/启动/校验工具，`supabase` 为数据库配置，`tests/fixtures` 为固定测试数据。`node_modules` 是当前运行依赖，`dist` 是构建结果；缓存集中在 `.cache`，临时输出集中在 `outputs`。原始迁移包仅保留一份于 `archives`。
 
-可选浏览器回归检查：启动本地服务后运行 `node scripts/browser-reliability.check.mjs`。本机使用 Codex 已有的 Playwright 和 Edge；其他电脑可通过环境变量 `NICOKARA_PLAYWRIGHT_MODULE` 指定 Playwright 模块路径。该检查只读取真实云端，所有编辑、同步冲突和恢复测试均拦截为模拟请求。
+可选浏览器回归检查：启动本地服务后运行 `node tests/unit/browser-reliability.check.mjs`。本机使用 Codex 已有的 Playwright 和 Edge；其他电脑可通过环境变量 `NICOKARA_PLAYWRIGHT_MODULE` 指定 Playwright 模块路径。该检查只读取真实云端，所有编辑、同步冲突和恢复测试均拦截为模拟请求。
 
 ## 线上部署
 

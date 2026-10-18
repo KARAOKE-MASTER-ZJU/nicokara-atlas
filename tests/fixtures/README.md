@@ -4,4 +4,4 @@
 
 此前快照位于 `outputs/filter-experiment/published-library-snapshot.json`；整理目录后移到这里，测试不再依赖临时输出目录。
 
-`scripts/read-published-library.mjs` 只将新读取的云端快照写入 `outputs/library-snapshot.json`，不会覆盖此固定测试数据。
+`tests/helpers/read-published-library.mjs` 只将新读取的云端快照写入 `outputs/library-snapshot.json`，不会覆盖此固定测试数据。

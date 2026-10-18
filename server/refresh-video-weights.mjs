@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {createPool} from './database.mjs';
-import {readLibrary,saveLibraryChanges} from './library.mjs';
+import {createPool} from './db/database.mjs';
+import {readLibrary,saveLibraryChanges} from './library/library.mjs';
 import {applyVideoWeight,WEIGHT_VERSION} from '../worker/video-weight.mjs';
 
 const directory=process.env.WEIGHT_REFRESH_DIR||'/var/lib/nicokara-migration/weights-favorites-v1';

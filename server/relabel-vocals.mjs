@@ -1,7 +1,7 @@
 import fs from 'node:fs';
-import {createPool} from './database.mjs';
-import {readLibrary,saveLibrary} from './library.mjs';
-import {relabelVocals} from '../scripts/relabel-vocals.mjs';
+import {createPool} from './db/database.mjs';
+import {readLibrary,saveLibrary} from './library/library.mjs';
+import {relabelVocals} from '../scripts/maintenance/relabel-vocals.mjs';
 const pool=createPool();
 try{
  const current=await readLibrary(pool),reference=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));

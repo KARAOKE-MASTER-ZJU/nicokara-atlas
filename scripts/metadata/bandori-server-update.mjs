@@ -1,9 +1,9 @@
 import {spawn} from 'node:child_process';
 import {readFile,writeFile} from 'node:fs/promises';
-import {createPool} from '../../server/database.mjs';
-import {importMetadata} from '../../server/metadata.mjs';
-import {importMetadataLibrary} from '../../server/metadata-library.mjs';
-import {importBandoriCoversLibrary} from '../../server/bandori-covers.mjs';
+import {createPool} from '../../server/db/database.mjs';
+import {importMetadata} from '../../server/metadata/metadata.mjs';
+import {importMetadataLibrary} from '../../server/metadata/metadata-library.mjs';
+import {importBandoriCoversLibrary} from '../../server/metadata/bandori-covers.mjs';
 import {collectMoegirlBandori} from './moegirl-bandori.mjs';
 import {atomicJson} from './http.mjs';
 

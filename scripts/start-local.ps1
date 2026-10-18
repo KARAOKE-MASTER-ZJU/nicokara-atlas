@@ -21,7 +21,7 @@ try {
         else { throw 'Node.js not found. Install Node.js and retry.' }
     }
     $env:PATH = "$(Split-Path -Parent $nodeCommand.Source);$env:PATH"
-    $expectedUpstream = & $nodeCommand.Source --input-type=module -e "import {localUpstream} from './scripts/local-config.mjs'; console.log(localUpstream)"
+    $expectedUpstream = & $nodeCommand.Source --input-type=module -e "import {localUpstream} from './scripts/dev/local-config.mjs'; console.log(localUpstream)"
     if ($LASTEXITCODE -ne 0) { throw 'Invalid local API configuration' }
     Write-Host 'Building local website (no deployment)...'
     & $nodeCommand.Source scripts/build.mjs

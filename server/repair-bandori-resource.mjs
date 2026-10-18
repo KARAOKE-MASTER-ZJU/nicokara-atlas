@@ -1,5 +1,5 @@
 import {pathToFileURL} from 'node:url';import {writeFile,mkdir} from 'node:fs/promises';
-import {createPool,transaction} from './database.mjs';import {saveImportedLibrary} from './import-jobs.mjs';import {planSourceImport} from '../scripts/new-resource-rules.mjs';import {resourceIdentity} from '../scripts/search-rules.mjs';
+import {createPool,transaction} from './db/database.mjs';import {saveImportedLibrary} from './resources/import-jobs.mjs';import {planSourceImport} from '../shared/rules/new-resource-rules.mjs';import {resourceIdentity} from '../shared/rules/search-rules.mjs';
 export async function repairBandoriResource(pool,apply=false){return transaction(pool,async client=>{
  const row=(await client.query("SELECT data,version FROM library_state WHERE id='main' FOR UPDATE")).rows[0],data=structuredClone(row.data),track=data.tracks.find(t=>t.id==='bandori:music:2cc716b01f6c2039412611f0fdc970c2'&&t.title==='前へススメ！');if(!track)throw Error('Expected target song not found');
  const versions=data.versions.filter(v=>v.trackId===track.id),version=versions.find(v=>String(v.displayName).replace(/[’‘]/g,"'").toLowerCase()==="poppin'party")|| (versions.length===1?versions[0]:null);if(!version)throw Error('Target singer is ambiguous');

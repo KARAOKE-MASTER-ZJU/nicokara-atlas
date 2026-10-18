@@ -1,4 +1,4 @@
-// Generated from scripts/tag-rules.mjs
+// Generated from shared/rules/tag-rules.mjs
 (function(){
 const normalize = value => String(value || '').normalize('NFKC').toLowerCase();
 const removeAmbiguousVocalPhrases = value => value

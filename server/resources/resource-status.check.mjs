@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import {enforceResourceStatus} from './resource-status.mjs';
+import {applyResourceInspection} from './resource-check.mjs';
+import {vocalEligible} from '../vocal/vocal-jobs.mjs';
+const checked='2026-10-11T08:00:00.000Z';
+test('unavailable resources remove vocal labels, retain other labels and first detection time',()=>{
+ const data={tags:[{id:'resource-unavailable',category:'人声'}],videos:[{id:'v',available:false,tagIds:['on','off','vocal-unmarked','vocal-pending-confirmation','custom'],resourceCheck:{checkedAt:checked}}]};
+ enforceResourceStatus(data,'2026-10-12T08:00:00.000Z');
+ assert.deepEqual(data.videos[0].tagIds,['custom','resource-unavailable']);assert.equal(data.videos[0].resourceCheck.unavailableAt,checked);assert.equal(data.tags[0].category,'资源状态');
+ enforceResourceStatus(data,'2026-10-13T08:00:00.000Z');assert.equal(data.videos[0].resourceCheck.unavailableAt,checked);
+ assert.equal(vocalEligible({tagIds:['resource-unavailable','vocal-unmarked']}),false);
+});
+test('checks preserve first unavailable time and recovery removes unavailable state',()=>{
+ const data={tags:[],videos:[{id:'v',url:'u',tagIds:['on']}]},item={resources:[{videoId:'v',url:'u',page:1}]};
+ applyResourceInspection(data,item,{available:false,reason:'Missing'},checked);assert.deepEqual(data.videos[0].tagIds,['resource-unavailable']);
+ applyResourceInspection(data,item,{available:false,reason:'Missing'},'2026-10-12T08:00:00.000Z');assert.equal(data.videos[0].resourceCheck.unavailableAt,checked);
+ applyResourceInspection(data,item,{available:true,pages:[{page:1,cid:1}]});assert.equal(data.videos[0].available,true);assert.equal(data.videos[0].resourceCheck.unavailableAt,undefined);assert.deepEqual(data.videos[0].tagIds,[]);
+});
+test('unavailable UI replaces vocal with independent status, keeps detection time and noninteractive tags',()=>{
+ const ctx=vm.createContext({AtlasKtv:{button:()=>''},esc:String,tag:id=>({name:({on:'On Vocal',off:'Off Vocal'})[id]||id}),editMode:false,selected:[]});
+ vm.runInContext(readFileSync('src/app/core/view.js','utf8'),ctx);ctx.video={id:'v',title:'Video',url:'https://example.com',available:false,tagIds:['on','off','resource-unavailable'],resourceCheck:{checkedAt:checked}};
+ for(const edit of [false,true]){ctx.editMode=edit;const html=vm.runInContext('videoRow(video)',ctx);assert.ok(html.includes('video-resource-status'));assert.ok(html.includes('失效检测'));assert.ok(!html.includes('On Vocal'));assert.ok(!html.includes('Off Vocal'));assert.ok(!html.includes('data-filter-tag'));assert.equal((html.match(/>资源不可用</g)||[]).length,1);}
+ assert.equal(vm.runInContext("selectPreferredResource([video,{id:'usable',tagIds:['off']}]).id",ctx),'usable');
+});

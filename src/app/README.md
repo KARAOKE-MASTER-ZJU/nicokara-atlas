@@ -1,32 +1,46 @@
 # 浏览器应用源码
 
-样式按原有层叠顺序集中在三个入口：`src/styles.css` 管理基础布局、焦点与密度，`src/resource-search.css` 管理资源和响应式布局，`src/skins.css` 管理主题与最终配色尺寸。`atlas-palette` 层覆盖旧组件颜色：正文为黑色，其余颜色使用当前品牌色或与白色混合的浅色；弹窗遮罩透明，仅模糊背景。`src/overlay-scrollbars.js` 保留筛选栏及录入页匹配歌曲列表的独立滚动，到顶或到底不带动主页面；页面空白处使用主页面原生滚动。匹配歌曲列表在手机上也保持独立限高和滚动条。运行 `npm run test:appearance` 检查两套主题和主要视口；历史细节检查见 `scripts/verify-minimal-ui.mjs`。
+## 目录导航
 
-修改本目录的源文件，运行 `npm run build`。`src/standalone.js` 是由 `scripts/build-browser-app.mjs` 拼接生成的浏览器入口，请勿直接编辑。`npm test` 会先生成入口。
+| 目录 | 查找内容 |
+| --- | --- |
+| [core](<core/>) | 状态、渲染、交互、视频导航和启动 |
+| [library](<library/>) | 编辑、存储、历史、变更算法、标签、原唱与备份 |
+| [imports](<imports/>) | 录入、来源导入、合集匹配与手动核对 |
+| [sync](<sync/>) | 账户、同步状态机与冲突界面 |
+| [tasks](<tasks/>) | 任务进度、轮询、资源搜索/检查、Vocal、定时任务和工具 |
+| [ktv](<ktv/>) | 房间连接、点歌及标题处理 |
+| [src/styles](<../styles/>) | 基础、资源搜索与皮肤样式，保留原层叠顺序 |
 
-收藏、录入、编辑及备份仅对登录用户开放，匿名用户可浏览和搜索曲库。后端对曲库保存、任务提交、原唱查询及录入核对独立校验登录会话，`ALLOW_PUBLIC_EDIT` 不再绕过登录。账号取自服务器会话，不接受客户端提交的署名。`server/audit.mjs` 将保存账号 ID、账号名、时间、动作和变更信息写入 `account_activity`；曲库保存与审计写入在同一事务中。后台任务保存发起账号，合并的搜索队列按歌曲保留各自发起账号，公共任务状态不返回这些信息。更新前的历史操作无法补推账号。可运行 `node --test server/account-access.check.mjs` 和 `node scripts/verify-login-access.mjs`，真实 PostgreSQL 检查使用 `server/account-access.pg-check.mjs` 的会话临时表。
+拼接顺序以 [config/browser-app.json](<../../config/browser-app.json>) 为准，由[构建器](<../../scripts/build/build-browser-app.mjs>) 生成 [standalone.js](<../standalone.js>)。目录仅按职责分组，仍共享经典脚本作用域，不代表 ESM 隔离；新增片段须登记清单并保持依赖顺序。目录全景与新增步骤见[架构导航](<../../docs/architecture.md>)，检查分类见[测试说明](<../../tests/README.md>)。以下原有业务说明及历史记录保留，表中短文件名按上表定位。
 
-保留经典脚本入口，使本地文件打开、现有 Worker 部署和原有规则测试保持兼容。文件按生成脚本中明确列出的顺序组成同一个应用，共用 `state.js` 定义的状态；模块间函数声明在启动前就绪。
+样式按原有层叠顺序集中在三个入口：`src/styles/styles.css` 管理基础布局、焦点与密度，`src/styles/resource-search.css` 管理资源和响应式布局，`src/styles/skins.css` 管理主题与最终配色尺寸。`atlas-palette` 层覆盖旧组件颜色：正文为黑色，其余颜色使用当前品牌色或与白色混合的浅色；弹窗遮罩透明，仅模糊背景。`src/overlay-scrollbars.js` 保留筛选栏及录入页匹配歌曲列表的独立滚动，到顶或到底不带动主页面；页面空白处使用主页面原生滚动。匹配歌曲列表在手机上也保持独立限高和滚动条。运行 `npm run test:appearance` 检查两套主题和主要视口；历史细节检查见 `scripts/verify/verify-minimal-ui.mjs`。
+
+修改本目录的源文件，运行 `npm run build`。`src/standalone.js` 是由 `scripts/build/build-browser-app.mjs` 拼接生成的浏览器入口，请勿直接编辑。`npm test` 会先生成入口。
+
+收藏、录入、编辑及备份仅对登录用户开放，匿名用户可浏览和搜索曲库。后端对曲库保存、任务提交、原唱查询及录入核对独立校验登录会话，`ALLOW_PUBLIC_EDIT` 不再绕过登录。账号取自服务器会话，不接受客户端提交的署名。`server/accounts/audit.mjs` 将保存账号 ID、账号名、时间、动作和变更信息写入 `account_activity`；曲库保存与审计写入在同一事务中。后台任务保存发起账号，合并的搜索队列按歌曲保留各自发起账号，公共任务状态不返回这些信息。更新前的历史操作无法补推账号。可运行 `node --test server/accounts/account-access.check.mjs` 和 `node scripts/verify/verify-login-access.mjs`，真实 PostgreSQL 检查使用 `server/accounts/account-access.pg-check.mjs` 的会话临时表。
+
+保留经典脚本入口，使本地文件打开、现有 Worker 部署和原有规则测试保持兼容。文件按 [browser-app 清单](<../../config/browser-app.json>) 中明确列出的顺序组成同一个应用，共用 [core/state.js](<core/state.js>) 定义的状态；模块间函数声明在启动前就绪。
 
 | 文件 | 职责 |
 | --- | --- |
-| state.js | 曲库初始化、状态、索引和历史兼容处理 |
-| view.js | 筛选、标签和页面渲染 |
-| ktv.js | ktv.starfreedomx.top房间连接、资源点歌与失败重试 |
-| library.js | 本机持久化、编辑事务、IndexedDB 版本备份 |
-| interactions.js | 复制、分页、标签拖放和界面事件 |
-| recording.js | B站搜索、资源筛选和 CSV 录入 |
-| collection-import.js | 合集分P导入、歌曲匹配和未匹配项处理 |
-| accounts.js | 用户、管理员和云端初始化 |
-| tools.js | 批量搜索与 CSV/文本导出 |
-| original-artists.js | 网易云 / QQ 音乐原唱候选查询、平台选择及编辑草稿补标 |
-| backup-data.js | 独立的 JSON 备份格式与关系校验 |
-| backup-ui.js | 完整备份下载、预览和恢复 |
-| sync-controller.js | 独立的同步状态机、串行保存和冲突保护 |
-| sync-ui.js | 同步状态栏和冲突处理对话框 |
-| import-review.js / import-review-ui.js | 导入同名歌曲的待核对规则、合并及独立保留界面 |
-| task-poller.js | 任务轮询调度、页面可见性和空闲退避 |
-| bootstrap.js | 启动应用 |
+| [core/state.js](<core/state.js>) | 曲库初始化、状态、索引和历史兼容处理 |
+| [core/view.js](<core/view.js>) | 筛选、标签和页面渲染 |
+| [ktv/ktv.js](<ktv/ktv.js>) | ktv.starfreedomx.top房间连接、资源点歌与失败重试 |
+| [library/library.js](<library/library.js>) | 本机持久化、编辑事务、IndexedDB 版本备份 |
+| [core/interactions.js](<core/interactions.js>) | 复制、分页、标签拖放和界面事件 |
+| [imports/recording.js](<imports/recording.js>) | B站搜索、资源筛选和 CSV 录入 |
+| [imports/collection-import.js](<imports/collection-import.js>) | 合集分P导入、歌曲匹配和未匹配项处理 |
+| [sync/accounts.js](<sync/accounts.js>) | 用户、管理员和云端初始化 |
+| [tasks/tools.js](<tasks/tools.js>) | 批量搜索与 CSV/文本导出 |
+| [library/original-artists.js](<library/original-artists.js>) | 网易云 / QQ 音乐原唱候选查询、平台选择及编辑草稿补标 |
+| [library/backup-data.js](<library/backup-data.js>) | 独立的 JSON 备份格式与关系校验 |
+| [library/backup-ui.js](<library/backup-ui.js>) | 完整备份下载、预览和恢复 |
+| [sync/sync-controller.js](<sync/sync-controller.js>) | 独立的同步状态机、串行保存和冲突保护 |
+| [sync/sync-ui.js](<sync/sync-ui.js>) | 同步状态栏和冲突处理对话框 |
+| [imports/import-review.js](<imports/import-review.js>) / [imports/import-review-ui.js](<imports/import-review-ui.js>) | 导入同名歌曲的待核对规则、合并及独立保留界面 |
+| [tasks/task-poller.js](<tasks/task-poller.js>) | 任务轮询调度、页面可见性和空闲退避 |
+| [core/bootstrap.js](<core/bootstrap.js>) | 启动应用 |
 
 新录入歌曲使用 `parseNewPerformers`：仅「、」分隔独立歌手；去掉首尾空白、空项和重复姓名，建立一个演唱版本并关联各自歌手标签，显示名用「、」连接。单曲、CSV、资源自动录入与旧录入入口使用同一解析规则。×、&、英文逗号、* 保留为名称原文，不拆正式组合。既有歌曲和歌手标签不做批量重解析。
 
@@ -88,11 +102,11 @@ npm run lint 会先重新组装 standalone.js，再检查实际运行的浏览�
 
 “任务”页在添加歌曲、链接录入之后显示定时任务。提供资源扫描（全库 Bilibili 可用性与权重检查）、数据库自动更新（BanG Dream!、Love Live!、偶像大师）和收藏夹／合集订阅三类。支持每小时整点、每天和每周的北京时间计划，以及保存、编辑、启停、立即执行、删除和最近结果。状态轮询只更新列表，不替换正在填写的表单。
 
-`src/app/schedules.js` 与 `src/cloud.js` 调用需要登录的 `/api/schedules`，配置共享且所有修改记录账户审计。`server/schedules.mjs` 持久化配置；`server/schedule-worker.mjs` 由独立服务运行，使用 PostgreSQL advisory lock 防止多个 worker。资源扫描复用检查队列，订阅复用来源录入队列与现有资源／核对去重规则。暂停仅停止未来触发，不中断已提交队列。
+`src/app/tasks/schedules.js` 与 `src/cloud.js` 调用需要登录的 `/api/schedules`，配置共享且所有修改记录账户审计。`server/schedules/schedules.mjs` 持久化配置；`server/schedule-worker.mjs` 由独立服务运行，使用 PostgreSQL advisory lock 防止多个 worker。资源扫描复用检查队列，订阅复用来源录入队列与现有资源／核对去重规则。暂停仅停止未来触发，不中断已提交队列。
 
 首次上线以原有每周时间创建三条数据库更新计划：邦多利周一 00:00、LL 周二 00:00、偶像大师周三 00:00。初始化标记保证用户删除的默认计划不会在重启后重建。发布脚本在调度服务启动前停用对应旧 systemd timers；首次发布回滚恢复原 timers。既有收录规则、人工修改保护、来源失败校验保持不变。来源更新进程失败记录结果；服务重启后中断的触发标记失败，可手动重试。资源和订阅已提交的持久队列继续运行。
 
-验证：`node --test server/schedules.check.mjs`；`server/schedules.pg-check.mjs` 强制使用 `ATLAS_TEST_DATABASE_URL` 指向独立 atlas_test 数据库，全部业务表均为连接临时表；生产构建后 `node scripts/verify-schedules-ui.mjs` 检查两套主题、320/390/1440 视口、表单保存、启停和草稿保留。
+验证：`node --test server/schedules/schedules.check.mjs`；`server/schedules/schedules.pg-check.mjs` 强制使用 `ATLAS_TEST_DATABASE_URL` 指向独立 atlas_test 数据库，全部业务表均为连接临时表；生产构建后 `node scripts/verify/verify-schedules-ui.mjs` 检查两套主题、320/390/1440 视口、表单保存、启停和草稿保留。
 
 ## 固定任务与自动搜索（2026-10-13）
 
@@ -114,4 +128,4 @@ npm run lint 会先重新组装 standalone.js，再检查实际运行的浏览�
 
 真实小样本在独立 atlas_test 数据库与临时表中写入，线上曲库仅 GET。同组 20 个视频 / 35 条资源、完整约 12.5 MiB 曲库：原实现 79.18 秒、20 次曲库写入；连续单并发 42.55 秒、20 次；批量单并发 32.50 秒、3 次；最多双并发 34.67 秒、3 次。共 80 次真实请求全部成功，无拒绝。本次响应平均约 47–113 ms，双并发配置未产生实际请求重叠，没有速度收益，因此不默认启用。样本有缓存及网络波动，不能保证全量扫描按相同比例提速。
 
-`server/resource-check-speed.check.mjs` 覆盖乱序合并、10 秒刷新、事务回滚、暂停取消、游标恢复、手工修改、动态追加、连续消费、共享并发及风控。`server/resource-check.pg-check.mjs` 验证真实 PostgreSQL 的批量提交、失败回滚和重复结果幂等。性能脚本 `scripts/benchmark-resource-scan.mjs` 需在隔离副本中提供原 `server/resource-check-legacy.mjs` 对照模块，强制使用独立测试数据库，不能直接在生产工作目录运行。
+`server/resources/resource-check-speed.check.mjs` 覆盖乱序合并、10 秒刷新、事务回滚、暂停取消、游标恢复、手工修改、动态追加、连续消费、共享并发及风控。`server/resources/resource-check.pg-check.mjs` 验证真实 PostgreSQL 的批量提交、失败回滚和重复结果幂等。性能脚本 `scripts/diagnostics/benchmark-resource-scan.mjs` 需在隔离副本中提供原 `server/resource-check-legacy.mjs` 对照模块，强制使用独立测试数据库，不能直接在生产工作目录运行。

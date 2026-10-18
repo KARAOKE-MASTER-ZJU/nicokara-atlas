@@ -4,7 +4,7 @@ import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {libraryDiff,previewUpdates} from './local-preview.mjs';
-import {mergeMetadataLibrary,importMetadataLibrary} from '../../server/metadata-library.mjs';
+import {mergeMetadataLibrary,importMetadataLibrary} from '../../server/metadata/metadata-library.mjs';
 import {addTrack,emptyCatalog,projects} from './model.mjs';
 const empty={tracks:[],versions:[],videos:[],tags:[]};
 test('preview distinguishes business fields from tag ordering and detects removals',()=>{

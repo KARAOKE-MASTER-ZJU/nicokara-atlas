@@ -1,5 +1,18 @@
 # ECS 后端与运维
 
+## 目录导航
+
+| 目录 | 查找内容 |
+| --- | --- |
+| [http](<http/>)、[db](<db/>) | API 路由、请求体处理；数据库连接与结构初始化 |
+| [accounts](<accounts/>)、[library](<library/>) | 登录、用户、收藏、审计；曲库、历史和标签 |
+| [resources](<resources/>)、[metadata](<metadata/>) | 搜索/来源导入、资源检查与队列；来源曲库、元数据和歌曲核对 |
+| [originals](<originals/>)、[ktv](<ktv/>) | 网易云/QQ 原唱候选；房间点歌、资源和批次 |
+| [schedules](<schedules/>)、[tasks](<tasks/>)、[vocal](<vocal/>) | 定时与订阅调度；任务历史；人声任务、音频与文件管理 |
+| [tests](<tests/>) | 跨模块 PostgreSQL 集成检查；领域回归测试仍与各模块相邻 |
+
+顶层 31 个文件原位保留，包括 [index.mjs](<index.mjs>)、[schedule-worker.mjs](<schedule-worker.mjs>)、[vocal-worker.mjs](<vocal-worker.mjs>)、备份恢复/人工维护脚本、SQL、服务与 Nginx 配置及说明，避免改变既有启动、运维与部署路径。目录重组不更改 npm 命令、接口或数据库行为。完整速查见[架构导航](<../docs/architecture.md>)，检查边界见[测试说明](<../tests/README.md>)；以下历史运维记录原样保留，带日期的状态以相应后续记录为准。
+
 > 当前开发入口与配置隔离规则以[根目录 README](../README.md)为准。新克隆默认本地模式；生产仍使用本机 `/etc/nicokara-atlas/app.env`。下文带日期的迁移记录保留历史事实，不作为新电脑启动步骤。生产当前入口为 https://nicokara-atlas.com 。
 
 ## LL-Fans 在线曲库更新
@@ -68,7 +81,7 @@ IP 证书有效期较短，`nicokara-certbot.timer` 每日检查两次续期；�
 
 ## 验证
 
-`npm test` 包含浏览器 ECS 适配器与旧同步状态机回归。`server/integration.check.mjs` 需要真实 PostgreSQL，使用 `ATLAS_TEST_SCHEMA=atlas_test_...` 在独立 schema 测试并发保存、错误关联、跨站写入、用户名收藏、管理员登录与会话、备份加密完整性，最后清理测试 schema。
+`npm test` 包含浏览器 ECS 适配器与旧同步状态机回归。`server/tests/integration.check.mjs` 需要真实 PostgreSQL，使用 `ATLAS_TEST_SCHEMA=atlas_test_...` 在独立 schema 测试并发保存、错误关联、跨站写入、用户名收藏、管理员登录与会话、备份加密完整性，最后清理测试 schema。
 # 搜索请求动态限速
 
 搜索采用普通接口 `/x/web-interface/search/type`（无需 WBI 密钥或签名）、全局单并发及收藏排序，每个查询词最多 5 页。最近 20 次搜索请求的拒绝率决定间隔：0% 为 1–2 秒、至多 5% 为 2–3 秒、至多 15% 为 3–5 秒、至多 25% 为 5–8 秒、更高为 8–12 秒。不足 20 次按已有样本计算。
@@ -123,7 +136,7 @@ API 服务启动及每分钟独立清理历史，按 saved_at 和 version 排序
 
 本地启动服务对 /api 请求使用固定 ECS 上游代理，将线上会话 Cookie 映射为仅限本地开发的 HttpOnly、SameSite=Strict Cookie；仅接受 localhost/127.0.0.1 的同源请求。线上 Cookie 安全属性保持不变。允许列表中的跨源响应包含凭据许可。
 
-server/review-fixes.pg-check.mjs 使用独立连接的 PostgreSQL 临时表，验证旧账号密码、会话、收藏不变及批量收藏隔离；不会写入真实账户表。普通部署不要添加 -ResetLegacyUsers。
+server/http/review-fixes.pg-check.mjs 使用独立连接的 PostgreSQL 临时表，验证旧账号密码、会话、收藏不变及批量收藏隔离；不会写入真实账户表。普通部署不要添加 -ResetLegacyUsers。
 
 ## 正式域名恢复（2026-10-17）
 

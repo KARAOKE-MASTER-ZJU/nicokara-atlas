@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import {createPool} from './database.mjs';
-import {readLibrary,saveLibrary} from './library.mjs';
-import {resetVocalTags} from '../scripts/reset-vocal-tags.mjs';
+import {createPool} from './db/database.mjs';
+import {readLibrary,saveLibrary} from './library/library.mjs';
+import {resetVocalTags} from '../scripts/maintenance/reset-vocal-tags.mjs';
 const pool=createPool();
 try {
   const current=await readLibrary(pool);

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
-import {createPool,transaction} from '../../server/database.mjs';
-import {validateLibrary} from '../../server/library.mjs';
-import {saveHistorySnapshot} from '../../server/history.mjs';
+import {createPool,transaction} from '../../server/db/database.mjs';
+import {validateLibrary} from '../../server/library/library.mjs';
+import {saveHistorySnapshot} from '../../server/library/history.mjs';
 
 const pool=createPool();
 try {
