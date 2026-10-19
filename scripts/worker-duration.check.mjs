@@ -69,6 +69,6 @@ test('primary scans at most five pages per modifier and ignores old fallback cac
   if(parsed.pathname.endsWith('/view'))return Response.json({code:0,data:{pages:[{page:1,duration:180}]}});
   throw new Error('Unexpected '+url);
  };
- try{const response=await worker.fetch(new Request('http://localhost/api/bilibili-search?keyword=Test'),{}, {waitUntil(){}});assert.equal(response.status,200);assert.equal((await response.json()).source,'bilibili');assert.equal(Math.max(...pages),5);assert.equal(pages.length,25);assert.ok(cacheKey.includes('search-adaptive-v6-ordinary-five-pages'));}
+ try{const response=await worker.fetch(new Request('http://localhost/api/bilibili-search?keyword=Test'),{}, {waitUntil(){}});assert.equal(response.status,200);assert.equal((await response.json()).source,'bilibili');assert.equal(Math.max(...pages),5);assert.equal(pages.length,25);assert.ok(cacheKey.includes('search-adaptive-v7-attribution'));}
  finally{globalThis.fetch=originalFetch;globalThis.caches=originalCaches;}
 });

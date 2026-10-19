@@ -60,6 +60,9 @@ function fixture(){
    store.jobs.set(created.id,created);return rows([created]);
   }
   if(sql.startsWith('UPDATE resource_search_jobs')){
+   if(sql.includes('SET elapsed_seconds='))return rows([]);
+   if(sql.includes('SET pending=pending+')){job.pending=(job.pending||0)+values[1];job.attribution_counts=JSON.parse(values[2]);return rows([]);}
+   if(sql.includes('SET added=added+')){job.added+=values[1];return rows([]);}
    if(sql.includes('SET skipped=')){job.skipped=(job.skipped||0)+1;return rows([]);}
    if(sql.includes("SET status='running'")){job.status='running';return rows([{id:job.id}]);}
    if(sql.includes("SET status='completed'")){job.status='completed';job.failures=[];return rows([]);}
@@ -68,12 +71,14 @@ function fixture(){
    if(sql.includes('SET track_ids=')){job.track_ids=JSON.parse(values[1]);return rows([job]);}
    if(sql.includes('SET current_title=')){job.current_title=values[1];return rows(job.status==='running'?[{id:job.id}]:[]);}
    if(sql.includes('SET resource_track_ids=')){job.resource_track_ids=JSON.parse(values[1]);return rows([]);}
+   if(sql.includes('SET completed=')&&sql.includes('|| $4::jsonb')){job.completed=values[1];job.failures=JSON.parse(values[3]);job.retry_not_before=values[4];if(values[4])job.status='paused';return rows([]);}
    if(sql.includes('SET completed=')){job.completed=values[1];job.added+=values[2];return rows([]);}
   }
   if(sql.startsWith('SELECT data'))return rows([{data:store.library,version:store.version}]);
   if(sql.startsWith('INSERT INTO library_history'))return rows([]);
   if(sql.startsWith('UPDATE library_state')){store.library=clone(values[0]);store.version=values[1];return rows([]);}
   if(sql.startsWith('SELECT count(*)'))return rows([{count:[...store.reviews.values()].filter(r=>r.status==='pending').length}]);
+  if(sql.startsWith('SELECT id FROM resource_import_reviews'))return rows([...store.reviews.values()].filter(r=>values[0].includes(r.id)).map(r=>({id:r.id})));
   if(sql.startsWith('SELECT id,payload'))return rows([...store.reviews.values()].filter(r=>r.status==='pending').slice(values[0],values[0]+30));
   if(sql.startsWith('SELECT status FROM resource_import_reviews')||sql.startsWith('SELECT * FROM resource_import_reviews'))return rows(store.reviews.has(values[0])?[store.reviews.get(values[0])]:[]);
   if(sql.startsWith('INSERT INTO resource_import_reviews')){
@@ -97,6 +102,29 @@ test('source jobs share the queue and search submissions never merge across an i
  assert.ok(first.created_at<source.created_at&&source.created_at<second.created_at);
  assert.equal((await createImportJob(pool,{kind:'video',input:'https://www.bilibili.com/video/BV1fpv6BaEHD/'})).id,source.id);
  await assert.rejects(createImportJob(pool,{kind:'video',input:'https://evil.test/video/BV1fpv6BaEHD/'}),e=>e.status===400);
+});
+
+test('partial search commits good pages and reviews, pauses current song, and respects earlier review choices',async()=>{
+ const {pool,store}=fixture(),original=worker.fetch;
+ store.library.versions.push({id:'other',trackId:'a',displayName:'Other',tagIds:[]});
+ const job=await createResourceJob(pool,['a']);
+ const good={...video('BVgood','【ニコカラ】Song Alpha - Singer'),parts:[{page:1,part:'On Vocal',duration:180}]};
+ const ambiguous={...video('BVambiguous','【ニコカラ】Song Alpha'),parts:[{page:1,part:'On Vocal',duration:180}]};
+ store.reviews.set('BVignored#1',{id:'BVignored#1',status:'ignored',payload:{}});
+ let partial=true;
+ worker.fetch=async()=>Response.json({success:true,incomplete:partial,items:[good,ambiguous,{...good,bvid:'BVignored'},...(partial?[{bvid:'BVfailure',parts:[],metadataComplete:false}]:[])]});
+ const timer=startResourceJobRunner(pool,{tickIntervalMs:5,wait:async()=>{},now:()=>1000});
+ const until=async predicate=>{const deadline=Date.now()+2000;while(!predicate()&&Date.now()<deadline)await new Promise(r=>setTimeout(r,5));assert.ok(predicate());};
+ try{
+  await until(()=>store.jobs.get(job.id).status==='paused');
+  const paused=store.jobs.get(job.id);assert.equal(paused.completed,0);assert.equal(paused.added,1);assert.equal(paused.pending,1);
+  assert.equal(store.library.videos.length,1);assert.equal(store.reviews.get('BVambiguous#1').payload.reason,'ambiguous-version');
+  assert.equal(store.reviews.get('BVambiguous#1').payload.partCount,1);assert.ok(store.library.tracks[0].tagIds.includes('pending-resource-search'));
+  partial=false;paused.status='queued';paused.retry_not_before=null;
+  await until(()=>store.jobs.get(job.id).status==='completed');
+  assert.equal(store.library.videos.length,1);assert.equal(store.jobs.get(job.id).added,1);assert.equal(store.jobs.get(job.id).pending,1);
+  assert.ok(!store.library.tracks[0].tagIds.includes('pending-resource-search'));assert.equal(store.reviews.get('BVignored#1').status,'ignored');
+ }finally{clearInterval(timer);worker.fetch=original;}
 });
 
 test('runner resumes the same video after exhaustion and reviews survive a fresh reader',async()=>{

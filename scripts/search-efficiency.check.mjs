@@ -34,9 +34,19 @@ test('failed video metadata is not cached and cancellation is not swallowed',asy
  globalThis.fetch=async()=>{calls++;return new Response('',{status:503});};
  try{
   const item={bvid:'BVfailed',duration:'3:00'};
-  await enrichSearchCandidate(item);await enrichSearchCandidate(item);assert.equal(calls,2);assert.equal(storage.size,0);
+  const failed=await enrichSearchCandidate(item);assert.equal(failed.metadataComplete,false);assert.deepEqual(failed.parts,[]);
+  await enrichSearchCandidate(item);assert.equal(calls,2);assert.equal(storage.size,0);
   const controller=new AbortController();
   globalThis.fetch=async()=>{controller.abort();throw controller.signal.reason;};
   await assert.rejects(enrichSearchCandidate(item,'',controller.signal),{name:'AbortError'});
  }finally{globalThis.fetch=original;}
+});
+
+test('empty, truncated or duplicate page directories are incomplete and not cached',async()=>{
+ const original=globalThis.fetch,storage=new Map();
+ configureSearchStorage({get:async key=>storage.get(key),put:async(key,data)=>storage.set(key,data),delete:async key=>storage.delete(key)});
+ try{for(const data of [{pages:[]},{videos:20,pages:[{page:1,duration:180}]},{pages:[{page:1},{page:1}]}]){
+  globalThis.fetch=async()=>Response.json({code:0,data});
+  const result=await enrichSearchCandidate({bvid:'BVpartial'});assert.equal(result.metadataComplete,false);assert.deepEqual(result.parts,[]);assert.equal(storage.size,0);
+ }}finally{globalThis.fetch=original;}
 });

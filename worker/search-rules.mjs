@@ -103,6 +103,13 @@ export function matchedKaraokeKeywords(...fields) {
   return KARAOKE_KEYWORDS.filter(keyword => fields.some(field => compact(field).includes(compact(keyword))));
 }
 
+// This gate only admits a detail request. It never authorizes an association.
+export function searchCandidateGate(title, tags, songName) {
+  if (!matchedKaraokeKeywords(title,tags).length) return null;
+  if (compact(title).includes(compact(songName)) || matchesSongTitle(title,songName,true)) return 'title';
+  return /合集|系列|全曲|歌单|歌單|一起来唱|一起來唱|メドレー|まとめ|\b(?:collection|playlist|medley)\b/iu.test(title) ? 'collection' : null;
+}
+
 export function acceptsSearchRow(row, forceBoundary = false) {
   return (matchesSongTitle(row['标题'], row['歌曲名'], forceBoundary === true) || matchesSongTitle(row['分P标题'], row['歌曲名'], true)) &&
     matchedKaraokeKeywords(row['标题'], row['分P标题'], row['标签']).length > 0;

@@ -14,8 +14,8 @@ test('unknown credits, extended names, medleys and different versions remain rej
 test('isolated prefix brackets are tolerated while stray text and version suffixes remain rejected',()=>{
  const song='sweet&sweet holiday';
  const title="【 カラオケ 】】【 μ's 】sweet&sweet holiday Printemps (On Vocal)";
- assert.equal(prepareNewResourceParts(song,{bvid:'BV18hiQBSEaP',title},null,['Printemps']).length,1);
- for(const altered of [title.replace('】】','】其他】'),title.replace('Printemps','Unknown'),title.replace('(On Vocal)','Acoustic'),title.replace('holiday','holiday Returns')])assert.equal(prepareNewResourceParts(song,{bvid:'BVtest',title:altered},null,['Printemps']).length,0);
+ assert.equal(prepareNewResourceParts(song,{bvid:'BV18hiQBSEaP',title,parts:[{page:1,part:''}]},null,['Printemps']).length,1);
+ for(const altered of [title.replace('】】','】其他】'),title.replace('Printemps','Unknown'),title.replace('(On Vocal)','Acoustic'),title.replace('holiday','holiday Returns')])assert.equal(prepareNewResourceParts(song,{bvid:'BVtest',title:altered,parts:[{page:1,part:''}]},null,['Printemps']).length,0);
 });
 
 test('Bandori project suffix accepts the full song and both vocal pages without accepting other arrangements',()=>{

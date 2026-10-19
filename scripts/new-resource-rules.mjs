@@ -1,4 +1,5 @@
-import { matchesSongTitle, matchedKaraokeKeywords, resourceIdentity } from './search-rules.mjs';
+import {planResourceAttribution, cleanResourceCaption, resourceFormatLabel} from './resource-attribution.mjs';
+import { resourceIdentity } from './search-rules.mjs';
 import { inferVideoTags, inferSiblingVocalTags, screenVideoDurations } from './tag-rules.mjs';
 
 export function videoSourceTags(item) {
@@ -6,67 +7,20 @@ export function videoSourceTags(item) {
   return Array.isArray(value) ? value.map(tag => typeof tag === 'string' ? tag : tag.tag_name || tag.name || '').filter(Boolean) : String(value).split(/[,，;]/u).filter(Boolean);
 }
 
-// Match the song field, never a later artist, franchise or source tag. Exact
-// known titles outrank typo guesses; same-name songs need identity evidence.
-function primarySongField(title,tracks,artists=[]){
- let text=String(title||'').normalize('NFKC').trim().replace(/^(?:自用|卡拉OK字幕|纯K\/(?:on|off) vocal)\s*/iu,'');
- while(true){
-  const block=text.match(/^[【[「『《"]([^】\]」』》"]+)[】\]」』》"]\s*/u);
-  if(!block)break;
-  if(tracks.some(t=>[t.title,...t.aliases||[]].some(name=>sourceCandidateKey(name)===sourceCandidateKey(block[1]))))return block[1];
-  text=text.slice(block[0].length);
- }
- text=text.replace(/[【[《『「].*$/u,'').trim();
- const key=sourceCandidateKey(text);
- const leading=tracks.flatMap(t=>[t.title,...t.aliases||[]]).filter(name=>key.startsWith(sourceCandidateKey(name))&&matchesSongTitle(text,name,true,[],false)).sort((a,b)=>sourceCandidateKey(b).length-sourceCandidateKey(a).length)[0];
- if(leading)return leading;
- const split=text.match(/^(.*?)\s*[-/|]\s*(.+)$/u);
- if(split){const credited=artists.some(name=>sourceCandidateKey(name)===sourceCandidateKey(split[1]));return credited?split[2]:split[1];}
- return text;
-}
-function performerEvidence(track,context,versions){
- const text=sourceCandidateKey(context);
- return versions.filter(v=>v.trackId===track.id).flatMap(v=>String(v.displayName||'').split(/[、，,]/u)).some(name=>sourceCandidateKey(name).length>=2&&text.includes(sourceCandidateKey(name)));
-}
-function projectEvidence(track,context){
- if(track.id.startsWith('fujiwarahaji:'))return /偶像大师|アイドルマスター|アイマス|idol(?:m[@＠]ster|master)|シャニマス|シャイニーカラーズ|ミリオン|シンデレラ|学マス|学園アイドル|765|side[ _-]*m/iu.test(context);
- if(track.id.startsWith('llfans:'))return /love[ _]*live|lovelive|ラブライブ|aqours|liella|μ's|蓮ノ空|虹ヶ咲|莲之空/iu.test(context);
- if(track.id.startsWith('bestdori:'))return /bang[ _]*dream|バンドリ|邦邦|roselia|poppin.?party|mygo/iu.test(context);
- return true;
-}
-export function planSourceImport(tracks,item,versions=[]){
- const sourceTags=videoSourceTags(item);
- const candidates=tracks.filter(track=>track.id!=='unclassified-resources'&&track.title!=='未归类');
- const performerNames=new Map();for(const version of versions){if(!performerNames.has(version.trackId))performerNames.set(version.trackId,[]);performerNames.get(version.trackId).push(version.displayName);}
- const artists=versions.flatMap(v=>String(v.displayName||'').split(/[、，,]/u));
- return (item.parts?.length?item.parts:[{page:1,part:'',duration:item.duration}]).filter(part=>matchedKaraokeKeywords(item.title,part.part,...sourceTags).length>0).map(part=>{
-  const matching=title=>{
-   const field=primarySongField(title,candidates,artists),key=sourceCandidateKey(field);
-   const found=candidates.map(track=>({track,names:[track.title,...track.aliases||[]].filter(name=>matchesSongTitle(field,name,true,performerNames.get(track.id)||[],false))})).filter(entry=>entry.names.length);
-   if(!found.length)return [];
-   const position=entry=>Math.min(...entry.names.map(name=>key.indexOf(sourceCandidateKey(name))).filter(index=>index>=0));
-   const first=Math.min(...found.map(position));
-   return found.filter(entry=>position(entry)===first).map(entry=>entry.track);
-  };
-  const partMatches=matching(part.part);
-  const matches=sourceCandidateQuery(item,part)===item.title?matching(item.title):partMatches;
-  const context=[item.title,item.description||item.desc||'',...sourceTags].join(' ');
-  const credited=matches.filter(track=>performerEvidence(track,context,versions));
-  const selected=matches.length>1?(credited.length===1?credited[0]:null):matches[0];
-  const creditField=String(item.title||'').replace(/^(?:(?:【[^】]*】|\[[^\]]*\]|「(?:ニコカラ|カラオケ|卡拉OK字幕|シャニマス)」)\s*)+/u,'');
-  const explicitCredit=/covered?\s+by|(?:\/|[-–—])\s*[\p{L}]|[」”"]\s*[\p{L}]|[《『【][^》』】]*(?:op|ed)\d*/iu.test(creditField);
-  const confident=selected&&(!explicitCredit||projectEvidence(selected,context)||performerEvidence(selected,context,versions));
-  return {part,trackId:confident?selected.id:null,candidateIds:matches.map(track=>track.id)};
- });
+export function planSourceImport(tracks,item,versions=[]) {
+ return planResourceAttribution(tracks,{...item,tags:videoSourceTags(item)},versions);
 }
 
-export function prepareNewResourceParts(songName, item, selectedParts = null, performerNames = item.performerNames || []) {
-  const all = item.parts?.length ? item.parts : [{page: 1, part: '', duration: item.duration}];
-  const sourceTags = videoSourceTags(item);
-  return (selectedParts || all).filter(part =>
-    matchesSongTitle(sourceCandidateQuery(item,part), songName, true, performerNames,false) &&
-    matchedKaraokeKeywords(item.title, part.part, ...sourceTags).length > 0
-  ).map(part => ({...part, sourceTags, url: `https://www.bilibili.com/video/${item.bvid}/${all.length > 1 ? `?p=${Number(part.page) || 1}` : ''}`}));
+// All consumers use the same attribution result; URL preparation cannot veto it.
+export function prepareAssignedResourceParts(trackId,item,plan) {
+ const sourceTags=videoSourceTags(item);
+ return plan.filter(entry=>entry.trackId===trackId && entry.status==='matched').map(({part,versionId})=>({...part,versionId,sourceTags,url:`https://www.bilibili.com/video/${item.bvid}/${item.parts.length>1?`?p=${Number(part.page)||1}`:''}`}));
+}
+
+export function prepareNewResourceParts(songName,item,selectedParts=null,performerNames=item.performerNames||[]) {
+ const plan=planSourceImport([{id:'source-target',title:songName}],item,performerNames.map(displayName=>({trackId:'source-target',displayName})));
+ const selected=selectedParts&&new Set(selectedParts.map(p=>Number(p.page)||1));
+ return prepareAssignedResourceParts('source-target',item,plan).filter(p=>!selected||selected.has(Number(p.page)||1));
 }
 
 export function tagNewResources(added, existing = [], songNames = []) {
@@ -123,4 +77,7 @@ export function sourceImportCandidates(tracks,query) {
 }
 
 
-export function sourceCandidateQuery(item,part){const title=String(part?.part||'').trim();return !title||/^(?:(?:full[ _-]*ver[ _-]*)?\.?(?:(?:on|off)(?:[ _-]*vocal)?|vocal)[\s_]*(?:live|\([^)]*\))?|伴奏(?:[（(][^）)]*[）)])?|原唱|原声|字幕|假名|假名注音|和声|无字幕|ニコカラ|(?:现地)?mv|live|nicovideo[-_].*|_avs.*|\d+月\d+日(?:\s*\(\d+\))?)$/iu.test(title)?item.title:title;}
+export function sourceCandidateQuery(item,part) {
+ const title=cleanResourceCaption(part?.part);
+ return !title||resourceFormatLabel(title)||/^(?:\d+月\d+日(?:\s*\(\d+\))?|现地mv|nicovideo[-_].*|_avs.*)$/iu.test(title)?item.title:title;
+}

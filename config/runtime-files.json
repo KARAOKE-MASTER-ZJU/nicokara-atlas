@@ -51,6 +51,7 @@
   "scripts/metadata/stellar-original-only.mjs",
   "scripts/metadata/subscription-info-update.mjs",
   "scripts/new-resource-rules.mjs",
+  "scripts/resource-attribution.mjs",
   "scripts/relabel-vocals.mjs",
   "scripts/reset-vocal-tags.mjs",
   "scripts/search-rules.mjs",

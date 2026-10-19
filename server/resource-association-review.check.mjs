@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {applyAssociationReview} from './resource-association-review.mjs';
-import {planSourceImport,prepareNewResourceParts} from '../scripts/new-resource-rules.mjs';
+import {planSourceImport,prepareAssignedResourceParts} from '../scripts/new-resource-rules.mjs';
 const review=JSON.parse(readFileSync('scripts/metadata/reviews/fuji-resource-associations-20261013.json','utf8'));
 const entries=review.groups.flatMap(g=>g.associations);
 const tracks=[...new Map(entries.map(a=>[a.trackId,{id:a.trackId,title:a.trackTitle,aliases:[]}])).values()];
@@ -31,9 +31,10 @@ test('review removes exactly 76 wrong links and preserves the 28 correct links a
 test('named pages outrank main title, metadata never selects songs and ambiguous same names need identity',()=>{
  const t=[{id:'a',title:'Song Alpha'},{id:'b',title:'Song Beta'},{id:'c',title:'ハミングロード'},{id:'d',title:'ハミングバード'}];
  const item={bvid:'BVTEST',title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'Song Beta'}]};
- assert.equal(prepareNewResourceParts('Song Alpha',item).length,0);
- assert.equal(planSourceImport(t,item)[0].trackId,'b');
- assert.equal(planSourceImport(t,{title:'【ニコカラ】ハミングバード'})[0].trackId,'d');
- assert.equal(planSourceImport(t,{title:'【ニコカラ】Other【Song Alpha】'})[0].trackId,null);
- assert.equal(planSourceImport(t,{title:'【ニコカラ】Unknown Song - Song Alpha'})[0].trackId,null);
+ assert.equal(prepareAssignedResourceParts('a',item,planSourceImport(t,item)).length,0);
+ assert.equal(planSourceImport(t,item)[0].trackId,null);
+ assert.equal(planSourceImport(t,item)[0].reason,'conflicting-song');
+ assert.equal(planSourceImport(t,{title:'【ニコカラ】ハミングバード',parts:[{page:1,part:''}]})[0].trackId,'d');
+ assert.equal(planSourceImport(t,{title:'【ニコカラ】Other【Song Alpha】',parts:[{page:1,part:''}]})[0].trackId,null);
+ assert.equal(planSourceImport(t,{title:'【ニコカラ】Unknown Artist - Song Alpha',parts:[{page:1,part:''}]})[0].trackId,'a');
 });

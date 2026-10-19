@@ -69,23 +69,28 @@ export async function saveImportedLibrary(client,row,data,actor,jobId,{backgroun
  await recordActivity(client,actor,'import.write',{jobId,version,previousVersion:row.version,trackIds:data.tracks.filter(t=>!oldTrackIds.has(t.id)).map(t=>t.id),resourceIds:data.videos.filter(v=>!oldResourceIds.has(v.id)).map(v=>v.id)});
 }
 export async function importItem(client,row,item,jobId,actor){
+ if(item.metadataComplete===false||!item.parts?.length)throw Error('视频分P目录不完整，请重试');
  const data=structuredClone(row.data),plan=planSourceImport(data.tracks,item,data.versions);let added=0,pending=0;
  for(const entry of plan){
   const id=resourceIdentity(`https://www.bilibili.com/video/${item.bvid}/?p=${entry.part.page||1}`);
   // Keep a user's earlier review choice, including an explicit ignore.
   const review=(await client.query('SELECT status FROM resource_import_reviews WHERE id=$1',[id])).rows[0];
   if(review)continue;
-  if(entry.trackId){added+=appendImportPart(data,item,entry.part,entry.trackId);continue;}
+  if(entry.trackId){added+=appendImportPart(data,item,entry.part,entry.trackId,entry.versionId);continue;}
   if(data.videos.some(video=>resourceIdentity(video.url)===id))continue;
   const candidateIds=[...new Set([...(entry.candidateIds||[]),...sourceImportCandidates(data.tracks,sourceCandidateQuery(item,entry.part)).map(c=>c.track.id)])];
   const needsReview=/(?:分词版|mv\s*&\s*live|live现场|cp联动)/iu.test(item.title);
-  if(!candidateIds.length&&!needsReview){added+=appendImportPart(data,item,entry.part,unclassifiedTrack(data).id);continue;}
-  const payload={item:{...item,parts:[entry.part]},part:entry.part,candidateIds,reason:entry.candidateIds?.length?'ambiguous':'fuzzy'};
-  const saved=await client.query("INSERT INTO resource_import_reviews(id,job_id,payload) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id",[id,jobId,JSON.stringify(payload)]);
-  pending+=saved.rows.length;
+  if(!candidateIds.length&&!needsReview&&entry.status!=='review'){added+=appendImportPart(data,item,entry.part,unclassifiedTrack(data).id);continue;}
+  pending+=await saveResourceReview(client,jobId,item,{...entry,candidateIds,reason:entry.status==='review'?entry.reason:'fuzzy'});
  }
  if(added)await saveImportedLibrary(client,row,data,actor,jobId);
  return {added,pending,filtered:(item.parts||[]).length-plan.length};
+}
+export async function saveResourceReview(client,jobId,item,entry){
+ const id=resourceIdentity(`https://www.bilibili.com/video/${item.bvid}/?p=${entry.part.page||1}`);
+ const payload={item:{...item,parts:[entry.part]},partCount:item.parts.length,part:entry.part,candidateIds:entry.candidateIds||[],reason:entry.reason};
+ const saved=await client.query("INSERT INTO resource_import_reviews(id,job_id,payload) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id",[id,jobId,JSON.stringify(payload)]);
+ return saved.rows.length;
 }
 export async function listImportReviews(pool,page=1){
  const index=Number(page);if(!Number.isInteger(index)||index<1||index>100000)throw Object.assign(Error('页码无效'),{status:400});
