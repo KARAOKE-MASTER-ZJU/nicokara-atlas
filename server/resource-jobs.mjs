@@ -250,7 +250,9 @@ export function startResourceJobRunner(pool,{now=Date.now,tickIntervalMs=3000,wa
       if(partial?.added||retryTagChanged){
        validateLibrary(data);
        await saveHistorySnapshot(client,row.version,row.data,{background:true});
-       await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[data,randomUUID()]);
+       const version=randomUUID();
+       await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[data,version]);
+       if(partial?.added)await recordActivity(client,Object.hasOwn(job.track_actors||{},trackId)?job.track_actors[trackId]:job.actor,'search.import',{jobId:job.id,trackId,version,added:partial.added,partial:true});
       }
       const retryCurrent=error.attempts>=RESOURCE_SEARCH_MAX_ATTEMPTS;
       const pauseUntil=retryCurrent?new Date(now()+SKIPPED_SONG_PAUSE_MS).toISOString():skippedSongPauseUntil(job,i,now());
