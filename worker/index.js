@@ -7,6 +7,7 @@ import {searchPolicy} from './search-policy.mjs';
 import {buildVisitorCookie} from './visitor-session.mjs';
 import {readSearchPage} from './search-results.mjs';
 import {fetchUpstream} from './upstream.mjs';
+import {planSourceImport} from '../scripts/new-resource-rules.mjs';
 export {configureSearchPolicy} from './search-policy.mjs';
 export const searchPolicyStatus=()=>searchPolicy.snapshot();
 const checkpointMemory=new Map();
@@ -148,7 +149,10 @@ async function searchBilibili(keyword, signal) {
   const bounded=ranked.filter(item=>searchCandidateGate(item.title,item.tag,keyword)!=='collection'||++collections<=20);
   const expanded=await enrichCandidates(bounded, item=>enrichSearchCandidate(item,session.cookie,signal));
   if(expanded.every(item=>item.metadataComplete!==false))await searchStorage.delete(checkpointKey);
-  return expanded.map(item=>applyVideoWeight(item,now)).sort((a,b)=>b.videoWeight-a.videoWeight);
+  // An unrelated collection must not make handleSearch stop before trying the
+  // next existing spelling variant. Reuse attribution parsing for this gate.
+  const relevant=expanded.filter(item=>item.metadataComplete===false||searchCandidateGate(item.title,item.tag,keyword)!=='collection'||planSourceImport([{id:'search-target',title:keyword}],item).some(entry=>entry.trackId==='search-target'));
+  return relevant.map(item=>applyVideoWeight(item,now)).sort((a,b)=>b.videoWeight-a.videoWeight);
 }
 
 export async function enrichSearchCandidate(item,cookie='',signal){
