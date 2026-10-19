@@ -2198,17 +2198,15 @@ function ensurePerformer(name) {
 function tagsFromVideoTitle(title) { const split = title.lastIndexOf(' / '); return window.NicokaraVocalTags.inferVideoTags(split < 0 ? title : title.slice(0, split), split < 0 ? '' : title.slice(split + 3)); }
 
 function importSearchCandidates(songTitle, items, performer) {
-    const entries = [], rejected = items.filter(item => !window.NicokaraNewResources.prepareNewResourceParts(songTitle, item).length);
-    let targetTrackId=null;
+    const entries = [];
+    let targetTrackId=null,rejected=0;
     for (const item of items) {
-        const parts = window.NicokaraNewResources.prepareNewResourceParts(songTitle, item);
-        if (!parts.length)
-            continue;
         const result = autoImportBilibili(songTitle, item, null, performer,targetTrackId);
+        if(!result.accepted){rejected++;continue;}
         if(result.track)targetTrackId=result.track.id;
-        entries.push({ item, accepted: parts.length, added: result.added.length });
+        entries.push({ item, accepted: result.accepted, added: result.added.length });
     }
-    return { entries, rejected: rejected.length, added: entries.reduce((sum, entry) => sum + entry.added, 0) };
+    return { entries, rejected, added: entries.reduce((sum, entry) => sum + entry.added, 0) };
 }
 
 function importCandidateMarkup(entries) { return entries.map(({ item, accepted, added }) => `<article class="bilibili-search-item simple-import-result"><div><strong>${esc(item.title)}</strong><small>${esc(item.author || '未知UP主')} · ${accepted} 个分P通过筛选</small></div><span class="auto-imported-state">${added ? `新增 ${added} 个资源${accepted > added ? `，${accepted - added} 个已存在` : ''}` : '已存在，无新增'}</span></article>`).join(''); }
@@ -2230,6 +2228,7 @@ function fetchBilibiliPages(bvid) {
 
 async function fillSearchDurations(items) {
     await Promise.all(items.map(async (item) => {
+        if(item.metadataComplete===false)return;
         if (item.parts?.length && item.parts.every(part => part.duration))
             return;
         if (!item.parts?.length && item.duration)
@@ -2251,6 +2250,7 @@ async function fillSearchDurations(items) {
 
 async function readBilibiliSearchResponse(response) {
     const data = await response.json();
+    if(data.incomplete)showEditNotice('部分视频目录获取失败，已排除这些候选；请稍后重试。');
     await fillSearchDurations(data.items || []);
     await Promise.all((data.items || []).map(async (item) => {
         if (item.tags !== undefined || item.tag !== undefined)
@@ -2282,10 +2282,12 @@ function autoImportBilibili(songTitle, item, selectedParts = null, providedPerfo
     const rules = window.NicokaraNewResources;
     const targetTrack = targetTrackId ? tracks.find(entry => entry.id === targetTrackId) : null;
     const targetVersions = new Set(versions.filter(entry => entry.trackId === targetTrack?.id).map(entry => entry.id));
-    const sourcePlan=targetTrack?new Map(rules.planSourceImport(tracks,item,versions).map(entry=>[Number(entry.part.page)||1,entry.trackId])):null;
-    const candidates = rules.prepareNewResourceParts(songTitle, item, selectedParts).filter(part => (!sourcePlan||sourcePlan.get(Number(part.page)||1)===targetTrack.id)&&!rules.isExistingResource(part.url, videos.filter(video => targetVersions.has(video.songVersionId))));
+    const sourcePlan=targetTrack?rules.planSourceImport(tracks,item,versions):null;
+    const selectedPages=selectedParts&&new Set(selectedParts.map(p=>Number(p.page)||1));
+    const prepared=targetTrack?rules.prepareAssignedResourceParts(targetTrack.id,item,sourcePlan):rules.prepareNewResourceParts(songTitle,item,selectedParts);
+    const candidates = prepared.filter(part => (!selectedPages||selectedPages.has(Number(part.page)||1))&&!rules.isExistingResource(part.url, videos.filter(video => targetVersions.has(video.songVersionId))));
     if (!candidates.length)
-        return { track: findTrackForImport(songTitle), version: null, createdTrack: false, added: [] };
+        return { track: targetTrack||findTrackForImport(songTitle), version: null, createdTrack: false, added: [], accepted:prepared.length };
     let track = targetTrack, createdTrack = false;
     if (targetTrackId && !track)
         throw new Error('目标歌曲已不存在');
@@ -2296,14 +2298,14 @@ function autoImportBilibili(songTitle, item, selectedParts = null, providedPerfo
     }
     const performerNames=parseNewPerformers(providedPerformer);
     const performerName = performerNames.join('、');
-    let version = versions.find(entry => entry.trackId === track.id && norm(entry.displayName) === norm(performerName));
-    if (!version) {
+    let version = targetTrack ? versions.find(entry=>entry.id===candidates[0].versionId) : versions.find(entry => entry.trackId === track.id && norm(entry.displayName) === norm(performerName));
+    if (!version && !targetTrack) {
         const performers = newPerformerTags(performerNames);
         version = { id: `version-${track.id}-${Date.now()}`, trackId: track.id, displayName: performerName, tagIds: [...new Set(performers.map(t=>t.id))], note: '' };
         versions.push(version);
     }
     const multi = item.parts?.length > 1;
-    const addedVideos = candidates.map(part => ({ id: `video-auto-${Date.now()}-${Number(part.page) || 1}-${videos.length}-${Math.random().toString(36).slice(2)}`, songVersionId: version.id, title: item.title + (multi ? ` / ${part.part || 'P' + part.page}` : ''), sourceTitle: item.title, sourcePartTitle: multi ? part.part || '' : '', sourceTags: part.sourceTags, url: part.url, platform: 'Bilibili', duration: part.duration || (multi ? '' : item.duration) || '', tagIds: [], note: '', uploader: item.author || '', uploaderId: /^[1-9][0-9]*$/.test(String(item.uploaderId ?? '')) ? String(item.uploaderId) : null, priority: Number(item.videoWeight || 0), weightMetadata:item.weightMetadata, available: true }));
+    const addedVideos = candidates.map(part => ({ id: `video-auto-${Date.now()}-${Number(part.page) || 1}-${videos.length}-${Math.random().toString(36).slice(2)}`, songVersionId: targetTrack?part.versionId:version.id, title: item.title + (multi ? ` / ${part.part || 'P' + part.page}` : ''), sourceTitle: item.title, sourcePartTitle: part.part || '', sourceTags: part.sourceTags, url: part.url, platform: 'Bilibili', duration: part.duration || (multi ? '' : item.duration) || '', tagIds: [], note: '', uploader: item.author || '', uploaderId: /^[1-9][0-9]*$/.test(String(item.uploaderId ?? '')) ? String(item.uploaderId) : null, priority: Number(item.videoWeight || 0), weightMetadata:item.weightMetadata, available: true }));
     rules.tagNewResources(addedVideos, videos, [track.title, ...(track.aliases || [])]);
     addedVideos.forEach(video => pendingDurationResources.add(video));
     videos.push(...addedVideos);
@@ -2311,7 +2313,7 @@ function autoImportBilibili(songTitle, item, selectedParts = null, providedPerfo
     addedVideos.forEach(markNewResource);
     rebuildIndexes();
     persistLibrary();
-    return { track, version, createdTrack, added: addedVideos.map(video => video.url) };
+    return { track, version, createdTrack, added: addedVideos.map(video => video.url),accepted:prepared.length };
 }
 
 function bindAutoAdmin() {
@@ -2342,7 +2344,7 @@ function bindAutoAdmin() {
             searchResults.querySelectorAll('[data-auto-import]').forEach(button => button.onclick = () => {
                 const item = items[Number(button.dataset.autoImport)], result = autoImportBilibili(keyword, item);
                 if (!result.added.length) {
-                    saved.textContent = '该视频已经存在，没有重复录入';
+                    saved.textContent = result.accepted?'该视频已经存在，没有重复录入':'无法唯一确定歌曲归属或演唱版本，未自动录入';
                     saved.hidden = false;
                     return;
                 }
@@ -3259,9 +3261,10 @@ async function refreshImportReviews(force=false){
   document.getElementById('importReviewCount').textContent='待手动核对（'+state.total+'）';if(same)return;
   results.dataset.loaded='true';
   const fresh=reconcileImportReviewCards(results,state.items,(row,index)=>{
-   const {item,part,candidateIds=[]}=row.payload;
+   const {item,part,candidateIds=[],reason}=row.payload;
+   const reasonLabel=({'conflicting-song':'主标题与分P指向不同歌曲','ambiguous-song':'歌曲不唯一','ambiguous-version':'演唱版本不唯一','identity-conflict':'歌曲身份与署名待核对','uncertain-part-credit':'分P歌曲署名待核对','placeholder':'分P疑似预告或占位内容',fuzzy:'仅有模糊候选'})[reason]||'归属待核对';
    const candidates=candidateIds.map(id=>tracks.find(t=>t.id===id)).filter(Boolean);
-   return `<article class="bilibili-search-item source-review-item" data-import-review="${esc(row.id)}"><div><strong>${esc(item.title)} / P${Number(part.page)||1} · ${esc(part.part||'')}</strong><small>${esc(item.author||'未知UP主')} · ${esc(typeof part.duration==='string'&&part.duration.includes(':')?part.duration:formatDuration(part.duration))} · ${candidates.length?'匹配有歧义：'+esc(candidates.map(t=>t.title).join(' / ')):'未找到唯一歌曲，请手动核对'}</small><a href="https://www.bilibili.com/video/${esc(item.bvid)}/?p=${Number(part.page)||1}" target="_blank" rel="noopener noreferrer">查看视频</a><label>搜索并选择已有歌曲<input data-review-query="${index}" placeholder="输入歌名进行手动匹配"></label><div class="collection-song-candidates" data-review-candidates="${index}"></div><div class="resource-job-actions"><button type="button" data-review-unclassified="${index}">保留到未归类</button><button type="button" data-review-ignore="${index}">忽略此资源</button></div></div></article>`;
+   return `<article class="bilibili-search-item source-review-item" data-import-review="${esc(row.id)}"><div><strong>${esc(item.title)} / P${Number(part.page)||1} · ${esc(part.part||'')}</strong><small>${esc(reasonLabel)} · ${esc(item.author||'未知UP主')} · ${esc(typeof part.duration==='string'&&part.duration.includes(':')?part.duration:formatDuration(part.duration))} · ${candidates.length?'匹配有歧义：'+esc(candidates.map(t=>t.title).join(' / ')):'未找到唯一歌曲，请手动核对'}</small><a href="https://www.bilibili.com/video/${esc(item.bvid)}/?p=${Number(part.page)||1}" target="_blank" rel="noopener noreferrer">查看视频</a><label>搜索并选择已有歌曲<input data-review-query="${index}" placeholder="输入歌名进行手动匹配"></label><div class="collection-song-candidates" data-review-candidates="${index}"></div><div class="resource-job-actions"><button type="button" data-review-unclassified="${index}">保留到未归类</button><button type="button" data-review-ignore="${index}">忽略此资源</button></div></div></article>`;
   });
   const articleFor=index=>[...results.querySelectorAll('[data-import-review]')].find(node=>node.dataset.importReview===state.items[index].id);
   const pages=Math.max(1,Math.ceil(state.total/30));document.getElementById('importReviewPagination').innerHTML=`<span>${importReviewPage} / ${pages} 页</span><button type="button" data-import-review-page="${importReviewPage-1}" ${importReviewPage===1?'disabled':''}>上一页</button><button type="button" data-import-review-page="${importReviewPage+1}" ${importReviewPage===pages?'disabled':''}>下一页</button>`;
@@ -3925,7 +3928,9 @@ function displayResourceSearchProgress() {
     const pauseMinutes=autoPause?Math.max(0,Math.ceil((new Date(job.retry_not_before).getTime()-Date.now())/60000)):0;
     const heading=done?label+'已完成':job.status==='paused'?label+'已暂停':job.status==='queued'?'等待开始 · '+label:'正在执行 · '+label;
     const etaText=!importing&&!done?' · '+(job.status==='queued'?'预计执行约 ':'预计剩余约 ')+vocalTime(job.estimated_seconds)+(job.estimate_provisional?' · 初步估算':''):'';
-    const currentText = (job.status==='paused'?(autoPause?'搜索暂时失败，暂停 10 分钟；约 '+pauseMinutes+' 分钟后自动继续，重试当前未完成项目。':'任务已暂停，继续后从当前进度接着执行。'):job.current_title?(importing?'当前视频：':'当前歌曲：')+job.current_title:done?(job.failures.length?'本轮已结束，可手动重试失败歌曲。刷新页面查看已入库资源。':'本轮任务已完成，刷新页面查看新增资源；未匹配资源可在下方手动核对。'):'任务已提交，等待后台处理。')+(retrying?' · 补充重试 '+(job.retry_completed||0)+' / '+job.retry_track_ids.length:'')+etaText+(importing?" · 跳过未变化视频 "+(job.skipped||0)+" 个":"");
+    const counts=job.attribution_counts;
+    const attributionText=counts?' · 重复 '+(counts.duplicate||0)+' · 无曲名匹配 '+(counts.noName||0)+' · 归属待核对 '+(counts.ambiguous||0)+' · 目录失败 '+(counts.metadataFailure||0):'';
+    const currentText = (job.status==='paused'?(autoPause?'搜索暂时失败，暂停 10 分钟；约 '+pauseMinutes+' 分钟后自动继续，重试当前未完成项目。':'任务已暂停，继续后从当前进度接着执行。'):job.current_title?(importing?'当前视频：':'当前歌曲：')+job.current_title:done?(job.failures.length?'本轮已结束，可手动重试失败歌曲。刷新页面查看已入库资源。':'本轮任务已完成，刷新页面查看新增资源；未匹配资源可在下方手动核对。'):'任务已提交，等待后台处理。')+(retrying?' · 补充重试 '+(job.retry_completed||0)+' / '+job.retry_track_ids.length:'')+etaText+(importing?" · 跳过未变化视频 "+(job.skipped||0)+" 个":"")+attributionText;
     const structure = JSON.stringify([job.id,job.status,job.job_type,!!autoPause,resourceSearchSubmitting,done?job.failures:null,job.queued_jobs]);
     if (panel.progressStructure === structure) {
         const metrics = [job.completed+' / '+totalText,job.added,resourceCount===null?'—':resourceCount,job.failures.length];

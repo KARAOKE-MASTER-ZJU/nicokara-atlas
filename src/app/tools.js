@@ -72,7 +72,9 @@ function displayResourceSearchProgress() {
     const pauseMinutes=autoPause?Math.max(0,Math.ceil((new Date(job.retry_not_before).getTime()-Date.now())/60000)):0;
     const heading=done?label+'已完成':job.status==='paused'?label+'已暂停':job.status==='queued'?'等待开始 · '+label:'正在执行 · '+label;
     const etaText=!importing&&!done?' · '+(job.status==='queued'?'预计执行约 ':'预计剩余约 ')+vocalTime(job.estimated_seconds)+(job.estimate_provisional?' · 初步估算':''):'';
-    const currentText = (job.status==='paused'?(autoPause?'搜索暂时失败，暂停 10 分钟；约 '+pauseMinutes+' 分钟后自动继续，重试当前未完成项目。':'任务已暂停，继续后从当前进度接着执行。'):job.current_title?(importing?'当前视频：':'当前歌曲：')+job.current_title:done?(job.failures.length?'本轮已结束，可手动重试失败歌曲。刷新页面查看已入库资源。':'本轮任务已完成，刷新页面查看新增资源；未匹配资源可在下方手动核对。'):'任务已提交，等待后台处理。')+(retrying?' · 补充重试 '+(job.retry_completed||0)+' / '+job.retry_track_ids.length:'')+etaText+(importing?" · 跳过未变化视频 "+(job.skipped||0)+" 个":"");
+    const counts=job.attribution_counts;
+    const attributionText=counts?' · 重复 '+(counts.duplicate||0)+' · 无曲名匹配 '+(counts.noName||0)+' · 归属待核对 '+(counts.ambiguous||0)+' · 目录失败 '+(counts.metadataFailure||0):'';
+    const currentText = (job.status==='paused'?(autoPause?'搜索暂时失败，暂停 10 分钟；约 '+pauseMinutes+' 分钟后自动继续，重试当前未完成项目。':'任务已暂停，继续后从当前进度接着执行。'):job.current_title?(importing?'当前视频：':'当前歌曲：')+job.current_title:done?(job.failures.length?'本轮已结束，可手动重试失败歌曲。刷新页面查看已入库资源。':'本轮任务已完成，刷新页面查看新增资源；未匹配资源可在下方手动核对。'):'任务已提交，等待后台处理。')+(retrying?' · 补充重试 '+(job.retry_completed||0)+' / '+job.retry_track_ids.length:'')+etaText+(importing?" · 跳过未变化视频 "+(job.skipped||0)+" 个":"")+attributionText;
     const structure = JSON.stringify([job.id,job.status,job.job_type,!!autoPause,resourceSearchSubmitting,done?job.failures:null,job.queued_jobs]);
     if (panel.progressStructure === structure) {
         const metrics = [job.completed+' / '+totalText,job.added,resourceCount===null?'—':resourceCount,job.failures.length];

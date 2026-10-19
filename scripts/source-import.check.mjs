@@ -59,7 +59,7 @@ test('rejected and malformed source pages are errors, never successful empty imp
 test('rules prefer part titles, use aliases, leave ambiguous matches unclassified and reject ordinary videos',()=>{
  const tracks=[{id:'a',title:'Song Alpha',aliases:[]},{id:'b',title:'Song Beta',aliases:['別名曲']},{id:'c',title:'Duplicate',aliases:[]},{id:'d',title:'Duplicate',aliases:[]}];
  const plan=planSourceImport(tracks,{title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'別名曲'},{page:2,part:'Duplicate'}]});
- assert.equal(plan[0].trackId,'b');assert.equal(plan[1].trackId,null);
+ assert.equal(plan[0].trackId,null);assert.equal(plan[0].reason,'conflicting-song');assert.equal(plan[1].trackId,null);
  assert.equal(planSourceImport(tracks,{title:'普通视频',parts:[{page:1,part:'Song Alpha'}]}).length,0);
  assert.equal(planSourceImport(tracks,{title:'Unknown',tags:['カラオケ'],parts:[{page:1,part:'unknown'}]})[0].trackId,null);
 });

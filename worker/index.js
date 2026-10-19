@@ -1,5 +1,5 @@
 export function normalizeUploaderId(value) { const text=String(value??'').trim(); return /^[1-9][0-9]*$/.test(text)?text:null; }
-import {matchesSongTitle,songSearchVariants} from './search-rules.mjs';
+import {searchCandidateGate,songSearchVariants} from './search-rules.mjs';
 import {readCollection} from './collection.mjs';
 import {readSourcePage} from './source-import.mjs';
 import {calculateVideoWeight,applyVideoWeight} from './video-weight.mjs';
@@ -119,8 +119,8 @@ async function enrichCandidates(items, enrich) {
 }
 
 async function searchBilibili(keyword, signal) {
-  const session = await getSession(signal), songKey = normalize(keyword);
-  const checkpointKey='pages-v6-ordinary:'+keyword;
+  const session = await getSession(signal);
+  const checkpointKey='pages-v7-attribution:'+keyword;
   const checkpoint=await searchStorage.get(checkpointKey)||{modifier:0,page:1,rows:[]};
   const found=new Map(checkpoint.rows.map(row=>[row.bvid,row]));
   const collect = async order => {
@@ -135,18 +135,19 @@ async function searchBilibili(keyword, signal) {
       }
     }
   };
-  const accepted = () => [...found.values()].filter(row => {
-    const title=stripHtml(row.title),tag=stripHtml(row.tag),titleKey=normalize(title),titleAndTag=normalize(`${title} ${tag}`);
-    return (titleKey.includes(songKey)||matchesSongTitle(title,keyword,true))&&SEARCH_MODIFIERS.some(modifier=>titleAndTag.includes(normalize(modifier)));
-  });
+  const accepted = () => [...found.values()].filter(row => searchCandidateGate(stripHtml(row.title),stripHtml(row.tag),keyword));
   await collect('stow');
   const now=Date.now()/1000, ranked=accepted().map(row=>{
     const title=stripHtml(row.title),tag=stripHtml(row.tag);
     const play=Number(row.play)||0,favorites=Number(row.favorites)||0,videoWeight=calculateVideoWeight(play,favorites,row.pubdate,now);
     return {bvid:row.bvid,title,author:row.author||'',uploaderId:normalizeUploaderId(row.mid),duration:formatDuration(row.duration),play,favorites,pic:String(row.pic||'').replace(/^\/\//,'https://'),tag,publishedDate:Number(row.pubdate)||null,videoWeight:Number(videoWeight.toFixed(2)),matchedModifiers:SEARCH_MODIFIERS.filter(modifier=>normalize(`${title} ${tag}`).includes(normalize(modifier))),url:`https://www.bilibili.com/video/${row.bvid}/`};
   }).sort((a,b)=>b.videoWeight-a.videoWeight||b.favorites-a.favorites);
-  const expanded=await enrichCandidates(ranked, item=>enrichSearchCandidate(item,session.cookie,signal));
-  await searchStorage.delete(checkpointKey);
+  // At most 20 extra collection detail requests per keyword; ordinary title
+  // candidates keep their existing coverage. No extra search query or sort.
+  let collections=0;
+  const bounded=ranked.filter(item=>searchCandidateGate(item.title,item.tag,keyword)!=='collection'||++collections<=20);
+  const expanded=await enrichCandidates(bounded, item=>enrichSearchCandidate(item,session.cookie,signal));
+  if(expanded.every(item=>item.metadataComplete!==false))await searchStorage.delete(checkpointKey);
   return expanded.map(item=>applyVideoWeight(item,now)).sort((a,b)=>b.videoWeight-a.videoWeight);
 }
 
@@ -155,16 +156,21 @@ export async function enrichSearchCandidate(item,cookie='',signal){
  const key='video-metadata-v1:'+item.bvid;
  try{
   const cached=await searchStorage.get(key);
-  if(cached?.expires>Date.now())return {...item,...cached.metadata};
+  if(cached?.expires>Date.now()&&completeVideoDirectory(cached.metadata?.parts))return {...item,...cached.metadata,metadataComplete:true};
   const view=await fetchJson(API_BASE+'/x/web-interface/view?bvid='+encodeURIComponent(item.bvid),cookie,signal);
   const pages=Array.isArray(view.data?.pages)?view.data.pages:[];
-  const metadata={description:stripHtml(view.data?.desc||''),uploaderId:normalizeUploaderId(view.data?.owner?.mid)||item.uploaderId,parts:pages.map(page=>({page:Number(page.page)||1,part:stripHtml(page.part||''),duration:formatDuration(page.duration)}))};
+  if(!completeVideoDirectory(pages)||(Number(view.data?.videos)>0&&Number(view.data.videos)!==pages.length))throw Error('视频分P目录不完整');
+  const metadata={metadataComplete:true,description:stripHtml(view.data?.desc||''),uploaderId:normalizeUploaderId(view.data?.owner?.mid)||item.uploaderId,parts:pages.map(page=>({page:Number(page.page),part:stripHtml(page.part||''),duration:formatDuration(page.duration)}))};
   if(pages.length&&pages.every(page=>Number(page.duration)>0))await searchStorage.put(key,{expires:Date.now()+1800000,metadata});
   return {...item,...metadata};
- }catch{
+ }catch(error){
   signal?.throwIfAborted();
-  return {...item,parts:[{page:1,part:'',duration:item.duration}]};
+  return {...item,metadataComplete:false,metadataError:error.message,parts:[]};
  }
+}
+
+function completeVideoDirectory(parts){
+ return Array.isArray(parts)&&parts.length>0&&parts.every((p,i)=>Number(p.page)===i+1);
 }
 
 export async function enrichVideoDuration(item, cookie = '', signal) {
@@ -214,15 +220,17 @@ async function handleSearch(request, context) {
   const url = new URL(request.url), keyword = (url.searchParams.get('keyword') || '').trim();
   if (keyword.length < 1 || keyword.length > 80) return json({success:false,message:'歌曲名称须为 1–80 个字符'},400);
   const cache = caches.default, cacheUrl = new URL(url.toString());
-  cacheUrl.searchParams.set('_cache', 'search-adaptive-v6-ordinary-five-pages');
+  cacheUrl.searchParams.set('_cache', 'search-adaptive-v7-attribution');
   cacheUrl.searchParams.delete('refresh');
   const cacheKey = new Request(cacheUrl.toString(), {method:'GET'}), cached = url.searchParams.get('refresh')==='1' ? null : await cache.match(cacheKey);
   if (cached) { const body=await cached.json(); console.info('Search cache:',JSON.stringify({keyword,source:'memory',elapsedMs:Date.now()-started})); return json({...body,items:(body.items||[]).map(item=>applyVideoWeight(item)).sort((a,b)=>b.videoWeight-a.videoWeight)}); }
-  const persistentKey='result-v6-ordinary:'+keyword;
+  const persistentKey='result-v7-attribution:'+keyword;
   const persistent=url.searchParams.get('refresh')==='1'?null:await searchStorage.get(persistentKey);
   if(persistent?.expires>Date.now()){console.info('Search cache:',JSON.stringify({keyword,source:'persistent',elapsedMs:Date.now()-started}));return json({...persistent.body,items:(persistent.body.items||[]).map(item=>applyVideoWeight(item)).sort((a,b)=>b.videoWeight-a.videoWeight)},200);}
   const respond = (items, source, maxAge) => {
     signal.throwIfAborted();
+    const failedBvids=items.filter(item=>item.metadataComplete===false).map(item=>item.bvid);
+    if(failedBvids.length)return json({success:true,keyword,items,source,incomplete:true,failedBvids});
     console.info('Search summary:',JSON.stringify({keyword,success:true,items:items.length,elapsedMs:Date.now()-started,source}));
     const response = json({success:true,keyword,items,source},200,{'Cache-Control':`public, max-age=${maxAge}`});
     context.waitUntil(searchStorage.put(persistentKey,{body:{success:true,keyword,items,source},expires:Date.now()+maxAge*1000}));
