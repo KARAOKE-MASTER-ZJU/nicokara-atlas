@@ -37,3 +37,24 @@ test('collection prefilter caps extra detail calls and partial retries reuse sea
   assert.equal(storage.has('pages-v7-attribution:Target'),false);assert.ok(storage.has('result-v7-attribution:Target'));assert.equal(cached,1);
  }finally{globalThis.fetch=original;globalThis.caches=originalCaches;}
 });
+
+test('an unrelated collection does not stop the existing spelling-variant search',async()=>{
+ const original=globalThis.fetch,originalCaches=globalThis.caches,storage=new Map(),queries=new Set();let clock=0;
+ configureSearchStorage({get:async key=>storage.get(key),put:async(key,value)=>storage.set(key,value),delete:async key=>storage.delete(key)});
+ configureSearchPolicy({now:()=>clock,random:()=>0,sleep:async ms=>{clock+=ms;}});
+ globalThis.caches={default:{match:async()=>null,put:async()=>{}}};
+ globalThis.fetch=async value=>{
+  const url=new URL(value);
+  if(url.pathname==='/')return new Response('');
+  if(url.pathname.endsWith('/spi'))return Response.json({code:0,data:{b_3:'test',b_4:'test'}});
+  if(url.pathname.endsWith('/type')){
+   queries.add(url.searchParams.get('keyword'));
+   return Response.json({code:0,data:{numPages:1,result:[{bvid:'BVunrelated',title:'【ニコカラ】全曲合集'}]}});
+  }
+  return Response.json({code:0,data:{pages:[{page:1,part:'Unrelated',duration:180}]}});
+ };
+ try{
+  const result=await(await worker.fetch(new Request('http://test/api/bilibili-search?keyword='+encodeURIComponent('ムーン')),{},{waitUntil(){}})).json();
+  assert.deepEqual(result.items,[]);assert.equal(queries.size,15);
+ }finally{globalThis.fetch=original;globalThis.caches=originalCaches;}
+});
