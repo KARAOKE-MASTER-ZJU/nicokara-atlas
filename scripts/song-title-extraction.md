@@ -37,6 +37,21 @@
 - 用户主动输入搜索词保留部分匹配，例如 `Snow` 查找 `Snow halation`。自动与手动结果使用不同缓存键。
 - 核对页面默认候选按当前规则从主标题和分 P 重算，不将历史 `candidateIds` 无条件加回。修改只影响建议；不批量修改现有核对状态、歌曲关联或演唱版本。
 
+## 现有待核对记录重跑
+
+`server/reprocess-import-reviews.mjs` 默认只试算导入任务中仍为 `pending` 的记录，不处理已解决、已忽略或歌曲查找任务的记录。旧记录可能只保留所选分 P，必须补齐完整目录后才能应用；缺失目录、分 P 名称已变化或已有其他歌曲关联的记录继续保留。
+
+先通过既有视频读取接口取得完整目录，保存为 JSON 数组（每项含 `bvid`、`metadataComplete: true`、完整 `parts`），再执行：
+
+```sh
+node server/reprocess-import-reviews.mjs --directories=/path/to/directories.json
+node server/reprocess-import-reviews.mjs --directories=/path/to/directories.json --apply --expect=<上一步的token>
+```
+
+唯一确定歌曲和演唱版本的记录按新规则入库；无候选且无需人工判别的记录进入“未归类”；模糊候选和版本歧义继续核对。新增资源保留“待审核”标签，自动归类不等同于人工听审。剩余记录更新当前候选，不保留旧的短歌名误候选。
+
+应用时重新锁定并校验曲库与待核对记录；预览之后发生变化则停止，必须重新试算。写入前在 `/var/lib/nicokara-atlas/backups/` 保存曲库和原始核对记录，并写历史快照及 `import.review-reprocess` 系统日志。曲库与核对状态在同一事务更新，重复运行不会重复添加资源。任务原始导入统计保留。
+
 ## 回归检查
 
 `song-title-extraction.check.mjs` 包含真实公开标题及最终歌曲名称，配以小型合成曲库测试具体解析条件；全库回放才用于检查真实歌手/版本信息不足时的表现。测试同时覆盖错误候选、合法短歌名、缺少别名、分 P 冲突、前后端一致性及历史候选重算。

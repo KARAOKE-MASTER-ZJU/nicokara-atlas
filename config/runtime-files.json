@@ -107,6 +107,7 @@
   "server/refresh-video-weights.mjs",
   "server/relabel-vocals.mjs",
   "server/repair-bandori-resource.mjs",
+  "server/reprocess-import-reviews.mjs",
   "server/request-body.mjs",
   "server/reset-legacy-users.mjs",
   "server/reset-vocal-tags.mjs",
