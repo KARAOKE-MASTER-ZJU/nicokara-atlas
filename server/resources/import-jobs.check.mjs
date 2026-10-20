@@ -268,3 +268,20 @@ test('manual selection supports multiple songs atomically, deduplicates and reje
  await assert.rejects(resolveImportReview(pool,{id:'review',action:'match',targets:[{trackId:'a',versionId:'v'},{trackId:'deleted'}]}),e=>e.status===409);assert.equal(store.library.videos.length,0);assert.equal(store.reviews.get('review').status,'pending');
  const result=await resolveImportReview(pool,{id:'review',action:'match',targets:[{trackId:'a',versionId:'v'},{trackId:'b',versionId:'vb'},{trackId:'a',versionId:'v'}]});assert.equal(result.added,2);assert.equal(store.library.videos.length,2);assert.equal((await resolveImportReview(pool,{id:'review',action:'match',targets:[{trackId:'a'}]})).added,0);
 });
+
+test('UP playback cursor is durable across a page failure and a fresh runner',async()=>{
+ const {pool,store}=fixture(),created=await createImportJob(pool,{input:'123'});
+ const job=store.jobs.get(created.id);job.status='running';
+ await runImportJob(pool,clone(job),{read:async path=>{
+  const url=new URL('http://test'+path);
+  if(url.searchParams.get('page')==='1')return {items:[{bvid:'BV0000000001',unavailable:true}],finished:false,total:2,nextSourceCursor:'123456'};
+  assert.equal(url.searchParams.get('after'),'123456');throw Error('temporary page failure');
+ }});
+ assert.equal(job.status,'paused');assert.equal(job.completed,1);assert.equal(job.cursor.page,2);assert.equal(job.cursor.sourceCursor,'123456');
+ job.status='running';
+ await runImportJob(pool,clone(job),{read:async path=>{
+  const url=new URL('http://test'+path);assert.equal(url.searchParams.get('page'),'2');assert.equal(url.searchParams.get('after'),'123456');
+  return {items:[{bvid:'BV0000000002',unavailable:true}],finished:true,total:2,nextSourceCursor:'789012'};
+ }});
+ assert.equal(job.status,'completed');assert.equal(job.completed,2);
+});

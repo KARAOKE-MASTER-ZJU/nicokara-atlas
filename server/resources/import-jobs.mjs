@@ -145,16 +145,16 @@ export async function runImportJob(pool,initial,{now=Date.now,wait=abortableSlee
    if(!cursor.items){
     if(job.source.kind==='video')cursor={...cursor,items:[{url:parseImportSource('video',job.source.input).url}],finished:true};
     else{
-     const result=await read('/api/bilibili-source?'+new URLSearchParams({kind:job.source.kind,input:job.source.input,page:cursor.page}),controller.signal,{wait});
+     const result=await read('/api/bilibili-source?'+new URLSearchParams({kind:job.source.kind,input:job.source.input,page:cursor.page,...(cursor.sourceCursor?{after:cursor.sourceCursor}:{})}),controller.signal,{wait});
      if(!Array.isArray(result.items)||typeof result.finished!=='boolean')throw Error('来源分页结果不完整');
-     cursor={...cursor,items:result.items,finished:result.finished,position:0};
+     cursor={...cursor,items:result.items,finished:result.finished,position:0,nextSourceCursor:result.nextSourceCursor};
      job.total=result.total;
     }
     await pool.query("UPDATE resource_search_jobs SET cursor=$2,total=$3,updated_at=now() WHERE id=$1 AND status='running'",[job.id,JSON.stringify(cursor),job.total]);
    }
    if(cursor.position>=cursor.items.length){
     if(cursor.finished){await pool.query("UPDATE resource_search_jobs SET status='completed',current_title=NULL,failures='[]',updated_at=now() WHERE id=$1 AND status='running'",[job.id]);return;}
-    cursor={page:cursor.page+1,position:0};
+    cursor={page:cursor.page+1,position:0,...(cursor.nextSourceCursor?{sourceCursor:cursor.nextSourceCursor}:{})};
     await pool.query("UPDATE resource_search_jobs SET cursor=$2,updated_at=now() WHERE id=$1 AND status='running'",[job.id,JSON.stringify(cursor)]);
    }else{
     const item=cursor.items[cursor.position];
