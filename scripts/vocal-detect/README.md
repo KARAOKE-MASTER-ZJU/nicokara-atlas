@@ -1,5 +1,62 @@
 # 本地人声检测
 
+## 本机检测后上传（Windows 工具）
+
+双击项目根目录的 `local-vocal.bat` 打开菜单。首次选 1 安装隔离的 Python 环境和官方 PANNs 模型（需要 Python 3.12，约数百 MB 下载）；之后选 2 本机检测，选 3 查看上传预览，选 4 输入网站用户名和密码后上传。选 5 可以登录后检测并上传。密码不回显，登录令牌仅在当前进程内存中，不保存到文件。GitHub 登录与网站登录相互独立。
+
+工具从 `https://nicokara-atlas.com/api/library` 读取资源，下载与模型推理均在本机执行。上传的是 On/Off/待确认标签，音频不会上传。无需在网站服务器安装模型或部署新接口。普通网站账号即可使用；管理员邮箱登录可用 `-Admin`。
+
+```powershell
+# 首次安装（仅需一次）
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/setup-local.ps1
+# 列出候选队列，不下载、不推理、不改网站
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action plan
+# 先试一首（仅保存本机结果）
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action detect -Limit 1
+# 预览本机结果中哪些可上传
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action preview
+# 输入网站账号，上传本机已完成结果
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action upload
+# 登录、检测全部候选，然后上传
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action run
+# 重试失败、指定源站 Cookie
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action detect -RetryErrors -Cookies C:\path\cookies.txt
+```
+
+默认使用独立下载与检测流水线：2 路后台下载、预取最多 8 首，模型同时处理已下载的音频。终端只打印每首的中文结果或错误，不输出逐秒进度。模型默认总 CPU 预算为进程可用逻辑 CPU 的一半、最多 12 线程，在这台电脑上默认单模型 12 线程。可用 `-Workers 2` 同时检测两首（每个独立常驻模型分配 6 线程），`-Downloads 2` 调整下载并发，`-Prefetch 8` 调整缓冲上限。模型并发还受可用内存限制，最多 4 个；每个模型预留 2 GiB 并在模型池之外保留 4 GiB，资源未知时保持单模型。总预取上限 32 首，下载并发上限 4。
+
+例如 `powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action run -Downloads 2 -Prefetch 8 -Workers 1` 使用默认流水线。下载批次在后台刷新曲库，不阻塞已有音频的检测；已下载队列达到上限时暂停补充。更新工具后，已经运行的旧终端进程不会自动切换规则，需要停止后重新启动。
+
+每首结果或失败信息带本次进度，例如 `[1/1001] 歌名 → On Vocal`。分母排除缓存跳过项并遵守 `-Limit`，分子按实际处理完成顺序递增（失败也计数）；下载前发现线上标签或 URL 已改变的跳过项会从分母扣除。断点恢复时从本次剩余任务重新计数。
+
+`-Threads 4` 显式设置总推理线程预算，`-Threads 1 -Workers 1` 使用服务器单线程计算设置，`-Threads 0` 恢复自动；预算不超过进程 CPU 亲和性范围。线程和并发不改变模型、分块或阈值。分数距离判定门槛不超过 0.000001，或灰区演唱占比接近 60% 时，自动用 CPU 单线程重新计算并采用复核结果，以降低浮点误差跨过标签边界的可能。边界复核期间会短暂加载额外模型。
+
+已自行安装兼容 CUDA PyTorch 时可指定 `-Device cuda`，工具不会自动更换显卡驱动。Python 命令入口是 `scripts/vocal-detect/local_upload.py`，另支持 `--ids 视频资源ID ...` 与 `--output 目录`。`plan`、`preview` 和 `upload` 只依赖 Python 标准库；检测依赖安装步骤。模型下载受代理影响停滞时，可用 `setup-local.ps1 -Direct` 仅对模型文件直连；模型下载带进度、超时和校验，校验通过后才替换旧文件。
+
+结果在 `outputs/local-vocal/`：`queue.json` 为候选，`results.json` 保存每条结果及检测时标签，`audio/<哈希>/` 保存源音频及单条结果，`upload-preview.json` 保存预览，`upload-receipt.json` 保存最近一次成功上传回执和音频清理记录。`workers/<编号>/model.log` 与音频目录的 `download.log` 用于排错。默认 2 路下载要求保留至少 5 GiB 空闲空间。主线程统一保存汇总结果，多个模型不会同时改写 `results.json`。
+
+On、Off 和“Vocal待确认”都在上传成功、服务器返回的 URL 和标签与本机结果一致后自动删除下载的音频文件。检测失败、上传失败、未上传、人工修改后跳过或仅做预览的条目保留音频，便于重新检测或上传。结果 JSON、源站信息和日志保留，不会随音频删除。若上传响应丢失，下次 `upload` 确认网站已有相同结果时也会清理对应音频。文件被占用等清理失败会提示并记入回执，不影响已保存的标签，可在下次上传时重试清理。单独 `detect` 不删除音频；检测失败使用 `-RetryErrors` 重跑。
+
+处理所有没有 On、Off 或“Vocal待确认”标签的有效 Bilibili 资源：无任何 Vocal 标签的资源和带“未标注Vocal”的资源都进入队列，包含待审核条目，保留分 P 与原有审核、上传者等标签。无需先补上“未标注Vocal”。按预取批次重新读取线上 URL 和标签，上传前再核对最新状态；当前标签与旧缓存的检测基准不同会重新检测，避免删掉待确认后仍被旧缓存跳过。未标注资源不根据标题或说明中的和声、ハモリ、コーラス字样跳过模型，包括合集公共说明提及多种 Vocal 版本的情况。仅源站时长异常（10–720 秒范围外）或解码不足 90% 时保留异常保护；模型灰区也进入“Vocal待确认”。失败不会当作 Off 上传。`unmarked-audio-v2` 缓存标识使旧说明触发结果重新检测；已经上传为待确认的条目可先移除“Vocal待确认”或改成“未标注Vocal”再重跑。
+
+上传重新核对 URL、检测时完整标签集合和资源可用状态，已修改的条目跳过。提交使用网站现有 `PUT /api/library` 和 `expectedVersion`，版本冲突最多重读三次，不覆盖并发修改。曲库读取支持 gzip 响应，超过 1 MiB 的写入按网站现有协议 gzip 压缩。响应丢失后可以重新上传，相同标签结果会跳过。上传成功可在网站刷新查看标签；此工具不创建网站“后台 Vocal 任务”进度卡。
+
+支持断点继续，相同网站、资源 ID、URL 和检测策略的已完成结果会复用。按 Ctrl+C 停止；或创建 `outputs/local-vocal/stop.request` 停止补充下载队列，并完成已下载/已在途的资源，恢复前删除它。`run` 模式遇到暂停标记后仍会上传已完成结果，如需先试听请使用 `detect`。崩溃遗留的 `run.lock` 仅在确认没有任务进程后删除。网站会话过期时已保存结果仍保留，重新执行 `upload` 登录即可。源站下载失败可提供自己的 Netscape Cookie 文件，详见对应 `download.log`。
+
+验证：`python scripts/vocal-detect/test_local_upload.py`，覆盖真实本机 HTTP 传输、鉴权头、版本冲突重读、重复提交、人工修改保护、分 P 与判定边界，不写线上数据。
+
+阈值一致性验证：`python scripts/vocal-detect/test_server_parity.py` 直接提取仓库中服务器 JavaScript 的判定函数，验证 10060 组分数判定与 360 组时长条件。两端共用 `try_panns.py`、同一官方 MD5 校验权重、32 kHz 左右声道平均、连续 10 秒分块、静音门槛 −50 dBFS 和 `panns-policy.json`。按用户最新要求，本机已取消服务器原有的标题/说明和声词预筛，正常时长的未标注资源实际运行模型；这是明确的流程差异，模型与分数阈值未变。
+
+真实音频线程对照可运行 `.tools/vocal-env/Scripts/python.exe scripts/vocal-detect/benchmark_cpu.py 音频路径`，默认每个线程配置连续处理同一整曲三次并比较中位耗时、Singing mean、演唱占比及标签。输出保存在 `outputs/local-vocal-cpu`，不下载、不上传、不改网站。
+
+多首并行对照：`.tools/vocal-env/Scripts/python.exe scripts/vocal-detect/benchmark_parallel.py 音频1 音频2 音频3 音频4`。三轮实测四首音频，预热后的两轮中位整组耗时为单模型 12 线程 12.42 秒、双模型各 6 线程 12.99 秒，分数和标签完全一致。三首对照同样没有加速（9.98 秒与 11.44 秒），因此默认以单模型配合独立下载流水线，双模型保持可选。报告保存在 `outputs/local-vocal-multisong*`；测试副本结束后删除，不写网站。
+
+2026-10-21 本机 Ryzen 9 7940HX（16 核 / 32 线程、32 GB RAM）以同一 362.79 秒音频重复三次，中位处理耗时：1 线程 14.14 秒、2 线程 8.06 秒、4 线程 4.77 秒、8 线程 3.32 秒、12 线程 2.91 秒、16 线程 3.08 秒。各次 Singing mean、演唱占比与标签均和单线程完全一致，故本机默认采用 12 线程，约快 4.9 倍。耗时不含下载和首次模型加载；单首实测不代表所有音频均有相同加速比或逐位数值一致，因此保留边界单线程复核。
+
+此检查证明模型阈值逻辑与仓库中的服务器实现一致，不能替代服务器部署文件、模型哈希及运行环境的现场核查。操作系统、FFmpeg/PyTorch 版本或 GPU/多线程可能带来微小浮点差异。网站可主动重标注既有标签；本机对未标注资源（含待审核）运行模型，并额外核对完整标签集合保护并发人工修改。
+
+以下为历史实验脚本说明；新工具与旧 Demucs 队列使用不同输出目录。
+
 读取线上 `/api/library`，按返回的 `videos` 数组顺序处理：必须带 `vocal-unmarked`，不能带 `pending-review`、`on` 或 `off`。每次下载前重新检查线上标签及 URL，保留分 P 参数。不会修改线上标签或数据库；这是本地计算工作流，无需在 ECS 安装模型。
 
 ## 启动与暂停
