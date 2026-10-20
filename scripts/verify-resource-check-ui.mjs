@@ -48,6 +48,12 @@ try{for(const skin of ['pink','blue'])for(const width of [320,390,820,1440]){
  await page.locator('[data-admin-page]').click();
  assert.equal(await page.locator('.task-page-nav a').count(),4);
  assert.equal(await page.locator('.task-page-nav a').evaluateAll(links=>links.every(a=>document.querySelector(a.getAttribute('href')))),true);
+ const actionStyles=()=>page.locator('.task-action-buttons button').evaluateAll(buttons=>buttons.map(button=>{const s=getComputedStyle(button);return [s.backgroundColor,s.color,s.borderColor,s.fontWeight,s.opacity];}));
+ const disabledStyles=await actionStyles();assert.deepEqual(disabledStyles[0],disabledStyles[1]);assert.deepEqual(disabledStyles[1],disabledStyles[2]);
+ assert.equal(await page.locator('.schedule-heading').evaluate(el=>{
+  const title=el.querySelector('h2').getBoundingClientRect(),description=el.querySelector('p').getBoundingClientRect();
+  return description.top>=title.bottom&&Math.abs(title.left-description.left)<1&&Math.abs(el.getBoundingClientRect().left-el.closest('section').getBoundingClientRect().left)>10;
+ }),true);
  await page.screenshot({path:`outputs/resource-check-ui/${skin}-${width}-task-overview.png`,fullPage:true});
  await page.locator('.task-page-nav a[href="#task-add-song"]').click();
  await page.locator('[data-entry-mode="batch"]').click();assert(await page.locator('#adminBatchImport').isVisible());
@@ -64,6 +70,13 @@ try{for(const skin of ['pink','blue'])for(const width of [320,390,820,1440]){
  await page.locator('.task-page-nav a[href="#task-resources"]').click();
  assert(await page.locator('[data-task-check]').isDisabled());assert(await page.locator('[data-task-vocal]').isDisabled());
  await page.locator('[data-task-expand="t"]').click();await page.locator('[data-resource-track="t"]').check();
+ const enabledStyles=await actionStyles();assert.deepEqual(enabledStyles[0],enabledStyles[1]);assert.deepEqual(enabledStyles[1],enabledStyles[2]);
+ const songHeading=page.locator('.task-song-heading').filter({has:page.locator('[data-resource-track="t"]')});
+ assert.equal(await songHeading.evaluate(el=>{
+  const style=getComputedStyle(el),label=el.querySelector('label'),button=el.querySelector('button'),headingBox=el.getBoundingClientRect();
+  return style.backgroundColor!=='rgba(0, 0, 0, 0)'&&style.borderTopWidth==='1px'&&getComputedStyle(label).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(label).borderTopWidth==='0px'&&headingBox.right>=button.getBoundingClientRect().right;
+ }),true);
+ await songHeading.screenshot({path:`outputs/resource-check-ui/${skin}-${width}-selected-song.png`});
  assert.equal(await page.locator('[data-task-video]:checked').count(),2);
  await page.locator('[data-task-video="good"]').uncheck();assert.equal(await page.locator('[data-resource-track="t"]').isChecked(),false);
  assert.equal(await page.locator('[data-task-video]:checked').count(),1);

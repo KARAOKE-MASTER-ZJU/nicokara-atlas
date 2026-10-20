@@ -36,8 +36,9 @@
   body .resource-search-page .task-page-nav a:hover { border-color: var(--atlas-accent); background: var(--atlas-soft); }
   body .resource-search-page :is(.task-page-nav a,button,input,select):focus-visible { outline: 2px solid var(--atlas-accent) !important; outline-offset: 3px !important; }
   body .resource-search-page :is(.task-section,.song-entry-panel,.source-import-panel,.scheduled-tasks-panel,.source-import-reviews) { margin: 0 0 24px !important; padding: 22px !important; border: 1px solid var(--task-line) !important; border-radius: 12px !important; box-shadow: none !important; background: #fff !important; min-width: 0; scroll-margin-top: 20px; }
-  body .resource-search-page .resource-finder-heading { padding: 0 !important; margin: 0 0 16px !important; border: 0 !important; }
-  body .resource-search-page .resource-finder-heading :is(h2,p) { margin: 0 0 5px !important; }
+  body .resource-search-page :is(.resource-finder-heading,.schedule-heading) { padding: 0 !important; margin: 0 0 16px !important; border: 0 !important; }
+  body .resource-search-page :is(.resource-finder-heading,.schedule-heading) > div { display: block !important; }
+  body .resource-search-page :is(.resource-finder-heading,.schedule-heading) :is(h2,p) { margin: 0 0 5px !important; }
   body .resource-search-page .resource-workspace { grid-template-columns: 220px minmax(0,1fr) !important; gap: 18px !important; height: auto !important; align-items: start !important; }
   body .resource-search-page .resource-workspace.filters-collapsed { grid-template-columns: 48px minmax(0,1fr) !important; }
   body .resource-search-page .resource-workspace .filter-sidebar { align-self: start !important; }
@@ -49,6 +50,10 @@
   body .resource-search-page .resource-song-list { height: auto !important; flex: 0 1 auto !important; max-height: 400px !important; min-height: 100px !important; }
   body .resource-search-page .resource-song-row { padding: 14px !important; gap: 10px !important; }
   body .resource-search-page .task-song { border-color: var(--task-line) !important; }
+  body .resource-search-page .task-song-heading { border-top: 1px solid var(--task-line); }
+  body .resource-search-page .task-song-heading:hover,
+  body .resource-search-page .task-song-heading:has(.resource-song-row.is-selected) { background: var(--atlas-tint) !important; }
+  body .resource-search-page .task-song-heading .resource-song-row { border: 0 !important; background: transparent !important; }
   body .resource-search-page .task-song-heading > button { min-height: 36px !important; font-size: 12px !important; padding: 6px 10px !important; }
   body .resource-search-page .task-song-heading > button:disabled { border-color: transparent !important; background: transparent !important; }
   body .resource-search-page .task-video-row { border-color: var(--task-line) !important; }
@@ -58,7 +63,7 @@
   body .resource-search-page .task-action-buttons { width: 100%; display: grid !important; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px !important; }
   body .resource-search-page button { border: 1px solid var(--task-line) !important; border-radius: 8px !important; background: #fff !important; min-height: 40px !important; padding: 8px 12px !important; font-size: 13px !important; font-weight: 500 !important; box-shadow: none !important; line-height: 1.5 !important; }
   body .resource-search-page button:hover:not(:disabled) { background: var(--atlas-soft) !important; border-color: var(--atlas-accent) !important; }
-  body .resource-search-page :is([data-resource-start],#sourceImportStart,#bilibiliSearchButton,#batchCsvImport,[data-schedule-form] button[type=submit]) { background: var(--atlas-selected) !important; border-color: var(--atlas-accent) !important; font-weight: 600 !important; }
+  body .resource-search-page :is([data-resource-start],[data-task-check],[data-task-vocal],#sourceImportStart,#bilibiliSearchButton,#batchCsvImport,[data-schedule-form] button[type=submit]) { background: var(--atlas-selected) !important; border-color: var(--atlas-accent) !important; font-weight: 600 !important; }
   body .resource-search-page button:disabled { opacity: .5 !important; cursor: not-allowed !important; }
   body .resource-search-page :is(input:not([type=checkbox]):not([type=file]),select,textarea) { min-height: 42px !important; border: 1px solid var(--task-line) !important; background: #fff !important; border-radius: 8px !important; font-size: 14px !important; padding: 9px 12px !important; box-shadow: none !important; }
   body .resource-search-page :is(.search-box,.tag-search) { border: 0 !important; background: transparent !important; padding: 0 !important; }
@@ -67,8 +72,9 @@
   body .resource-search-page .entry-methods { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap: 20px !important; margin: 0 !important; align-items: stretch !important; }
   body .resource-search-page .entry-methods > section { align-self: stretch !important; }
   body .resource-search-page :is(.admin-wrap,.auto-import-wrap) { width: 100%; max-width: none !important; padding: 0 !important; }
-  body .resource-search-page :is(.admin-intro,.collection-import-heading,.schedule-heading) { background: transparent !important; border: 0 !important; padding: 0 !important; margin-bottom: 18px !important; }
-  body .resource-search-page :is(.admin-intro h2,.collection-import-heading h2,.schedule-heading h2) { margin-bottom: 0 !important; }
+  body .resource-search-page :is(.admin-intro,.collection-import-heading) { background: transparent !important; border: 0 !important; padding: 0 !important; margin-bottom: 18px !important; }
+  body .resource-search-page .schedule-heading { background: transparent !important; }
+  body .resource-search-page :is(.admin-intro h2,.collection-import-heading h2) { margin-bottom: 0 !important; }
   body .resource-search-page :is(.auto-import-panel,.collection-import-body) { border: 0 !important; background: transparent !important; padding: 0 !important; }
   body .resource-search-page .single-import-fields { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap: 14px !important; }
   body .resource-search-page .entry-mode-switch { display: flex; width: fit-content !important; background: #f5f6f8 !important; padding: 3px !important; margin-bottom: 16px !important; border: 0 !important; gap: 2px !important; border-radius: 9px !important; }
