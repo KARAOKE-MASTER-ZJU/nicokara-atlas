@@ -7,7 +7,7 @@ const steps = [
   ['scripts/prepare-browser.mjs'],
   ['node_modules/typescript/bin/tsc', '-b'],
   ['node_modules/vite/bin/vite.js', 'build'],
-  ['scripts/copy-direct-assets.mjs'],
+  ['scripts/build/copy-direct-assets.mjs'],
 ];
 for (const args of steps) {
   const result = spawnSync(process.execPath, args, {cwd: root, stdio: 'inherit'});

@@ -1,4 +1,4 @@
-// Generated from scripts/search-rules.mjs
+// Generated from shared/rules/search-rules.mjs
 (function(){
 const KARAOKE_KEYWORDS = ['ニコカラ', '纯k', 'KTV', '投屏', '卡拉OK', 'カラオケ', 'ビリカラ'];
 const normalize = value => String(value || '').normalize('NFKC').toLowerCase();

@@ -1,5 +1,7 @@
 # Nicokara Song Atlas
 
+> **先看架构导航：[目录职责与开发速查](<docs/architecture.md>)**。前端见[浏览器源码](<src/app/README.md>)，后端见[ECS 与运维](<server/README.md>)；工具、测试、共享规则和上游接口分别见[脚本](<scripts/README.md>)、[测试](<tests/README.md>)、[共享规则](<shared/README.md>)、[Worker](<worker/README.md>)。本次仅重组目录和路径，npm 命令与业务行为不变。
+
 歌曲 / Nicokara 资料库，支持曲库检索、多标签筛选、B 站资源搜索、账户收藏和点歌。
 
 本项目按**私有仓库**协作；未添加开源许可证，也未完成曲库、图片及素材的公开授权审查。保留现有曲库、必要测试快照与素材，不应据此对外宣称开源。
@@ -66,17 +68,19 @@ npm run test:local
 npm run check:repository
 ```
 
-`npm test` 使用 Node 测试运行器，只发现 `scripts/`、`server/`、`worker/` 下的自动化 `*.check.mjs`，不会扫描 `outputs/` 中的旧副本。浏览器、数据库、启动集成检查和依赖历史输出的工具明确排除；可用 `npm run test:list` 查看实际清单。默认测试使用固定快照 / 模拟接口，不需要数据库和生产凭据。`typecheck` 检查构建配置、共享类型，以及已接入检查的任务轮询和歌手标签模块；其余经典浏览器脚本由 ESLint 和回归测试检查。
+`npm test` 使用 Node 测试运行器，递归发现 [scripts](<scripts/README.md>)、[server](<server/README.md>)、[worker](<worker/README.md>)、[tests](<tests/README.md>) 下的自动化 `*.check.mjs`，不会扫描 `outputs/` 中的旧副本。浏览器、数据库、启动集成检查和依赖历史输出的工具明确排除；可用 `npm run test:list` 查看实际清单。默认测试使用固定快照 / 模拟接口，不需要数据库和生产凭据。`typecheck` 检查构建配置、共享类型，以及已接入检查的任务轮询和歌手标签模块；其余经典浏览器脚本由 ESLint 和回归测试检查。
 
-`pretest` / `prelint` / 构建均从源文件生成浏览器入口、规则和内置曲库。请修改 `src/app/`、`scripts/*-rules.mjs` 等原始规则及 `src/imported-data.json`，不要直接手改生成的 `src/standalone.js`、浏览器规则和 `src/imported-data.js`；已跟踪的生成文件要随源码一起提交。内置 JSON 是默认本地曲库的唯一来源，构建或发布不会用它覆盖 ECS 数据库。
+`pretest` / `prelint` / 构建均从源文件生成浏览器入口、规则和内置曲库。请修改 [src/app](<src/app/README.md>) 下的源码（`src/app/**/*.js`）、[shared/rules](<shared/README.md>) 下的三份原始规则（`shared/rules/*-rules.mjs`）及 [src/imported-data.json](<src/imported-data.json>)，不要直接手改生成的 [standalone.js](<src/standalone.js>)、浏览器规则和 [imported-data.js](<src/imported-data.js>)；已跟踪的生成文件要随源码一起提交。内置 JSON 是默认本地曲库的唯一来源，构建或发布不会用它覆盖 ECS 数据库。
 
-GitHub Actions 在 Windows 和 Linux 上运行锁文件安装、仓库检查、类型检查、测试、Lint、构建及本地模拟点歌、主题和视口浏览器检查。Actions 只有读取仓库权限，无生产 Secrets，无部署步骤；推送或合并不会自动部署。
+GitHub Actions 的完整检查在 Windows 和 Linux 上运行锁文件安装、仓库检查、离线测试、Lint、构建及本地启动检查；类型检查包含在构建中，不再单独重复执行。模拟点歌、主题和视口浏览器检查只在 Linux 运行。Actions 只有读取仓库权限，无生产 Secrets，无部署步骤；推送或合并不会自动部署。ECS 发布仍使用 `scripts/deploy-ecs.ps1`，保留构建、健康检查、失败自动回滚，以及发布后的线上资产验证。
 
-`main` / `codex/**` 的推送和目标为 `main` 的 PR 会自动触发检查。个人 fork 首次使用时，必须在 Actions 页面确认 **I understand my workflows, go ahead and enable them**；仅看到 API 的 `enabled: true` 或工作流 `active`，不能证明已经完成这一步。2026-10-20 已为 `NSH1RO/nicokara-atlas` 完成启用。
+个人 fork 的 `main` / `codex/**` 推送、主仓 `main` 推送和目标为 `main` 的 PR 执行检查。主仓 `codex/**` 推送只产生跳过的工作流，不执行完整检查，由随后创建的主仓内部 PR 检查合并结果，避免重复运行。个人 fork 首次使用时，必须在 Actions 页面确认 **I understand my workflows, go ahead and enable them**；仅看到 API 的 `enabled: true` 或工作流 `active`，不能证明已经完成这一步。2026-10-20 已为 `NSH1RO/nicokara-atlas` 完成启用。
+
+仅修改 `README.md` 或 `docs/` 下 Markdown 文件时走快速检查：仍执行仓库安全检查和差异空白检查，跳过安装依赖及两平台完整检查。其他 Markdown（包括 `AGENTS.md`、运行说明和技能）、工作流、配置及混合改动均执行完整检查。PR 比较整个任务分支与目标分支的共同祖先，重命名同时检查旧路径；新建分支、无法读取比较历史和手动补跑一律执行完整检查。
 
 组织主仓的私有 fork PR 仍被组织策略禁止运行 Actions（2026-10-20 核验）。当前账户具有仓库管理员权限，但不是组织所有者。需要自动 PR 检查时，由有写权限的维护者在获准提交主仓后，将已检查的分支推送到主仓 `codex/**`，再建立**主仓内分支 → main** 的 PR。不要使用 `pull_request_target` 执行未审查的 PR 代码来绕过限制。若要直接从 fork 提 PR，需组织所有者先允许 `Run workflows from fork pull requests`，再由仓库启用；保持写令牌、Secrets / 变量传递关闭，无写权限贡献者的运行需审批。
 
-工作流也支持 **Actions → Checks → Run workflow** 手动补跑；可填写完整 commit SHA / ref，留空则检查所选分支。PR 默认检查 GitHub 的合并结果，手动补跑则检查指定版本。合并前确认 Linux、Windows 两项检查均为 `success`，且对应当前 PR 最新提交；无运行记录、仍在运行或取消均不算通过。
+工作流也支持 **Actions → Checks → Run workflow** 手动补跑；可填写完整 commit SHA / ref，留空则检查所选分支。PR 默认检查 GitHub 的合并结果，手动补跑则检查指定版本。代码 PR 合并前确认 `scope`、Linux 和 Windows 检查均为 `success`，且对应当前 PR 最新版本；纯文档 PR 要求 `scope` 成功，两平台检查按条件跳过。无运行记录、仍在运行或取消均不算通过；主仓分支 push 的跳过记录不能作为合并依据。
 
 可选浏览器检查：
 
@@ -86,13 +90,13 @@ npm run test:browser
 npm run test:appearance
 ```
 
-标准 Playwright 已锁定为开发依赖，默认使用 Chromium。外观检查覆盖两套主题、320/390/820/1440 像素视口和曲库、展开资源、备份、任务页；可给 `node scripts/appearance.browser.mjs <旧构建目录>` 传入基准，逐项对比最终样式和布局。其他 `scripts/verify-*.mjs` 包含历史布局检查、真实线上只读检查及依赖旧输出的工具，不属于默认 CI；运行前阅读各脚本的目标地址和模拟范围。一次性历史修复归档在 [scripts/legacy/](scripts/legacy/README.md)。[历史检查说明](docs/history/README-before-github.md)中的 Supabase 浏览器恢复检查也不适用于当前 ECS 模式。
+标准 Playwright 已锁定为开发依赖，默认使用 Chromium。外观检查覆盖两套主题、320/390/820/1440 像素视口和曲库、展开资源、备份、任务页；可给 `node tests/browser/appearance.browser.mjs <旧构建目录>` 传入基准，逐项对比最终样式和布局。其他 [scripts/verify](<scripts/verify/>) 下的 `verify-*.mjs` 包含历史布局检查、真实线上只读检查及依赖旧输出的工具，不属于默认 CI；运行前阅读各脚本的目标地址和模拟范围。一次性历史修复归档在 [scripts/legacy/](scripts/legacy/README.md)。[历史检查说明](docs/history/README-before-github.md)中的 Supabase 浏览器恢复检查也不适用于当前 ECS 模式。
 
 真实 PostgreSQL 检查是独立选项：先创建仅本机可访问、专用角色拥有的一次性 `atlas_test` 数据库，填写 `.env.test.local`，再运行例如：
 
 ```bash
-node --env-file=.env.test.local server/history.pg-check.mjs
-node --env-file=.env.test.local server/account-access.pg-check.mjs
+node --env-file=.env.test.local server/library/history.pg-check.mjs
+node --env-file=.env.test.local server/accounts/account-access.pg-check.mjs
 ```
 
 所有 `*.pg-check.mjs` 及两项数据库集成脚本只接受 `ATLAS_TEST_DATABASE_URL`，忽略继承的 `DATABASE_URL`，拒绝远程地址、非测试库名及连接 query 覆盖。两项集成检查另需唯一的 `ATLAS_TEST_SCHEMA=atlas_test_...`。这些脚本会创建临时表 / schema 并写测试数据；只有独立测试库才可运行，不能使用指向生产的隧道。`server/restore-check.mjs` 属于人工备份恢复演练，不属于测试集。未配置 PostgreSQL 时不运行这些检查。
@@ -143,11 +147,14 @@ git status --short
 git diff
 git add <本次需要提交的文件>
 git diff --cached --stat
+npm run check:repository
 git commit -m "说明本次修改"
 git push -u origin codex/my-task
 ```
 
-默认仍只向个人 fork 推送。用户授权提交主仓且需要自动 PR 检查时，有主仓写权限的维护者额外执行 `git push upstream codex/my-task`，再从 **`KARAOKE-MASTER-ZJU/nicokara-atlas:codex/my-task`** 向同仓库 **`main`** 建立 PR，核对差异及两项 CI 成功结果后合并。直接从 **`NSH1RO/nicokara-atlas:codex/my-task`** 向主仓提 PR 仍受上述组织策略限制。`codex/my-task` 是示例名称，每个任务换一个分支名。合并后，两台电脑分别重新执行上面的 `main` 同步步骤；个人 fork 不会仅因组织主仓合并了 PR 就自动同步。
+统一流程为：同步稳定 `main` → 创建 `codex/` 任务分支 → 检查、提交并推送个人 fork → 获准后创建主仓内部 PR → 合并后同步个人 fork `main`。不再从个人 `main` 开发或提任务 PR。
+
+默认仍只向个人 fork 推送。用户授权提交主仓时，有主仓写权限的维护者额外执行 `git push upstream codex/my-task`，再从 **`KARAOKE-MASTER-ZJU/nicokara-atlas:codex/my-task`** 向同仓库 **`main`** 建立 PR，核对差异及上述 CI 结果后合并。直接从 **`NSH1RO/nicokara-atlas:codex/my-task`** 向主仓提 PR 仍受上述组织策略限制。`codex/my-task` 是示例名称，每个任务换一个分支名。合并后，两台电脑分别重新执行上面的 `main` 同步步骤；个人 fork 不会仅因组织主仓合并了 PR 就自动同步。快进同步失败时先排查两边独有提交；在任务分支解决差异，不强推或反复创建同步 PR。
 
 另一台电脑接续尚未合并的任务时，先保存当前工作，再运行：
 
@@ -184,14 +191,17 @@ npm run deploy
 
 | 目录 | 内容 |
 | --- | --- |
-| `src/`、`src/app/` | 前端、按职责拆分的浏览器源码及内置曲库 |
-| `server/` | ECS API、PostgreSQL schema、后台任务与服务配置 |
-| `worker/` | 搜索与上游接口逻辑；旧 Cloudflare 兼容入口 |
-| `scripts/` | 构建、启动、回归、部署与采集工具 |
-| `tests/fixtures/` | 固定曲库测试数据，无真实账户及会话 |
-| `public/` | 必要静态素材 |
-| `assets/` | 素材原图，不直接发布；图标由 `scripts/build-icons.ps1` 生成到 `public/icons/` |
-| `supabase/`、`docs/history/` | 历史迁移 SQL 与方案记录 |
+| [src/app](<src/app/README.md>) | `core`、`library`、`imports`、`sync`、`tasks`、`ktv` 六组浏览器源码；仍按清单拼接，共享经典脚本作用域 |
+| [src/styles](<src/styles/>)、[src](<src/>) | 三份样式入口；其余前端适配器、类型、内置曲库与生成入口 |
+| [server](<server/README.md>) | `http`、`db`、`accounts`、`library`、`resources`、`metadata`、`originals`、`ktv`、`schedules`、`tasks`、`vocal`、`tests`；顶层 31 个入口、运维及配套文件原位保留 |
+| [worker](<worker/README.md>)、[shared](<shared/README.md>) | 搜索与上游接口、旧 Cloudflare 兼容入口；共享的三份规则源文件 |
+| [scripts](<scripts/README.md>) | `build`、`dev`、`verify`、`diagnostics`、`maintenance`、`metadata` 分类；npm 与部署入口保留 |
+| [tests](<tests/README.md>) | `unit`、`browser`、`integration`、`helpers`；[fixtures](<tests/fixtures/README.md>) 为无真实账户和会话的固定数据 |
+| [config](<config/>) | 浏览器拼接顺序、运行时发布清单与本机配置示例 |
+| [public](<public/>)、[assets](<assets/>) | 必要静态素材与不直接发布的原图；[图标脚本](<scripts/build-icons.ps1>) 生成图标到 [public/icons](<public/icons/>) |
+| [supabase](<supabase/>)、[docs/history](<docs/history/>) | 历史迁移 SQL 与方案记录 |
 | `.tools/`、`.cache/`、`outputs/`、`archives/` | 本机工具、缓存、输出与旧归档，均不上传 |
+
+**路径与发现约定：** 文中的 `**` 表示递归子目录，不能再假设浏览器源码、服务端模块或检查脚本都在目录顶层。前端拼接只认 [config/browser-app.json](<config/browser-app.json>) 的显式顺序，不按目录名排序；测试发现按上述源码目录递归并排除人工检查；ECS 打包只认 [config/runtime-files.json](<config/runtime-files.json>) 的逐文件清单，不会按通配符自动收录新模块。新增或移动文件时同步检查动态读取、子进程路径及这些清单，步骤见[架构导航](<docs/architecture.md#新增模块步骤>)。
 
 数据采用 `Track → SongVersion → Video` 三层模型；标签按所属层级匹配，多个视频标签必须由同一可用视频同时满足。同步冲突、备份恢复、曲库采集和点歌细节分别见 [浏览器源码说明](src/app/README.md)、[元数据采集](scripts/metadata/README.md)、[点歌](server/KTV.md)、[人声检测](server/VOCAL.md)。旧 `archives/original-project-20261006.zip` 仅在原电脑保留，新电脑日常启动不依赖它。

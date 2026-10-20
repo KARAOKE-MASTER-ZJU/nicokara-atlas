@@ -4,7 +4,7 @@ import {readFile,mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {selectDirectory,extractEvidence,pickCredits,sync,labels} from './fuji-song-sync.mjs';
-import {mergeFujiLibrary} from '../../server/fuji-library.mjs';
+import {mergeFujiLibrary} from '../../server/metadata/fuji-library.mjs';
 test('directory keeps distinct source IDs despite identical titles, excludes cover/remix and explicit deletions',()=>{
  const list=[{song_id:2,name:'A',music_type:'as'},{song_id:1,name:'A',music_type:'ml'},{song_id:3,name:'A (別曲)',music_type:'as'},{song_id:4,name:'B',music_type:'cover'},{song_id:5,name:'C',music_type:'remix'},{song_id:6,name:'D',music_type:'joint'}];assert.deepEqual(selectDirectory(list,[6]).map(s=>s.song_id),[1,2,3]);
 });

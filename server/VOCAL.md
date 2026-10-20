@@ -10,7 +10,7 @@
 
 运行目录 `/var/lib/nicokara-vocal/audio` 仅保存当前资源的临时音频、下载元信息和分片。每项检测结果和任务进度写入数据库后，立即删除该资源的整个临时目录；失败、跳过、暂停及取消也经过同一 finally 清理，数据库写入失败后重试会重新下载和检测。不再保留单音频分数文件，结果及审计保留在数据库。磁盘不足 1 GiB 时停止新增下载并记录失败。PANNs 环境和权重在 `/opt/nicokara-vocal-test-20261011`；模型复用及 matplotlib、Numba 缓存保持。发布脚本安装服务并检查网站和队列服务，失败恢复上一版代码。
 
-检查：`node --test server/vocal-jobs.check.mjs scripts/vocal-queue-ui.check.mjs`。真实 PostgreSQL 检查 `server/vocal-jobs.pg-check.mjs` 只写会话临时表。设置 `VOCAL_PIPELINE_TEST=1`、`VOCAL_TEST_URL`、`PANN_ROOT`、`VOCAL_WORK_DIR` 可额外验证下载、模型与标签回写；测试服务须使用与生产一致的 CPU、内存和运行账号限制。
+检查：`node --test server/vocal/vocal-jobs.check.mjs tests/unit/vocal-queue-ui.check.mjs`。真实 PostgreSQL 检查 `server/vocal/vocal-jobs.pg-check.mjs` 只写会话临时表。设置 `VOCAL_PIPELINE_TEST=1`、`VOCAL_TEST_URL`、`PANN_ROOT`、`VOCAL_WORK_DIR` 可额外验证下载、模型与标签回写；测试服务须使用与生产一致的 CPU、内存和运行账号限制。
 
 2026-10-11：取消单条音频模型推理的 10 分钟超时限制，持续等待检测结果；仍支持手动取消和模型异常退出处理。音频下载超时及异常长度待确认规则保持原样。
 

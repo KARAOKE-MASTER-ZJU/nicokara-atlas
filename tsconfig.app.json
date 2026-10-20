@@ -21,7 +21,7 @@
   "include": [
     "src/types.ts",
     "src/metadata-types.ts",
-    "src/app/task-poller.js",
-    "server/performer-tags.mjs"
+    "src/app/tasks/task-poller.js",
+    "server/library/performer-tags.mjs"
   ]
 }

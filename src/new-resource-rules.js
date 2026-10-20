@@ -1,4 +1,4 @@
-// Generated from scripts/new-resource-rules.mjs
+// Generated from shared/rules/new-resource-rules.mjs
 (function(){
 const {matchesSongTitle, matchedKaraokeKeywords, resourceIdentity} = window.NicokaraSearchRules;
 const {inferVideoTags, inferSiblingVocalTags, screenVideoDurations} = window.NicokaraVocalTags;

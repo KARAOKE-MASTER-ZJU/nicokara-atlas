@@ -5,8 +5,8 @@ import {FujiClient,API} from './fuji-client.mjs';
 import {discCandidates,selectSong} from './fuji-select.mjs';
 import {atomicJson,readJson} from './http.mjs';
 import {projects,sourceRef,key,addTrack,emptyCatalog} from './model.mjs';
-import {validateCatalog,previewLibrary} from '../../server/metadata.mjs';
-import {validateLibrary} from '../../server/library.mjs';
+import {validateCatalog,previewLibrary} from '../../server/metadata/metadata.mjs';
+import {validateLibrary} from '../../server/library/library.mjs';
 
 export async function run(args=process.argv.slice(2)) {
   const val=(name,fallback)=>args.find(a=>a.startsWith(`--${name}=`))?.slice(name.length+3)??fallback;

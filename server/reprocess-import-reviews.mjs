@@ -1,11 +1,11 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {createPool,transaction} from './database.mjs';
-import {appendImportPart,unclassifiedTrack,saveImportedLibrary} from './import-jobs.mjs';
-import {recordActivity} from './audit.mjs';
-import {planSourceImport,sourceImportCandidates,sourceCandidateQuery} from '../scripts/new-resource-rules.mjs';
-import {resourceIdentity} from '../scripts/search-rules.mjs';
+import {createPool,transaction} from './db/database.mjs';
+import {appendImportPart,unclassifiedTrack,saveImportedLibrary} from './resources/import-jobs.mjs';
+import {recordActivity} from './accounts/audit.mjs';
+import {planSourceImport,sourceImportCandidates,sourceCandidateQuery} from '../shared/rules/new-resource-rules.mjs';
+import {resourceIdentity} from '../shared/rules/search-rules.mjs';
 
 const ruleVersion='song-title-20261020';
 const pageNumber=part=>Number(part?.page)||1;

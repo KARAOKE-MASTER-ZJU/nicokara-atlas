@@ -1,6 +1,6 @@
-import {createPool} from './database.mjs';
-import {scheduleSchema} from './schedules.mjs';
-import {createScheduleDispatcher} from './schedule-runner.mjs';
+import {createPool} from './db/database.mjs';
+import {scheduleSchema} from './schedules/schedules.mjs';
+import {createScheduleDispatcher} from './schedules/schedule-runner.mjs';
 const pool=createPool(),lock=await pool.connect();
 await pool.query(scheduleSchema);
 if(!(await lock.query('SELECT pg_try_advisory_lock(742950) AS locked')).rows[0].locked)throw Error('Scheduler already running');

@@ -74,14 +74,13 @@
       getResourceChecks: () => ecsRequest('/resource-checks'),
       pauseResourceCheck: (id,paused,token) => ecsRequest('/resource-checks',{method:'POST',body:JSON.stringify({action:paused?'pause':'resume',id})},token),
       cancelResourceCheck: (id,token) => ecsRequest('/resource-checks',{method:'POST',body:JSON.stringify({action:'cancel',id})},token),
-      startVocalJob: (videoIds,token) => ecsRequest('/vocal-jobs',{method:'POST',body:JSON.stringify({videoIds})},token),
+      startVocalJob: (videoIds,token,relabel=false) => ecsRequest('/vocal-jobs',{method:'POST',body:JSON.stringify({videoIds,relabel})},token),
       getVocalJobs: () => ecsRequest('/vocal-jobs'),
       pauseVocalJob: (id,paused,token) => ecsRequest('/vocal-jobs',{method:'POST',body:JSON.stringify({action:paused?'pause':'resume',id})},token),
       cancelVocalJob: (id,token) => ecsRequest('/vocal-jobs',{method:'POST',body:JSON.stringify({action:'cancel',id})},token),
       startResourceImport: (source,token) => ecsRequest('/resource-jobs',{method:'POST',body:JSON.stringify({source})},token),
       getImportReviews: page => ecsRequest('/import-reviews?page='+encodeURIComponent(page||1)),
       resolveImportReview: (input,token) => ecsRequest('/import-reviews',{method:'POST',body:JSON.stringify(input)},token),
-      findOriginalArtists: (title, aliases, token, provider = 'netease') => ecsRequest(provider === 'qq' ? '/qq-originals' : '/netease-originals', {method:'POST', body:JSON.stringify({title, aliases}), signal:AbortSignal.timeout(45000)}, token),
       saveLibrary: (data, token, expectedVersion) => {
         if (expectedVersion === undefined) throw new Error('尚未读取云端版本，不能保存');
         return ecsRequest('/library', {method: 'PUT', body: JSON.stringify({data, expectedVersion})}, token);
