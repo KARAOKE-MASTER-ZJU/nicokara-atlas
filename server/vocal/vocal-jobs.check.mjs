@@ -5,6 +5,38 @@ import {addExclusiveVideoTag} from '../../shared/rules/tag-rules.mjs';
 import {publicAudioInfo,fetchPublicAudio} from './vocal-audio.mjs';
 const item={videoId:'a',url:'https://www.bilibili.com/video/BVTEST/'};
 const library=()=>({tags:[],videos:[{id:'a',url:item.url,tagIds:['vocal-unmarked','manual']}]});
+test('selecting over 10000 resources queues only eligible saved resources and deduplicates IDs',async()=>{
+ const videos=Array.from({length:10001},(_,i)=>({id:'labeled-'+i,url:item.url,tagIds:[i%2?'on':'off']}));
+ videos.push(...[
+  {id:'eligible',url:item.url,tagIds:['vocal-unmarked','pending-review']},
+  {id:'unavailable',url:item.url,tagIds:['vocal-unmarked'],available:false},
+  {id:'unsupported',url:'https://example.com/',tagIds:['vocal-unmarked']},
+  {id:'occupied',url:item.url,tagIds:['vocal-unmarked']}
+ ]);
+ const active={id:'existing',status:'running',items:[{videoId:'occupied',url:item.url}],completed:0,elapsed_seconds:0};
+ let queued;
+ const client={release(){},async query(sql,args){
+  if(sql.startsWith('SELECT data FROM'))return {rows:[{data:{videos}}]};
+  if(sql.startsWith('SELECT * FROM vocal_jobs'))return {rows:[active]};
+  if(sql.startsWith('UPDATE vocal_jobs SET items'))queued=JSON.parse(args[1]);
+  return {rows:[]};
+ }};
+ const result=await createVocalJob({connect:async()=>client},[...videos.map(v=>v.id),'eligible'],null);
+ assert.equal(result.total,2);assert.deepEqual(queued.map(i=>i.videoId),['occupied','eligible']);
+});
+
+test('over 10000 eligible resources are all queued without truncation',async()=>{
+ const videos=Array.from({length:10001},(_,i)=>({id:'unmarked-'+i,url:item.url,tagIds:['vocal-unmarked']}));let queued;
+ const client={release(){},async query(sql,args){
+  if(sql.startsWith('SELECT data FROM'))return {rows:[{data:{videos}}]};
+  if(sql.startsWith('INSERT INTO vocal_jobs')){queued=JSON.parse(args[1]);return {rows:[{id:args[0],items:queued,completed:0,elapsed_seconds:0}]};}
+  return {rows:[]};
+ }};
+ const pool={connect:async()=>client};
+ assert.equal((await createVocalJob(pool,videos.map(v=>v.id),null)).total,10001);
+ assert.equal(queued.at(-1).videoId,'unmarked-10000');
+ await assert.rejects(createVocalJob(pool,['missing'],null),{status:400});
+});
 test('unmarked resources awaiting review enter automatic jobs and keep their review tag after detection',async()=>{
  const data=library();data.videos[0].tagIds.push('pending-review');
  const client={release(){},async query(sql,args){
