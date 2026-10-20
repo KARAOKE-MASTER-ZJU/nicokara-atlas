@@ -36,25 +36,31 @@ function sortSongSearchResults(items, value, titleOf) {
         return a.index - b.index;
     }).map(entry => entry.item);
 }
-function filter(extra) {
-    const cacheKey = JSON.stringify([query, [...(extra || selected)].sort()]);
-    if (filterResultCache.has(cacheKey)) return filterResultCache.get(cacheKey);
-    const chosen = extra || selected, scopes = scope => chosen.filter(id => tag(id)?.scope === scope), tt = scopes('track'), sv = scopes('songVersion'), vt = scopes('video'), ct = scopes('custom'), terms = searchTerms(query);
-    const results = tracks.flatMap(track => { if (!tt.every(id => track.tagIds.includes(id)))
-        return []; const vs = (versionsByTrack.get(track.id) || []).filter(version => sv.every(id => version.tagIds.includes(id))).flatMap(version => { const all = videosByVersion.get(version.id) || [], customIds = ct.length ? new Set([...(track.tagIds || []), ...(version.tagIds || []), ...all.flatMap(video => video.tagIds || [])]) : null; if (!ct.every(id => customIds.has(id)))
+function filterSongEntries(chosen, value, {includeVersionless=false}={}) {
+    const scopes = scope => chosen.filter(id => tags.find(item=>item.id===id)?.scope === scope), tt = scopes('track'), sv = scopes('songVersion'), vt = scopes('video'), ct = scopes('custom'), terms = searchTerms(value);
+    const results = tracks.flatMap(track => { if (!tt.every(id => (track.tagIds||[]).includes(id)))
+        return []; const sourceVersions=versionsByTrack.get(track.id)||[];
+        // Tasks must also find newly recorded songs that have no version yet.
+        const candidates=sourceVersions.length||!includeVersionless?sourceVersions:[{tagIds:[]}];
+        const vs = candidates.filter(version => sv.every(id => (version.tagIds||[]).includes(id))).flatMap(version => { const all = typeof videosByVersion==='undefined'?[]:videosByVersion.get(version.id)||[], customIds = ct.length ? new Set([...(track.tagIds || []), ...(version.tagIds || []), ...all.flatMap(video => video.tagIds || [])]) : null; if (!ct.every(id => customIds.has(id)))
         return []; const matched = vt.length ? all.filter(video => vt.every(id => video.tagIds.includes(id))) : all; if (vt.length && !matched.length)
         return []; const searchable = (vt.length || ct.length) ? matched.filter(video => {
-            const ids = new Set([...track.tagIds, ...version.tagIds, ...(video.tagIds || [])]);
+            const ids = new Set([...(track.tagIds||[]), ...(version.tagIds||[]), ...(video.tagIds || [])]);
             return ct.every(id => ids.has(id));
         }) : matched;
-        const commonIds = new Set([...track.tagIds, ...version.tagIds]);
+        const commonIds = new Set([...(track.tagIds||[]), ...(version.tagIds||[])]);
         if ((vt.length || ct.length) && !searchable.length && (vt.length || matched.length || !ct.every(id => commonIds.has(id)))) return [];
         const songMatches=matchesSearchFields([track.title],terms);
         const found=songMatches?searchable:searchable.filter(video=>matchesSearchFields([track.title,video.title],terms));
         if(!songMatches&&!found.length)return [];
         return [{ version, videos: found }]; }); return vs.length ? [{ track, versions: vs }] : []; });
+    return sortSongSearchResults(results, value, result => result.track.title);
+}
+function filter(extra) {
+    const cacheKey = JSON.stringify([query, [...(extra || selected)].sort()]);
+    if (filterResultCache.has(cacheKey)) return filterResultCache.get(cacheKey);
+    const sorted = filterSongEntries(extra || selected, query);
     if (filterResultCache.size >= 16) filterResultCache.clear();
-    const sorted = sortSongSearchResults(results, query, result => result.track.title);
     filterResultCache.set(cacheKey, sorted); return sorted;
 }
 

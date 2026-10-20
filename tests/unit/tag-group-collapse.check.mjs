@@ -6,7 +6,7 @@ test('editing keeps newly created tags and empty drop groups',()=>{const ctx=set
 test('save classification uses actual song and resource references',()=>{const ctx=vm.createContext({tags:[{id:'song'},{id:'video'},{id:'both'},{id:'new'}],tracks:[{tagIds:['song','both']}],versions:[],videos:[{tagIds:['video','both']}]});vm.runInContext(fs.readFileSync('src/app/library/library.js','utf8'),ctx);vm.runInContext('classifyLibraryTags()',ctx);assert.deepEqual(Array.from(ctx.tags,t=>t.sidebarScope),['song','resource','shared','shared']);assert.deepEqual(Array.from(ctx.tags,t=>t.scope),['track','video','custom','custom']);});
 
 test('tag aliases match in library filtering and resource-search tag filtering',()=>{
- const tags=[{id:'custom-project',name:'正式名称',aliases:['别名','Alternate Name'],scope:'track'}],ctx=setup(tags,false,{'custom-project':1});
+ const tags=[{id:'custom-project',name:'正式名称',aliases:['别名','Alternate Name'],scope:'track',sidebarScope:'song'}],ctx=setup(tags,false,{'custom-project':1});
  ctx.norm=s=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'');ctx.tracks=[{id:'t',title:'歌曲',tagIds:['custom-project']}];ctx.versionsByTrack=new Map();
  ctx.tagQuery='别名';assert.ok(vm.runInContext('tagGroups()',ctx).includes('data-tag="custom-project"'));
  ctx.tagQuery='ALTERNATE';assert.ok(vm.runInContext('tagGroups()',ctx).includes('data-tag="custom-project"'));

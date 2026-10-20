@@ -8,6 +8,34 @@ import {importSourceKey,importItemFingerprint} from './import-incremental.mjs';
 import {readSourcePage} from '../../worker/source-import.mjs';
 
 const clone=structuredClone;
+test('UP subscriptions filter ordinary uploads, accept karaoke tags and discover new videos on later runs',async()=>{
+ const {pool,store}=fixture(),details=[];
+ const ordinary={...video('BV0000000001','Song Alpha'),parts:[{page:1,part:'Song Alpha',duration:120}]};
+ const tagged={...video('BV0000000002','Song Alpha'),tags:['ニコカラ'],parts:[{page:1,part:'Song Alpha',duration:120}]};
+ const later={...video('BV0000000003','Song Alpha'),parts:[{page:1,part:'【ニコカラ】Song Alpha',duration:120},{page:2,part:'幕后花絮',duration:120}]};
+ const byId=new Map([ordinary,tagged,later].map(item=>[item.bvid,item]));
+ const run=async(input,pages)=>{
+  const created=await createImportJob(pool,{input});store.jobs.get(created.id).status='running';
+  await runImportJob(pool,clone(store.jobs.get(created.id)),{wait:async()=>{},read:async path=>{
+   const url=new URL('http://test'+path);
+   if(url.pathname.endsWith('bilibili-source')){
+    assert.equal(url.searchParams.get('kind'),'uploader');
+    const page=Number(url.searchParams.get('page'));
+    return {items:pages[page-1].map(item=>({bvid:item.bvid,title:item.title})),finished:page===pages.length,total:pages.flat().length};
+   }
+   assert.equal(url.searchParams.get('bulk'),'1');
+   const id=url.searchParams.get('url').match(/BV[0-9A-Za-z]{10}/)[0];details.push(id);return {item:byId.get(id)};
+  }});
+  return store.jobs.get(created.id);
+ };
+ const first=await run('123',[[ordinary,tagged]]);
+ assert.equal(first.status,'completed');assert.equal(first.added,1);assert.equal(first.filtered,1);assert.equal(store.reviews.size,0);
+ const second=await run('https://space.bilibili.com/123/upload/video',[[ordinary,tagged],[later]]);
+ assert.equal(second.status,'completed');assert.equal(second.skipped,2);assert.equal(second.added,1);assert.equal(second.filtered,1);
+ assert.deepEqual(details,[ordinary.bvid,tagged.bvid,later.bvid]);assert.equal(store.library.videos.length,2);
+ assert(!store.library.videos.some(item=>item.url.includes(ordinary.bvid)||item.url.includes('?p=2')));
+ const repeat=await run('123',[[later,ordinary,tagged]]);assert.equal(repeat.skipped,3);assert.equal(repeat.added,0);assert.equal(details.length,3);
+});
 test('source imports use the complete directory to omit single-page captions and retain multipart captions',()=>{
  for(const [parts,expected] of [
   [[{page:1,part:'Song Alpha'}],'Video title'],

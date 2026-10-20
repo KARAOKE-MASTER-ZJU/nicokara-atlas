@@ -1,28 +1,36 @@
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import {pathToFileURL} from 'node:url';
 import {createPool} from './db/database.mjs';
-import {decryptBackup,databaseEnvironment,storageRequest} from './backup.mjs';
-import {createHash} from 'node:crypto';
-const execute=promisify(execFile);
-const target=process.env.RESTORE_DATABASE;
-if(!/^atlas_restore_[a-z0-9_]+$/.test(target||''))throw new Error('Restore requires an isolated database name');
-const directory=process.env.BACKUP_DIR||'/var/lib/nicokara-atlas/backups';
-const status=JSON.parse(await readFile(directory+'/status.json','utf8'));
-const key=Buffer.from((await readFile(process.env.BACKUP_KEY_FILE||'/etc/nicokara-atlas/backup.key','utf8')).trim(),'hex');
-const encrypted=Buffer.from(await (await storageRequest(`/object/authenticated/${process.env.BACKUP_BUCKET||'nicokara-ecs-backups'}/${status.object}`)).arrayBuffer());
-if(createHash('sha256').update(encrypted).digest('hex')!==status.sha256)throw new Error('Downloaded backup checksum mismatch');
-const file=directory+'/restore-check.dump';
-await writeFile(file,decryptBackup(encrypted,key),{mode:0o600});
-const environment={...databaseEnvironment(process.env.DATABASE_URL),PGDATABASE:target};
-await execute('/usr/pgsql-17/bin/pg_restore',['--no-owner','--no-acl','--exit-on-error','--dbname',target,file],{env:environment,timeout:120000});
-const live=createPool(),url=new URL(process.env.DATABASE_URL);url.pathname='/'+target;
-const restored=createPool(url.toString());
-try{
-  for(const table of ['library_state','profiles','user_favorites','admins','library_history','migration_runs']){
-    const query=`SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text), '[]'::jsonb) AS data FROM ${table} t`;
-    const a=(await live.query(query)).rows[0].data,b=(await restored.query(query)).rows[0].data;
-    if(JSON.stringify(a)!==JSON.stringify(b))throw new Error('Restored table differs: '+table);
-  }
-  console.log(JSON.stringify({success:true,remoteBackup:status.object,restoredTables:6,identical:true}));
-}finally{await live.end();await restored.end();}
+import {databaseEnvironment,storageRequest} from './backup.mjs';
+import {withBackupDump} from './db/backup-restore.mjs';
+
+export async function restoreCheck({env=process.env,request=storageRequest,execute=promisify(execFile),poolFactory=createPool}={}) {
+  const target=env.RESTORE_DATABASE;
+  if(!/^atlas_restore_[a-z0-9_]+$/.test(target||''))throw new Error('Restore requires an isolated database name');
+  const url=new URL(env.DATABASE_URL);
+  if(decodeURIComponent(url.pathname.slice(1))===target)throw new Error('Restore target must differ from the source database');
+  const directory=env.BACKUP_DIR||'/var/lib/nicokara-atlas/backups';
+  const status=JSON.parse(await readFile(directory+'/status.json','utf8'));
+  const key=Buffer.from((await readFile(env.BACKUP_KEY_FILE||'/etc/nicokara-atlas/backup.key','utf8')).trim(),'hex');
+  return withBackupDump({status,key,directory,bucket:env.BACKUP_BUCKET||'nicokara-ecs-backups',request},async file=>{
+    const environment={...databaseEnvironment(env.DATABASE_URL),PGDATABASE:target};
+    await execute(env.PG_RESTORE||'/usr/pgsql-17/bin/pg_restore',['--no-owner','--no-acl','--exit-on-error','--dbname',target,file],{env:environment,timeout:120000});
+    const pools=[];
+    try {
+      const live=poolFactory(env.DATABASE_URL);pools.push(live);
+      url.pathname='/'+target;
+      const restored=poolFactory(url.toString());pools.push(restored);
+      for(const table of ['library_state','profiles','user_favorites','admins','library_history','migration_runs']){
+        const query=`SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text), '[]'::jsonb) AS data FROM ${table} t`;
+        const a=(await live.query(query)).rows[0].data,b=(await restored.query(query)).rows[0].data;
+        if(JSON.stringify(a)!==JSON.stringify(b))throw new Error('Restored table differs: '+table);
+      }
+      return {success:true,remoteBackup:status.object,restoredTables:6,identical:true};
+    }finally{await Promise.all(pools.map(pool=>pool.end()));}
+  });
+}
+
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)
+  restoreCheck().then(result=>console.log(JSON.stringify(result))).catch(error=>{console.error('Restore check failed:',error.message);process.exitCode=1;});

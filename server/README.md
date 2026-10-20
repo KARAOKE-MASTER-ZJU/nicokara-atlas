@@ -75,6 +75,8 @@ Cloudflare 的旧入口只用于迁移期间的回退或跳转；不要再向旧
 
 手动备份：`systemctl start nicokara-backup.service`。恢复前先停止写入，并保留当前数据库备份；先恢复到新数据库验证，再切换应用连接。`server/restore-check.mjs` 会从 Supabase 下载并解密备份，通过 `RESTORE_DATABASE=atlas_restore_...` 恢复到预先建立的独立数据库，比较六张业务表。它不会修改在线数据库。
 
+恢复入口兼容单文件与分片清单；分片顺序、大小、哈希及解密认证全部通过后才调用 `pg_restore`，成功或失败均清理私有临时目录。恢复目标须为空且不同于来源库。比较的是备份时的数据与当前来源库，执行一致性演练时须暂停写入。格式、离线回归与使用合成数据的真实 PostgreSQL 演练见[备份说明](../docs/ecs-backups.md)。
+
 备份密钥与加密文件必须分别保留。若本机有 `outputs/ecs-recovery/backup-key.dpapi`，可在同一 Windows 用户和电脑下使用 `ConvertTo-SecureString` 解密，随后用 `NetworkCredential` 取出密钥用于恢复；该文件不能直接在另一台电脑解密。换电脑前应另行建立安全的密钥恢复副本。
 
 IP 证书有效期较短，`nicokara-certbot.timer` 每日检查两次续期；续期完成自动检查并重载 Nginx。HTTP 的 ACME 验证目录始终保留原路径 `/opt/nicokara-atlas/dist/.well-known/acme-challenge/`，其余 HTTP 请求跳转 HTTPS。

@@ -33,7 +33,7 @@ jobs:
           node-version-file: .node-version
       - id: scope
         run: node scripts/ci-scope.mjs
-      - run: node scripts/check-repository.mjs
+      - run: node scripts/check-repository.mjs --ci
       - run: git diff --check
   check:
     needs: scope
@@ -70,6 +70,8 @@ jobs:
       - run: npm run test:browser
         if: runner.os == 'Linux'
       - run: npm run test:appearance
+        if: runner.os == 'Linux'
+      - run: npm run test:task-ui
         if: runner.os == 'Linux'
       - name: Generated sources are committed
         run: git diff --exit-code -- src/standalone.js src/search-rules.js src/new-resource-rules.js src/vocal-tags.js src/imported-data.js worker/search-rules.mjs

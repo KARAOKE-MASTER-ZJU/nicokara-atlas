@@ -68,6 +68,8 @@ npm run test:local
 npm run check:repository
 ```
 
+`check:repository` 默认分别检查工作区和 Git 暂存区的实际内容；可用 `-- --staged` 或 `-- --worktree` 单独检查。提交后、推送前运行 `npm run check:push`，检查 `origin/main..HEAD` 中每个提交的文件快照，包含后来被删除或修正的内容及合并提交。先同步 `origin/main`；需要不同基准时运行 `npm run check:repository -- --range <base>..<head>`。缺失引用或浅克隆会检查失败，不会跳过。CI 使用事件的提交范围；新分支和手动运行扫描完整可达历史。输出只报告位置和敏感信息类型，不打印值；规则覆盖之外的数据仍需人工审阅。
+
 `npm test` 使用 Node 测试运行器，递归发现 [scripts](<scripts/README.md>)、[server](<server/README.md>)、[worker](<worker/README.md>)、[tests](<tests/README.md>) 下的自动化 `*.check.mjs`，不会扫描 `outputs/` 中的旧副本。浏览器、数据库、启动集成检查和依赖历史输出的工具明确排除；可用 `npm run test:list` 查看实际清单。默认测试使用固定快照 / 模拟接口，不需要数据库和生产凭据。`typecheck` 检查构建配置、共享类型，以及已接入检查的任务轮询和歌手标签模块；其余经典浏览器脚本由 ESLint 和回归测试检查。
 
 `pretest` / `prelint` / 构建均从源文件生成浏览器入口、规则和内置曲库。请修改 [src/app](<src/app/README.md>) 下的源码（`src/app/**/*.js`）、[shared/rules](<shared/README.md>) 下的三份原始规则（`shared/rules/*-rules.mjs`）及 [src/imported-data.json](<src/imported-data.json>)，不要直接手改生成的 [standalone.js](<src/standalone.js>)、浏览器规则和 [imported-data.js](<src/imported-data.js>)；已跟踪的生成文件要随源码一起提交。内置 JSON 是默认本地曲库的唯一来源，构建或发布不会用它覆盖 ECS 数据库。
@@ -149,6 +151,7 @@ git add <本次需要提交的文件>
 git diff --cached --stat
 npm run check:repository
 git commit -m "说明本次修改"
+npm run check:push
 git push -u origin codex/my-task
 ```
 

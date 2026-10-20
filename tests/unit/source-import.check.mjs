@@ -43,6 +43,16 @@ test('UP video pages use signed parameters and an anonymous nav response',async(
  const query=new URL(urls[1]).searchParams;assert.equal(query.get('pn'),'2');assert.equal(query.get('mid'),'123');assert.match(query.get('w_rid'),/^[0-9a-f]{32}$/);
  assert.equal(signSourceQuery({mid:123},{img_url:'https://x/'+'a'.repeat(32)+'.png',sub_url:'https://x/'+'b'.repeat(32)+'.png'},1000),signSourceQuery({mid:123},{img_url:'https://x/'+'a'.repeat(32)+'.png',sub_url:'https://x/'+'b'.repeat(32)+'.png'},1000));
 });
+
+test('UP pagination covers all uploads and fingerprints include upload duration and publication time',async()=>{
+ const results=[];
+ for(const [page,length,created] of [[1,'02:00',100],[2,'03:00',200]]){
+  const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?'+new URLSearchParams({kind:'uploader',input:'123',page})),{policy,fetcher:async url=>Response.json(url.includes('/nav?')?{code:0,data:{wbi_img:{img_url:'https://i.example/'+'a'.repeat(32)+'.png',sub_url:'https://i.example/'+'b'.repeat(32)+'.png'}}}:{code:0,data:{list:{vlist:[{bvid,title:'普通标题',length,created}]},page:{count:31}}})});
+  assert.equal(response.status,200);const body=await response.json();assert.equal(body.finished,page===2);assert.equal(body.items.length,1);
+  results.push(body.items[0]);assert.deepEqual(JSON.parse(body.items[0].sourceSignature),['普通标题',length,null,null,created]);
+ }
+ assert.notEqual(results[0].sourceSignature,results[1].sourceSignature);
+});
 for(const kind of ['season','series','favorite'])test(kind+' pagination does not stop after the first page',async()=>{
  const input=kind==='favorite'?'789':'https://space.bilibili.com/123/lists/456';
  for(const page of [1,2]){

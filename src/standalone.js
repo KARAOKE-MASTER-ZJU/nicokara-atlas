@@ -1201,25 +1201,31 @@ function sortSongSearchResults(items, value, titleOf) {
         return a.index - b.index;
     }).map(entry => entry.item);
 }
-function filter(extra) {
-    const cacheKey = JSON.stringify([query, [...(extra || selected)].sort()]);
-    if (filterResultCache.has(cacheKey)) return filterResultCache.get(cacheKey);
-    const chosen = extra || selected, scopes = scope => chosen.filter(id => tag(id)?.scope === scope), tt = scopes('track'), sv = scopes('songVersion'), vt = scopes('video'), ct = scopes('custom'), terms = searchTerms(query);
-    const results = tracks.flatMap(track => { if (!tt.every(id => track.tagIds.includes(id)))
-        return []; const vs = (versionsByTrack.get(track.id) || []).filter(version => sv.every(id => version.tagIds.includes(id))).flatMap(version => { const all = videosByVersion.get(version.id) || [], customIds = ct.length ? new Set([...(track.tagIds || []), ...(version.tagIds || []), ...all.flatMap(video => video.tagIds || [])]) : null; if (!ct.every(id => customIds.has(id)))
+function filterSongEntries(chosen, value, {includeVersionless=false}={}) {
+    const scopes = scope => chosen.filter(id => tags.find(item=>item.id===id)?.scope === scope), tt = scopes('track'), sv = scopes('songVersion'), vt = scopes('video'), ct = scopes('custom'), terms = searchTerms(value);
+    const results = tracks.flatMap(track => { if (!tt.every(id => (track.tagIds||[]).includes(id)))
+        return []; const sourceVersions=versionsByTrack.get(track.id)||[];
+        // Tasks must also find newly recorded songs that have no version yet.
+        const candidates=sourceVersions.length||!includeVersionless?sourceVersions:[{tagIds:[]}];
+        const vs = candidates.filter(version => sv.every(id => (version.tagIds||[]).includes(id))).flatMap(version => { const all = typeof videosByVersion==='undefined'?[]:videosByVersion.get(version.id)||[], customIds = ct.length ? new Set([...(track.tagIds || []), ...(version.tagIds || []), ...all.flatMap(video => video.tagIds || [])]) : null; if (!ct.every(id => customIds.has(id)))
         return []; const matched = vt.length ? all.filter(video => vt.every(id => video.tagIds.includes(id))) : all; if (vt.length && !matched.length)
         return []; const searchable = (vt.length || ct.length) ? matched.filter(video => {
-            const ids = new Set([...track.tagIds, ...version.tagIds, ...(video.tagIds || [])]);
+            const ids = new Set([...(track.tagIds||[]), ...(version.tagIds||[]), ...(video.tagIds || [])]);
             return ct.every(id => ids.has(id));
         }) : matched;
-        const commonIds = new Set([...track.tagIds, ...version.tagIds]);
+        const commonIds = new Set([...(track.tagIds||[]), ...(version.tagIds||[])]);
         if ((vt.length || ct.length) && !searchable.length && (vt.length || matched.length || !ct.every(id => commonIds.has(id)))) return [];
         const songMatches=matchesSearchFields([track.title],terms);
         const found=songMatches?searchable:searchable.filter(video=>matchesSearchFields([track.title,video.title],terms));
         if(!songMatches&&!found.length)return [];
         return [{ version, videos: found }]; }); return vs.length ? [{ track, versions: vs }] : []; });
+    return sortSongSearchResults(results, value, result => result.track.title);
+}
+function filter(extra) {
+    const cacheKey = JSON.stringify([query, [...(extra || selected)].sort()]);
+    if (filterResultCache.has(cacheKey)) return filterResultCache.get(cacheKey);
+    const sorted = filterSongEntries(extra || selected, query);
     if (filterResultCache.size >= 16) filterResultCache.clear();
-    const sorted = sortSongSearchResults(results, query, result => result.track.title);
     filterResultCache.set(cacheKey, sorted); return sorted;
 }
 
@@ -3686,7 +3692,7 @@ const scheduleWeekdays=['周日','周一','周二','周三','周四','周五','�
 function scheduleDate(value){return value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'未执行';}
 function scheduleFrequency(config){return config.cadence==='hourly'?'每小时整点':(config.cadence==='weekly'?scheduleWeekdays[config.weekday]:'每天')+' '+config.time;}
 function scheduledTasksPanel(){
- return `<section class="scheduled-tasks-panel" id="task-schedules" aria-labelledby="scheduled-tasks-title"><header class="schedule-heading"><div><h2 id="scheduled-tasks-title">定时任务</h2><p>按设定时间检查资源、更新歌曲或同步收藏集。</p></div></header><div data-schedule-form-host>${scheduleDraft?.kind==='subscription'?'':scheduleFormMarkup()}</div><div data-schedule-list-host>${scheduleListMarkup()}</div><p class="schedule-notice" data-schedule-notice role="status"></p></section>`;
+ return `<section class="scheduled-tasks-panel" id="task-schedules" aria-labelledby="scheduled-tasks-title"><header class="schedule-heading"><div><h2 id="scheduled-tasks-title">定时任务</h2><p>按设定时间检查资源、更新歌曲或同步收藏集与 UP 主投稿。</p></div></header><div data-schedule-form-host>${scheduleDraft?.kind==='subscription'?'':scheduleFormMarkup()}</div><div data-schedule-list-host>${scheduleListMarkup()}</div><p class="schedule-notice" data-schedule-notice role="status"></p></section>`;
 }
 function scheduleListMarkup(){
  if(scheduleError)return `<p class="schedule-error" role="alert">${esc(scheduleError)}</p>`;
@@ -3699,21 +3705,23 @@ function scheduleListMarkup(){
  const fixed=scheduledTasks.filter(task=>task.kind!=='subscription').sort((a,b)=>scheduleTaskOrder(a)-scheduleTaskOrder(b));
  const subscriptions=scheduledTasks.filter(task=>task.kind==='subscription');
  const availableSubscriptions=subscriptions.filter(task=>!task.config.sourceUnavailable);
- return `<div class="schedule-list">${fixed.map(renderTask).join('')}${`<section class="schedule-subscriptions" aria-label="订阅收藏集更新"><header class="subscription-group-heading"><h3>收藏集订阅</h3><span>${subscriptions.length} 个收藏集 · ${esc(scheduleFrequency(subscriptionTiming))}</span><button type="button" data-schedule-new="subscription">添加订阅</button><button type="button" data-subscriptions-toggle aria-expanded="${subscriptionsExpanded}" aria-controls="subscription-list">${subscriptionsExpanded?'收起列表':'查看列表'}</button></header><div class="schedule-actions subscription-group-actions"><span class="schedule-state">${availableSubscriptions.some(task=>task.enabled)?'已启用':'已暂停'}</span><button type="button" data-subscription-action="${availableSubscriptions.some(task=>task.enabled)?'disable':'enable'}" ${!availableSubscriptions.length?'disabled':''}>${availableSubscriptions.some(task=>task.enabled)?'暂停':'启用'}</button><button type="button" data-subscription-action="run" ${!availableSubscriptions.length||availableSubscriptions.every(task=>['running','submitted'].includes(task.last_status))?'disabled':''}>立即更新</button><button type="button" data-subscription-timing>设置</button></div><div data-subscription-form-host>${scheduleDraft?.kind==='subscription'?scheduleFormMarkup():''}</div><div id="subscription-list" ${subscriptionsExpanded?'':'hidden'}>${subscriptions.map(renderTask).join('')||'<p class="field-help">还没有订阅收藏集。</p>'}</div></section>`}</div>`;
+ return `<div class="schedule-list">${fixed.map(renderTask).join('')}${`<section class="schedule-subscriptions" aria-label="订阅收藏集更新"><header class="subscription-group-heading"><h3>收藏集订阅</h3><span>${subscriptions.length} 个订阅 · ${esc(scheduleFrequency(subscriptionTiming))}</span><button type="button" data-schedule-new="subscription">添加订阅</button><button type="button" data-subscriptions-toggle aria-expanded="${subscriptionsExpanded}" aria-controls="subscription-list">${subscriptionsExpanded?'收起列表':'查看列表'}</button></header><div class="schedule-actions subscription-group-actions"><span class="schedule-state">${availableSubscriptions.some(task=>task.enabled)?'已启用':'已暂停'}</span><button type="button" data-subscription-action="${availableSubscriptions.some(task=>task.enabled)?'disable':'enable'}" ${!availableSubscriptions.length?'disabled':''}>${availableSubscriptions.some(task=>task.enabled)?'暂停':'启用'}</button><button type="button" data-subscription-action="run" ${!availableSubscriptions.length||availableSubscriptions.every(task=>['running','submitted'].includes(task.last_status))?'disabled':''}>立即更新</button><button type="button" data-subscription-timing>设置</button></div><div data-subscription-form-host>${scheduleDraft?.kind==='subscription'?scheduleFormMarkup():''}</div><div id="subscription-list" ${subscriptionsExpanded?'':'hidden'}>${subscriptions.map(renderTask).join('')||'<p class="field-help">还没有订阅。可添加收藏集或 UP 主全部视频。</p>'}</div></section>`}</div>`;
 }
 function subscriptionSourceMarkup(task){
- const info=task.config.sourceInfo,ownerId=String(info?.ownerId||'');
+ const info=task.config.sourceInfo,kind=task.config.sourceKind||info?.kind,uploader=kind==='uploader';
+ const ownerId=String(info?.ownerId||(uploader?task.config.input.match(/^(?:https?:\/\/space\.bilibili\.com\/)?([1-9]\d*)(?:[/?#]|$)/i)?.[1]:'')||'');
  const owner=info?.ownerName||(/^[1-9]\d*$/.test(ownerId)?'UID '+ownerId:'UP 主待确认');
- return `<p class="subscription-details"><span>${info?.kind==='favorite'?'收藏夹':'合集'}</span><span>UP 主：${/^[1-9]\d*$/.test(ownerId)?`<a href="https://space.bilibili.com/${ownerId}" target="_blank" rel="noopener noreferrer">${esc(owner)}</a>`:esc(owner)}</span>${Number.isFinite(info?.count)?`<span>${info.count} 个视频</span>`:''}</p><p class="schedule-source"><a href="${esc(task.config.input)}" target="_blank" rel="noopener noreferrer">查看收藏集</a>${task.name!==scheduleKinds.subscription.name&&task.name!==info?.title?`<span> · ${esc(task.name)}</span>`:''}</p>${task.config.sourceUnavailable?'<p class="field-help" role="alert">来源不存在或已删除，已停止自动更新。可点击旁边的“删除订阅”移除；已导入的歌曲和资源会保留。</p>':task.config.sourceInfoError?'<p class="field-help">暂时无法读取来源信息，下次更新时重试。</p>':''}`;
+ const sourceUrl=uploader&&/^[1-9]\d*$/.test(ownerId)?`https://space.bilibili.com/${ownerId}/upload/video`:task.config.input;
+ return `<p class="subscription-details"><span>${uploader?'UP 主全部视频':kind==='favorite'?'收藏夹':'合集'}</span><span>UP 主：${/^[1-9]\d*$/.test(ownerId)?`<a href="https://space.bilibili.com/${ownerId}" target="_blank" rel="noopener noreferrer">${esc(owner)}</a>`:esc(owner)}</span>${Number.isFinite(info?.count)?`<span>${info.count} 个${uploader?'投稿（筛选前）':'视频'}</span>`:''}</p><p class="schedule-source"><a href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">${uploader?'查看全部投稿':'查看收藏集'}</a>${task.name!==scheduleKinds.subscription.name&&task.name!==info?.title?`<span> · ${esc(task.name)}</span>`:''}</p>${uploader?'<p class="field-help">检查全部公开投稿，仅导入符合 nicokara 过滤规则的资源。</p>':''}${task.config.sourceUnavailable?'<p class="field-help" role="alert">来源不存在或已删除，已停止自动更新。可点击旁边的“删除订阅”移除；已导入的歌曲和资源会保留。</p>':task.config.sourceInfoError?'<p class="field-help">暂时无法读取来源信息，下次更新时重试。</p>':''}`;
 }
 function subscriptionInputMarkup(){
  const inputs=scheduleDraft.collectionInputs||[scheduleDraft.config.input||''];
- return `<div class="schedule-wide subscription-inputs">${inputs.map((input,index)=>`<div class="subscription-input-row"><label>收藏夹／合集链接 ${inputs.length>1?index+1:''}<input name="input" required maxlength="2000" value="${esc(input)}" placeholder="粘贴 Bilibili 收藏夹或合集完整链接" autocomplete="off"></label>${!scheduleDraft.id&&inputs.length>1?`<button type="button" data-subscription-remove="${index}" aria-label="移除第 ${index+1} 条链接">×</button>`:''}</div>`).join('')}${!scheduleDraft.id?`<button type="button" data-subscription-add ${inputs.length>=20?'disabled':''}>添加链接</button><small class="field-help">一次最多添加 20 个收藏集。</small>`:''}</div>`;
+ return `<div class="schedule-wide subscription-inputs">${inputs.map((input,index)=>`<div class="subscription-input-row"><label>收藏集链接／UP 主 UID ${inputs.length>1?index+1:''}<input name="input" required maxlength="2000" value="${esc(input)}" placeholder="收藏夹、合集、UP 主空间链接或 UID" aria-describedby="subscription-input-help" autocomplete="off"></label>${!scheduleDraft.id&&inputs.length>1?`<button type="button" data-subscription-remove="${index}" aria-label="移除第 ${index+1} 条来源">×</button>`:''}</div>`).join('')}<small class="field-help" id="subscription-input-help">输入 UP 主 UID 或空间链接，可订阅其全部公开投稿；后续按 nicokara 规则筛选。</small>${!scheduleDraft.id?`<button type="button" data-subscription-add ${inputs.length>=20?'disabled':''}>添加来源</button><small class="field-help">一次最多添加 20 个订阅，可混合填写收藏集和 UP 主。</small>`:''}</div>`;
 }
 function scheduleFormMarkup(){
  if(!scheduleDraft)return '';
  const {kind,config}=scheduleDraft;
- return `<form class="schedule-form" data-schedule-form><h3>${scheduleDraft.sharedTiming?'收藏集更新设置':scheduleDraft.id?'任务设置':'添加订阅'}</h3><div class="schedule-fields">${kind==='subscription'?'':`<label>任务名称<input name="name" required maxlength="80" value="${esc(scheduleDraft.name)}" autocomplete="off"></label>`}${kind==='metadata'?`<label>更新来源<select name="source" ${scheduleDraft.id?'disabled':''}>${Object.entries(scheduleSources).map(([value,name])=>`<option value="${value}" ${config.source===value?'selected':''}>${name}</option>`).join('')}</select></label>`:kind==='subscription'&&!scheduleDraft.sharedTiming?subscriptionInputMarkup():''}${kind!=='subscription'||scheduleDraft.sharedTiming?`<label>频率<select name="cadence">${[['daily','每天'],['weekly','每周']].map(([value,label])=>`<option value="${value}" ${config.cadence===value?'selected':''}>${label}</option>`).join('')}</select></label><label data-schedule-weekday ${config.cadence==='weekly'?'':'hidden'}>星期<select name="weekday">${scheduleWeekdays.map((label,index)=>`<option value="${index}" ${Number(config.weekday)===index?'selected':''}>${label}</option>`).join('')}</select></label><label data-schedule-time ${config.cadence==='hourly'?'hidden':''}>北京时间<input name="time" type="time" required value="${config.time}"></label>`:`<p class="schedule-wide field-help">所有收藏集统一在 ${esc(scheduleFrequency(config))} 更新，可在栏目顶部修改。</p>`}</div><p class="resource-muted">${kind==='scan'?'检查资源是否可用，并刷新评分。':kind==='metadata'?'更新歌曲资料，保留手动修改。':'自动导入新资源，已有资源会跳过。'}</p><div class="schedule-actions"><button type="submit" ${scheduleBusy?'disabled':''}>${scheduleBusy?'正在保存…':'保存设置'}</button><button type="button" data-schedule-cancel>取消</button></div></form>`;
+ return `<form class="schedule-form" data-schedule-form><h3>${scheduleDraft.sharedTiming?'订阅更新设置':scheduleDraft.id?'任务设置':'添加订阅'}</h3><div class="schedule-fields">${kind==='subscription'?'':`<label>任务名称<input name="name" required maxlength="80" value="${esc(scheduleDraft.name)}" autocomplete="off"></label>`}${kind==='metadata'?`<label>更新来源<select name="source" ${scheduleDraft.id?'disabled':''}>${Object.entries(scheduleSources).map(([value,name])=>`<option value="${value}" ${config.source===value?'selected':''}>${name}</option>`).join('')}</select></label>`:kind==='subscription'&&!scheduleDraft.sharedTiming?subscriptionInputMarkup():''}${kind!=='subscription'||scheduleDraft.sharedTiming?`<label>频率<select name="cadence">${[['daily','每天'],['weekly','每周']].map(([value,label])=>`<option value="${value}" ${config.cadence===value?'selected':''}>${label}</option>`).join('')}</select></label><label data-schedule-weekday ${config.cadence==='weekly'?'':'hidden'}>星期<select name="weekday">${scheduleWeekdays.map((label,index)=>`<option value="${index}" ${Number(config.weekday)===index?'selected':''}>${label}</option>`).join('')}</select></label><label data-schedule-time ${config.cadence==='hourly'?'hidden':''}>北京时间<input name="time" type="time" required value="${config.time}"></label>`:`<p class="schedule-wide field-help">所有订阅统一在 ${esc(scheduleFrequency(config))} 更新，可在栏目顶部修改。</p>`}</div><p class="resource-muted">${kind==='scan'?'检查资源是否可用，并刷新评分。':kind==='metadata'?'更新歌曲资料，保留手动修改。':'仅导入符合 nicokara 过滤规则的新资源，已有资源会跳过。'}</p><div class="schedule-actions"><button type="submit" ${scheduleBusy?'disabled':''}>${scheduleBusy?'正在保存…':'保存设置'}</button><button type="button" data-schedule-cancel>取消</button></div></form>`;
 }
 async function refreshScheduledTasks(){
  if(!cloud.getSchedules||!currentUser||scheduleLoading||!document.querySelector('[data-schedule-list-host]'))return;
@@ -3730,7 +3738,7 @@ function bindScheduledTasks(){
 }
 function bindScheduleList(){
  document.querySelector('[data-subscriptions-toggle]')?.addEventListener('click',event=>{subscriptionsExpanded=!subscriptionsExpanded;document.getElementById('subscription-list').hidden=!subscriptionsExpanded;event.currentTarget.setAttribute('aria-expanded',String(subscriptionsExpanded));event.currentTarget.textContent=subscriptionsExpanded?'收起列表':'查看列表';});
- document.querySelectorAll('[data-subscription-action]').forEach(button=>button.onclick=async()=>{if(scheduleBusy)return;scheduleBusy=true;button.disabled=true;try{await cloud.controlSubscriptions(button.dataset.subscriptionAction);scheduleNotice(button.dataset.subscriptionAction==='run'?'已请求更新全部收藏集。':'全部收藏集状态已更新。');await refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}});
+ document.querySelectorAll('[data-subscription-action]').forEach(button=>button.onclick=async()=>{if(scheduleBusy)return;scheduleBusy=true;button.disabled=true;try{await cloud.controlSubscriptions(button.dataset.subscriptionAction);scheduleNotice(button.dataset.subscriptionAction==='run'?'已请求更新全部订阅。':'全部订阅状态已更新。');await refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}});
  document.querySelectorAll('[data-schedule-new]').forEach(button=>button.onclick=()=>{if(scheduleBusy)return;const kind=button.dataset.scheduleNew,source=button.dataset.scheduleSource||'bandori';scheduleDraft={kind,name:kind==='metadata'?scheduleSources[source]:scheduleKinds[kind].name,config:{...(kind==='subscription'?subscriptionTiming:{cadence:'weekly',weekday:1,time:'03:00'}),source,input:''}};showScheduleForm();});
  document.querySelector('[data-subscription-timing]')?.addEventListener('click',()=>{if(scheduleBusy)return;scheduleDraft={sharedTiming:true,kind:'subscription',name:'订阅收藏集更新',config:{...subscriptionTiming}};showScheduleForm();});
  document.querySelectorAll('[data-schedule-edit]').forEach(button=>button.onclick=()=>{if(scheduleBusy)return;scheduleDraft=structuredClone(scheduledTasks.find(task=>task.id===button.dataset.scheduleEdit));showScheduleForm();});
@@ -3738,7 +3746,7 @@ function bindScheduleList(){
   if(scheduleBusy)return;
   if(button.dataset.scheduleAction==='delete'){
    const task=scheduledTasks.find(task=>task.id===button.dataset.scheduleId);
-   if(!window.confirm(`删除订阅「${task?.config.sourceInfo?.title||task?.name||'此收藏集'}」？已导入的歌曲和资源会保留。`))return;
+   if(!window.confirm(`删除订阅「${task?.config.sourceInfo?.title||task?.name||'此订阅'}」？已导入的歌曲和资源会保留。`))return;
   }
   scheduleBusy=true;button.disabled=true;
   try{await cloud.controlSchedule(button.dataset.scheduleId,button.dataset.scheduleAction);scheduleNotice(button.dataset.scheduleAction==='run'?'已请求执行，进度将自动更新。':button.dataset.scheduleAction==='delete'?'订阅已删除，已导入的歌曲和资源已保留。':'定时任务已更新。');await refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}
@@ -3761,7 +3769,7 @@ function bindScheduleForm(){
     const inputs=[...new Set(scheduleDraft.collectionInputs)],pending=[],errors=[];let saved=0;
     for(const input of inputs){try{await cloud.saveSchedule({...scheduleDraft,collectionInputs:undefined,config:{...scheduleDraft.config,input}});saved++;}catch(error){pending.push(input);errors.push(error.message);}}
     if(pending.length){scheduleDraft.collectionInputs=pending;scheduleNotice(`已保存 ${saved} 个，${pending.length} 个未保存，请检查后重试。 ${[...new Set(errors)].join('；')}`);}
-    else{scheduleDraft=null;scheduleNotice(`已加入 ${saved} 个收藏集。`);}
+    else{scheduleDraft=null;scheduleNotice(`已加入 ${saved} 个订阅。`);}
    }else{
     await cloud.saveSchedule(scheduleDraft);
     scheduleDraft=null;scheduleNotice('定时任务已保存。');
@@ -4062,29 +4070,40 @@ function taskSongMarkup(track){
  const resources=taskTrackVideos(track.id),expanded=resourceTaskExpanded.has(track.id),selected=resourceSearchSelection.has(track.id),performers=singerDisplay(versionsByTrack.get(track.id)||[]);
  return `<article class="task-song"><div class="task-song-heading"><label class="resource-song-row ${selected?'is-selected':''}"><input type="checkbox" data-resource-track="${esc(track.id)}" ${selected?'checked':''}><span><strong>${esc(track.title)}</strong><small title="${esc(performers.full)}">${esc(performers.short||'歌手待确认')}</small></span></label><button type="button" data-task-expand="${esc(track.id)}" aria-expanded="${expanded}" aria-controls="task-videos-${esc(track.id)}" ${resources.length?'':'disabled'}>${expanded?'收起':'展开'} ${resources.length} 个资源</button></div>${expanded?`<div class="task-video-list" id="task-videos-${esc(track.id)}">${resources.map(v=>`<label class="task-video-row"><input type="checkbox" data-task-video="${esc(v.id)}" ${selected||resourceTaskVideoSelection.has(v.id)?'checked':''}><span><strong>${esc(v.title)}</strong><small>${esc(v.uploader||'UP 主未知')}${v.duration?' · '+esc(v.duration):''}${typeof resourceUnavailable==='function'&&resourceUnavailable(v)?' · 资源不可用':''}</small></span><a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer" aria-label="打开资源：${esc(v.title)}">查看</a></label>`).join('')}</div>`:''}</article>`;
 }
-function resourceSearchMatches(){
- const terms=searchTerms(resourceSearchQuery),labels=typeof tags==='undefined'?[]:tags,selected=resourceSearchOnlySelected?new Set(taskSelectedTrackIds()):null;
- const matches=tracks.filter(t=>{
-  const vs=versionsByTrack.get(t.id)||[];
-  if(selected&&!selected.has(t.id))return false;
-  if(!matchesSearchFields([t.title,...taskTrackVideos(t.id).map(v=>v.title)],terms))return false;
-  const chosen=[...resourceSearchTags].map(id=>labels.find(t=>t.id===id)).filter(t=>t&&t.scope==='track');
-  return chosen.every(label=>(t.tagIds||[]).includes(label.id));
- });
- return sortSongSearchResults(matches,resourceSearchQuery,t=>t.title);
+function resourceSongTags(){return tags.filter(t=>t.id!=='settings-sidebar-groups'&&!t.mergedInto&&tagPlacement(t).scope==='song');}
+function resourceSearchResults(){
+ const chosen=resourceSongTags().filter(t=>resourceSearchTags.has(t.id)).map(t=>t.id);
+ const selected=resourceSearchOnlySelected?new Set(taskSelectedTrackIds()):null;
+ return filterSongEntries(chosen,resourceSearchQuery,{includeVersionless:true}).filter(({track})=>!selected||selected.has(track.id));
+}
+function resourceSearchMatches(){return resourceSearchResults().map(({track})=>track);}
+function resourceFilterCounts(){
+ const counts={songs:new Map(),resources:new Map()},definitions=new Map(resourceSongTags().map(t=>[t.id,t]));
+ const add=(ids,values,scope)=>{for(const id of values||[]){const tag=definitions.get(id);if(tag&&(tag.scope===scope||tag.scope==='custom'))ids.add(id);}};
+ for(const {track,versions} of resourceSearchResults()){
+  const songIds=new Set();add(songIds,track.tagIds,'track');
+  for(const {version,videos} of versions){
+   add(songIds,version.tagIds,'songVersion');
+   for(const video of videos){
+    add(songIds,video.tagIds,'video');
+    if(resourceUnavailable(video))continue;
+    const ids=new Set();add(ids,track.tagIds,'track');add(ids,version.tagIds,'songVersion');add(ids,video.tagIds,'video');
+    for(const id of ids)counts.resources.set(id,(counts.resources.get(id)||0)+1);
+   }
+  }
+  for(const id of songIds)counts.songs.set(id,(counts.songs.get(id)||0)+1);
+ }
+ return counts;
 }
 function resourceTagChip(label, remove = false, counts) {
- const count = counts ? counts.get(label.id)||0 : resourceSearchMatches().filter(track => (track.tagIds || []).includes(label.id)).length;
- return '<button type="button" class="tag '+(resourceSearchTags.has(label.id)?'selected':'')+'" data-resource-filter="'+esc(label.id)+'" title="'+esc(label.name)+'"><span>'+esc(label.name)+'</span>'+(remove?'<span>×</span>':'<small>'+count+'</small>')+'</button>';
+ if(!remove&&!counts)counts=resourceFilterCounts();
+ return '<button type="button" class="tag '+(resourceSearchTags.has(label.id)?'selected':'')+'" data-resource-filter="'+esc(label.id)+'" aria-pressed="'+resourceSearchTags.has(label.id)+'" title="'+esc(label.name)+'"><span>'+esc(label.name)+'</span>'+(remove?'<span>×</span>':'<small title="歌曲数量 / 可用资源数量">'+(counts.songs.get(label.id)||0)+' / '+(counts.resources.get(label.id)||0)+'</small>')+'</button>';
 }
 function resourceSearchFilters(){
- const terms=searchTerms(resourceTagQuery), labels=tags.filter(t=>t.scope==='track'&&!t.mergedInto);
- const groups=[['企划',t=>t.category==='企划'||t.id.startsWith('metadata-project:')],['系列与组合',t=>['系列与组合','シリーズ'].includes(t.category)],['收录状态',t=>t.category==='收录状态'],['歌曲标签',t=>!['企划','系列与组合','シリーズ','收录状态'].includes(t.category)&&!t.id.startsWith('metadata-project:')]];
- const matches=resourceSearchMatches();
- const counts=new Map();
- matches.forEach(track=>(track.tagIds||[]).forEach(id=>counts.set(id,(counts.get(id)||0)+1)));
- return groups.map(([name,accept])=>{
-  const list=labels.filter(accept).filter(t=>terms.length||resourceSearchTags.has(t.id)||(counts.get(t.id)||0)>0).filter(t=>matchesSearchFields([t.name,...(t.aliases||[])],terms)).sort((a,b)=>(counts.get(b.id)||0)-(counts.get(a.id)||0)||a.name.localeCompare(b.name));
+ const terms=searchTerms(resourceTagQuery),labels=resourceSongTags(),counts=resourceFilterCounts();
+ const groups=[...new Set([...availableSidebarGroups('song'),...labels.map(t=>tagPlacement(t).group)])];
+ return groups.map(name=>{
+  const list=labels.filter(t=>tagPlacement(t).group===name).filter(t=>resourceSearchTags.has(t.id)||(counts.songs.get(t.id)||0)>0).filter(t=>matchesSearchFields([t.name,...(t.aliases||[])],terms)).sort((a,b)=>(counts.songs.get(b.id)||0)-(counts.songs.get(a.id)||0)||a.name.localeCompare(b.name));
   if(!list.length)return '';
   const pages=Math.ceil(list.length/10),current=Math.max(1,Math.min(resourceFilterPages.get(name)||1,pages));
   resourceFilterPages.set(name,current);
@@ -4094,7 +4113,7 @@ function resourceSearchFilters(){
 function resourceSearchPage(){
  const matches=resourceSearchMatches(),pages=Math.max(1,Math.ceil(matches.length/30));resourceSearchPageNumber=Math.min(resourceSearchPageNumber,pages);
  const shown=matches.slice((resourceSearchPageNumber-1)*30,resourceSearchPageNumber*30),active=resourceSearchJob&&['queued','running','paused'].includes(resourceSearchJob.status);
- return `<main class="resource-search-page"><header class="resource-page-heading"><div><h1>任务</h1><p>查找资源、整理曲库，或设置自动更新。</p></div><span class="entry-library-total">曲库共 ${tracks.length.toLocaleString()} 首</span></header><nav class="task-page-nav" aria-label="任务分区"><a href="#task-resources">资源操作</a><a href="#task-add-song">添加歌曲</a><a href="#task-import">链接导入</a><a href="#task-schedules">定时任务</a></nav><div class="task-progress-area" aria-label="任务进度"><section class="entry-task-section" data-resource-job-host></section>${vocalProgressPanel()}${resourceCheckProgressPanel()}</div><section class="task-section" id="task-resources"><section class="resource-finder-heading"><div><h2>资源操作</h2><p>选择歌曲或资源，查找、检查或标注人声。</p></div></section><div class="resource-workspace ${resourceFiltersCollapsed?'filters-collapsed':''}"><div class="filter-sidebar"><button type="button" class="filter-toggle" data-resource-filter-toggle aria-expanded="${!resourceFiltersCollapsed}" aria-controls="resource-filter-panel">${resourceFiltersCollapsed?'展开筛选':'收起筛选'}</button><aside id="resource-filter-panel" class="filter-panel" ${resourceFiltersCollapsed?'hidden':''}><div class="panel-title"><span>歌曲标签</span><button type="button" data-resource-reset-filters>清空</button></div><p class="tag-scope-description">选择标签，缩小歌曲范围。</p>${resourceSearchTags.size?`<div class="selected-box"><div>${[...resourceSearchTags].map(id=>tags.find(t=>t.id===id&&t.scope==='track')).filter(Boolean).map(t=>resourceTagChip(t,true)).join('')}</div></div>`:''}<div class="tag-search"><input data-resource-tag-query autocomplete="off" value="${esc(resourceTagQuery)}" placeholder="搜索标签" aria-label="搜索标签"></div><div class="tag-groups">${resourceSearchFilters()}</div></aside></div><section class="resource-song-panel"><div class="resource-toolbar"><div class="search-box"><input data-resource-search-query autocomplete="off" aria-label="搜索歌名或资源标题" placeholder="搜索歌名或资源标题" value="${esc(resourceSearchQuery)}"></div><label class="resource-selected-toggle"><input type="checkbox" data-resource-only-selected ${resourceSearchOnlySelected?'checked':''}>只看已选</label></div><div class="resource-list-heading"><h2>歌曲 <span>${matches.length}</span></h2><button type="button" data-resource-select-all>全选结果</button><button type="button" data-resource-clear>清空选择</button></div><div class="resource-song-list">${shown.map(taskSongMarkup).join('')||'<div class="resource-empty"><strong>没有匹配的歌曲</strong><p>尝试调整搜索内容或标签筛选。</p></div>'}</div><div class="resource-pagination" ${pages>1?'':'hidden'}><span>${resourceSearchPageNumber} / ${pages} 页</span><button type="button" data-resource-page="${resourceSearchPageNumber-1}" ${resourceSearchPageNumber===1?'disabled':''}>上一页</button><button type="button" data-resource-page="${resourceSearchPageNumber+1}" ${resourceSearchPageNumber===pages?'disabled':''}>下一页</button></div><footer class="resource-selection-bar"><div><strong>${taskSelectionSummary()}</strong><small>选中歌曲包含全部资源，选择跨页保留。</small></div><div class="task-action-buttons"><button type="button" class="resource-start-button" data-resource-start ${resourceSearchSubmitting||!taskSelectedTrackIds().length?'disabled':''}>${resourceSearchSubmitting?'正在提交…':active?'加入队列':'查找资源'}</button><button type="button" class="resource-start-button" data-task-check ${!taskSelectedVideoIds().length||(typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting)?'disabled':''}>${typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting?'正在提交…':'检查资源'}</button><button type="button" class="resource-start-button" data-task-vocal ${!taskSelectedVideoIds().length||(typeof vocalSubmitting!=='undefined'&&vocalSubmitting)?'disabled':''}>${typeof vocalSubmitting!=='undefined'&&vocalSubmitting?'正在提交…':'标注 Vocal'}</button></div></footer></section></div></section><div class="entry-methods">${admin()}${sourceImportPanel()}</div>${importReviewPanel()}${scheduledTasksPanel()}</main>`;
+ return `<main class="resource-search-page"><header class="resource-page-heading"><div><h1>任务</h1><p>查找资源、整理曲库，或设置自动更新。</p></div><span class="entry-library-total">曲库共 ${tracks.length.toLocaleString()} 首</span></header><nav class="task-page-nav" aria-label="任务分区"><a href="#task-resources">资源操作</a><a href="#task-add-song">添加歌曲</a><a href="#task-import">链接导入</a><a href="#task-schedules">定时任务</a></nav><div class="task-progress-area" aria-label="任务进度"><section class="entry-task-section" data-resource-job-host></section>${vocalProgressPanel()}${resourceCheckProgressPanel()}</div><section class="task-section" id="task-resources"><section class="resource-finder-heading"><div><h2>资源操作</h2><p>选择歌曲或资源，查找、检查或标注人声。</p></div></section><div class="resource-workspace ${resourceFiltersCollapsed?'filters-collapsed':''}"><div class="filter-sidebar"><button type="button" class="filter-toggle" data-resource-filter-toggle aria-expanded="${!resourceFiltersCollapsed}" aria-controls="resource-filter-panel">${resourceFiltersCollapsed?'展开筛选':'收起筛选'}</button><aside id="resource-filter-panel" class="filter-panel" ${resourceFiltersCollapsed?'hidden':''}><div class="panel-title"><span>歌曲标签</span><button type="button" data-resource-reset-filters>清空</button></div><p class="tag-scope-description">选择标签，缩小歌曲范围。</p>${resourceSearchTags.size?`<div class="selected-box"><div>${[...resourceSearchTags].map(id=>resourceSongTags().find(t=>t.id===id)).filter(Boolean).map(t=>resourceTagChip(t,true)).join('')}</div></div>`:''}<div class="tag-search"><input data-resource-tag-query autocomplete="off" value="${esc(resourceTagQuery)}" placeholder="搜索标签" aria-label="搜索标签"></div><div class="tag-groups">${resourceSearchFilters()}</div></aside></div><section class="resource-song-panel"><div class="resource-toolbar"><div class="search-box"><input data-resource-search-query autocomplete="off" aria-label="搜索歌名或资源标题" placeholder="搜索歌名或资源标题" value="${esc(resourceSearchQuery)}"></div><label class="resource-selected-toggle"><input type="checkbox" data-resource-only-selected ${resourceSearchOnlySelected?'checked':''}>只看已选</label></div><div class="resource-list-heading"><h2>歌曲 <span>${matches.length}</span></h2><button type="button" data-resource-select-all>全选结果</button><button type="button" data-resource-clear>清空选择</button></div><div class="resource-song-list">${shown.map(taskSongMarkup).join('')||'<div class="resource-empty"><strong>没有匹配的歌曲</strong><p>尝试调整搜索内容或标签筛选。</p></div>'}</div><div class="resource-pagination" ${pages>1?'':'hidden'}><span>${resourceSearchPageNumber} / ${pages} 页</span><button type="button" data-resource-page="${resourceSearchPageNumber-1}" ${resourceSearchPageNumber===1?'disabled':''}>上一页</button><button type="button" data-resource-page="${resourceSearchPageNumber+1}" ${resourceSearchPageNumber===pages?'disabled':''}>下一页</button></div><footer class="resource-selection-bar"><div><strong>${taskSelectionSummary()}</strong><small>选中歌曲包含全部资源，选择跨页保留。</small></div><div class="task-action-buttons"><button type="button" class="resource-start-button" data-resource-start ${resourceSearchSubmitting||!taskSelectedTrackIds().length?'disabled':''}>${resourceSearchSubmitting?'正在提交…':active?'加入队列':'查找资源'}</button><button type="button" class="resource-start-button" data-task-check ${!taskSelectedVideoIds().length||(typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting)?'disabled':''}>${typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting?'正在提交…':'检查资源'}</button><button type="button" class="resource-start-button" data-task-vocal ${!taskSelectedVideoIds().length||(typeof vocalSubmitting!=='undefined'&&vocalSubmitting)?'disabled':''}>${typeof vocalSubmitting!=='undefined'&&vocalSubmitting?'正在提交…':'标注 Vocal'}</button></div></footer></section></div></section><div class="entry-methods">${admin()}${sourceImportPanel()}</div>${importReviewPanel()}${scheduledTasksPanel()}</main>`;
 }
 function bindResourceSearch(){
  if(page!=='resource-search'&&page!=='admin')return;

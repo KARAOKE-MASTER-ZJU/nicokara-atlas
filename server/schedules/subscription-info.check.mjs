@@ -4,6 +4,38 @@ import {readSourcePage} from '../../worker/source-import.mjs';
 import {resolveSubscriptionInfo,refreshSubscriptionInfo} from './subscription-info.mjs';
 const policy={run:async operation=>operation()};
 const request=(kind,input)=>new Request('https://atlas.test/api/bilibili-source?'+new URLSearchParams({kind,input,metadata:'1'}));
+const nav={code:-101,data:{wbi_img:{img_url:'https://i.example/'+'a'.repeat(32)+'.png',sub_url:'https://i.example/'+'b'.repeat(32)+'.png'}}};
+
+test('UP subscriptions resolve UID and space links using the owner of the public uploads',async()=>{
+ for(const input of ['123','https://space.bilibili.com/123/upload/video']){
+  const calls=[];
+  const info=await resolveSubscriptionInfo(input,{read:req=>readSourcePage(req,{policy,fetcher:async url=>{
+   calls.push(url);return Response.json(url.includes('/nav?')?nav:{code:0,data:{list:{vlist:[{bvid:'BV1fpv6BaEHD',mid:123,author:'Test UP',title:'普通投稿'}]},page:{count:42}}});
+  }})});
+  assert.equal(info.title,'Test UP 的全部视频');assert.equal(info.ownerId,'123');assert.equal(info.ownerName,'Test UP');
+  assert.equal(info.kind,'uploader');assert.equal(info.count,42);assert.equal(calls.length,2);
+ }
+});
+
+test('empty UP subscriptions retain their UID and a previously resolved owner name',async()=>{
+ const response=await readSourcePage(request('uploader','123'),{policy,fetcher:async url=>Response.json(url.includes('/nav?')?nav:{code:0,data:{list:{vlist:[]},page:{count:0}}})});
+ assert.equal(response.status,200);
+ const {sourceInfo}=await response.json();assert.equal(sourceInfo.title,'UID 123 的全部视频');assert.equal(sourceInfo.count,0);assert.equal(sourceInfo.ownerId,'123');
+ const writes=[];
+ await refreshSubscriptionInfo({query:async(...args)=>writes.push(args)},{id:'up',config:{input:'123',sourceInfo:{ownerId:'123',ownerName:'Known UP'}}},{resolveInfo:async()=>sourceInfo});
+ const saved=JSON.parse(writes[0][1][1]);assert.equal(saved.ownerName,'Known UP');assert.equal(saved.title,'Known UP 的全部视频');
+});
+
+test('UP metadata tolerates a failed optional owner lookup but rejects malformed or blocked lists',async()=>{
+ for(const ownerResponse of [{code:-404,message:'deleted member'},{code:0,data:{owner:{mid:999,name:'Wrong UP'}}}]){
+  const response=await readSourcePage(request('uploader','123'),{policy,fetcher:async url=>Response.json(url.includes('/nav?')?nav:url.includes('/view?')?ownerResponse:{code:0,data:{list:{vlist:[{bvid:'BV1fpv6BaEHD',mid:999,author:'Wrong UP'}]},page:{count:1}}})});
+  assert.equal(response.status,200);const {sourceInfo}=await response.json();assert.equal(sourceInfo.ownerName,'');assert.equal(sourceInfo.ownerId,'123');
+ }
+ for(const body of [{code:0,data:{page:{count:42}}},{code:-352,message:'blocked'},{code:0,data:{v_voucher:'challenge'}}]){
+  const response=await readSourcePage(request('uploader','123'),{policy,fetcher:async url=>Response.json(url.includes('/nav?')?nav:body)});
+  assert.equal(response.status,502);const result=await response.json();assert.equal(result.retryable,true);assert.equal(result.sourceInfo,undefined);
+ }
+});
 test('season name and owner are resolved without assigning a different video owner',async()=>{
  const response=await readSourcePage(request('season','https://space.bilibili.com/123/lists/456?type=season'),{policy,fetcher:async url=>Response.json({code:0,data:url.includes('/view?')?{owner:{mid:123,name:'Test UP'}}:{meta:{name:'Collection',mid:123},archives:[{bvid:'BV1fpv6BaEHD'}],page:{total:42}}})});
  const {sourceInfo}=await response.json();assert.equal(sourceInfo.title,'Collection');assert.equal(sourceInfo.ownerName,'Test UP');assert.equal(sourceInfo.ownerId,'123');assert.equal(sourceInfo.count,42);
