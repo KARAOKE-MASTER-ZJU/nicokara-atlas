@@ -22,16 +22,16 @@ async function pollVocalJobs(){
  if(!cloud.getVocalJobs||!currentUser||vocalPolling)return;vocalPolling=true;
  try{await syncDismissedTasks('vocal');const state=await cloud.getVocalJobs();vocalJobs=state.jobs||[];displayVocalProgress();}catch{/* Retry on the next poll without changing the local editing draft. */}finally{vocalPolling=false;if(typeof taskPollers!=='undefined')taskPollers[2]?.reschedule();}
 }
-async function startSelectedVocalJob(){
- if(vocalSubmitting||!batchSelectedVideoIds.size)return;
+async function startSelectedVocalJob(selectedIds=[...batchSelectedVideoIds],relabel=false){
+ if(vocalSubmitting||!selectedIds.length)return;
  if(hasUnsavedEditChanges()){showEditNotice('请先保存编辑内容，再启动后台Vocal标注。');return;}
  if(!cloud.startVocalJob){showEditNotice('服务器尚未支持Vocal标注');return;}
- vocalSubmitting=true;document.querySelector('[data-label-vocal]')?.setAttribute('disabled','');
+ vocalSubmitting=true;document.querySelector('[data-task-vocal]')?.setAttribute('disabled','');
  try{
-  const job=await cloud.startVocalJob([...batchSelectedVideoIds],adminSession?.access_token);
+  const job=await cloud.startVocalJob(selectedIds,adminSession?.access_token,relabel);
   editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
   page='resource-search';vocalJobs=[job,...vocalJobs.filter(item=>item.id!==job.id)];render();
   showEditNotice('已提交 '+job.total+' 个资源。明确结果自动标注 On/Off，不确定结果标为 Vocal待确认。');
   void pollVocalJobs();
- }catch(error){showEditNotice(error.message);}finally{vocalSubmitting=false;document.querySelector('[data-label-vocal]')?.removeAttribute('disabled');}
+ }catch(error){showEditNotice(error.message);}finally{vocalSubmitting=false;document.querySelector('[data-task-vocal]')?.removeAttribute('disabled');if(typeof refreshResourceSelection==='function')refreshResourceSelection();}
 }

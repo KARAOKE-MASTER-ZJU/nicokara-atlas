@@ -26,8 +26,8 @@ test('active job allows another submission, displays queue only on search page a
  await vm.runInContext("researchSelectedTracks(['b'])",context);
  assert.equal(submissions,1);
  release();await first;
- assert.equal(renderCount,1);assert.equal(context.resourceSearchSelection.size,0);
- assert.equal(button.textContent,'加入搜索队列');assert.equal(button.disabled,true);
+ assert.equal(renderCount,1);assert.equal(context.resourceSearchSelection.size,1);
+ assert.equal(button.textContent,'加入搜索队列');assert.equal(button.disabled,false);
 });
 
 test('search progress changes never pull or apply the remote library',async()=>{

@@ -86,7 +86,7 @@ export async function runVocalQueue(pool,{workDirectory=work,prepare=prepareAudi
    try{
     const library=(await pool.query("SELECT data FROM library_state WHERE id='main'")).rows[0]?.data;
     const video=library?.videos.find(v=>v.id===item.videoId);
-    if(!vocalEligible(video)||video.url!==item.url){await finish(pool,job,item,{mean:null,coverage:0},(Date.now()-started)/1000);continue;}
+    if(!vocalEligible(video,item)||video.url!==item.url){await finish(pool,job,item,{mean:null,coverage:0},(Date.now()-started)/1000);continue;}
     if(job.current_attempts>=3){await finish(pool,job,item,{error:'检测多次被中断，已跳过；请手动核对'},0);continue;}
     await pool.query("UPDATE vocal_jobs SET current_attempts=current_attempts+1,current_title=$2,current_phase='download',current_seconds=0,current_duration=NULL,updated_at=now() WHERE id=$1 AND status='running'",[job.id,item.title]);
     const audio=await prepare(item,controller.signal);controller.signal.throwIfAborted();

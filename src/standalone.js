@@ -3586,98 +3586,6 @@ async function changeBatchFavorites(enabled) {
 async function addBatchFavorites() { return changeBatchFavorites(true); }
 async function removeBatchFavorites() { return changeBatchFavorites(false); }
 
-// ---- original-artists ----
-// Queries remain outside the library until the editor applies a choice.
-function originalArtistTag(item) {
- return item && !item.mergedInto && (item.id.startsWith('performer-') || ['performer','歌手/乐队'].includes(item.category) || item.sidebarGroup==='歌手/乐队') && !['未添加','未标注','未知'].includes(item.name);
-}
-function missingOriginalArtist(data, trackId) {
- const track=data.tracks.find(t=>t.id===trackId);if(!track)return false;
- const songVersions=data.versions.filter(v=>v.trackId===trackId);
- const ids=[...(track.tagIds||[]),...songVersions.flatMap(v=>v.tagIds||[])];
- return !songVersions.some(v=>v.displayName?.trim()) && !ids.some(id=>originalArtistTag(data.tags.find(t=>t.id===id)));
-}
-function applyOriginalArtistChoice(data, result, candidate, createId) {
- const track=data.tracks.find(t=>t.id===result.trackId);
- if(!track || track.title!==result.sourceTitle || !missingOriginalArtist(data,track.id) || !candidate.artists?.length)return false;
- const provider=result.provider==='qq'?'qq':'netease';
- const ids=candidate.artists.map(artist=>{
-  let item=data.tags.find(t=>originalArtistTag(t)&&t.name.normalize('NFKC')===artist.name.normalize('NFKC'));
-  if(!item){const id=`performer-${provider}:${artist.id}`;item=data.tags.find(t=>t.id===id);if(!item){item={id,name:artist.name,scope:'songVersion',category:'歌手/乐队',sidebarScope:'song',sidebarGroup:'歌手/乐队',aliases:[]};data.tags.push(item);}}
-  return item.id;
- });
- let targets=data.versions.filter(v=>v.trackId===track.id);
- if(!targets.length){const v={id:createId(),trackId:track.id,displayName:'',tagIds:[],note:''};data.versions.push(v);targets=[v];}
- for(const v of targets){
-  v.tagIds=[...new Set([...(v.tagIds||[]).filter(id=>{const t=data.tags.find(t=>t.id===id);return !(id==='performer-unadded'||t&&['performer','歌手/乐队'].includes(t.category)&&['未添加','未标注','未知'].includes(t.name));}),...ids])];
-  v.displayName=candidate.artists.map(a=>a.name).join('、');
-  v.originalArtistSource={provider,selectedAt:new Date().toISOString(),artists:candidate.artists,evidence:candidate.evidence};
- }
- return true;
-}
-
-async function showOriginalArtistLookup(trackIds, provider) {
- if(!editMode||!batchMode||!trackIds.length)return;
- if(!provider){
-  const picker=modal('<button class="auth-close" data-auth-close aria-label="关闭">×</button><h2>选择查询平台</h2><p>网易云按平台原曲标记匹配；QQ 音乐提供同名演唱者候选，由你确认原唱。</p><div class="original-provider-options"><button type="button" data-original-provider="netease">网易云音乐</button><button type="button" data-original-provider="qq">QQ 音乐</button></div>');
-  picker.querySelectorAll('[data-original-provider]').forEach(button=>button.onclick=()=>{picker.remove();void showOriginalArtistLookup(trackIds,button.dataset.originalProvider);});
-  return;
- }
- const providerName=provider==='qq'?'QQ 音乐':'网易云音乐';
- if(!cloud.findOriginalArtists){showEditNotice('当前服务器尚未支持原唱查询');return;}
- const data={tags,tracks,versions};
- const sample=tracks.filter(track=>trackIds.includes(track.id)&&missingOriginalArtist(data,track.id)).map(track=>({trackId:track.id,sourceTitle:track.title,aliases:(track.aliases||[]).slice(0,10)}));
- if(!sample.length){showEditNotice('所选范围没有未标注歌手的歌曲');return;}
- const overlay=modal(`<button class="auth-close" data-auth-close aria-label="关闭">×</button><header class="original-lookup-heading"><span class="original-lookup-eyebrow">${providerName} · 原唱匹配</span><h2 id="original-lookup-title">查找原唱</h2><p>已选 ${sample.length} 首未标注歌曲。唯一匹配默认收起，冲突项请手动选择。</p></header><p role="status" data-original-progress></p><div class="original-lookup-results"></div><div class="original-lookup-actions"><span>应用到编辑草稿，保存后生效</span><button type="button" data-original-stop>停止查询</button><button type="button" data-original-apply disabled>应用所选原唱</button></div>`);
- overlay.querySelector('.auth-dialog').classList.add('original-lookup-dialog');
- overlay.querySelector('.auth-dialog').setAttribute('role','dialog');
- overlay.querySelector('.auth-dialog').setAttribute('aria-modal','true');
- overlay.querySelector('.auth-dialog').setAttribute('aria-labelledby','original-lookup-title');
- const progress=overlay.querySelector('[data-original-progress]'),list=overlay.querySelector('.original-lookup-results'),applyButton=overlay.querySelector('[data-original-apply]'),stopButton=overlay.querySelector('[data-original-stop]');
- const results=[];let stopped=false,applied=false,paused=false;
- const pauseButton=document.createElement('button');pauseButton.type='button';pauseButton.textContent='暂停查询';stopButton.before(pauseButton);
- pauseButton.onclick=()=>{paused=!paused;pauseButton.textContent=paused?'继续查询':'暂停查询';progress.textContent=paused?'已暂停，当前查询完成后保留结果，继续后查询剩余歌曲。':'正在继续查询…';};
- stopButton.onclick=()=>{stopped=true;stopButton.disabled=true;progress.textContent='正在停止，已查询的结果会保留';};
- function appendResult(result,index){
-  const row=document.createElement('details');row.className='original-lookup-row';
-  const candidates=result.candidates||[];
-  row.open=candidates.length!==1||candidates[0]?.requiresConfirmation===true;
-  row.dataset.matchState=candidates.length===1?'unique':candidates.length>1?'conflict':'unresolved';
-  row.innerHTML=`<h3>${esc(result.sourceTitle)}</h3><p>${result.error?esc(result.error):candidates.length>1?'原唱冲突：请选择一个，或跳过':candidates.length?'找到原唱候选':'未找到明确原唱，可稍后重试或手动添加'}</p>${candidates.map((candidate,c)=>`<label class="original-lookup-choice"><input type="radio" name="original-${index}" value="${c}" ${candidates.length===1&&!candidate.requiresConfirmation&&!candidate.evidence.some(e=>e.versionDifference)?'checked':''}><strong>${esc(candidate.artists.map(a=>a.name).join('、'))}</strong></label><div class="original-lookup-evidence">${candidate.evidence.slice(0,6).map(e=>`<a href="${provider==='qq'?'https://y.qq.com/n/ryqq/songDetail/'+encodeURIComponent(e.songId):'https://music.163.com/song?id='+encodeURIComponent(e.songId)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a><span> ${esc(e.album)}${e.type==='cover-link'?` · 翻唱关联：${esc(e.viaArtists.join('、'))}`:e.type==='search-match'?' · QQ 音乐搜索候选，请核对原唱':' · 平台原曲标记'}${e.versionDifference?' · 原曲版本名不同':''}</span>`).join('<br>')}</div>`).join('')}<label class="original-lookup-choice"><input type="radio" name="original-${index}" value="skip" ${candidates.length!==1||candidates[0]?.requiresConfirmation||candidates[0]?.evidence.some(e=>e.versionDifference)?'checked':''}>跳过</label>`;
-  const heading=row.querySelector('h3');const summary=document.createElement('summary');
-  summary.append(heading);const badge=document.createElement('span');badge.className='original-lookup-badge';badge.textContent=candidates.length===1?(candidates[0].requiresConfirmation?'待确认':'唯一匹配'):candidates.length>1?'待选择':'无结果';summary.append(badge);
-  if(candidates.length===1){const artist=document.createElement('span');artist.className='original-lookup-artist';artist.textContent=candidates[0].artists.map(a=>a.name).join('、');summary.append(artist);}
-  const body=document.createElement('div');body.className='original-lookup-body';while(row.firstChild)body.append(row.firstChild);row.append(summary,body);list.append(row);
- }
- for(const item of sample){
-  while(paused&&!stopped&&overlay.isConnected&&editMode)await new Promise(resolve=>setTimeout(resolve,100));
-  if(stopped||!overlay.isConnected||!editMode)break;
-  progress.textContent=`正在查询 ${results.length+1} / ${sample.length}：${item.sourceTitle}`;
-  let result;
-  try{result={...item,...await cloud.findOriginalArtists(item.sourceTitle,item.aliases,adminSession?.access_token,provider)};}
-  catch(error){result={...item,candidates:[],error:error.message};if([401,403,404].includes(error.status))stopped=true;}
-  if(!overlay.isConnected||!editMode)return;
-  result.provider=provider;results.push(result);appendResult(result,results.length-1);
-  await new Promise(resolve=>setTimeout(resolve,600));
- }
- if(!overlay.isConnected||!editMode)return;
- progress.textContent=`${stopped?'已停止。':''}已查询 ${results.length} / ${sample.length} 首；${results.filter(r=>r.candidates.length>1).length} 首原唱冲突，${results.filter(r=>!r.candidates.length).length} 首无结果或查询失败。`;
- pauseButton.disabled=true;
- stopButton.hidden=true;applyButton.disabled=!results.some(r=>r.candidates.length);
- applyButton.onclick=()=>{
-  if(applied||!editMode)return;
-  let count=0,skipped=0;
-  results.forEach((result,index)=>{
-   const value=overlay.querySelector(`input[name="original-${index}"]:checked`)?.value;
-   if(value===undefined||value==='skip')return;
-   const candidate=result.candidates[Number(value)];if(!candidate)return;
-   if(applyOriginalArtistChoice({tags,tracks,versions},result,candidate,()=>`version-${provider}-${crypto.randomUUID()}`))count++;else skipped++;
-  });
-  applied=true;overlay.remove();rebuildIndexes();render();
-  showEditNotice(`已补标 ${count} 首原唱，保存后生效${skipped?`；${skipped} 首已被修改，保留现有标注`:''}`);
- };
-}
-
 // ---- task-progress ----
 // Keep live action buttons and focus when only task counters/text change.
 function updateTaskProgress(host,structure,markup){
@@ -3716,18 +3624,18 @@ async function pollVocalJobs(){
  if(!cloud.getVocalJobs||!currentUser||vocalPolling)return;vocalPolling=true;
  try{await syncDismissedTasks('vocal');const state=await cloud.getVocalJobs();vocalJobs=state.jobs||[];displayVocalProgress();}catch{/* Retry on the next poll without changing the local editing draft. */}finally{vocalPolling=false;if(typeof taskPollers!=='undefined')taskPollers[2]?.reschedule();}
 }
-async function startSelectedVocalJob(){
- if(vocalSubmitting||!batchSelectedVideoIds.size)return;
+async function startSelectedVocalJob(selectedIds=[...batchSelectedVideoIds],relabel=false){
+ if(vocalSubmitting||!selectedIds.length)return;
  if(hasUnsavedEditChanges()){showEditNotice('请先保存编辑内容，再启动后台Vocal标注。');return;}
  if(!cloud.startVocalJob){showEditNotice('服务器尚未支持Vocal标注');return;}
- vocalSubmitting=true;document.querySelector('[data-label-vocal]')?.setAttribute('disabled','');
+ vocalSubmitting=true;document.querySelector('[data-task-vocal]')?.setAttribute('disabled','');
  try{
-  const job=await cloud.startVocalJob([...batchSelectedVideoIds],adminSession?.access_token);
+  const job=await cloud.startVocalJob(selectedIds,adminSession?.access_token,relabel);
   editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
   page='resource-search';vocalJobs=[job,...vocalJobs.filter(item=>item.id!==job.id)];render();
   showEditNotice('已提交 '+job.total+' 个资源。明确结果自动标注 On/Off，不确定结果标为 Vocal待确认。');
   void pollVocalJobs();
- }catch(error){showEditNotice(error.message);}finally{vocalSubmitting=false;document.querySelector('[data-label-vocal]')?.removeAttribute('disabled');}
+ }catch(error){showEditNotice(error.message);}finally{vocalSubmitting=false;document.querySelector('[data-task-vocal]')?.removeAttribute('disabled');if(typeof refreshResourceSelection==='function')refreshResourceSelection();}
 }
 
 // ---- resource-check ----
@@ -3750,20 +3658,20 @@ async function pollResourceChecks(){
  if(!currentUser||!cloud.getResourceChecks||resourceCheckPolling)return;resourceCheckPolling=true;
  try{await syncDismissedTasks('check');resourceCheckJobs=(await cloud.getResourceChecks()).jobs||[];displayResourceChecks();}catch{/* Retry without changing an editing draft. */}finally{resourceCheckPolling=false;if(typeof taskPollers!=='undefined')taskPollers[1]?.reschedule();}
 }
-async function startSelectedResourceCheck(){
- if(resourceCheckSubmitting||!batchSelectedVideoIds.size)return;
+async function startSelectedResourceCheck(selectedIds=[...batchSelectedVideoIds]){
+ if(resourceCheckSubmitting||!selectedIds.length)return;
  if(hasUnsavedEditChanges()){showEditNotice('请先保存编辑内容，再启动后台资源检查。');return;}
  if(!cloud.startResourceCheck){showEditNotice('服务器尚未支持资源检查');return;}
- resourceCheckSubmitting=true;document.querySelector('[data-check-resources]')?.setAttribute('disabled','');
+ resourceCheckSubmitting=true;document.querySelector('[data-task-check]')?.setAttribute('disabled','');
  try{
-  const selected=videos.filter(video=>batchSelectedVideoIds.has(video.id)&&resourceCheckEligible(video)).map(video=>video.id);
+  const selected=videos.filter(video=>selectedIds.includes(video.id)&&resourceCheckEligible(video)).map(video=>video.id);
   if(!selected.length){showEditNotice('所选资源均不可用，且不属于“仅 UP 主自己可见”，已跳过。');return;}
   const job=await cloud.startResourceCheck(selected,adminSession?.access_token);
   editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
   page='resource-search';resourceCheckJobs=[job,...resourceCheckJobs.filter(j=>j.id!==job.id)];render();displayResourceChecks();
   showEditNotice(`已提交 ${job.total} 个资源，合并为 ${job.groups} 个视频检查；将检查可用性、复查私密资源并更新评分。`);
   void pollResourceChecks();
- }catch(error){showEditNotice(error.message);}finally{resourceCheckSubmitting=false;document.querySelector('[data-check-resources]')?.removeAttribute('disabled');}
+ }catch(error){showEditNotice(error.message);}finally{resourceCheckSubmitting=false;document.querySelector('[data-task-check]')?.removeAttribute('disabled');if(typeof refreshResourceSelection==='function')refreshResourceSelection();}
 }
 
 // ---- schedules ----
@@ -3919,7 +3827,7 @@ function displayResourceSearchProgress() {
     const active=resourceSearchJob&&['queued','running','paused'].includes(resourceSearchJob.status);
     if(active)observedResourceJobIds.add(resourceSearchJob.id);
     const startButton=document.querySelector('[data-resource-start]');
-    if(startButton){startButton.disabled=resourceSearchSubmitting||!resourceSearchSelection.size;startButton.textContent=resourceSearchSubmitting?'正在提交…':active?'加入搜索队列':'开始搜索资源';}
+    if(startButton){startButton.disabled=resourceSearchSubmitting||!(typeof taskSelectedTrackIds==='function'?taskSelectedTrackIds().length:resourceSearchSelection.size);startButton.textContent=resourceSearchSubmitting?'正在提交…':active?'加入搜索队列':'开始搜索资源';}
     if(!resourceSearchJob||resourceSearchJob.status==='cancelled'||(['completed','failed'].includes(resourceSearchJob.status)&&(resourceSearchJob.id===dismissedResourceJobId||dismissedTaskIds('resource').includes(resourceSearchJob.id)))||(resourceSearchJob.status==='completed'&&!resourceSearchJob.failures?.length&&!observedResourceJobIds.has(resourceSearchJob.id))){panel?.remove();return;}
     const host=['resource-search','admin'].includes(page)?document.querySelector('[data-resource-job-host]'):null;
     if(!host){panel?.remove();return;}
@@ -3990,7 +3898,7 @@ async function researchSelectedTracks(selectedIds) {
     try{
         const submitted=await cloud.startResourceSearch(ids,adminSession?.access_token);
         observedResourceJobIds.add(submitted.id);
-        resourceSearchSelection.clear();
+        // Keep task selections so the same targets can be checked or labeled.
         await pollResourceSearch();
         editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
         render();displayResourceSearchProgress();
@@ -4031,28 +3939,13 @@ function setupLibraryTools(results, pagedResults) {
     tools.prepend(batchButton);
     if (!batchMode) return;
     const bar = document.createElement('div'); bar.className = 'batch-export-bar';
-    bar.innerHTML = `<div class="batch-export-summary"><strong data-batch-count></strong><button type="button" data-batch-select-all>选择所有歌曲</button>${editMode ? '<button type="button" data-batch-select-all-resources>选择所有资源</button>' : ''}<button type="button" data-batch-all>全选本页歌曲</button>${editMode ? '<button type="button" data-batch-resources>全选本页资源</button>' : ''}<button type="button" data-batch-clear>清空选择</button></div>${editMode ? '<button type="button" class="batch-export-button" data-batch-delete>删除</button><button type="button" data-batch-delete-tags>删除标签</button>' : `<button type="button" data-batch-favorite>${page === 'favorites' ? '取消收藏' : '添加收藏'}</button>`}<div class="batch-research-status" role="status" ${researchStatus && editMode ? '' : 'hidden'}>${esc(researchStatus)}</div>`;
+    bar.innerHTML = `<div class="batch-export-summary"><strong data-batch-count></strong><button type="button" data-batch-select-all>选择所有歌曲</button>${editMode ? '<button type="button" data-batch-select-all-resources>选择所有资源</button>' : ''}<button type="button" data-batch-all>全选本页歌曲</button>${editMode ? '<button type="button" data-batch-resources>全选本页资源</button>' : ''}<button type="button" data-batch-clear>清空选择</button></div>${editMode ? '<button type="button" class="batch-export-button" data-batch-delete>删除</button><button type="button" class="batch-export-button" data-batch-delete-tags>删除标签</button>' : `<button type="button" data-batch-favorite>${page === 'favorites' ? '取消收藏' : '添加收藏'}</button>`}<div class="batch-research-status" role="status" ${researchStatus && editMode ? '' : 'hidden'}>${esc(researchStatus)}</div>`;
     document.querySelector('.results-toolbar')?.after(bar);
     if (!editMode) {
         const order = document.createElement('button'); order.type = 'button';
         order.dataset.ktvBatch = ''; order.textContent = '批量点歌';
         order.onclick = () => void AtlasKtv.batchAdd(results);
         bar.querySelector('.batch-research-status').before(order);
-    }
-    if (editMode) {
-        const originalButton = document.createElement('button'); originalButton.type = 'button';
-        originalButton.textContent = '查找原唱'; originalButton.dataset.findOriginalArtists = '';
-        originalButton.className = 'batch-export-button';
-        originalButton.onclick = () => showOriginalArtistLookup([...batchSelectedTrackIds]);
-        bar.querySelector('.batch-research-status').before(originalButton);
-        const vocalButton=document.createElement('button');vocalButton.type='button';vocalButton.className='batch-export-button';
-        vocalButton.textContent='标注Vocal';vocalButton.dataset.labelVocal='';
-        vocalButton.onclick=()=>void startSelectedVocalJob();originalButton.after(vocalButton);
-        const checkButton=document.createElement('button');checkButton.type='button';checkButton.className='batch-export-button';
-        checkButton.textContent='检查资源';checkButton.dataset.checkResources='';
-        checkButton.onclick=()=>void startSelectedResourceCheck();
-        const resourceActions=document.createElement('span');resourceActions.className='batch-resource-actions';
-        originalButton.before(resourceActions);resourceActions.append(originalButton,vocalButton,checkButton);
     }
     const refresh = () => {
         bar.querySelector('[data-batch-count]').textContent = `已选 ${batchSelectedTrackIds.size} 首歌曲${` · ${batchSelectedVideoIds.size} 个资源`}`;
@@ -4061,9 +3954,6 @@ function setupLibraryTools(results, pagedResults) {
         bar.querySelector('[data-batch-favorite]')?.toggleAttribute('disabled', batchFavoriteBusy || (!batchSelectedTrackIds.size && !batchSelectedVideoIds.size));
         bar.querySelector('[data-ktv-batch]')?.toggleAttribute('disabled', AtlasKtv.isBatchRunning() || (!batchSelectedTrackIds.size && !batchSelectedVideoIds.size));
         bar.querySelector('[data-batch-research]')?.toggleAttribute('disabled', researching || !batchSelectedTrackIds.size);
-        bar.querySelector('[data-find-original-artists]')?.toggleAttribute('disabled', researching || !batchSelectedTrackIds.size);
-        bar.querySelector('[data-check-resources]')?.toggleAttribute('disabled', researching || resourceCheckSubmitting || !batchSelectedVideoIds.size);
-        bar.querySelector('[data-label-vocal]')?.toggleAttribute('disabled', researching || vocalSubmitting || !batchSelectedVideoIds.size);
         document.querySelectorAll('[data-batch-track]').forEach(input => { input.checked = batchSelectedTrackIds.has(input.dataset.batchTrack); input.closest('.track-card').classList.toggle('batch-selected', input.checked); });
         document.querySelectorAll('[data-batch-video]').forEach(input => { input.checked = batchSelectedVideoIds.has(input.dataset.batchVideo); input.closest('[data-resource-id]').classList.toggle('batch-resource-selected', input.checked); });
     };
@@ -4144,14 +4034,41 @@ async function syncDismissedTasks(kind){
 }
 
 // ---- resource-search ----
-const resourceSearchSelection=new Set(),resourceSearchTags=new Set(),resourceFilterPages=new Map();
+const resourceSearchSelection=new Set(),resourceTaskVideoSelection=new Set(),resourceTaskExpanded=new Set(),resourceSearchTags=new Set(),resourceFilterPages=new Map();
 let resourceSearchQuery='',resourceSearchPageNumber=1,resourceSearchOnlySelected=false,resourceTagQuery='',resourceFiltersCollapsed=!!globalThis.matchMedia?.('(max-width: 700px)').matches;
+function taskTrackVideos(trackId){
+ const versions=versionsByTrack.get(trackId)||[];
+ return versions.flatMap(version=>typeof videosByVersion==='undefined'?[]:videosByVersion.get(version.id)||[]);
+}
+function taskSelectedVideoIds(){
+ const ids=new Set(resourceTaskVideoSelection);
+ for(const id of resourceSearchSelection)for(const video of taskTrackVideos(id))ids.add(video.id);
+ return [...ids];
+}
+function taskSelectedTrackIds(){
+ const ids=new Set(resourceSearchSelection);
+ for(const track of tracks)if(taskTrackVideos(track.id).some(v=>resourceTaskVideoSelection.has(v.id)))ids.add(track.id);
+ return [...ids];
+}
+function taskSelectionSummary(){return `已选 ${resourceSearchSelection.size} 首歌曲 · ${taskSelectedVideoIds().length} 个资源`;}
+function toggleTaskVideo(id,checked){
+ const track=tracks.find(t=>taskTrackVideos(t.id).some(v=>v.id===id));
+ if(track&&resourceSearchSelection.has(track.id)){
+  resourceSearchSelection.delete(track.id);
+  taskTrackVideos(track.id).forEach(v=>resourceTaskVideoSelection.add(v.id));
+ }
+ checked?resourceTaskVideoSelection.add(id):resourceTaskVideoSelection.delete(id);
+}
+function taskSongMarkup(track){
+ const resources=taskTrackVideos(track.id),expanded=resourceTaskExpanded.has(track.id),selected=resourceSearchSelection.has(track.id),performers=singerDisplay(versionsByTrack.get(track.id)||[]);
+ return `<article class="task-song"><div class="task-song-heading"><label class="resource-song-row ${selected?'is-selected':''}"><input type="checkbox" data-resource-track="${esc(track.id)}" ${selected?'checked':''}><span><strong>${esc(track.title)}</strong><small title="${esc(performers.full)}">${esc(performers.short||'演唱者待核对')}</small></span></label><button type="button" data-task-expand="${esc(track.id)}" aria-expanded="${expanded}" aria-controls="task-videos-${esc(track.id)}" ${resources.length?'':'disabled'}>${expanded?'收起':'展开'} ${resources.length} 个资源</button></div>${expanded?`<div class="task-video-list" id="task-videos-${esc(track.id)}">${resources.map(v=>`<label class="task-video-row"><input type="checkbox" data-task-video="${esc(v.id)}" ${selected||resourceTaskVideoSelection.has(v.id)?'checked':''}><span><strong>${esc(v.title)}</strong><small>${esc(v.uploader||'未知 UP 主')}${v.duration?' · '+esc(v.duration):''}${typeof resourceUnavailable==='function'&&resourceUnavailable(v)?' · 资源不可用':''}</small></span><a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer" aria-label="打开资源：${esc(v.title)}">查看</a></label>`).join('')}</div>`:''}</article>`;
+}
 function resourceSearchMatches(){
- const terms=searchTerms(resourceSearchQuery),labels=typeof tags==='undefined'?[]:tags;
+ const terms=searchTerms(resourceSearchQuery),labels=typeof tags==='undefined'?[]:tags,selected=resourceSearchOnlySelected?new Set(taskSelectedTrackIds()):null;
  const matches=tracks.filter(t=>{
   const vs=versionsByTrack.get(t.id)||[];
-  if(resourceSearchOnlySelected&&!resourceSearchSelection.has(t.id))return false;
-  if(!matchesSearchFields([t.title],terms))return false;
+  if(selected&&!selected.has(t.id))return false;
+  if(!matchesSearchFields([t.title,...taskTrackVideos(t.id).map(v=>v.title)],terms))return false;
   const chosen=[...resourceSearchTags].map(id=>labels.find(t=>t.id===id)).filter(t=>t&&t.scope==='track');
   return chosen.every(label=>(t.tagIds||[]).includes(label.id));
  });
@@ -4178,7 +4095,7 @@ function resourceSearchFilters(){
 function resourceSearchPage(){
  const matches=resourceSearchMatches(),pages=Math.max(1,Math.ceil(matches.length/30));resourceSearchPageNumber=Math.min(resourceSearchPageNumber,pages);
  const shown=matches.slice((resourceSearchPageNumber-1)*30,resourceSearchPageNumber*30),active=resourceSearchJob&&['queued','running','paused'].includes(resourceSearchJob.status);
- return `<main class="resource-search-page"><header class="resource-page-heading"><div><h1>任务</h1></div><span class="entry-library-total">曲库共 ${tracks.length.toLocaleString()} 首</span></header><section class="entry-task-section" data-resource-job-host></section>${vocalProgressPanel()}${resourceCheckProgressPanel()}${importReviewPanel()}<div class="entry-methods">${admin()}${sourceImportPanel()}</div>${scheduledTasksPanel()}<section class="resource-finder-heading"><div><h2>查找资源</h2></div></section><div class="resource-workspace ${resourceFiltersCollapsed?'filters-collapsed':''}"><div class="filter-sidebar"><button type="button" class="filter-toggle" data-resource-filter-toggle aria-expanded="${!resourceFiltersCollapsed}" aria-controls="resource-filter-panel">${resourceFiltersCollapsed?'展开筛选':'收起筛选'}</button><aside id="resource-filter-panel" class="filter-panel" ${resourceFiltersCollapsed?'hidden':''}><div class="panel-title"><span>歌曲标签</span><button type="button" data-resource-reset-filters>清空</button></div><p class="tag-scope-description">按歌曲标签选择待搜索的歌曲</p>${resourceSearchTags.size?`<div class="selected-box"><div>${[...resourceSearchTags].map(id=>tags.find(t=>t.id===id&&t.scope==='track')).filter(Boolean).map(t=>resourceTagChip(t,true)).join('')}</div></div>`:''}<div class="tag-search"><input data-resource-tag-query autocomplete="off" value="${esc(resourceTagQuery)}" placeholder="搜索标签" aria-label="搜索标签"></div><div class="tag-groups">${resourceSearchFilters()}</div></aside></div><section class="resource-song-panel"><div class="resource-toolbar"><div class="search-box"><input data-resource-search-query autocomplete="off" aria-label="搜索歌名" placeholder="搜索歌名" value="${esc(resourceSearchQuery)}"></div><label class="resource-selected-toggle"><input type="checkbox" data-resource-only-selected ${resourceSearchOnlySelected?'checked':''}>只看已选</label></div><div class="resource-list-heading"><h2>匹配歌曲 <span>${matches.length}</span></h2><button type="button" data-resource-select-all>全选筛选结果</button><button type="button" data-resource-clear>清空选择</button></div><div class="resource-song-list">${shown.map(t=>`<label class="resource-song-row ${resourceSearchSelection.has(t.id)?'is-selected':''}"><input type="checkbox" data-resource-track="${esc(t.id)}" ${resourceSearchSelection.has(t.id)?'checked':''}><span><strong>${esc(t.title)}</strong><small title="${esc(singerDisplay(versionsByTrack.get(t.id)||[]).full)}">${esc(singerDisplay(versionsByTrack.get(t.id)||[]).short||'演唱者待核对')}</small></span></label>`).join('')||'<div class="resource-empty"><strong>没有匹配的歌曲</strong><p>尝试调整搜索内容或标签筛选。</p></div>'}</div><div class="resource-pagination"><span>${resourceSearchPageNumber} / ${pages} 页</span><button type="button" data-resource-page="${resourceSearchPageNumber-1}" ${resourceSearchPageNumber===1?'disabled':''}>上一页</button><button type="button" data-resource-page="${resourceSearchPageNumber+1}" ${resourceSearchPageNumber===pages?'disabled':''}>下一页</button></div><footer class="resource-selection-bar"><div><strong>已选 ${resourceSearchSelection.size} 首</strong><small>已选歌曲跨页保留；全选仅作用于当前筛选结果</small></div><button type="button" class="resource-start-button" data-resource-start ${resourceSearchSubmitting||!resourceSearchSelection.size?'disabled':''}>${resourceSearchSubmitting?'正在提交…':active?'加入搜索队列':'开始搜索资源'}</button></footer></section></div></main>`;
+ return `<main class="resource-search-page"><header class="resource-page-heading"><div><h1>任务</h1></div><span class="entry-library-total">曲库共 ${tracks.length.toLocaleString()} 首</span></header><section class="entry-task-section" data-resource-job-host></section>${vocalProgressPanel()}${resourceCheckProgressPanel()}${importReviewPanel()}<div class="entry-methods">${admin()}${sourceImportPanel()}</div>${scheduledTasksPanel()}<section class="resource-finder-heading"><div><h2>资源任务</h2><p>选择歌曲或资源，查找资源、检查可用性或标注 Vocal。</p></div></section><div class="resource-workspace ${resourceFiltersCollapsed?'filters-collapsed':''}"><div class="filter-sidebar"><button type="button" class="filter-toggle" data-resource-filter-toggle aria-expanded="${!resourceFiltersCollapsed}" aria-controls="resource-filter-panel">${resourceFiltersCollapsed?'展开筛选':'收起筛选'}</button><aside id="resource-filter-panel" class="filter-panel" ${resourceFiltersCollapsed?'hidden':''}><div class="panel-title"><span>歌曲标签</span><button type="button" data-resource-reset-filters>清空</button></div><p class="tag-scope-description">按歌曲标签筛选歌曲及其资源</p>${resourceSearchTags.size?`<div class="selected-box"><div>${[...resourceSearchTags].map(id=>tags.find(t=>t.id===id&&t.scope==='track')).filter(Boolean).map(t=>resourceTagChip(t,true)).join('')}</div></div>`:''}<div class="tag-search"><input data-resource-tag-query autocomplete="off" value="${esc(resourceTagQuery)}" placeholder="搜索标签" aria-label="搜索标签"></div><div class="tag-groups">${resourceSearchFilters()}</div></aside></div><section class="resource-song-panel"><div class="resource-toolbar"><div class="search-box"><input data-resource-search-query autocomplete="off" aria-label="搜索歌名或资源标题" placeholder="搜索歌名或资源标题" value="${esc(resourceSearchQuery)}"></div><label class="resource-selected-toggle"><input type="checkbox" data-resource-only-selected ${resourceSearchOnlySelected?'checked':''}>只看已选</label></div><div class="resource-list-heading"><h2>匹配歌曲 <span>${matches.length}</span></h2><button type="button" data-resource-select-all>全选筛选结果</button><button type="button" data-resource-clear>清空选择</button></div><div class="resource-song-list">${shown.map(taskSongMarkup).join('')||'<div class="resource-empty"><strong>没有匹配的歌曲</strong><p>尝试调整搜索内容或标签筛选。</p></div>'}</div><div class="resource-pagination"><span>${resourceSearchPageNumber} / ${pages} 页</span><button type="button" data-resource-page="${resourceSearchPageNumber-1}" ${resourceSearchPageNumber===1?'disabled':''}>上一页</button><button type="button" data-resource-page="${resourceSearchPageNumber+1}" ${resourceSearchPageNumber===pages?'disabled':''}>下一页</button></div><footer class="resource-selection-bar"><div><strong>${taskSelectionSummary()}</strong><small>跨页保留选择；歌曲包含其全部资源，查找按所属歌曲执行</small></div><div class="task-action-buttons"><button type="button" class="resource-start-button" data-resource-start ${resourceSearchSubmitting||!taskSelectedTrackIds().length?'disabled':''}>${resourceSearchSubmitting?'正在提交…':active?'加入搜索队列':'开始搜索资源'}</button><button type="button" class="resource-start-button" data-task-check ${!taskSelectedVideoIds().length||(typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting)?'disabled':''}>${typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting?'正在提交…':'检查资源'}</button><button type="button" class="resource-start-button" data-task-vocal ${!taskSelectedVideoIds().length||(typeof vocalSubmitting!=='undefined'&&vocalSubmitting)?'disabled':''}>${typeof vocalSubmitting!=='undefined'&&vocalSubmitting?'正在提交…':'标注 Vocal'}</button></div></footer></section></div></main>`;
 }
 function bindResourceSearch(){
  if(page!=='resource-search'&&page!=='admin')return;
@@ -4188,13 +4105,17 @@ function bindResourceSearch(){
 
  bindImeSearch(document.querySelector('[data-resource-search-query]'),(value,selection)=>{resourceSearchQuery=value;resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});restoreSearchFocus(document.querySelector('[data-resource-search-query]'),selection);});
  document.querySelector('[data-resource-select-all]').onclick=()=>{resourceSearchMatches().forEach(t=>resourceSearchSelection.add(t.id));refreshResourceSelection();};
- document.querySelector('[data-resource-clear]').onclick=()=>{resourceSearchSelection.clear();refreshResourceSelection();};
+ document.querySelector('[data-resource-clear]').onclick=()=>{resourceSearchSelection.clear();resourceTaskVideoSelection.clear();refreshResourceSelection();};
  document.querySelector('[data-resource-reset-filters]').onclick=()=>{resourceSearchTags.clear();resourceTagQuery='';resourceFilterPages.clear();resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});};
  document.querySelector('[data-resource-only-selected]').onchange=e=>{resourceSearchOnlySelected=e.target.checked;resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});};
  document.querySelectorAll('[data-resource-filter]').forEach(el=>el.onclick=()=>{const id=el.dataset.resourceFilter;resourceSearchTags.has(id)?resourceSearchTags.delete(id):resourceSearchTags.add(id);resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});});
  document.querySelectorAll('[data-resource-page]').forEach(el=>el.onclick=()=>{resourceSearchPageNumber=Number(el.dataset.resourcePage);refreshResourceSongList({resetListScroll:true});});
  document.querySelectorAll('[data-resource-track]').forEach(el=>el.onchange=()=>{el.checked?resourceSearchSelection.add(el.dataset.resourceTrack):resourceSearchSelection.delete(el.dataset.resourceTrack);refreshResourceSelection();});
- document.querySelector('[data-resource-start]').onclick=()=>researchSelectedTracks([...resourceSearchSelection]);
+ document.querySelector('[data-resource-start]').onclick=()=>researchSelectedTracks(taskSelectedTrackIds());
+ document.querySelector('[data-task-check]').onclick=()=>startSelectedResourceCheck(taskSelectedVideoIds());
+ document.querySelector('[data-task-vocal]').onclick=()=>startSelectedVocalJob(taskSelectedVideoIds(),true);
+ document.querySelectorAll('[data-task-expand]').forEach(button=>button.onclick=()=>{const id=button.dataset.taskExpand;resourceTaskExpanded.has(id)?resourceTaskExpanded.delete(id):resourceTaskExpanded.add(id);refreshResourceSongList();});
+ document.querySelectorAll('[data-task-video]').forEach(input=>input.onchange=()=>{toggleTaskVideo(input.dataset.taskVideo,input.checked);refreshResourceSelection();});
 }
 
 function refreshResourceSelection() {
@@ -4204,16 +4125,20 @@ function refreshResourceSelection() {
   input.closest('.resource-song-row').classList.toggle('is-selected',input.checked);
  });
  const count=document.querySelector('.resource-selection-bar strong');
- if(count)count.textContent='已选 '+resourceSearchSelection.size+' 首';
+ if(count)count.textContent=taskSelectionSummary();
  const start=document.querySelector('[data-resource-start]');
- if(start)start.disabled=resourceSearchSubmitting||!resourceSearchSelection.size;
+ if(start)start.disabled=resourceSearchSubmitting||!taskSelectedTrackIds().length;
+ document.querySelectorAll('[data-task-video]').forEach(input=>input.checked=taskSelectedVideoIds().includes(input.dataset.taskVideo));
+ const check=document.querySelector('[data-task-check]'),vocal=document.querySelector('[data-task-vocal]');
+ if(check)check.disabled=(typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting)||!taskSelectedVideoIds().length;
+ if(vocal)vocal.disabled=(typeof vocalSubmitting!=='undefined'&&vocalSubmitting)||!taskSelectedVideoIds().length;
 }
 
 function refreshResourceSongList({resetListScroll=false}={}) {
  const workspace = document.querySelector('.resource-workspace');
  if (!workspace) return;
  const positions=['.resource-song-list','#resource-filter-panel'].map(selector=>({selector,top:workspace.querySelector(selector)?.scrollTop||0,left:workspace.querySelector(selector)?.scrollLeft||0}));
- const focusedTrack=document.activeElement?.dataset?.resourceTrack;
+ const focused=document.activeElement?.dataset;const focusedTrack=focused?.resourceTrack,focusedVideo=focused?.taskVideo,focusedExpand=focused?.taskExpand;
  const x=window.scrollX,y=window.scrollY;
  const template = document.createElement('template');
  template.innerHTML = resourceSearchPage();
@@ -4221,6 +4146,7 @@ function refreshResourceSongList({resetListScroll=false}={}) {
  bindResourceSearch();
  for(const position of positions){const element=document.querySelector(position.selector);if(element){element.scrollTop=resetListScroll&&position.selector==='.resource-song-list'?0:position.top;element.scrollLeft=position.left;}}
  if(focusedTrack&&!resetListScroll)[...document.querySelectorAll('[data-resource-track]')].find(element=>element.dataset.resourceTrack===focusedTrack)?.focus({preventScroll:true});
+ if(!resetListScroll){const selector=focusedVideo?'[data-task-video]':focusedExpand?'[data-task-expand]':null;if(selector)[...document.querySelectorAll(selector)].find(el=>(el.dataset.taskVideo||el.dataset.taskExpand)===(focusedVideo||focusedExpand))?.focus({preventScroll:true});}
  window.scrollTo(x,y);
 }
 

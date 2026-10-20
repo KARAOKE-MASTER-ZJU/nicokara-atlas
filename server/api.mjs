@@ -7,8 +7,6 @@ import {setFavoritesBatch} from './favorites.mjs';
 import {readLibrary, readLibraryUpdate, readLibraryVersion, saveLibrary, saveLibraryChanges} from './library.mjs';
 import {loginAdmin, isAdmin} from './auth.mjs';
 import {createResourceJob,latestResourceJob,cancelResourceJob,setResourceJobPaused} from './resource-jobs.mjs';
-import {createOriginalLookup} from './netease-originals.mjs';
-import {createQqOriginalLookup} from './qq-originals.mjs';
 import {createImportJob,listImportReviews,resolveImportReview} from './import-jobs.mjs';
 import {createKtvClient} from './ktv.mjs';
 import {createKtvBatch,readKtvBatch} from './ktv-batches.mjs';
@@ -25,7 +23,7 @@ function username(value) {
 async function body(request) {
   try {return await request.json();} catch {throw badRequest('请求必须是 JSON');}
 }
-export function createApi(pool, {readOnly = false, allowedOrigins = [], originalLookup = createOriginalLookup(), qqOriginalLookup = createQqOriginalLookup(), ktv = createKtvClient()} = {}) {
+export function createApi(pool, {readOnly = false, allowedOrigins = [], ktv = createKtvClient()} = {}) {
   const limits = new Map();
   function rateLimit(request, bucket, max) {
     const ip = request.headers.get('X-Real-IP') || 'local';
@@ -53,7 +51,7 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], original
     };
     const sessionCookie = value => '__Host-atlas_session=' + value + '; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=' + (value ? 2592000 : 0);
     const sessionResponse = (session, status = 200) => json(session,status,{'Set-Cookie':sessionCookie(session.access_token)});
-    if (!['/api/schedules','/api/resource-checks','/api/vocal-jobs','/api/ktv/room','/api/ktv/song','/api/ktv/batches','/api/import-reviews','/api/netease-originals','/api/qq-originals','/api/resource-jobs','/api/health','/api/library','/api/users/login','/api/users/register','/api/users/password','/api/users/session','/api/users/logout','/api/favorites','/api/favorites/batch','/api/admin/login','/api/admin/session'].includes(route)) return null;
+    if (!['/api/schedules','/api/resource-checks','/api/vocal-jobs','/api/ktv/room','/api/ktv/song','/api/ktv/batches','/api/import-reviews','/api/resource-jobs','/api/health','/api/library','/api/users/login','/api/users/register','/api/users/password','/api/users/session','/api/users/logout','/api/favorites','/api/favorites/batch','/api/admin/login','/api/admin/session'].includes(route)) return null;
     try {
       if (request.method === 'OPTIONS') return json({message:'不支持跨站请求'},403);
       if (!['GET','HEAD'].includes(request.method)) {
@@ -85,14 +83,6 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], original
       if(route==='/api/ktv/batches'){
         if(request.method==='POST')return json(await createKtvBatch(pool,await body(request),ktv),202);
         if(request.method==='GET'){rateLimit(request,route,120);return json(await readKtvBatch(pool,url.searchParams.get('id')));}
-      }
-      if (['/api/netease-originals','/api/qq-originals'].includes(route) && request.method === 'POST') {
-        await account();
-        const input = await body(request);
-        if (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 200 || /[\u0000-\u001f]/.test(input.title)) throw badRequest('歌名格式不正确');
-        const aliases = input.aliases || [];
-        if (!Array.isArray(aliases) || aliases.length > 10 || aliases.some(alias => typeof alias !== 'string' || alias.length > 200)) throw badRequest('歌曲别名格式不正确');
-        return json(await (route === '/api/qq-originals' ? qqOriginalLookup : originalLookup)(input.title.trim(), aliases));
       }
       if (route === '/api/library') {
         if (request.method === 'GET') {if(url.searchParams.has('version'))await account();return json(url.searchParams.has('version') ? await readLibraryVersion(pool, url.searchParams.get('version')) : url.searchParams.has('since') ? await readLibraryUpdate(pool,url.searchParams.get('since')) : await readLibrary(pool));}
@@ -143,7 +133,7 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], original
           if(input.action==='dismiss')return json(await deleteFinishedTasks(pool,'vocal',input.ids||[input.id]));
           if(input.action==='pause'||input.action==='resume')return json(await setVocalJobPaused(pool,input.id,input.action==='pause'));
           if(input.action==='cancel')return json(await cancelVocalJob(pool,input.id));
-          return json(await createVocalJob(pool,input.videoIds,actor),202);
+          return json(await createVocalJob(pool,input.videoIds,actor,{relabel:input.relabel===true}),202);
         }
       }
       if(route === '/api/users/login' && request.method==='POST') {const input=await body(request);return sessionResponse(await loginUser(pool,username(input.username),input.password));}

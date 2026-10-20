@@ -16,7 +16,7 @@ test('progress card renders results and escapes video titles',()=>{
  vm.runInContext(`vocalJobs=[{id:'j',status:'running',total:10,completed:4,labeled:3,review_count:1,failed:0,skipped:0,current_title:'<unsafe>',current_phase:'inference',current_duration:100,current_seconds:20,estimated_seconds:180}];displayVocalProgress()`,context);
  assert.match(host.innerHTML,/4 \/ 10/);assert.match(host.innerHTML,/Vocal待确认/);assert.match(host.innerHTML,/3 分钟/);assert.match(host.innerHTML,/&lt;unsafe>/);assert.doesNotMatch(host.innerHTML,/<unsafe>/);
 });
-test('Vocal progress precedes manual review and action follows original artist lookup',async()=>{
+test('Vocal progress precedes review and labeling is available in tasks',async()=>{
  const page=await readFile(new URL('../src/app/resource-search.js',import.meta.url),'utf8');assert.match(page,/\$\{vocalProgressPanel\(\)\}[\s\S]*\$\{importReviewPanel\(\)\}/);
- const tools=await readFile(new URL('../src/app/tools.js',import.meta.url),'utf8');assert.match(tools,/originalButton\.after\(vocalButton\)/);
+ const tools=await readFile(new URL('../src/app/tools.js',import.meta.url),'utf8');assert.doesNotMatch(tools,/originalButton|data-label-vocal|data-check-resources/);assert.match(page,/data-task-vocal/);
 });

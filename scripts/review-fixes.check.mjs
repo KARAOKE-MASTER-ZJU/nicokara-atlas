@@ -6,11 +6,11 @@ const source=name=>fs.readFileSync('src/app/'+name+'.js','utf8');
 test('task selection updates visible rows without rebuilding manual review or searching the library',()=>{
  const rows=['a','b'].map(id=>({dataset:{resourceTrack:id},checked:false,closest:()=>({classList:{toggle(name,value){assert.equal(name,'is-selected');assert.equal(value,id==='a');}}})}));
  const count={},start={};
- const c=vm.createContext({resourceSearchSubmitting:false,document:{querySelectorAll:()=>rows,querySelector:s=>s==='.resource-selection-bar strong'?count:start}});
+ const c=vm.createContext({tracks:[],versionsByTrack:new Map(),resourceSearchSubmitting:false,document:{querySelectorAll:s=>s==='[data-resource-track]'?rows:[],querySelector:s=>s==='.resource-selection-bar strong'?count:s==='[data-resource-start]'?start:null}});
  vm.runInContext(source('resource-search'),c);
  vm.runInContext("resourceSearchSelection.add('a');refreshResourceSelection()",c);
  assert.equal(rows[0].checked,true);assert.equal(rows[1].checked,false);
- assert.equal(count.textContent,'已选 1 首');assert.equal(start.disabled,false);
+ assert.equal(count.textContent,'已选 1 首歌曲 · 0 个资源');assert.equal(start.disabled,false);
  vm.runInContext("resourceSearchOnlySelected=true;refreshResourceSongList=()=>{globalThis.filtered=true;};refreshResourceSelection()",c);
  assert.equal(c.filtered,true);
 });

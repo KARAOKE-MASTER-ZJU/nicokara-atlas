@@ -52,7 +52,7 @@ function displayResourceSearchProgress() {
     const active=resourceSearchJob&&['queued','running','paused'].includes(resourceSearchJob.status);
     if(active)observedResourceJobIds.add(resourceSearchJob.id);
     const startButton=document.querySelector('[data-resource-start]');
-    if(startButton){startButton.disabled=resourceSearchSubmitting||!resourceSearchSelection.size;startButton.textContent=resourceSearchSubmitting?'正在提交…':active?'加入搜索队列':'开始搜索资源';}
+    if(startButton){startButton.disabled=resourceSearchSubmitting||!(typeof taskSelectedTrackIds==='function'?taskSelectedTrackIds().length:resourceSearchSelection.size);startButton.textContent=resourceSearchSubmitting?'正在提交…':active?'加入搜索队列':'开始搜索资源';}
     if(!resourceSearchJob||resourceSearchJob.status==='cancelled'||(['completed','failed'].includes(resourceSearchJob.status)&&(resourceSearchJob.id===dismissedResourceJobId||dismissedTaskIds('resource').includes(resourceSearchJob.id)))||(resourceSearchJob.status==='completed'&&!resourceSearchJob.failures?.length&&!observedResourceJobIds.has(resourceSearchJob.id))){panel?.remove();return;}
     const host=['resource-search','admin'].includes(page)?document.querySelector('[data-resource-job-host]'):null;
     if(!host){panel?.remove();return;}
@@ -123,7 +123,7 @@ async function researchSelectedTracks(selectedIds) {
     try{
         const submitted=await cloud.startResourceSearch(ids,adminSession?.access_token);
         observedResourceJobIds.add(submitted.id);
-        resourceSearchSelection.clear();
+        // Keep task selections so the same targets can be checked or labeled.
         await pollResourceSearch();
         editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
         render();displayResourceSearchProgress();
@@ -164,28 +164,13 @@ function setupLibraryTools(results, pagedResults) {
     tools.prepend(batchButton);
     if (!batchMode) return;
     const bar = document.createElement('div'); bar.className = 'batch-export-bar';
-    bar.innerHTML = `<div class="batch-export-summary"><strong data-batch-count></strong><button type="button" data-batch-select-all>选择所有歌曲</button>${editMode ? '<button type="button" data-batch-select-all-resources>选择所有资源</button>' : ''}<button type="button" data-batch-all>全选本页歌曲</button>${editMode ? '<button type="button" data-batch-resources>全选本页资源</button>' : ''}<button type="button" data-batch-clear>清空选择</button></div>${editMode ? '<button type="button" class="batch-export-button" data-batch-delete>删除</button><button type="button" data-batch-delete-tags>删除标签</button>' : `<button type="button" data-batch-favorite>${page === 'favorites' ? '取消收藏' : '添加收藏'}</button>`}<div class="batch-research-status" role="status" ${researchStatus && editMode ? '' : 'hidden'}>${esc(researchStatus)}</div>`;
+    bar.innerHTML = `<div class="batch-export-summary"><strong data-batch-count></strong><button type="button" data-batch-select-all>选择所有歌曲</button>${editMode ? '<button type="button" data-batch-select-all-resources>选择所有资源</button>' : ''}<button type="button" data-batch-all>全选本页歌曲</button>${editMode ? '<button type="button" data-batch-resources>全选本页资源</button>' : ''}<button type="button" data-batch-clear>清空选择</button></div>${editMode ? '<button type="button" class="batch-export-button" data-batch-delete>删除</button><button type="button" class="batch-export-button" data-batch-delete-tags>删除标签</button>' : `<button type="button" data-batch-favorite>${page === 'favorites' ? '取消收藏' : '添加收藏'}</button>`}<div class="batch-research-status" role="status" ${researchStatus && editMode ? '' : 'hidden'}>${esc(researchStatus)}</div>`;
     document.querySelector('.results-toolbar')?.after(bar);
     if (!editMode) {
         const order = document.createElement('button'); order.type = 'button';
         order.dataset.ktvBatch = ''; order.textContent = '批量点歌';
         order.onclick = () => void AtlasKtv.batchAdd(results);
         bar.querySelector('.batch-research-status').before(order);
-    }
-    if (editMode) {
-        const originalButton = document.createElement('button'); originalButton.type = 'button';
-        originalButton.textContent = '查找原唱'; originalButton.dataset.findOriginalArtists = '';
-        originalButton.className = 'batch-export-button';
-        originalButton.onclick = () => showOriginalArtistLookup([...batchSelectedTrackIds]);
-        bar.querySelector('.batch-research-status').before(originalButton);
-        const vocalButton=document.createElement('button');vocalButton.type='button';vocalButton.className='batch-export-button';
-        vocalButton.textContent='标注Vocal';vocalButton.dataset.labelVocal='';
-        vocalButton.onclick=()=>void startSelectedVocalJob();originalButton.after(vocalButton);
-        const checkButton=document.createElement('button');checkButton.type='button';checkButton.className='batch-export-button';
-        checkButton.textContent='检查资源';checkButton.dataset.checkResources='';
-        checkButton.onclick=()=>void startSelectedResourceCheck();
-        const resourceActions=document.createElement('span');resourceActions.className='batch-resource-actions';
-        originalButton.before(resourceActions);resourceActions.append(originalButton,vocalButton,checkButton);
     }
     const refresh = () => {
         bar.querySelector('[data-batch-count]').textContent = `已选 ${batchSelectedTrackIds.size} 首歌曲${` · ${batchSelectedVideoIds.size} 个资源`}`;
@@ -194,9 +179,6 @@ function setupLibraryTools(results, pagedResults) {
         bar.querySelector('[data-batch-favorite]')?.toggleAttribute('disabled', batchFavoriteBusy || (!batchSelectedTrackIds.size && !batchSelectedVideoIds.size));
         bar.querySelector('[data-ktv-batch]')?.toggleAttribute('disabled', AtlasKtv.isBatchRunning() || (!batchSelectedTrackIds.size && !batchSelectedVideoIds.size));
         bar.querySelector('[data-batch-research]')?.toggleAttribute('disabled', researching || !batchSelectedTrackIds.size);
-        bar.querySelector('[data-find-original-artists]')?.toggleAttribute('disabled', researching || !batchSelectedTrackIds.size);
-        bar.querySelector('[data-check-resources]')?.toggleAttribute('disabled', researching || resourceCheckSubmitting || !batchSelectedVideoIds.size);
-        bar.querySelector('[data-label-vocal]')?.toggleAttribute('disabled', researching || vocalSubmitting || !batchSelectedVideoIds.size);
         document.querySelectorAll('[data-batch-track]').forEach(input => { input.checked = batchSelectedTrackIds.has(input.dataset.batchTrack); input.closest('.track-card').classList.toggle('batch-selected', input.checked); });
         document.querySelectorAll('[data-batch-video]').forEach(input => { input.checked = batchSelectedVideoIds.has(input.dataset.batchVideo); input.closest('[data-resource-id]').classList.toggle('batch-resource-selected', input.checked); });
     };

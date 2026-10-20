@@ -17,18 +17,18 @@ async function pollResourceChecks(){
  if(!currentUser||!cloud.getResourceChecks||resourceCheckPolling)return;resourceCheckPolling=true;
  try{await syncDismissedTasks('check');resourceCheckJobs=(await cloud.getResourceChecks()).jobs||[];displayResourceChecks();}catch{/* Retry without changing an editing draft. */}finally{resourceCheckPolling=false;if(typeof taskPollers!=='undefined')taskPollers[1]?.reschedule();}
 }
-async function startSelectedResourceCheck(){
- if(resourceCheckSubmitting||!batchSelectedVideoIds.size)return;
+async function startSelectedResourceCheck(selectedIds=[...batchSelectedVideoIds]){
+ if(resourceCheckSubmitting||!selectedIds.length)return;
  if(hasUnsavedEditChanges()){showEditNotice('请先保存编辑内容，再启动后台资源检查。');return;}
  if(!cloud.startResourceCheck){showEditNotice('服务器尚未支持资源检查');return;}
- resourceCheckSubmitting=true;document.querySelector('[data-check-resources]')?.setAttribute('disabled','');
+ resourceCheckSubmitting=true;document.querySelector('[data-task-check]')?.setAttribute('disabled','');
  try{
-  const selected=videos.filter(video=>batchSelectedVideoIds.has(video.id)&&resourceCheckEligible(video)).map(video=>video.id);
+  const selected=videos.filter(video=>selectedIds.includes(video.id)&&resourceCheckEligible(video)).map(video=>video.id);
   if(!selected.length){showEditNotice('所选资源均不可用，且不属于“仅 UP 主自己可见”，已跳过。');return;}
   const job=await cloud.startResourceCheck(selected,adminSession?.access_token);
   editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
   page='resource-search';resourceCheckJobs=[job,...resourceCheckJobs.filter(j=>j.id!==job.id)];render();displayResourceChecks();
   showEditNotice(`已提交 ${job.total} 个资源，合并为 ${job.groups} 个视频检查；将检查可用性、复查私密资源并更新评分。`);
   void pollResourceChecks();
- }catch(error){showEditNotice(error.message);}finally{resourceCheckSubmitting=false;document.querySelector('[data-check-resources]')?.removeAttribute('disabled');}
+ }catch(error){showEditNotice(error.message);}finally{resourceCheckSubmitting=false;document.querySelector('[data-task-check]')?.removeAttribute('disabled');if(typeof refreshResourceSelection==='function')refreshResourceSelection();}
 }

@@ -25,7 +25,7 @@ function fixture(){
 const request=(route,method='POST',data={},cookie=true)=>new Request('https://atlas.test/api'+route,{method,headers:{'Content-Type':'application/json',...(cookie?{Cookie:'__Host-atlas_session=valid-token'}:{})},...(method==='GET'?{}:{body:JSON.stringify(data)})});
 test('anonymous writes remain blocked even with public-edit enabled; browsing remains public',async()=>{
  const pool=fixture(),api=createApi(pool,{allowPublicEdit:true});
- for(const [route,method] of [['/library','PATCH'],['/library','PUT'],['/resource-jobs','POST'],['/vocal-jobs','POST'],['/vocal-jobs','GET'],['/import-reviews','POST'],['/import-reviews','GET'],['/netease-originals','POST'],['/favorites','POST'],['/library?version=v1','GET']])assert.equal((await api(request(route,method,{},false))).status,401,route);
+ for(const [route,method] of [['/library','PATCH'],['/library','PUT'],['/resource-jobs','POST'],['/vocal-jobs','POST'],['/vocal-jobs','GET'],['/import-reviews','POST'],['/import-reviews','GET'],['/favorites','POST'],['/library?version=v1','GET']])assert.equal((await api(request(route,method,{},false))).status,401,route);
  assert.equal((await api(request('/library','GET',{},false))).status,200);assert.equal(pool.store.audit.length,0);
 });
 test('cookie-authenticated edits record the verified account and changes, ignoring supplied actor',async()=>{

@@ -27,7 +27,7 @@ test('title search preserves resource and custom tag filters',()=>{
  c.query='';c.selected=['custom-a','custom-b'];assert.equal(vm.runInContext('filter().length',c),0);
  c.query='Song';c.selected=['custom-a'];assert.equal(vm.runInContext('filter()[0].versions[0].videos[0].id',c),'a');
 });
-test('library search matches song and resource titles while resource lookup uses official song names',()=>{
+test('library and task search match song and resource titles',()=>{
  const c=setup();c.query=' ＮＡＭＥ　ｓｏｎｇ ';vm.runInContext('resourceSearchQuery=query',c);
  assert.equal(vm.runInContext('filter().length',c),1);
  assert.equal(vm.runInContext('resourceSearchMatches().length',c),1);
@@ -35,7 +35,7 @@ test('library search matches song and resource titles while resource lookup uses
   c.query=value;vm.runInContext('resourceSearchQuery=query;filterResultCache.clear()',c);
   const expected=value==='song'?1:0;
   assert.equal(vm.runInContext('filter().length',c),value==='Needle'?1:expected,value);
-  assert.equal(vm.runInContext('resourceSearchMatches().length',c),expected,value);
+  assert.equal(vm.runInContext('resourceSearchMatches().length',c),value==='Needle'?1:expected,value);
  }
 });
 test('resource title search returns matching resources and respects resource filters',()=>{

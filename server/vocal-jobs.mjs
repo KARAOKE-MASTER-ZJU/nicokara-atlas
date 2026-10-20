@@ -23,7 +23,7 @@ export function classifyVocal(mean,coverage){
  if(mean>=vocalPolicy.reviewOnMeanThreshold&&typeof coverage==='number'&&Number.isFinite(coverage)&&coverage>vocalPolicy.reviewOnCoverageThreshold)return 'on';
  return 'review';
 }
-export function vocalEligible(video){return !!video&&!resourceUnavailable(video)&&(video.tagIds||[]).includes('vocal-unmarked')&&!(video.tagIds||[]).some(id=>['on','off','pending-review'].includes(id));}
+export function vocalEligible(video,item){if(item?.relabel)return !!video&&!resourceUnavailable(video)&&JSON.stringify([...(video.tagIds||[])].sort())===JSON.stringify(item.expectedTags);return !!video&&!resourceUnavailable(video)&&(video.tagIds||[]).includes('vocal-unmarked')&&!(video.tagIds||[]).some(id=>['on','off','pending-review'].includes(id));}
 export function canonicalVocalUrl(value){
  try{const url=new URL(value);if(!['www.bilibili.com','bilibili.com'].includes(url.hostname)||!/^\/video\/BV[0-9a-zA-Z]+\/?$/.test(url.pathname))return null;
  const part=url.searchParams.get('p');if(part!==null&&!/^[1-9][0-9]{0,4}$/.test(part))return null;
@@ -31,7 +31,7 @@ export function canonicalVocalUrl(value){
 }
 export function applyVocalResult(data,item,result){
  const video=data.videos.find(v=>v.id===item.videoId);
- if(!vocalEligible(video)||video.url!==item.url)return {outcome:'skipped'};
+ if(!vocalEligible(video,item)||video.url!==item.url)return {outcome:'skipped'};
  const label=classifyVocal(result.mean,result.coverage);
  const marker='vocal-pending-confirmation';
  video.tagIds=video.tagIds.filter(id=>!['on','off','vocal-unmarked',marker].includes(id));
@@ -39,7 +39,7 @@ export function applyVocalResult(data,item,result){
  for(const id of video.tagIds.filter(id=>[marker,'on','off','vocal-unmarked'].includes(id)))if(!data.tags.some(t=>t.id===id))data.tags.push({id,name:({[marker]:'Vocal待确认',on:'On Vocal',off:'Off Vocal','vocal-unmarked':'未标注Vocal'})[id],scope:'video',category:'人声'});
  return {outcome:label==='review'?'review':'labeled',label};
 }
-export async function createVocalJob(pool,videoIds,actor){
+export async function createVocalJob(pool,videoIds,actor,{relabel=false}={}){
  if(!Array.isArray(videoIds)||!videoIds.length||videoIds.length>10000||videoIds.some(id=>typeof id!=='string'||id.length>200))throw Object.assign(new Error('请选择已保存的视频资源'),{status:400});
  return transaction(pool,async client=>{
   await client.query('SELECT pg_advisory_xact_lock(742911)');
@@ -48,8 +48,8 @@ export async function createVocalJob(pool,videoIds,actor){
   if([...selected].some(id=>!data?.videos.some(v=>v.id===id)))throw Object.assign(new Error('选中资源尚未保存，请先保存编辑内容'),{status:400});
   const active=(await client.query("SELECT * FROM vocal_jobs WHERE status IN ('queued','running','paused') ORDER BY created_at,id FOR UPDATE")).rows;
   const occupied=new Set(active.flatMap(j=>j.items.map(i=>i.videoId)));
-  const items=data.videos.filter(v=>selected.has(v.id)&&!occupied.has(v.id)&&vocalEligible(v)&&canonicalVocalUrl(v.url)).map(v=>({videoId:v.id,title:v.title,url:v.url}));
-  if(!items.length){const existing=active.find(j=>j.items.some(i=>selected.has(i.videoId)));if(existing)return publicVocalJob(existing);throw Object.assign(new Error('没有可检测的视频：仅处理未标注Vocal、非待审核的 Bilibili 资源'),{status:400});}
+  const items=data.videos.filter(v=>selected.has(v.id)&&!occupied.has(v.id)&&(relabel?!resourceUnavailable(v):vocalEligible(v))&&canonicalVocalUrl(v.url)).map(v=>({videoId:v.id,title:v.title,url:v.url,...(relabel?{relabel:true,expectedTags:[...(v.tagIds||[])].sort()}:{})}));
+  if(!items.length){const existing=active.find(j=>j.items.some(i=>selected.has(i.videoId)));if(existing)return publicVocalJob(existing);throw Object.assign(new Error('没有符合条件的 Bilibili 资源：已跳过不可用、已在队列中或不符合标注范围的资源'),{status:400});}
   if(active.length){const target=active[0],merged=[...target.items,...items];await client.query('UPDATE vocal_jobs SET items=$2,updated_at=now() WHERE id=$1',[target.id,JSON.stringify(merged)]);await recordActivity(client,actor,'vocal.merge',{jobId:target.id,count:items.length});return publicVocalJob({...target,items:merged});}
   const row=(await client.query("INSERT INTO vocal_jobs(id,items,actor) VALUES($1,$2,$3) RETURNING *",[randomUUID(),JSON.stringify(items),JSON.stringify(actor)])).rows[0];
   await recordActivity(client,actor,'vocal.submit',{jobId:row.id,count:items.length});

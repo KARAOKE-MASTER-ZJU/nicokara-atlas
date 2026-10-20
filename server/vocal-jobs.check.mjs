@@ -1,10 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyVocal,applyVocalResult,canonicalVocalUrl,publicVocalJob} from './vocal-jobs.mjs';
+import {classifyVocal,applyVocalResult,canonicalVocalUrl,publicVocalJob,createVocalJob} from './vocal-jobs.mjs';
 import {addExclusiveVideoTag} from '../scripts/tag-rules.mjs';
 import {publicAudioInfo,fetchPublicAudio} from './vocal-audio.mjs';
 const item={videoId:'a',url:'https://www.bilibili.com/video/BVTEST/'};
 const library=()=>({tags:[],videos:[{id:'a',url:item.url,tagIds:['vocal-unmarked','manual']}]});
+test('manual relabel jobs snapshot selected labels while automatic jobs retain their existing eligibility rules',async()=>{
+ const data=library();data.videos[0].tagIds=['on','pending-review'];
+ const client={release(){},async query(sql,args){
+  if(sql.startsWith('SELECT data FROM'))return {rows:[{data}]};
+  if(sql.startsWith('INSERT INTO vocal_jobs'))return {rows:[{id:args[0],items:JSON.parse(args[1]),completed:0,elapsed_seconds:0}]};
+  return {rows:[]};
+ }};
+ const pool={connect:async()=>client};
+ await assert.rejects(createVocalJob(pool,['a'],null),{status:400});
+ const job=await createVocalJob(pool,['a'],null,{relabel:true});assert.equal(job.total,1);
+});
+test('explicit relabeling handles existing vocal and review labels but preserves later manual edits',()=>{
+ for(const tags of [['on','manual'],['off'],['pending-review','vocal-unmarked'],['vocal-pending-confirmation']]){
+  const data=library();data.videos[0].tagIds=[...tags];
+  const selected={...item,relabel:true,expectedTags:[...tags].sort()};
+  assert.equal(applyVocalResult(data,selected,{mean:.04,coverage:.8}).label,'on');
+  assert(data.videos[0].tagIds.includes('on'));
+  if(tags.includes('pending-review'))assert(data.videos[0].tagIds.includes('pending-review'));
+  data.videos[0].tagIds.push('new-manual-tag');const before=structuredClone(data);
+  assert.equal(applyVocalResult(data,selected,{mean:.001,coverage:0}).outcome,'skipped');assert.deepEqual(data,before);
+ }
+});
 test('frozen mean and strictly greater than 60% boundaries',()=>{
  for(const [mean,coverage,want] of [[.004,0,'off'],[.004001,1,'review'],[.03,0,'on'],[.01,.6,'review'],[.01,.600001,'on'],[.0099,1,'review'],[null,1,'review'],[NaN,1,'review'],[.02,Infinity,'review']])assert.equal(classifyVocal(mean,coverage),want);
 });
