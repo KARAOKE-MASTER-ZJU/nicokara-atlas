@@ -29,7 +29,7 @@ function subscriptionSourceMarkup(task){
  const ownerId=String(info?.ownerId||(uploader?task.config.input.match(/^(?:https?:\/\/space\.bilibili\.com\/)?([1-9]\d*)(?:[/?#]|$)/i)?.[1]:'')||'');
  const owner=info?.ownerName||(/^[1-9]\d*$/.test(ownerId)?'UID '+ownerId:'UP 主待确认');
  const sourceUrl=uploader&&/^[1-9]\d*$/.test(ownerId)?`https://space.bilibili.com/${ownerId}/upload/video`:task.config.input;
- return `<p class="subscription-details"><span>${uploader?'UP 主全部视频':kind==='favorite'?'收藏夹':'合集'}</span><span>UP 主：${/^[1-9]\d*$/.test(ownerId)?`<a href="https://space.bilibili.com/${ownerId}" target="_blank" rel="noopener noreferrer">${esc(owner)}</a>`:esc(owner)}</span>${Number.isFinite(info?.count)?`<span>${info.count} 个${uploader?'投稿（筛选前）':'视频'}</span>`:''}</p><p class="schedule-source"><a href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">${uploader?'查看全部投稿':'查看收藏集'}</a>${task.name!==scheduleKinds.subscription.name&&task.name!==info?.title?`<span> · ${esc(task.name)}</span>`:''}</p>${uploader?'<p class="field-help">检查全部公开投稿，仅导入符合 nicokara 过滤规则的资源。</p>':''}${task.config.sourceUnavailable?'<p class="field-help" role="alert">来源不存在或已删除，已停止自动更新。可点击旁边的“删除订阅”移除；已导入的歌曲和资源会保留。</p>':task.config.sourceInfoError?'<p class="field-help">暂时无法读取来源信息，下次更新时重试。</p>':''}`;
+ return `<p class="subscription-details"><span>${uploader?'UP 主全部视频':kind==='favorite'?'收藏夹':'合集'}</span><span>UP 主：${/^[1-9]\d*$/.test(ownerId)?`<a href="https://space.bilibili.com/${ownerId}" target="_blank" rel="noopener noreferrer">${esc(owner)}</a>`:esc(owner)}</span>${Number.isFinite(info?.count)?`<span>${info.count} 个${uploader?'投稿（筛选前）':'视频'}</span>`:''}</p><p class="schedule-source"><a href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">${uploader?'查看全部投稿':'查看收藏集'}</a>${task.name!==scheduleKinds.subscription.name&&task.name!==info?.title?`<span> · ${esc(task.name)}</span>`:''}</p>${uploader?'<p class="field-help">检查全部公开投稿，仅导入符合 nicokara 过滤规则的资源。</p>':''}${task.config.sourceUnavailable?'<p class="field-help" role="alert">来源不存在或已删除，已停止自动更新。可点击旁边的“删除订阅”移除；已导入的歌曲和资源会保留。</p>':task.config.sourceInfoPending?'<p class="field-help" role="status">已保存，正在后台读取来源信息。</p>':task.config.sourceInfoError?'<p class="field-help">暂时无法读取来源信息，下次更新时重试。</p>':''}`;
 }
 function subscriptionInputMarkup(){
  const inputs=scheduleDraft.collectionInputs||[scheduleDraft.config.input||''];
@@ -44,7 +44,7 @@ async function refreshScheduledTasks(){
  if(!cloud.getSchedules||!currentUser||scheduleLoading||!document.querySelector('[data-schedule-list-host]'))return;
  scheduleLoading=true;
  try{const result=await cloud.getSchedules();scheduledTasks=result.tasks||[];subscriptionTiming=result.subscriptionTiming||scheduledTasks.find(task=>task.kind==='subscription')?.config||subscriptionTiming;scheduleLoaded=true;scheduleError='';}catch(error){scheduleError=error.message;}finally{scheduleLoading=false;}
- const host=document.querySelector('[data-schedule-list-host]');if(host){host.innerHTML=scheduleListMarkup();bindScheduleList();bindScheduleForm();}
+ const host=document.querySelector('[data-schedule-list-host]');if(host){const form=host.querySelector('[data-subscription-form-host]'),focused=document.activeElement;const restoreFocus=form?.contains(focused);host.innerHTML=scheduleListMarkup();if(form&&scheduleDraft?.kind==='subscription')host.querySelector('[data-subscription-form-host]')?.replaceWith(form);bindScheduleList();bindScheduleForm();if(restoreFocus&&focused.isConnected)focused.focus({preventScroll:true});}
 }
 function scheduleNotice(message){const notice=document.querySelector('[data-schedule-notice]');if(notice)notice.textContent=message;}
 function showScheduleForm(){const standard=document.querySelector('[data-schedule-form-host]'),subscription=document.querySelector('[data-subscription-form-host]');if(standard)standard.innerHTML='';if(subscription)subscription.innerHTML='';const host=scheduleDraft?.kind==='subscription'?subscription:standard;if(host){host.innerHTML=scheduleFormMarkup();bindScheduleForm();host.querySelector('input')?.focus();}}
@@ -55,7 +55,7 @@ function bindScheduledTasks(){
 }
 function bindScheduleList(){
  document.querySelector('[data-subscriptions-toggle]')?.addEventListener('click',event=>{subscriptionsExpanded=!subscriptionsExpanded;document.getElementById('subscription-list').hidden=!subscriptionsExpanded;event.currentTarget.setAttribute('aria-expanded',String(subscriptionsExpanded));event.currentTarget.textContent=subscriptionsExpanded?'收起列表':'查看列表';});
- document.querySelectorAll('[data-subscription-action]').forEach(button=>button.onclick=async()=>{if(scheduleBusy)return;scheduleBusy=true;button.disabled=true;try{await cloud.controlSubscriptions(button.dataset.subscriptionAction);scheduleNotice(button.dataset.subscriptionAction==='run'?'已请求更新全部订阅。':'全部订阅状态已更新。');await refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}});
+ document.querySelectorAll('[data-subscription-action]').forEach(button=>button.onclick=async()=>{if(scheduleBusy)return;scheduleBusy=true;button.disabled=true;try{await cloud.controlSubscriptions(button.dataset.subscriptionAction);scheduleNotice(button.dataset.subscriptionAction==='run'?'已请求更新全部订阅。':'全部订阅状态已更新。');void refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}});
  document.querySelectorAll('[data-schedule-new]').forEach(button=>button.onclick=()=>{if(scheduleBusy)return;const kind=button.dataset.scheduleNew,source=button.dataset.scheduleSource||'bandori';scheduleDraft={kind,name:kind==='metadata'?scheduleSources[source]:scheduleKinds[kind].name,config:{...(kind==='subscription'?subscriptionTiming:{cadence:'weekly',weekday:1,time:'03:00'}),source,input:''}};showScheduleForm();});
  document.querySelector('[data-subscription-timing]')?.addEventListener('click',()=>{if(scheduleBusy)return;scheduleDraft={sharedTiming:true,kind:'subscription',name:'订阅收藏集更新',config:{...subscriptionTiming}};showScheduleForm();});
  document.querySelectorAll('[data-schedule-edit]').forEach(button=>button.onclick=()=>{if(scheduleBusy)return;scheduleDraft=structuredClone(scheduledTasks.find(task=>task.id===button.dataset.scheduleEdit));showScheduleForm();});
@@ -66,7 +66,7 @@ function bindScheduleList(){
    if(!window.confirm(`删除订阅「${task?.config.sourceInfo?.title||task?.name||'此订阅'}」？已导入的歌曲和资源会保留。`))return;
   }
   scheduleBusy=true;button.disabled=true;
-  try{await cloud.controlSchedule(button.dataset.scheduleId,button.dataset.scheduleAction);scheduleNotice(button.dataset.scheduleAction==='run'?'已请求执行，进度将自动更新。':button.dataset.scheduleAction==='delete'?'订阅已删除，已导入的歌曲和资源已保留。':'定时任务已更新。');await refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}
+  try{await cloud.controlSchedule(button.dataset.scheduleId,button.dataset.scheduleAction);scheduleNotice(button.dataset.scheduleAction==='run'?'已请求执行，进度将自动更新。':button.dataset.scheduleAction==='delete'?'订阅已删除，已导入的歌曲和资源已保留。':'定时任务已更新。');void refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}
  });
 }
 function bindScheduleForm(){
@@ -86,12 +86,12 @@ function bindScheduleForm(){
     const inputs=[...new Set(scheduleDraft.collectionInputs)],pending=[],errors=[];let saved=0;
     for(const input of inputs){try{await cloud.saveSchedule({...scheduleDraft,collectionInputs:undefined,config:{...scheduleDraft.config,input}});saved++;}catch(error){pending.push(input);errors.push(error.message);}}
     if(pending.length){scheduleDraft.collectionInputs=pending;scheduleNotice(`已保存 ${saved} 个，${pending.length} 个未保存，请检查后重试。 ${[...new Set(errors)].join('；')}`);}
-    else{scheduleDraft=null;scheduleNotice(`已加入 ${saved} 个订阅。`);}
+    else{scheduleDraft=null;scheduleNotice(`已加入 ${saved} 个订阅，来源信息将在后台读取。`);}
    }else{
     await cloud.saveSchedule(scheduleDraft);
     scheduleDraft=null;scheduleNotice('定时任务已保存。');
    }
-   showScheduleForm();await refreshScheduledTasks();
+   showScheduleForm();void refreshScheduledTasks();
   }catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;if(scheduleDraft)showScheduleForm();}
  };
 }

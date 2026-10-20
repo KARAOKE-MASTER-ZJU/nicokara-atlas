@@ -3,7 +3,7 @@ import {createResourceCheck,checkIdentity} from '../resources/resource-check.mjs
 import {createImportJob} from '../resources/import-jobs.mjs';
 import {nextScheduleTime} from './schedules.mjs';
 import {resourceCheckEligible} from '../resources/resource-status.mjs';
-import {refreshSubscriptionInfo,markSubscriptionUnavailable} from './subscription-info.mjs';
+import {refreshSubscriptionInfo,markSubscriptionUnavailable,refreshPendingSubscriptionInfo} from './subscription-info.mjs';
 
 const metadataScripts={bandori:'bandori-server-update.mjs',llfans:'llfans-server-update.mjs',fuji:'fuji-server-update.mjs'};
 export async function runScheduledTask(pool,task,{runMetadata=executeMetadata,refreshInfo=refreshSubscriptionInfo}={}){
@@ -74,10 +74,10 @@ export async function scheduleTick(pool,{runTask=runScheduledTask,skipMetadata=f
  if(claimed.kind==='metadata'&&dispatchMetadata)dispatchMetadata(complete);else await complete();
  return true;
 }
-export function createScheduleDispatcher(pool,{runTask=runScheduledTask}={}){
- let metadataWork=null,failure=null;
+export function createScheduleDispatcher(pool,{runTask=runScheduledTask,refreshPendingInfo=refreshPendingSubscriptionInfo}={}){
+ let metadataWork=null,infoWork=null,failure=null;
  return {
-  async tick(){if(failure)throw failure;return scheduleTick(pool,{runTask,skipMetadata:!!metadataWork,dispatchMetadata:operation=>{metadataWork=operation().catch(error=>{failure=error;}).finally(()=>{metadataWork=null;});}});},
-  async drain(){await metadataWork;if(failure)throw failure;},
+  async tick(){if(failure)throw failure;if(!infoWork)infoWork=refreshPendingInfo(pool).catch(error=>{failure=error;}).finally(()=>{infoWork=null;});return scheduleTick(pool,{runTask,skipMetadata:!!metadataWork,dispatchMetadata:operation=>{metadataWork=operation().catch(error=>{failure=error;}).finally(()=>{metadataWork=null;});}});},
+  async drain(){await Promise.all([metadataWork,infoWork]);if(failure)throw failure;},
  };
 }

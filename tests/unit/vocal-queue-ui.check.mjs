@@ -14,10 +14,10 @@ test('task Vocal action submits selected resources without forcing relabeling',a
 });
 test('unsaved edits block submission, duplicate clicks do not submit twice',async()=>{
  let unsaved=true,submits=0,release;const pending=new Promise(r=>release=r);
- const context=vm.createContext({document:{querySelector:()=>null},batchSelectedVideoIds:new Set(['a']),batchSelectedTrackIds:new Set(),adminSession:null,hasUnsavedEditChanges:()=>unsaved,showEditNotice(){},render(){},cloud:{startVocalJob:async()=>{submits++;await pending;return{id:'j',total:1};}}});
+ const context=vm.createContext({page:'library',document:{querySelector:()=>null},batchSelectedVideoIds:new Set(['a']),batchSelectedTrackIds:new Set(),adminSession:null,hasUnsavedEditChanges:()=>unsaved,showEditNotice(){},render(){assert.fail('submission must preserve the current page');},cloud:{startVocalJob:async()=>{submits++;await pending;return{id:'j',total:1};}}});
  vm.runInContext(source,context);await vm.runInContext('startSelectedVocalJob()',context);assert.equal(submits,0);
  unsaved=false;const first=vm.runInContext('startSelectedVocalJob()',context);await vm.runInContext('startSelectedVocalJob()',context);assert.equal(submits,1);
- release();await first;assert.equal(context.page,'resource-search');assert.equal(context.batchSelectedVideoIds.size,0);
+ release();await first;assert.equal(context.page,'library');assert.equal(context.batchSelectedVideoIds.size,0);
 });
 test('progress card renders results and escapes video titles',()=>{
  const host={innerHTML:'',querySelectorAll:()=>[]};

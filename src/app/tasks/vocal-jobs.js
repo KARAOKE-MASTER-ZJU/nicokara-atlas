@@ -15,8 +15,8 @@ function displayVocalProgress(){
  }).join('');
  updateTaskProgress(host,JSON.stringify(shown.map(job=>[job.id,job.status])),markup);
  host.querySelectorAll('[data-close-vocal-job]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const id=button.dataset.closeVocalJob;await dismissFinishedTask('vocal',id);vocalJobs=vocalJobs.filter(job=>job.id!==id);displayVocalProgress();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
- host.querySelectorAll('[data-pause-vocal-job]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const job=vocalJobs.find(item=>item.id===button.getAttribute('data-pause-vocal-job'));await cloud.pauseVocalJob(job.id,job.status!=='paused',adminSession?.access_token);await pollVocalJobs();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
- host.querySelectorAll('[data-cancel-vocal-job]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{await cloud.cancelVocalJob(button.dataset.cancelVocalJob,adminSession?.access_token);await pollVocalJobs();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
+ host.querySelectorAll('[data-pause-vocal-job]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const job=vocalJobs.find(item=>item.id===button.getAttribute('data-pause-vocal-job'));const updated=await cloud.pauseVocalJob(job.id,job.status!=='paused',adminSession?.access_token);vocalJobs=vocalJobs.map(item=>item.id===updated.id?updated:item);displayVocalProgress();void pollVocalJobs();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
+ host.querySelectorAll('[data-cancel-vocal-job]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const updated=await cloud.cancelVocalJob(button.dataset.cancelVocalJob,adminSession?.access_token);vocalJobs=vocalJobs.map(item=>item.id===updated.id?updated:item);displayVocalProgress();void pollVocalJobs();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
 }
 async function pollVocalJobs(){
  if(!cloud.getVocalJobs||!currentUser||vocalPolling)return;vocalPolling=true;
@@ -26,12 +26,12 @@ async function startSelectedVocalJob(selectedIds=[...batchSelectedVideoIds],rela
  if(vocalSubmitting||!selectedIds.length)return;
  if(hasUnsavedEditChanges()){showEditNotice('请先保存编辑内容，再启动后台Vocal标注。');return;}
  if(!cloud.startVocalJob){showEditNotice('服务器尚未支持Vocal标注');return;}
- vocalSubmitting=true;document.querySelector('[data-task-vocal]')?.setAttribute('disabled','');
+ vocalSubmitting=true;if(typeof refreshResourceSelection==='function')refreshResourceSelection({selectionChanged:false});
  try{
   const job=await cloud.startVocalJob(selectedIds,adminSession?.access_token,relabel);
   editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
-  page='resource-search';vocalJobs=[job,...vocalJobs.filter(item=>item.id!==job.id)];render();
+  vocalJobs=[job,...vocalJobs.filter(item=>item.id!==job.id)];if(page==='resource-search')displayVocalProgress();
   showEditNotice('已提交 '+job.total+' 个资源。明确结果已标注 On/Off，不确定结果标为 待确认。');
   void pollVocalJobs();
- }catch(error){showEditNotice(error.message);}finally{vocalSubmitting=false;document.querySelector('[data-task-vocal]')?.removeAttribute('disabled');if(typeof refreshResourceSelection==='function')refreshResourceSelection();}
+ }catch(error){showEditNotice(error.message);}finally{vocalSubmitting=false;document.querySelector('[data-task-vocal]')?.removeAttribute('disabled');if(typeof refreshResourceSelection==='function')refreshResourceSelection({selectionChanged:false});}
 }

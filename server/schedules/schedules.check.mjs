@@ -51,7 +51,6 @@ test('subscription pause and update act on the whole group without affecting fix
 test('deleted source metadata ends a scheduled run without creating an import job',async()=>{
  const result=await runScheduledTask({query(){throw Error('must not enqueue');}},{kind:'subscription',config:{}},{refreshInfo:async()=>({code:'SOURCE_NOT_FOUND',error:'合集不存在或已删除'})});
  assert.equal(result.status,'failed');assert.match(result.summary,/停止自动更新/);
- await assert.rejects(saveSchedule(null,{name:'Deleted',kind:'subscription',config:{input:'https://space.bilibili.com/123/lists/456?type=season',cadence:'daily',time:'05:00'}},{},{resolveInfo:async()=>{throw Object.assign(Error('deleted'),{code:'SOURCE_NOT_FOUND'});}}),error=>error.status===400);
 });
 
 test('terminal import failure stops its subscription and cannot become a successful scheduled run',async()=>{
@@ -83,7 +82,7 @@ test('only supported sources and valid schedules can be saved',()=>{
  }
 });
 
-test('UP subscription saves server metadata and shared timing, then submits the uploader to the import queue',async()=>{
+test('UP subscription saves pending metadata and shared timing without waiting for upstream, then submits the uploader',async()=>{
  let saved,queued;
  const info={kind:'uploader',title:'UP 的全部视频',ownerId:'123',ownerName:'UP',count:42};
  const query=async(sql,args)=>{
@@ -95,8 +94,8 @@ test('UP subscription saves server metadata and shared timing, then submits the 
   return {rows:[]};
  };
  const pool={query,connect:async()=>({query,release(){}})};
- await saveSchedule(pool,{name:'UP subscription',kind:'subscription',config:{input:'123',cadence:'weekly',time:'02:00',sourceInfo:{title:'untrusted'}}},null,{resolveInfo:async input=>{assert.equal(input,'123');return info;}});
- assert.deepEqual(saved.config.sourceInfo,info);assert.equal(saved.config.sourceKind,'uploader');assert.equal(saved.config.time,'05:00');assert.equal(saved.enabled,false);
+ await saveSchedule(pool,{name:'UP subscription',kind:'subscription',config:{input:'123',cadence:'weekly',time:'02:00',sourceInfo:{title:'untrusted'}}},null);
+ assert.equal(saved.config.sourceInfo,undefined);assert.equal(saved.config.sourceInfoPending,true);assert.equal(saved.config.sourceKind,'uploader');assert.equal(saved.config.time,'05:00');assert.equal(saved.enabled,false);
  const result=await runScheduledTask(pool,saved,{refreshInfo:async()=>({sourceInfo:info})});
  assert.equal(result.status,'submitted');assert.deepEqual(result.jobIds,[queued.id]);assert.deepEqual(queued.source,{kind:'uploader',input:'123'});
 });

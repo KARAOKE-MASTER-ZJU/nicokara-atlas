@@ -38,6 +38,10 @@ try{
   assert.equal(await page.locator('.subscription-row strong').first().textContent(),'收藏集 1');
   await page.locator('[data-schedule-new="subscription"]').click();
   await page.locator('[data-schedule-form] [name=input]').fill('https://space.bilibili.com/123/lists/3?type=season');
+  await page.evaluate(async()=>{window.formBeforeRefresh=document.querySelector('[data-schedule-form]');await refreshScheduledTasks();});
+  assert.equal(await page.evaluate(()=>document.querySelector('[data-schedule-form]')===window.formBeforeRefresh),true);
+  assert.equal(await page.locator('[data-schedule-form] [name=input]').inputValue(),'https://space.bilibili.com/123/lists/3?type=season');
+  assert.equal(await page.locator('[data-schedule-form] [name=input]').evaluate(input=>input===document.activeElement),true);
   await page.locator('[data-subscription-add]').click();await page.locator('[data-schedule-form] [name=input]').nth(1).fill('https://space.bilibili.com/123/lists/4?type=season');
   await page.locator('[data-subscription-add]').click();await page.locator('[data-subscription-remove="2"]').click();
   assert.equal(await page.locator('[data-schedule-form] [name=input]').count(),2);

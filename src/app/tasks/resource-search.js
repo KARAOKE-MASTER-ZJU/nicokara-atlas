@@ -93,8 +93,8 @@ function bindResourceSearch(){
  document.querySelectorAll('[data-task-video]').forEach(input=>input.onchange=()=>{toggleTaskVideo(input.dataset.taskVideo,input.checked);refreshResourceSelection();});
 }
 
-function refreshResourceSelection() {
- if(resourceSearchOnlySelected){refreshResourceSongList();return;}
+function refreshResourceSelection({selectionChanged=true}={}) {
+ if(resourceSearchOnlySelected&&selectionChanged){refreshResourceSongList();return;}
  document.querySelectorAll('[data-resource-track]').forEach(input=>{
   input.checked=resourceSearchSelection.has(input.dataset.resourceTrack);
   input.closest('.resource-song-row').classList.toggle('is-selected',input.checked);
@@ -102,11 +102,12 @@ function refreshResourceSelection() {
  const count=document.querySelector('.resource-selection-bar strong');
  if(count)count.textContent=taskSelectionSummary();
  const start=document.querySelector('[data-resource-start]');
- if(start)start.disabled=resourceSearchSubmitting||!taskSelectedTrackIds().length;
- document.querySelectorAll('[data-task-video]').forEach(input=>input.checked=taskSelectedVideoIds().includes(input.dataset.taskVideo));
+ if(start){start.disabled=resourceSearchSubmitting||!taskSelectedTrackIds().length;start.textContent=resourceSearchSubmitting?'正在提交…':typeof resourceSearchJob!=='undefined'&&resourceSearchJob&&['queued','running','paused'].includes(resourceSearchJob.status)?'加入队列':'查找资源';}
+ const selectedVideos=new Set(taskSelectedVideoIds());
+ document.querySelectorAll('[data-task-video]').forEach(input=>input.checked=selectedVideos.has(input.dataset.taskVideo));
  const check=document.querySelector('[data-task-check]'),vocal=document.querySelector('[data-task-vocal]');
- if(check)check.disabled=(typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting)||!taskSelectedVideoIds().length;
- if(vocal)vocal.disabled=(typeof vocalSubmitting!=='undefined'&&vocalSubmitting)||!taskSelectedVideoIds().length;
+ if(check){check.disabled=(typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting)||!selectedVideos.size;check.textContent=typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting?'正在提交…':'检查资源';}
+ if(vocal){vocal.disabled=(typeof vocalSubmitting!=='undefined'&&vocalSubmitting)||!selectedVideos.size;vocal.textContent=typeof vocalSubmitting!=='undefined'&&vocalSubmitting?'正在提交…':'标注 Vocal';}
 }
 
 function refreshResourceSongList({resetListScroll=false}={}) {

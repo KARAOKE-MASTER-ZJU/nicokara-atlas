@@ -96,14 +96,14 @@ function displayResourceSearchProgress() {
         if(job.status==='paused')panel.querySelector('strong').textContent=label+'已暂停';
     }
     if(job.queued_jobs?.length)panel.innerHTML+=`<div class="resource-job-queue"><strong>排队任务（${job.queued_jobs.length}）</strong><p>按顺序执行，无需保持网页打开。</p>${job.queued_jobs.map((queued,index)=>`<div class="resource-job-queue-row"><span>第 ${index+1} 个 · ${esc(resourceJobLabel(queued))} · ${queued.job_type==='import'?esc(queued.source?.input||''):queued.track_ids.length+' 首歌曲'}</span><button type="button" data-pause-queued-job="${esc(queued.id)}">${queued.status==='paused'?'继续':'暂停'}</button><button type="button" data-cancel-queued-job="${esc(queued.id)}">取消排队</button></div>`).join('')}</div>`;
-    panel.querySelectorAll('[data-pause-queued-job]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{const queued=job.queued_jobs.find(item=>item.id===button.dataset.pauseQueuedJob);await cloud.pauseResourceSearch(queued.id,queued.status!=='paused',adminSession?.access_token);await pollResourceSearch();}catch(error){showEditNotice(error.message);button.disabled=false;}}));
-    panel.querySelectorAll('[data-cancel-queued-job]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{await cloud.cancelResourceSearch(button.dataset.cancelQueuedJob,adminSession?.access_token);await pollResourceSearch();}catch(error){showEditNotice(error.message);button.disabled=false;}}));
+    panel.querySelectorAll('[data-pause-queued-job]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{const queued=job.queued_jobs.find(item=>item.id===button.dataset.pauseQueuedJob);const updated=await cloud.pauseResourceSearch(queued.id,queued.status!=='paused',adminSession?.access_token);if(resourceSearchJob?.queued_jobs)resourceSearchJob.queued_jobs=resourceSearchJob.queued_jobs.map(item=>item.id===updated.id?{...item,...updated}:item).filter(item=>item.status!=='cancelled');displayResourceSearchProgress();void pollResourceSearch();}catch(error){showEditNotice(error.message);button.disabled=false;}}));
+    panel.querySelectorAll('[data-cancel-queued-job]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{const updated=await cloud.cancelResourceSearch(button.dataset.cancelQueuedJob,adminSession?.access_token);if(resourceSearchJob?.queued_jobs)resourceSearchJob.queued_jobs=resourceSearchJob.queued_jobs.map(item=>item.id===updated.id?{...item,...updated}:item).filter(item=>item.status!=='cancelled');displayResourceSearchProgress();void pollResourceSearch();}catch(error){showEditNotice(error.message);button.disabled=false;}}));
     const retryButton=panel.querySelector('[data-retry-resource-job]');
     if(retryButton)retryButton.disabled=resourceSearchSubmitting;
     retryButton?.addEventListener('click',()=>researchSelectedTracks([...new Set(job.failures.map(f=>f.trackId))]));
     panel.querySelector('[data-close-resource-job]')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;try{await dismissFinishedTask('resource',job.id);dismissedResourceJobId=job.id;resourceSearchJob=null;panel.remove();}catch(error){showEditNotice(error.message);button.disabled=false;}});
-    panel.querySelector('[data-cancel-resource-job]')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;try{await cloud.cancelResourceSearch(job.id,adminSession?.access_token);await pollResourceSearch();}catch(error){showEditNotice(error.message);panel.progressStructure=null;displayResourceSearchProgress();}finally{button.disabled=false;}});
-    panel.querySelector('[data-pause-resource-job]')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;try{await cloud.pauseResourceSearch(job.id,job.status!=='paused',adminSession?.access_token);await pollResourceSearch();}catch(error){showEditNotice(error.message);displayResourceSearchProgress();}finally{button.disabled=false;}});
+    panel.querySelector('[data-cancel-resource-job]')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;try{const updated=await cloud.cancelResourceSearch(job.id,adminSession?.access_token);if(resourceSearchJob?.id===updated.id)resourceSearchJob={...resourceSearchJob,...updated};displayResourceSearchProgress();void pollResourceSearch();}catch(error){showEditNotice(error.message);panel.progressStructure=null;displayResourceSearchProgress();}finally{button.disabled=false;}});
+    panel.querySelector('[data-pause-resource-job]')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;try{const updated=await cloud.pauseResourceSearch(job.id,job.status!=='paused',adminSession?.access_token);if(resourceSearchJob?.id===updated.id)resourceSearchJob={...resourceSearchJob,...updated};displayResourceSearchProgress();void pollResourceSearch();}catch(error){showEditNotice(error.message);displayResourceSearchProgress();}finally{button.disabled=false;}});
 
 }
 let resourceSearchPolling=false;
@@ -124,9 +124,9 @@ async function researchSelectedTracks(selectedIds) {
         const submitted=await cloud.startResourceSearch(ids,adminSession?.access_token);
         observedResourceJobIds.add(submitted.id);
         // Keep task selections so the same targets can be checked or labeled.
-        await pollResourceSearch();
+        if(!resourceSearchJob||!['queued','running','paused'].includes(resourceSearchJob.status))resourceSearchJob=submitted;
         editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
-        render();displayResourceSearchProgress();
+        displayResourceSearchProgress();void pollResourceSearch();
         showEditNotice(resourceSearchJob?.id!==submitted.id?'已加入队列，前面的任务结束后自动开始':'搜索任务已提交');
     }catch(error){showEditNotice(error.message);}
     finally{resourceSearchSubmitting=false;displayResourceSearchProgress();}

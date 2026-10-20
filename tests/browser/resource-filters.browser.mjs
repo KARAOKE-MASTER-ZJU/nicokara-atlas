@@ -77,6 +77,26 @@ try{
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
   await fs.mkdir('outputs/resource-filters',{recursive:true});
   await page.locator('#task-resources').screenshot({path:`outputs/resource-filters/${skin}-${width}.png`});
+  await page.evaluate(()=>{
+   window.workspaceBeforeSubmit=document.querySelector('.resource-workspace');
+   window.testVocalJob={id:'vocal-test',status:'queued',total:1,completed:0,labeled:0,review_count:0,failed:0,skipped:0,estimated_seconds:90};
+   cloud.startVocalJob=()=>new Promise(resolve=>window.acceptVocal=()=>resolve(window.testVocalJob));
+   cloud.getVocalJobs=()=>new Promise(()=>{});
+   cloud.pauseVocalJob=async()=>({...window.testVocalJob,status:'paused'});
+   cloud.cancelVocalJob=async()=>({...window.testVocalJob,status:'cancelled'});
+  });
+  await page.locator('[data-task-vocal]').click();
+  assert.equal(await page.locator('[data-task-vocal]').textContent(),'正在提交…');
+  assert.equal(await page.locator('[data-task-vocal]').isDisabled(),true);
+  await page.evaluate(()=>window.acceptVocal());
+  await page.waitForFunction(()=>!vocalSubmitting);
+  assert.equal(await page.evaluate(()=>document.querySelector('.resource-workspace')===window.workspaceBeforeSubmit),true);
+  assert(await page.locator('[data-resource-track="b"]').isChecked());
+  await page.locator('[data-pause-vocal-job]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-pause-vocal-job]')?.textContent==='继续');
+  await page.locator('[data-cancel-vocal-job]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-vocal-job-host]').textContent.includes('已停止'));
+  assert.deepEqual(errors,[]);
   await page.close();console.log(`Task song filters: singers, custom groups, counts, aliases, pagination and selections verified at ${skin} ${width}px`);
  }
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

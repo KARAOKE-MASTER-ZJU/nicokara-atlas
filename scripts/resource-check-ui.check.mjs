@@ -9,7 +9,7 @@ test('manual check submits a private-only selection and excludes unrelated unava
   videos:[{id:'private',available:false,tagIds:['resource-unavailable'],resourceCheck:{status:'unavailable',reasonCode:'owner_only'}},{id:'deleted',available:false,tagIds:['resource-unavailable']}],
   batchSelectedVideoIds:new Set(['private','deleted']),batchSelectedTrackIds:new Set(),
   hasUnsavedEditChanges:()=>false,showEditNotice:message=>notices.push(message),render:()=>{},
-  document:{querySelector:()=>null},currentUser:null,adminSession:null,
+  page:'resource-search',document:{querySelector:()=>null},currentUser:null,adminSession:null,
   cloud:{startResourceCheck:async ids=>{submitted.push([...ids]);return {id:'job',total:ids.length,groups:1};}}
  });
  vm.runInContext(readFileSync('src/app/core/view.js','utf8'),ctx);
