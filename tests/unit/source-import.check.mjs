@@ -174,3 +174,48 @@ for(const action of ['match','unclassified'])test(action+' saves only the proces
  remaining.querySelector('[data-review-ignore]').onclick();await new Promise(resolve=>setImmediate(resolve));
  assert.equal(saved[1].id,'review-1');assert.equal(results.children.length,2);
 });
+
+test('blocked UP listing uses public playback pagination and survives a new reader',async()=>{
+ const calls=[];
+ const fetcher=async(url,options)=>{
+  calls.push({url,headers:options.headers});const path=new URL(url).pathname;
+  if(path==='/x/web-interface/nav')return Response.json({code:-101,data:{wbi_img:{img_url:'https://x/'+'a'.repeat(32)+'.png',sub_url:'https://x/'+'b'.repeat(32)+'.png'}}});
+  if(path==='/x/space/wbi/arc/search')return new Response('blocked',{status:412});
+  assert.equal(path,'/x/v2/medialist/resource/list');
+  const next=new URL(url).searchParams.get('oid');
+  return Response.json({code:0,data:{media_list:Array.from({length:next?1:30},(_,i)=>({bv_id:bvid,title:'video '+i,id:next?31:i+1,upper:{mid:123,name:'UP'},duration:120,pubtime:100})),total_count:31,has_more:true}});
+ };
+ const read=async(page,after,reader=fetcher)=>{
+  const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?'+new URLSearchParams({kind:'uploader',input:'123',page,...(after?{after}:{})})),{policy,fetcher:reader});
+  assert.equal(response.status,200);return response.json();
+ };
+ const first=await read(1);assert.equal(first.finished,false);assert.equal(first.nextSourceCursor,'30');assert.equal(first.items.length,30);
+ const second=await read(2,first.nextSourceCursor,url=>fetcher(url,{headers:{}}));
+ assert.equal(second.finished,true);assert.equal(second.total,31);assert.equal(second.items.length,1);assert.deepEqual(JSON.parse(second.items[0].sourceSignature),['video 0','02:00',null,null,100]);
+ assert.equal(calls.filter(c=>c.url.includes('/wbi/')).length,1);
+ const cached=await read(2,'30');assert.equal(cached.finished,true);assert.equal(calls.filter(c=>c.url.includes('/wbi/')).length,1);
+ assert.match(calls[0].headers.Referer,/space.bilibili.com\/123/);
+ // An old job on page 2 without a saved cursor replays page 1, not page 1 as page 2.
+ const legacy=await read(2);assert.equal(legacy.items.length,1);assert.equal(calls.at(-1).url.includes('oid=30'),true);
+});
+
+for(const failure of ['owner','partial','total','repeated','rejected'])test('UP fallback rejects '+failure+' instead of silently finishing',async()=>{
+ const fetcher=async url=>{
+  if(new URL(url).pathname==='/x/web-interface/nav')return Response.json({code:-352,message:'verification'});
+  if(failure==='rejected')return new Response('blocked',{status:412});
+  return Response.json({code:0,data:{media_list:[{bv_id:bvid,id:30,upper:{mid:failure==='owner'?456:123},duration:120}],total_count:failure==='partial'?61:failure==='total'?null:31,has_more:true}});
+ };
+ const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123&page=2&after=30'),{policy,fetcher});
+ assert.equal(response.status,502);const body=await response.json();assert.equal(body.retryable,true);assert(!body.items);
+});
+
+test('UP ordinary upstream errors and cancellation do not trigger alternate requests',async()=>{
+ let calls=0;
+ const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123'),{policy,fetcher:async()=>{calls++;return new Response('down',{status:503});}});
+ assert.equal(response.status,502);assert.equal(calls,1);
+ const controller=new AbortController();
+ await assert.rejects(readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123',{signal:controller.signal}),{policy,fetcher:async()=>{controller.abort();throw Error('cancelled');}}),{name:'AbortError'});
+ for(const query of ['page=1&after=30','page=2&after=bad','page=2&after=0']){
+  const invalid=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123&'+query),{policy,fetcher:()=>{throw Error('invalid cursor must not fetch');}});assert.equal(invalid.status,400);
+ }
+});

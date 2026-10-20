@@ -2,6 +2,13 @@ import {createHash} from 'node:crypto';
 import {searchPolicy} from './search-policy.mjs';
 import {fetchUpstream} from './upstream.mjs';
 
+const uploaderSessions=new WeakMap();
+const sourceUserAgent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36';
+function uploaderLength(seconds){
+ const n=Math.max(0,Math.floor(Number(seconds)||0));
+ return `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
+}
+
 const mixin=[46,47,18,2,53,8,23,32,15,50,10,31,58,3,45,35,27,43,5,49,33,9,42,19,29,28,14,39,12,38,41,13,37,48,7,16,24,55,40,61,26,17,0,1,60,51,30,4,22,25,54,21,56,59,6,63,57,62,11,36,20,34,44,52];
 export function signSourceQuery(params,images,now=Date.now()){
  const keys=['img_url','sub_url'].map(k=>String(images?.[k]||'').split('/').at(-1)?.split('.')[0]).join('');
@@ -54,8 +61,10 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy=searc
  let source;
  try{source=parseImportSource(kind,url.searchParams.get('input'));if(!Number.isInteger(pn)||pn<1||pn>10000)throw Error('页码无效');}
  catch(error){return json({message:error.message},400);}
+ if(url.searchParams.has('after')&&(kind!=='uploader'||pn===1||!/^[1-9]\d{0,19}$/.test(url.searchParams.get('after'))))return json({message:'来源分页游标无效'},400);
+ const headers={Referer:kind==='uploader'?`https://space.bilibili.com/${source.mid}/upload/video`:'https://www.bilibili.com/','User-Agent':sourceUserAgent,Accept:'application/json, text/plain, */*'};
  const get=async(path,params)=>policy.run(async()=>{
-  const response=await fetcher('https://api.bilibili.com'+path+'?'+(typeof params==='string'?params:new URLSearchParams(params)),{signal:request.signal,headers:{Referer:'https://www.bilibili.com/','User-Agent':'Mozilla/5.0'}});
+  const response=await fetcher('https://api.bilibili.com'+path+'?'+(typeof params==='string'?params:new URLSearchParams(params)),{signal:request.signal,headers});
   if(!response.ok)throw Object.assign(Error('来源读取失败：HTTP '+response.status+'；请稍后继续'),{searchRejected:[412,429].includes(response.status)});
   const body=await response.json();
   // Only a missing source itself is terminal. A deleted member video or a
@@ -64,15 +73,40 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy=searc
    const label=kind==='favorite'?'收藏夹':kind==='series'?'视频列表':'合集';
    throw Object.assign(Error(label+'不存在或已删除，请移除该订阅或更换来源链接。'),{code:'SOURCE_NOT_FOUND',retryable:false,upstreamCode:-404});
   }
-  if(!response.ok||(body.code!==0&&!(path==='/x/web-interface/nav'&&body.code===-101&&body.data?.wbi_img))||body.data?.v_voucher)throw Object.assign(Error('来源读取失败：'+(body.message||response.status)+'；请确认来源公开后稍后继续'),{searchRejected:[412,429].includes(response.status)||[-352,-412].includes(body.code)||!!body.data?.v_voucher});
+  if(!response.ok||(body.code!==0&&!(path==='/x/web-interface/nav'&&body.code===-101&&body.data?.wbi_img))||body.data?.v_voucher||response.headers.get('x-bili-gaia-vvoucher'))throw Object.assign(Error('来源读取失败：'+(body.message||response.status)+'；请确认来源公开后稍后继续'),{searchRejected:[412,429].includes(response.status)||[-352,-412].includes(body.code)||!!body.data?.v_voucher||!!response.headers.get('x-bili-gaia-vvoucher')});
   return body.data;
  },request.signal);
  try{
-  let data,rows,total,hasMore;
+  let data,rows,total,hasMore,nextSourceCursor;
   if(kind==='uploader'){
-   const nav=await get('/x/web-interface/nav', '');
-   data=await get('/x/space/wbi/arc/search',signSourceQuery({...source,pn,ps:30,order:'pubdate',platform:'web'},nav.wbi_img));
-   rows=data.list?.vlist;total=Number(data.page?.count);
+   const after=url.searchParams.get('after');
+   const session=uploaderSessions.get(fetcher);
+   let fallback=!!after||(session?.mid===source.mid&&session.expiresAt>Date.now());
+   if(!fallback){
+    try{
+     const nav=await get('/x/web-interface/nav', '');
+     data=await get('/x/space/wbi/arc/search',signSourceQuery({...source,pn,ps:30,order:'pubdate',platform:'web'},nav.wbi_img));
+     rows=data.list?.vlist;total=Number(data.page?.count);
+    }catch(error){request.signal.throwIfAborted();if(!error.searchRejected)throw error;fallback=true;}
+   }
+   if(fallback){
+    // The public playback list uses an archive ID cursor, not a page number.
+    // Old jobs without a saved cursor replay preceding list pages once.
+    let oid=after||'',page=after?pn:1;
+    for(;page<=pn;page++){
+     data=await get('/x/v2/medialist/resource/list',{type:1,biz_id:source.mid,otype:2,ps:30,direction:false,desc:true,sort_field:1,tid:0,with_current:false,...(oid?{oid}:{})});
+     rows=data.media_list;total=data.total_count;
+     // has_more can stay true on the last page. Validate against total_count
+     // instead, so neither an empty/partial page nor a foreign UP can finish.
+     if(!Number.isInteger(total)||total<0||!Array.isArray(rows)||rows.length!==Math.min(30,Math.max(0,total-(page-1)*30))||rows.some(row=>String(row.upper?.mid)!==source.mid||!/^BV[0-9A-Za-z]{10}$/.test(row.bv_id||'')||!/^\d+$/.test(String(row.id))))throw Error('UP 主备用视频列表分页不完整，请稍后继续');
+     const next=String(rows.at(-1)?.id||'');
+     if(rows.length&&next===oid)throw Error('UP 主备用视频列表游标未推进，请稍后继续');
+     oid=next;
+    }
+    nextSourceCursor=oid;
+    rows=rows.map(row=>({bvid:row.bv_id,title:row.title,mid:row.upper.mid,author:row.upper.name,length:uploaderLength(row.duration),created:row.pubtime}));
+    uploaderSessions.set(fetcher,{mid:source.mid,expiresAt:Date.now()+30*60*1000});
+   }
    if(!Array.isArray(rows)){if(total===0)rows=[];else throw Error('来源未返回视频列表，请稍后继续');}
   }else if(kind==='favorite'){
    data=await get('/x/v3/fav/resource/list',{...source,pn,ps:20,order:'mtime',type:0});rows=data.medias;total=Number(data.info?.media_count);hasMore=data.has_more;
@@ -103,7 +137,7 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy=searc
   const size=kind==='favorite'?20:30;
   const finished=typeof hasMore==='boolean'||hasMore===0||hasMore===1?!hasMore:Number.isFinite(total)?pn*size>=total:rows.length<size;
   if(!rows.length&&!finished)throw Error('分页结果不完整，请稍后继续');
-  return json({items:rows.map(row=>({bvid:row.bvid,title:row.title||'',sourceSignature:JSON.stringify([row.title||'',row.duration??(kind==='uploader'?row.length:null)??null,row.page??null,row.cid??null,row.pubdate??(kind==='uploader'?row.created:null)??null]),unavailable:!/^BV[0-9A-Za-z]{10}$/.test(row.bvid||'')||row.title==='已失效视频'})),page:pn,total:Number.isFinite(total)?total:null,finished});
+  return json({...(nextSourceCursor?{nextSourceCursor}:{}),items:rows.map(row=>({bvid:row.bvid,title:row.title||'',sourceSignature:JSON.stringify([row.title||'',row.duration??(kind==='uploader'?row.length:null)??null,row.page??null,row.cid??null,row.pubdate??(kind==='uploader'?row.created:null)??null]),unavailable:!/^BV[0-9A-Za-z]{10}$/.test(row.bvid||'')||row.title==='已失效视频'})),page:pn,total:Number.isFinite(total)?total:null,finished});
  }catch(error){request.signal.throwIfAborted();return json({message:error.message,code:error.code,retryable:error.retryable!==false,upstreamCode:error.upstreamCode},error.code==='SOURCE_NOT_FOUND'?410:502);}
 }
 function json(body,status=200){return Response.json(body,{status,headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}});}
