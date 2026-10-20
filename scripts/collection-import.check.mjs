@@ -7,6 +7,16 @@ import {matchesSongTitle,resourceIdentity} from './search-rules.mjs';
 import {videoSourceTags,sourceImportCandidates} from './new-resource-rules.mjs';
 import {calculateVideoWeight} from '../worker/video-weight.mjs';
 import {collectionWeightChanges} from '../server/collection-weights.mjs';
+test('manual video imports omit single-page captions and retain multipart captions',()=>{
+ for(const parts of [[{page:1,part:'Separate caption'}],[{page:1,part:'Off Vocal'},{page:2,part:'On Vocal'}]]){
+  const videos=[],track={id:'song',title:'Song',aliases:[]};
+  const context=vm.createContext({tracks:[track],versions:[{id:'v',trackId:'song'}],videos,formatDuration:String,markNewResource(){},pendingDurationResources:new WeakSet(),window:{NicokaraNewResources:{videoSourceTags,isExistingResource:()=>false,tagNewResources(){}}}});
+  vm.runInContext(fs.readFileSync('src/app/collection-import.js','utf8'),context);
+  context.addCollectionResource({bvid:'BV1qs411Z7KX',title:'Video title',parts},parts[0],track);
+  assert.equal(videos[0].title,parts.length===1?'Video title':'Video title / Off Vocal');
+  assert.equal(videos[0].sourcePartTitle,parts[0].part);
+ }
+});
 test('collection import appears under resource search',()=>{
  const context=vm.createContext({vocalProgressPanel:()=>'',resourceCheckProgressPanel:()=>'',importReviewPanel:()=>'',scheduledTasksPanel:()=>'',tracks:[],versionsByTrack:new Map(),resourceSearchJob:null,resourceSearchSubmitting:false,tags:[],norm:String,esc:String,searchTerms:()=>[],sortSongSearchResults:rows=>rows});
  vm.runInContext(fs.readFileSync('src/app/collection-import.js','utf8'),context);

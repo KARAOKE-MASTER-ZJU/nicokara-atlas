@@ -122,6 +122,7 @@
   "server/schema.sql",
   "server/search-runtime.mjs",
   "server/settle-unmatched-reviews.mjs",
+  "server/repair-single-part-titles.mjs",
   "server/subscription-info.mjs",
   "server/tag-merges.mjs",
   "server/task-history.mjs",

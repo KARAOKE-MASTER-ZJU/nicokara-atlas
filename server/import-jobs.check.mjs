@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createImportJob,runImportJob,listImportReviews,resolveImportReview,readImportRequest,importItem} from './import-jobs.mjs';
+import {createImportJob,runImportJob,listImportReviews,resolveImportReview,readImportRequest,importItem,appendImportPart} from './import-jobs.mjs';
 import {createResourceJob,startResourceJobRunner,appendSearchResources} from './resource-jobs.mjs';
 import {createApi} from './api.mjs';
 import worker from '../worker/index.js';
@@ -8,6 +8,19 @@ import {importSourceKey,importItemFingerprint} from './import-incremental.mjs';
 import {readSourcePage} from '../worker/source-import.mjs';
 
 const clone=structuredClone;
+test('source imports use the complete directory to omit single-page captions and retain multipart captions',()=>{
+ for(const [parts,expected] of [
+  [[{page:1,part:'Song Alpha'}],'Video title'],
+  [[{page:1,part:'Video title'}],'Video title'],
+  [[{page:1,part:'Off Vocal'},{page:2,part:'On Vocal'}],'Video title / Off Vocal'],
+  [[{page:1,part:''},{page:2,part:'On Vocal'}],'Video title / P1']
+ ]){
+  const {store}=fixture();
+  appendImportPart(store.library,{bvid:'BV1fpv6BaEHD',title:'Video title',parts},parts[0],'a','v');
+  assert.equal(store.library.videos[0].title,expected);
+  assert.equal(store.library.videos[0].sourcePartTitle,parts[0].part);
+ }
+});
 test('collection checkpoints skip unchanged videos across jobs but still scan later pages for new items',async()=>{
  const {pool,store}=fixture(),source={kind:'favorite',input:'https://space.bilibili.com/123/favlist?fid=456'};
  const first={bvid:'BV1fpv6BaEHD',title:'Old'},second={bvid:'BV1qs411Z7KX',title:'New'};

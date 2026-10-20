@@ -3109,7 +3109,7 @@ function addCollectionResource(item, part, track) {
         version = {id:`version-collection-${Date.now()}-${versions.length}`,trackId:track.id,displayName:'待确认演唱者',tagIds:[],note:''};
         versions.push(version);
     }
-    const video = {id:`video-collection-${Date.now()}-${videos.length}`,songVersionId:version.id,title:`${item.title} / ${part.part}`,sourceTitle:item.title,sourcePartTitle:part.part,sourceTags:window.NicokaraNewResources.videoSourceTags(item),url,platform:'Bilibili',duration:formatDuration(part.duration),uploader:item.author,uploaderId:item.uploaderId,tagIds:[],note:'',priority:Number(item.videoWeight) || 0,weightMetadata:item.weightMetadata,available:true};
+    const video = {id:`video-collection-${Date.now()}-${videos.length}`,songVersionId:version.id,title:item.title+(item.parts?.length>1?` / ${part.part||'P'+part.page}`:''),sourceTitle:item.title,sourcePartTitle:part.part,sourceTags:window.NicokaraNewResources.videoSourceTags(item),url,platform:'Bilibili',duration:formatDuration(part.duration),uploader:item.author,uploaderId:item.uploaderId,tagIds:[],note:'',priority:Number(item.videoWeight) || 0,weightMetadata:item.weightMetadata,available:true};
     window.NicokaraNewResources.tagNewResources([video],videos,[track.title,...(track.aliases || [])]);
     markNewResource(video);
     pendingDurationResources.add(video);
