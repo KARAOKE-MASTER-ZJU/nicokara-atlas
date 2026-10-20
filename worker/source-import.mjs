@@ -58,6 +58,12 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy=searc
   const response=await fetcher('https://api.bilibili.com'+path+'?'+(typeof params==='string'?params:new URLSearchParams(params)),{signal:request.signal,headers:{Referer:'https://www.bilibili.com/','User-Agent':'Mozilla/5.0'}});
   if(!response.ok)throw Object.assign(Error('来源读取失败：HTTP '+response.status+'；请稍后继续'),{searchRejected:[412,429].includes(response.status)});
   const body=await response.json();
+  // Only a missing source itself is terminal. A deleted member video or a
+  // failed nav/owner lookup must not invalidate its containing collection.
+  if(body.code===-404&&!body.data?.v_voucher&&['/x/polymer/web-space/seasons_archives_list','/x/series/archives','/x/series/series','/x/v3/fav/resource/list'].includes(path)){
+   const label=kind==='favorite'?'收藏夹':kind==='series'?'视频列表':'合集';
+   throw Object.assign(Error(label+'不存在或已删除，请移除该订阅或更换来源链接。'),{code:'SOURCE_NOT_FOUND',retryable:false,upstreamCode:-404});
+  }
   if(!response.ok||(body.code!==0&&!(path==='/x/web-interface/nav'&&body.code===-101&&body.data?.wbi_img))||body.data?.v_voucher)throw Object.assign(Error('来源读取失败：'+(body.message||response.status)+'；请确认来源公开后稍后继续'),{searchRejected:[412,429].includes(response.status)||[-352,-412].includes(body.code)||!!body.data?.v_voucher});
   return body.data;
  },request.signal);
@@ -91,6 +97,6 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy=searc
   const finished=typeof hasMore==='boolean'||hasMore===0||hasMore===1?!hasMore:Number.isFinite(total)?pn*size>=total:rows.length<size;
   if(!rows.length&&!finished)throw Error('分页结果不完整，请稍后继续');
   return json({items:rows.map(row=>({bvid:row.bvid,title:row.title||'',sourceSignature:JSON.stringify([row.title||'',row.duration??null,row.page??null,row.cid??null,row.pubdate??null]),unavailable:!/^BV[0-9A-Za-z]{10}$/.test(row.bvid||'')||row.title==='已失效视频'})),page:pn,total:Number.isFinite(total)?total:null,finished});
- }catch(error){request.signal.throwIfAborted();return json({message:error.message},502);}
+ }catch(error){request.signal.throwIfAborted();return json({message:error.message,code:error.code,retryable:error.retryable!==false,upstreamCode:error.upstreamCode},error.code==='SOURCE_NOT_FOUND'?410:502);}
 }
 function json(body,status=200){return Response.json(body,{status,headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}});}

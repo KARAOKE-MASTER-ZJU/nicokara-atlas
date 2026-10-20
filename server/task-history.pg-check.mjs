@@ -10,6 +10,10 @@ try {
   assert.deepEqual((await deleteFinishedTasks(pool,kind,['queued','running','paused','completed','cancelled','missing','completed'])).deletedIds.sort(),['cancelled','completed']);
   assert.deepEqual((await pool.query(`SELECT id FROM ${table} ORDER BY id`)).rows.map(row=>row.id),['paused','queued','running']);
   assert.equal((await deleteFinishedTasks(pool,kind,['completed','missing'])).deletedIds.length,0);
+  if(kind==='resource'){
+   await pool.query("INSERT INTO resource_search_jobs VALUES('deleted-source','failed')");
+   assert.deepEqual((await deleteFinishedTasks(pool,kind,['deleted-source'])).deletedIds,['deleted-source']);
+  }
  }
  console.log('Task deletion checks passed: all queues, active-task protection, duplicate/missing ID retry');
 }finally{await pool.end();}

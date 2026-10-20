@@ -3084,8 +3084,9 @@ function collectionCandidateAllowed(query,track) {
     const title=collectionSearchKey(track.title);
     return [...title].length!==1||collectionSearchKey(query)===title;
 }
-function collectionSearchCandidates(query) {
-    if(typeof window!=='undefined'&&window.NicokaraNewResources?.sourceImportCandidates)return window.NicokaraNewResources.sourceImportCandidates(tracks,query);
+function collectionSearchCandidates(query,{automatic=false}={}) {
+    if(typeof window!=='undefined'&&window.NicokaraNewResources?.sourceImportCandidates)return window.NicokaraNewResources.sourceImportCandidates(tracks,query,{automatic,versions:typeof versions==='undefined'?[]:versions});
+    if(automatic)return [];
     const key = collectionSearchKey(query);
     if (!key) return [];
     return tracks.filter(track=>collectionCandidateAllowed(query,track)).map(track => {
@@ -3177,7 +3178,7 @@ function bindCollectionImport() {
             results.innerHTML = collectionResultsMarkup(rows);
             const fill = (index,query='') => {
                 const row = rows[index], holder = results.querySelector(`[data-match-candidates="${index}"]`);
-                const options = collectionSearchCandidates(query.trim() || row.part.part);
+                const options = collectionSearchCandidates(query.trim() || row.part.part,{automatic:!query.trim()});
                 const selected = tracks.find(track=>track.id===row.trackId);
                 if (selected && !options.some(candidate=>candidate.track.id===selected.id)) options.unshift({track:selected,kind:'已选择',matchedName:selected.title});
                 results.querySelector(`[data-match-summary="${index}"]`).textContent = options.length ? `显示 ${options.length} 个候选；模糊匹配仅供参考，请核对后点击歌曲。` : '没有找到候选歌曲，请尝试正式歌名或更短的关键词。';
@@ -3220,8 +3221,15 @@ function bindCollectionImport() {
 }
 
 // ---- source-import ----
-const importReviewSaving=new Set(),importReviewCandidateCache=new Map();let importReviewCacheTracks=null,importReviewRefreshPending=false;
-function cachedImportReviewCandidates(query){if(importReviewCacheTracks!==tracks){importReviewCandidateCache.clear();importReviewCacheTracks=tracks;}if(!importReviewCandidateCache.has(query)){if(importReviewCandidateCache.size>100)importReviewCandidateCache.clear();importReviewCandidateCache.set(query,collectionSearchCandidates(query));}return [...importReviewCandidateCache.get(query)];}
+const importReviewSaving=new Set(),importReviewCandidateCache=new Map();let importReviewCacheTracks=null,importReviewCacheVersions=null,importReviewRefreshPending=false;
+function cachedImportReviewCandidates(query,automatic=false){const currentVersions=typeof versions==='undefined'?null:versions;if(importReviewCacheTracks!==tracks||importReviewCacheVersions!==currentVersions){importReviewCandidateCache.clear();importReviewCacheTracks=tracks;importReviewCacheVersions=currentVersions;}const key=JSON.stringify([query,automatic]);if(!importReviewCandidateCache.has(key)){if(importReviewCandidateCache.size>100)importReviewCandidateCache.clear();importReviewCandidateCache.set(key,collectionSearchCandidates(query,{automatic}));}return [...importReviewCandidateCache.get(key)];}
+function importReviewCandidateOptions(payload,query=''){
+ query=query.trim();
+ if(query)return cachedImportReviewCandidates(query);
+ const sourceQuery=typeof window!=='undefined'&&window.NicokaraNewResources?.sourceCandidateQuery?window.NicokaraNewResources.sourceCandidateQuery(payload.item,payload.part):payload.part.part||payload.item.title;
+ const candidates=[...new Set([sourceQuery,payload.item.title])].flatMap(text=>cachedImportReviewCandidates(text,true));
+ return [...new Map(candidates.map(candidate=>[candidate.track.id,candidate])).values()];
+}
 let sourceImportSubmitting=false,importReviewsLoading=false,importReviewPage=1,importReviewState={items:[],total:0};
 function sourceImportPanel(){
  return `<section class="collection-import-panel source-import-panel"><header class="collection-import-heading"><strong>链接录入</strong></header><div class="collection-import-body"><label for="sourceImportInput">Bilibili 链接<input id="sourceImportInput" placeholder="粘贴视频、UP 主空间、合集或收藏夹完整链接"></label><small class="field-help">自动识别链接来源；也可输入 UP 主 UID。任务在后台排队执行，关闭网页后继续。通过 Nicokara 筛选且唯一匹配的资源自动加入已有歌曲，其余进入页面上方待手动核对列表。核对记录保存在服务器，刷新或重开网页后仍可处理。</small><button type="button" class="batch-search-button" id="sourceImportStart">加入后台队列</button><p id="sourceImportStatus" class="field-help" role="status">提交后可在任务队列查看进度。</p></div></section>`;
@@ -3265,9 +3273,9 @@ async function refreshImportReviews(force=false){
   document.getElementById('importReviewCount').textContent='待手动核对（'+state.total+'）';if(same)return;
   results.dataset.loaded='true';
   const fresh=reconcileImportReviewCards(results,state.items,(row,index)=>{
-   const {item,part,candidateIds=[],reason}=row.payload;
+   const {item,part,reason}=row.payload;
    const reasonLabel=({'conflicting-song':'主标题与分P指向不同歌曲','ambiguous-song':'歌曲不唯一','ambiguous-version':'演唱版本不唯一','identity-conflict':'歌曲身份与署名待核对','uncertain-part-credit':'分P歌曲署名待核对','placeholder':'分P疑似预告或占位内容',fuzzy:'仅有模糊候选'})[reason]||'归属待核对';
-   const candidates=candidateIds.map(id=>tracks.find(t=>t.id===id)).filter(Boolean);
+   const candidates=importReviewCandidateOptions(row.payload).map(candidate=>candidate.track);
    return `<article class="bilibili-search-item source-review-item" data-import-review="${esc(row.id)}"><div><strong>${esc(item.title)} / P${Number(part.page)||1} · ${esc(part.part||'')}</strong><small>${esc(reasonLabel)} · ${esc(item.author||'未知UP主')} · ${esc(typeof part.duration==='string'&&part.duration.includes(':')?part.duration:formatDuration(part.duration))} · ${candidates.length?'匹配有歧义：'+esc(candidates.map(t=>t.title).join(' / ')):'未找到唯一歌曲，请手动核对'}</small><a href="https://www.bilibili.com/video/${esc(item.bvid)}/?p=${Number(part.page)||1}" target="_blank" rel="noopener noreferrer">查看视频</a><label>搜索并选择已有歌曲<input data-review-query="${index}" placeholder="输入歌名进行手动匹配"></label><div class="collection-song-candidates" data-review-candidates="${index}"></div><div class="resource-job-actions"><button type="button" data-review-unclassified="${index}">保留到未归类</button><button type="button" data-review-ignore="${index}">忽略此资源</button></div></div></article>`;
   });
   const articleFor=index=>[...results.querySelectorAll('[data-import-review]')].find(node=>node.dataset.importReview===state.items[index].id);
@@ -3285,9 +3293,7 @@ async function refreshImportReviews(force=false){
   const fill=(index,query='')=>{
    const holder=articleFor(index).querySelector('[data-review-candidates]');
    const payload=state.items[index].payload;
-   const candidateQuery=query||(typeof window!=='undefined'&&window.NicokaraNewResources?.sourceCandidateQuery?window.NicokaraNewResources.sourceCandidateQuery(payload.item,payload.part):payload.part.part||payload.item.title);
-   const options=cachedImportReviewCandidates(candidateQuery);
-   if(!query)for(const id of state.items[index].payload.candidateIds||[]){const track=tracks.find(t=>t.id===id);if(track&&collectionCandidateAllowed(candidateQuery,track)&&!options.some(option=>option.track.id===id))options.unshift({track,kind:'匹配候选 · 需确认'});}
+   const options=importReviewCandidateOptions(payload,query);
    holder.innerHTML=options.map(({track,kind})=>{
     const vs=versionsByTrack.get(track.id)||[];
     return `<div class="source-review-choice"><strong><label class="review-select-label"><input type="checkbox" data-review-select="${esc(track.id)}">${esc(track.title)}</label></strong><small>${esc(kind)}</small><select data-review-version="${esc(track.id)}" aria-label="选择演唱版本">${importReviewVersionOptions(vs)}</select><button type="button" data-review-match="${esc(track.id)}">确认加入此歌曲</button></div>`;
@@ -3779,17 +3785,18 @@ function scheduleListMarkup(){
  if(!scheduleLoaded)return '<p class="resource-muted">正在读取定时任务…</p>';
 
  const renderTask=task=>{
-  const busy=['running','submitted'].includes(task.last_status),status=({running:'正在执行',submitted:'后台处理中',completed:'已结束',failed:'执行失败',cancelled:'已中断'})[task.last_status]||'尚未执行';
+  const busy=['running','submitted'].includes(task.last_status),status=task.config.sourceUnavailable?'来源已失效 · 已停止更新':({running:'正在执行',submitted:'后台处理中',completed:'已结束',failed:'执行失败',cancelled:'已中断'})[task.last_status]||'尚未执行';
   return `<article class="schedule-card${task.kind==='subscription'?' subscription-row':''}"><div class="schedule-card-heading"><div><strong>${esc(task.kind==='subscription'?(task.config.sourceInfo?.title||task.name):task.name)}</strong></div>${task.kind==='subscription'?'':`<span class="schedule-state ${task.enabled?'is-enabled':''}">${task.enabled?'已启用':'已暂停'}</span>`}</div>${task.kind==='subscription'?subscriptionSourceMarkup(task):''}${task.kind==='subscription'?`<p class="subscription-last-run">${task.last_run_at?'最近更新：'+scheduleDate(task.last_run_at)+' · '+status:'尚未更新'}</p>`:`<dl class="schedule-times"><div><dt>执行频率</dt><dd>${esc(scheduleFrequency(task.config))}</dd></div><div><dt>下次执行</dt><dd>${task.enabled?scheduleDate(task.next_run_at):'暂停中'}</dd></div><div><dt>最近执行</dt><dd>${task.last_run_at?scheduleDate(task.last_run_at)+' · '+status:'尚未执行'}</dd></div></dl>`}${task.last_result?.summary?`<p class="schedule-result" ${task.last_status==='failed'?'role="alert"':''}>${esc(task.last_result.summary)}</p>`:''}${task.kind==='subscription'?'':`<div class="schedule-actions"><button type="button" data-schedule-action="${task.enabled?'disable':'enable'}" data-schedule-id="${esc(task.id)}">${task.enabled?'暂停':'启用'}</button><button type="button" data-schedule-action="run" data-schedule-id="${esc(task.id)}" ${busy?'disabled':''}>立即执行</button><button type="button" data-schedule-edit="${esc(task.id)}" ${busy?'disabled':''}>编辑</button>${task.kind==='subscription'?`<button type="button" data-schedule-action="delete" data-schedule-id="${esc(task.id)}" ${busy?'disabled':''}>删除</button>`:''}</div>`}</article>`;
  };
  const fixed=scheduledTasks.filter(task=>task.kind!=='subscription').sort((a,b)=>scheduleTaskOrder(a)-scheduleTaskOrder(b));
  const subscriptions=scheduledTasks.filter(task=>task.kind==='subscription');
- return `<div class="schedule-list">${fixed.map(renderTask).join('')}${`<section class="schedule-subscriptions" aria-label="订阅收藏集更新"><header class="subscription-group-heading"><h3>订阅收藏集更新</h3><span>${subscriptions.length} 个收藏集 · ${esc(scheduleFrequency(subscriptionTiming))}</span><button type="button" data-schedule-new="subscription">加入收藏集</button><button type="button" data-subscriptions-toggle aria-expanded="${subscriptionsExpanded}" aria-controls="subscription-list">${subscriptionsExpanded?'收起收藏集':'展开收藏集'}</button></header><div class="schedule-actions subscription-group-actions"><span class="schedule-state">${subscriptions.some(task=>task.enabled)?'已启用':'已暂停'}</span><button type="button" data-subscription-action="${subscriptions.some(task=>task.enabled)?'disable':'enable'}" ${!subscriptions.length?'disabled':''}>${subscriptions.some(task=>task.enabled)?'暂停':'启用'}</button><button type="button" data-subscription-action="run" ${!subscriptions.length||subscriptions.every(task=>['running','submitted'].includes(task.last_status))?'disabled':''}>立即更新</button><button type="button" data-subscription-timing>编辑</button></div><div data-subscription-form-host>${scheduleDraft?.kind==='subscription'?scheduleFormMarkup():''}</div><div id="subscription-list" ${subscriptionsExpanded?'':'hidden'}>${subscriptions.map(renderTask).join('')||'<p class="field-help">还没有订阅收藏集。</p>'}</div></section>`}</div>`;
+ const availableSubscriptions=subscriptions.filter(task=>!task.config.sourceUnavailable);
+ return `<div class="schedule-list">${fixed.map(renderTask).join('')}${`<section class="schedule-subscriptions" aria-label="订阅收藏集更新"><header class="subscription-group-heading"><h3>订阅收藏集更新</h3><span>${subscriptions.length} 个收藏集 · ${esc(scheduleFrequency(subscriptionTiming))}</span><button type="button" data-schedule-new="subscription">加入收藏集</button><button type="button" data-subscriptions-toggle aria-expanded="${subscriptionsExpanded}" aria-controls="subscription-list">${subscriptionsExpanded?'收起收藏集':'展开收藏集'}</button></header><div class="schedule-actions subscription-group-actions"><span class="schedule-state">${availableSubscriptions.some(task=>task.enabled)?'已启用':'已暂停'}</span><button type="button" data-subscription-action="${availableSubscriptions.some(task=>task.enabled)?'disable':'enable'}" ${!availableSubscriptions.length?'disabled':''}>${availableSubscriptions.some(task=>task.enabled)?'暂停':'启用'}</button><button type="button" data-subscription-action="run" ${!availableSubscriptions.length||availableSubscriptions.every(task=>['running','submitted'].includes(task.last_status))?'disabled':''}>立即更新</button><button type="button" data-subscription-timing>编辑</button></div><div data-subscription-form-host>${scheduleDraft?.kind==='subscription'?scheduleFormMarkup():''}</div><div id="subscription-list" ${subscriptionsExpanded?'':'hidden'}>${subscriptions.map(renderTask).join('')||'<p class="field-help">还没有订阅收藏集。</p>'}</div></section>`}</div>`;
 }
 function subscriptionSourceMarkup(task){
  const info=task.config.sourceInfo,ownerId=String(info?.ownerId||'');
  const owner=info?.ownerName||(/^[1-9]\d*$/.test(ownerId)?'UID '+ownerId:'UP 主信息待解析');
- return `<p class="subscription-details"><span>${info?.kind==='favorite'?'收藏夹':'合集'}</span><span>UP 主：${/^[1-9]\d*$/.test(ownerId)?`<a href="https://space.bilibili.com/${ownerId}" target="_blank" rel="noopener noreferrer">${esc(owner)}</a>`:esc(owner)}</span>${Number.isFinite(info?.count)?`<span>${info.count} 个视频</span>`:''}</p><p class="schedule-source"><a href="${esc(task.config.input)}" target="_blank" rel="noopener noreferrer">查看收藏集</a>${task.name!==scheduleKinds.subscription.name&&task.name!==info?.title?`<span> · ${esc(task.name)}</span>`:''}</p>${task.config.sourceInfoError?'<p class="field-help">来源信息暂未完整解析，将在下次更新时重试。</p>':''}`;
+ return `<p class="subscription-details"><span>${info?.kind==='favorite'?'收藏夹':'合集'}</span><span>UP 主：${/^[1-9]\d*$/.test(ownerId)?`<a href="https://space.bilibili.com/${ownerId}" target="_blank" rel="noopener noreferrer">${esc(owner)}</a>`:esc(owner)}</span>${Number.isFinite(info?.count)?`<span>${info.count} 个视频</span>`:''}</p><p class="schedule-source"><a href="${esc(task.config.input)}" target="_blank" rel="noopener noreferrer">查看收藏集</a>${task.name!==scheduleKinds.subscription.name&&task.name!==info?.title?`<span> · ${esc(task.name)}</span>`:''}</p>${task.config.sourceUnavailable?'<p class="field-help" role="alert">来源不存在或已删除，已停止自动更新。可在“编辑”中移除该订阅；已导入资源保留。</p>':task.config.sourceInfoError?'<p class="field-help">来源信息暂未完整解析，将在下次更新时重试。</p>':''}`;
 }
 function subscriptionInputMarkup(){
  const inputs=scheduleDraft.collectionInputs||[scheduleDraft.config.input||''];
@@ -3913,13 +3920,14 @@ function displayResourceSearchProgress() {
     if(active)observedResourceJobIds.add(resourceSearchJob.id);
     const startButton=document.querySelector('[data-resource-start]');
     if(startButton){startButton.disabled=resourceSearchSubmitting||!resourceSearchSelection.size;startButton.textContent=resourceSearchSubmitting?'正在提交…':active?'加入搜索队列':'开始搜索资源';}
-    if(!resourceSearchJob||resourceSearchJob.status==='cancelled'||(resourceSearchJob.status==='completed'&&(resourceSearchJob.id===dismissedResourceJobId||dismissedTaskIds('resource').includes(resourceSearchJob.id)))||(resourceSearchJob.status==='completed'&&!resourceSearchJob.failures?.length&&!observedResourceJobIds.has(resourceSearchJob.id))){panel?.remove();return;}
+    if(!resourceSearchJob||resourceSearchJob.status==='cancelled'||(['completed','failed'].includes(resourceSearchJob.status)&&(resourceSearchJob.id===dismissedResourceJobId||dismissedTaskIds('resource').includes(resourceSearchJob.id)))||(resourceSearchJob.status==='completed'&&!resourceSearchJob.failures?.length&&!observedResourceJobIds.has(resourceSearchJob.id))){panel?.remove();return;}
     const host=['resource-search','admin'].includes(page)?document.querySelector('[data-resource-job-host]'):null;
     if(!host){panel?.remove();return;}
     if(!panel){panel=document.createElement('div');panel.id='resourceSearchProgress';}
     if(panel.parentElement!==host)host.append(panel);
     panel.className='resource-progress-card';
-    const job=resourceSearchJob,done=['completed','cancelled'].includes(job.status);
+    const job=resourceSearchJob,done=['completed','cancelled','failed'].includes(job.status),failed=job.status==='failed';
+    const missingSource=failed&&job.failures?.some(f=>f.code==='SOURCE_NOT_FOUND');
     const importing=job.job_type==='import',total=importing?job.total:job.track_ids.length;
     const totalText=total==null?'—':total,progressMax=total||Math.max(1,job.completed+1),label=resourceJobLabel(job);
     if(done)panel.className+=' resource-progress-completed';
@@ -3930,11 +3938,11 @@ function displayResourceSearchProgress() {
     const strategyText=strategy&&!done?' · 当前间隔 '+strategy.intervalSeconds.join('–')+' 秒 · 最近 '+strategy.samples+' 次请求被拒绝 '+strategy.rejected+' 次（'+Math.round(strategy.rejectionRate*100)+'%） · 连续请求成功 '+strategy.successStreak+' 次（非新增资源数）'+(cooldown?' · 队列冷却 '+cooldown+' 秒':''):'';
     const autoPause=job.status==='paused'&&job.retry_not_before;
     const pauseMinutes=autoPause?Math.max(0,Math.ceil((new Date(job.retry_not_before).getTime()-Date.now())/60000)):0;
-    const heading=done?label+'已完成':job.status==='paused'?label+'已暂停':job.status==='queued'?'等待开始 · '+label:'正在执行 · '+label;
+    const heading=missingSource?label+' · 来源已失效':failed?label+'失败':done?label+'已完成':job.status==='paused'?label+'已暂停':job.status==='queued'?'等待开始 · '+label:'正在执行 · '+label;
     const etaText=!importing&&!done?' · '+(job.status==='queued'?'预计执行约 ':'预计剩余约 ')+vocalTime(job.estimated_seconds)+(job.estimate_provisional?' · 初步估算':''):'';
     const counts=job.attribution_counts;
     const attributionText=counts?' · 重复 '+(counts.duplicate||0)+' · 无曲名匹配 '+(counts.noName||0)+' · 归属待核对 '+(counts.ambiguous||0)+' · 目录失败 '+(counts.metadataFailure||0):'';
-    const currentText = (job.status==='paused'?(autoPause?'搜索暂时失败，暂停 10 分钟；约 '+pauseMinutes+' 分钟后自动继续，重试当前未完成项目。':'任务已暂停，继续后从当前进度接着执行。'):job.current_title?(importing?'当前视频：':'当前歌曲：')+job.current_title:done?(job.failures.length?'本轮已结束，可手动重试失败歌曲。刷新页面查看已入库资源。':'本轮任务已完成，刷新页面查看新增资源；未匹配资源可在下方手动核对。'):'任务已提交，等待后台处理。')+(retrying?' · 补充重试 '+(job.retry_completed||0)+' / '+job.retry_track_ids.length:'')+etaText+(importing?" · 跳过未变化视频 "+(job.skipped||0)+" 个":"")+attributionText;
+    const currentText = (failed?(job.failures?.[0]?.message||'任务失败，请检查来源。')+(missingSource?' 已停止自动重试，已导入资源保留。':''):job.status==='paused'?(autoPause?'搜索暂时失败，暂停 10 分钟；约 '+pauseMinutes+' 分钟后自动继续，重试当前未完成项目。':'任务已暂停，继续后从当前进度接着执行。'):job.current_title?(importing?'当前视频：':'当前歌曲：')+job.current_title:done?(job.failures.length?'本轮已结束，可手动重试失败歌曲。刷新页面查看已入库资源。':'本轮任务已完成，刷新页面查看新增资源；未匹配资源可在下方手动核对。'):'任务已提交，等待后台处理。')+(retrying?' · 补充重试 '+(job.retry_completed||0)+' / '+job.retry_track_ids.length:'')+etaText+(importing?" · 跳过未变化视频 "+(job.skipped||0)+" 个":"")+attributionText;
     const structure = JSON.stringify([job.id,job.status,job.job_type,!!autoPause,resourceSearchSubmitting,done?job.failures:null,job.queued_jobs]);
     if (panel.progressStructure === structure) {
         const metrics = [job.completed+' / '+totalText,job.added,resourceCount===null?'—':resourceCount,job.failures.length];
@@ -3945,8 +3953,8 @@ function displayResourceSearchProgress() {
         return;
     }
     panel.progressStructure = structure;
-    panel.innerHTML='<strong>'+heading+'</strong><div class="job-metrics"><span><b>'+job.completed+' / '+totalText+'</b><small>'+(importing?'已处理视频':'已完成歌曲')+'</small></span><span><b>'+job.added+'</b><small>新增资源</small></span><span><b>'+(resourceCount===null?'—':resourceCount)+'</b><small>'+(importing?'进入手动核对':'有资源歌曲')+'</small></span><span><b>'+job.failures.length+'</b><small>待重试项目</small></span></div><span class="job-current" role="status">'+esc(currentText)+'</span>';
-    if(done)panel.innerHTML+='<div class="resource-job-actions resource-completed-actions">'+(!importing&&job.failures.length?'<button type="button" data-retry-resource-job title="重新搜索本轮失败歌曲">重试</button>':'')+'<button type="button" data-close-resource-job class="task-close" aria-label="关闭已完成任务" title="关闭已完成任务">×</button></div>';
+    panel.innerHTML='<strong>'+heading+'</strong><div class="job-metrics"><span><b>'+job.completed+' / '+totalText+'</b><small>'+(importing?'已处理视频':'已完成歌曲')+'</small></span><span><b>'+job.added+'</b><small>新增资源</small></span><span><b>'+(resourceCount===null?'—':resourceCount)+'</b><small>'+(importing?'进入手动核对':'有资源歌曲')+'</small></span><span><b>'+job.failures.length+'</b><small>'+(failed?'失败项目':'待重试项目')+'</small></span></div><span class="job-current" role="status">'+esc(currentText)+'</span>';
+    if(done)panel.innerHTML+='<div class="resource-job-actions resource-completed-actions">'+(!importing&&job.failures.length?'<button type="button" data-retry-resource-job title="重新搜索本轮失败歌曲">重试</button>':'')+'<button type="button" data-close-resource-job class="task-close" aria-label="关闭已结束任务" title="关闭已结束任务">×</button></div>';
     if(strategyText)panel.querySelector('.job-current').append(document.createTextNode(strategyText));
     if(['resource-search','admin'].includes(page))panel.innerHTML+=`<progress max="${progressMax}" value="${job.completed}" aria-label="搜索资源进度"></progress>`;
     if(job.status==='queued')panel.querySelector('strong').textContent=label+'等待开始';
