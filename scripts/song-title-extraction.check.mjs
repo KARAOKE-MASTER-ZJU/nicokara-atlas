@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {extractResourceSongTitle} from './resource-attribution.mjs';
-import {planSourceImport,sourceImportCandidates} from './new-resource-rules.mjs';
+import {extractResourceSongTitle} from '../shared/rules/resource-attribution.mjs';
+import {planSourceImport,sourceImportCandidates} from '../shared/rules/new-resource-rules.mjs';
 
 // Public captions and final song associations sampled from reviewed production
 // resources on 2026-10-20. No account or session data belongs in these fixtures.
@@ -96,7 +96,7 @@ test('generated browser extraction and automatic candidate rules match the serve
 
 test('review cards recompute automatic suggestions and do not revive stale short-name candidates',()=>{
  const context=vm.createContext({window:{},tracks:[{id:'re',title:'RE:'},{id:'snow',title:'Snow halation'}],versions:[]});
- for(const file of ['src/search-rules.js','src/vocal-tags.js','src/new-resource-rules.js','src/app/collection-import.js','src/app/source-import.js'])vm.runInContext(fs.readFileSync(file,'utf8'),context);
+ for(const file of ['src/search-rules.js','src/vocal-tags.js','src/new-resource-rules.js','src/app/imports/collection-import.js','src/app/imports/source-import.js'])vm.runInContext(fs.readFileSync(file,'utf8'),context);
  const title='【卡拉OK】22/7「11人が集まった理由-Off Vocal-」 Hi-Res 96/24';
  const payload={item:{title},part:{part:title},candidateIds:['re']};
  assert.equal(context.importReviewCandidateOptions(payload).length,0);

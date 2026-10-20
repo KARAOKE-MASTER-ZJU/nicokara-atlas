@@ -7,7 +7,7 @@ import {searchPolicy} from './search-policy.mjs';
 import {buildVisitorCookie} from './visitor-session.mjs';
 import {readSearchPage} from './search-results.mjs';
 import {fetchUpstream} from './upstream.mjs';
-import {planSourceImport} from '../scripts/new-resource-rules.mjs';
+import {planSourceImport} from '../shared/rules/new-resource-rules.mjs';
 export {configureSearchPolicy} from './search-policy.mjs';
 export const searchPolicyStatus=()=>searchPolicy.snapshot();
 const checkpointMemory=new Map();

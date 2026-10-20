@@ -4,7 +4,7 @@ import {resolve,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {atomicJson,readJson} from './http.mjs';
 import {originalCatalog,reconcileIds,originalDelta} from './bandori-original-model.mjs';
-import {validateCatalog} from '../../server/metadata.mjs';
+import {validateCatalog} from '../../server/metadata/metadata.mjs';
 import {cleanedOriginalRows,excludeTaggedBandoriTracks} from './bandori-title.mjs';
 
 const workspace=resolve(fileURLToPath(new URL('../../',import.meta.url)));

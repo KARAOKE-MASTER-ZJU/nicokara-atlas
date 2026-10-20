@@ -3,10 +3,10 @@ import {mkdir,readFile,writeFile,rename,stat,statfs} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import readline from 'node:readline';
-import {createPool} from './database.mjs';
-import {vocalJobSchema,finishVocalItem,vocalEligible,canonicalVocalUrl} from './vocal-jobs.mjs';
-import {fetchPublicAudio} from './vocal-audio.mjs';
-import {vocalAudioDirectory,cleanupVocalAudio} from './vocal-files.mjs';
+import {createPool} from './db/database.mjs';
+import {vocalJobSchema,finishVocalItem,vocalEligible,canonicalVocalUrl} from './vocal/vocal-jobs.mjs';
+import {fetchPublicAudio} from './vocal/vocal-audio.mjs';
+import {vocalAudioDirectory,cleanupVocalAudio} from './vocal/vocal-files.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const work=process.env.VOCAL_WORK_DIR||'/var/lib/nicokara-vocal';

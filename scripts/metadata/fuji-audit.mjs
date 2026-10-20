@@ -1,8 +1,8 @@
 import {cp,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {sync,labels,selectDirectory} from './fuji-song-sync.mjs';
-import {createPool} from '../../server/database.mjs';
-import {resourceIdentity} from '../search-rules.mjs';
+import {createPool} from '../../server/db/database.mjs';
+import {resourceIdentity} from '../../shared/rules/search-rules.mjs';
 
 const cache=resolve(process.env.FUJI_OUT||'outputs/idolmaster-originals');
 const out=resolve(process.env.FUJI_AUDIT_OUT||'outputs/fuji-audit-'+Date.now());

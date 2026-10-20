@@ -1,8 +1,8 @@
 import {mkdir,readFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
-import {createPool,transaction} from '../../server/database.mjs';
-import {importMetadata} from '../../server/metadata.mjs';
-import {importFujiLibrary} from '../../server/fuji-library.mjs';
+import {createPool,transaction} from '../../server/db/database.mjs';
+import {importMetadata} from '../../server/metadata/metadata.mjs';
+import {importFujiLibrary} from '../../server/metadata/fuji-library.mjs';
 import {atomicJson} from './http.mjs';
 import {sync} from './fuji-song-sync.mjs';
 const out=resolve(process.env.FUJI_OUT??'outputs/idolmaster-originals');await mkdir(out,{recursive:true});

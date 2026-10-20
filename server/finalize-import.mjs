@@ -1,6 +1,6 @@
 import {readFile} from 'node:fs/promises';
-import {createPool,transaction} from './database.mjs';
-import {validateLibrary} from './library.mjs';
+import {createPool,transaction} from './db/database.mjs';
+import {validateLibrary} from './library/library.mjs';
 const input=JSON.parse(await readFile(process.argv[2],'utf8'));
 if(input.format!=='nicokara-ecs-migration'||input.library_state.length!==1)throw new Error('Invalid migration export');
 const row=input.library_state[0],data=validateLibrary(row.data),pool=createPool();

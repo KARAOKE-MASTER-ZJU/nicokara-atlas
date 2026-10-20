@@ -2,9 +2,9 @@ import {writeFileSync} from 'node:fs';
 const program=`
 import {readFile,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
-import {createPool,transaction} from '/opt/nicokara-atlas/current/server/database.mjs';
-import {validateLibrary,enforceRecordingStatus} from '/opt/nicokara-atlas/current/server/library.mjs';
-import {appendBandoriCovers} from '/opt/nicokara-atlas/metadata/current/server/bandori-covers.mjs';
+import {createPool,transaction} from '/opt/nicokara-atlas/current/server/db/database.mjs';
+import {validateLibrary,enforceRecordingStatus} from '/opt/nicokara-atlas/current/server/library/library.mjs';
+import {appendBandoriCovers} from '/opt/nicokara-atlas/metadata/current/server/metadata/bandori-covers.mjs';
 const full=JSON.parse(await readFile('/opt/nicokara-atlas/metadata/current/outputs/bang-dream-jp/catalog.json','utf8'));
 const collection=JSON.parse(await readFile('/opt/nicokara-atlas/metadata/current/outputs/bang-dream-jp/report.json','utf8'));
 if(collection.region!=='jp'||collection.failures.length)throw Error('Incomplete JP source collection');

@@ -1,9 +1,9 @@
 import {pathToFileURL} from 'node:url';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
-import {createPool,transaction} from './database.mjs';
-import {saveHistorySnapshot} from './history.mjs';
-import {recordActivity} from './audit.mjs';
+import {createPool,transaction} from './db/database.mjs';
+import {saveHistorySnapshot} from './library/history.mjs';
+import {recordActivity} from './accounts/audit.mjs';
 import {readCollection} from '../worker/collection.mjs';
 
 // Only repair the exact generated duplicate; never overwrite an edited title.

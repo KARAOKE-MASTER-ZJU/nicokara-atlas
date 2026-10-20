@@ -1,12 +1,12 @@
-import {saveHistorySnapshot} from './history.mjs';
+import {saveHistorySnapshot} from './library/history.mjs';
 import {randomUUID} from 'node:crypto';
 import {writeFile,mkdir} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {createPool,transaction} from './database.mjs';
-import {appendSearchResources} from './resource-jobs.mjs';
-import {prepareNewResourceParts} from '../scripts/new-resource-rules.mjs';
-import {resourceIdentity} from '../scripts/search-rules.mjs';
-import {recordActivity} from './audit.mjs';
+import {createPool,transaction} from './db/database.mjs';
+import {appendSearchResources} from './resources/resource-jobs.mjs';
+import {prepareNewResourceParts} from '../shared/rules/new-resource-rules.mjs';
+import {resourceIdentity} from '../shared/rules/search-rules.mjs';
+import {recordActivity} from './accounts/audit.mjs';
 export function reconcileSearchReviews(library,reviews){
  let data=library,added=0,merged=0,discarded=0;
  for(const row of reviews){

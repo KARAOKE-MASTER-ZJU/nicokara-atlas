@@ -14,4 +14,4 @@ function patch(s){
  s=s.replace("return [...new Set(ids)].filter(id => typeof selected !== 'undefined' && selected.includes(id) && tag(id));","return resourceTagsHidden ? [] : [...new Set(ids)].filter(id => tag(id));");
  if(!s.includes('data-toggle-labels'))throw Error('Toggle missing');return s;
 }
-for(const [input,output] of [['src/app/view.js','src/app/view.js'],['outputs/online-standalone-before-tags.js','outputs/online-standalone-tags.js']])fs.writeFileSync(output,patch(fs.readFileSync(input,'utf8')));
+for(const [input,output] of [['src/app/core/view.js','src/app/core/view.js'],['outputs/online-standalone-before-tags.js','outputs/online-standalone-tags.js']])fs.writeFileSync(output,patch(fs.readFileSync(input,'utf8')));

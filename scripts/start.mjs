@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import process from 'node:process';
-import {localUpstream} from './local-config.mjs';
+import {localUpstream} from './dev/local-config.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 process.chdir(root);
 const result = spawnSync(process.execPath, ['scripts/build.mjs'], {cwd: root, stdio: 'inherit'});

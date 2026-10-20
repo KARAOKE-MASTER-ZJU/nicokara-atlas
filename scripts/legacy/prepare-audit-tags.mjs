@@ -23,9 +23,9 @@ await fs.writeFile('outputs/audit-tags-20261010-plan.json',JSON.stringify(payloa
 const code=`import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
-import {createPool,transaction} from './server/database.mjs';
-import {validateLibrary} from './server/library.mjs';
-import {recordActivity} from './server/audit.mjs';
+import {createPool,transaction} from './server/db/database.mjs';
+import {validateLibrary} from './server/library/library.mjs';
+import {recordActivity} from './server/accounts/audit.mjs';
 const payload=${JSON.stringify(payload)};
 ${applyAuditTags.toString()}
 const pool=createPool();

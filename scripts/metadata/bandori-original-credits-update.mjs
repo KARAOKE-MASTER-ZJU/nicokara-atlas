@@ -1,10 +1,10 @@
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {resolve,join} from 'node:path';
-import {createPool,transaction} from '../../server/database.mjs';
-import {validateLibrary} from '../../server/library.mjs';
-import {saveHistorySnapshot} from '../../server/history.mjs';
-import {applyBandoriOriginalCredits} from '../../server/bandori-original-credits.mjs';
+import {createPool,transaction} from '../../server/db/database.mjs';
+import {validateLibrary} from '../../server/library/library.mjs';
+import {saveHistorySnapshot} from '../../server/library/history.mjs';
+import {applyBandoriOriginalCredits} from '../../server/metadata/bandori-original-credits.mjs';
 
 const manifest=JSON.parse(await readFile(new URL('./bandori-moegirl-original-credits.json',import.meta.url),'utf8'));
 const pool=createPool(),apply=process.argv.includes('--apply');

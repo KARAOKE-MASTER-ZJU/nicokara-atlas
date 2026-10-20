@@ -12,8 +12,8 @@ test('manual check submits a private-only selection and excludes unrelated unava
   document:{querySelector:()=>null},currentUser:null,adminSession:null,
   cloud:{startResourceCheck:async ids=>{submitted.push([...ids]);return {id:'job',total:ids.length,groups:1};}}
  });
- vm.runInContext(readFileSync('src/app/view.js','utf8'),ctx);
- vm.runInContext(readFileSync('src/app/resource-check.js','utf8'),ctx);
+ vm.runInContext(readFileSync('src/app/core/view.js','utf8'),ctx);
+ vm.runInContext(readFileSync('src/app/tasks/resource-check.js','utf8'),ctx);
  ctx.render=()=>{};
  await ctx.startSelectedResourceCheck();
  assert.deepEqual(submitted,[['private']]);assert.equal(ctx.batchSelectedVideoIds.size,0);

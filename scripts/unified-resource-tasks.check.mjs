@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import fs from 'node:fs';
 function fixture(){
  const c=vm.createContext({tracks:[{id:'a',title:'A'},{id:'b',title:'B'}],versionsByTrack:new Map([['a',[{id:'va'}]],['b',[{id:'vb'}]]]),videosByVersion:new Map([['va',[{id:'1',title:'Resource one',url:'https://example.com/1'},{id:'2',title:'Resource two',url:'https://example.com/2'}]],['vb',[{id:'3',title:'Resource three',url:'https://example.com/3'}]]]),singerDisplay:()=>({short:'Singer',full:'Singer'}),esc:s=>String(s).replaceAll('<','&lt;')});
- vm.runInContext(fs.readFileSync('src/app/resource-search.js','utf8'),c);return c;
+ vm.runInContext(fs.readFileSync('src/app/tasks/resource-search.js','utf8'),c);return c;
 }
 test('songs and individual resources resolve to deduplicated task targets',()=>{
  const c=fixture();
@@ -26,7 +26,7 @@ test('expanded resource controls escape titles and report song selection',()=>{
  assert.match(markup,/data-task-video="2" checked/);
 });
 test('retired original-artist endpoints are no longer registered',async()=>{
- const {createApi}=await import('../server/api.mjs');
+ const {createApi}=await import('../server/http/api.mjs');
  const api=createApi({query(){throw Error('Removed routes must not query');}});
  for(const path of ['netease-originals','qq-originals'])assert.equal(await api(new Request('https://atlas.test/api/'+path,{method:'POST'})),null);
 });

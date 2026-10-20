@@ -6,7 +6,7 @@
   "scripts": {
     "metadata:preview": "node scripts/metadata/local-preview.mjs",
     "metadata:llfans:audit": "node scripts/metadata/llfans-audit.mjs",
-    "metadata:llfans:test": "node --test scripts/metadata/llfans-audit.check.mjs scripts/metadata/llfans.check.mjs scripts/metadata/llfans-server.check.mjs server/llfans-policy.check.mjs",
+    "metadata:llfans:test": "node --test scripts/metadata/llfans-audit.check.mjs scripts/metadata/llfans.check.mjs scripts/metadata/llfans-server.check.mjs server/metadata/llfans-policy.check.mjs",
     "metadata:preview:test": "node --test scripts/metadata/local-preview.check.mjs",
     "metadata:fuji-sync": "node scripts/metadata/fuji-song-sync.mjs",
     "metadata:fuji-server": "node scripts/metadata/fuji-server-update.mjs",
@@ -30,12 +30,12 @@
     "cloudflare:login": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1 -Login",
     "prelint": "node scripts/prepare-browser.mjs",
     "dev:backend": "node scripts/local-backend.mjs",
-    "test:browser": "node scripts/ktv-browser.check.mjs",
+    "test:browser": "node tests/browser/ktv-browser.check.mjs",
     "check:repository": "node scripts/check-repository.mjs",
-    "test:local": "node scripts/local-start.check.mjs",
+    "test:local": "node tests/integration/local-start.check.mjs",
     "metadata:fuji:audit": "node scripts/metadata/fuji-audit.mjs",
     "test:list": "node scripts/run-tests.mjs --list",
-    "test:appearance": "node scripts/appearance.browser.mjs"
+    "test:appearance": "node tests/browser/appearance.browser.mjs"
   },
   "dependencies": {
     "@neteasecloudmusicapienhanced/api": "4.41.1",

@@ -3,9 +3,9 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../worker/index.js';
-import {proxyLocalApi} from './local-api-proxy.mjs';
-import {localUpstream as upstream} from './local-config.mjs';
-import {readRequestBody} from '../server/request-body.mjs';
+import {proxyLocalApi} from './dev/local-api-proxy.mjs';
+import {localUpstream as upstream} from './dev/local-config.mjs';
+import {readRequestBody} from '../server/http/request-body.mjs';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
 const entries = new Map();

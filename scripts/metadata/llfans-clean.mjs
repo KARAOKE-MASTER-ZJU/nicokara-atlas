@@ -1,7 +1,7 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {validateCatalog} from '../../server/metadata.mjs';
+import {validateCatalog} from '../../server/metadata/metadata.mjs';
 import {ENDPOINT} from './llfans/endpoint.mjs';
 const root='outputs/llfans';
 export function cleanSongs(songs,dictionary,evidence={}) {

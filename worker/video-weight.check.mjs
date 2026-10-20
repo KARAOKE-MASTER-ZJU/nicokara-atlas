@@ -28,7 +28,7 @@ test('weight metadata records formula version and collection size',()=>{
  assert.equal(item.videoWeight,84.59);assert.equal(item.weightMetadata.songCount,5);assert.equal(item.weightMetadata.version,WEIGHT_VERSION);
 });
 test('browser preference uses the same formula and never mixes legacy scores',()=>{
- const source=fs.readFileSync('src/app/view.js','utf8');
+ const source=fs.readFileSync('src/app/core/view.js','utf8');
  const context=vm.createContext({Date:{now:()=>now*1000}});
  vm.runInContext(source.slice(source.indexOf('function resourcePriority('),source.indexOf('function card(')),context);
  for(const days of [0,365,730])for(const songCount of [1,4,5,20]) {
