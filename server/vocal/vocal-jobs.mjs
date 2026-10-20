@@ -48,7 +48,7 @@ export async function createVocalJob(pool,videoIds,actor,{relabel=false}={}){
   const savedIds=new Set(data?.videos.map(v=>v.id));
   if([...selected].some(id=>!savedIds.has(id)))throw Object.assign(new Error('选中资源尚未保存，请先保存编辑内容'),{status:400});
   const active=(await client.query("SELECT * FROM vocal_jobs WHERE status IN ('queued','running','paused') ORDER BY created_at,id FOR UPDATE")).rows;
-  const occupied=new Set(active.flatMap(j=>j.items.map(i=>i.videoId)));
+  const occupied=new Set(active.flatMap(j=>j.items.slice(j.completed||0).map(i=>i.videoId)));
   const items=data.videos.filter(v=>selected.has(v.id)&&!occupied.has(v.id)&&(relabel?!resourceUnavailable(v):vocalEligible(v))&&canonicalVocalUrl(v.url)).map(v=>({videoId:v.id,title:v.title,url:v.url,...(relabel?{relabel:true,expectedTags:[...(v.tagIds||[])].sort()}:{})}));
   if(!items.length){const existing=active.find(j=>j.items.some(i=>selected.has(i.videoId)));if(existing)return publicVocalJob(existing);throw Object.assign(new Error('没有符合条件的 Bilibili 资源：已跳过不可用、已在队列中或不符合标注范围的资源'),{status:400});}
   if(active.length){const target=active[0],merged=[...target.items,...items];await client.query('UPDATE vocal_jobs SET items=$2,updated_at=now() WHERE id=$1',[target.id,JSON.stringify(merged)]);await recordActivity(client,actor,'vocal.merge',{jobId:target.id,count:items.length});return publicVocalJob({...target,items:merged});}

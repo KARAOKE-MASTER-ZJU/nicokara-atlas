@@ -70,25 +70,32 @@ class Model {
 }
 async function memoryAvailable(){const text=await readFile('/proc/meminfo','utf8');return Number(/^MemAvailable:\s+(\d+)/m.exec(text)?.[1]||0)/1024;}
 
-export async function runVocalQueue(pool,{workDirectory=work,prepare=prepareAudio,memory=memoryAvailable,finish=finishVocalItem,modelFactory=()=>new Model()}={}){
+export async function runVocalQueue(pool,{workDirectory=work,prepare=prepareAudio,memory=memoryAvailable,finish=finishVocalItem,modelFactory=()=>new Model(),signal}={}){
  const lease=await pool.connect();let model=null;
  try{
   if(!(await lease.query('SELECT pg_try_advisory_lock(742912) AS locked')).rows[0].locked)return;
+  if(signal?.aborted)return;
   let job=(await pool.query("SELECT * FROM vocal_jobs WHERE status IN ('queued','running') ORDER BY created_at,id LIMIT 1")).rows[0];
   if(!job)return;
   if(await memory()<1100){await pool.query("UPDATE vocal_jobs SET current_phase='memory-wait',updated_at=now() WHERE id=$1 AND status IN ('queued','running')",[job.id]);return;}
   await pool.query("UPDATE vocal_jobs SET status='running',updated_at=now() WHERE id=$1 AND status IN ('queued','running')",[job.id]);
   while(true){
+   if(signal?.aborted)return;
    job=(await pool.query('SELECT * FROM vocal_jobs WHERE id=$1',[job.id])).rows[0];if(job.status!=='running')return;
    if(job.completed>=job.items.length){await pool.query("UPDATE vocal_jobs SET status='completed',current_title=NULL,current_phase=NULL,updated_at=now() WHERE id=$1 AND status='running' AND completed>=jsonb_array_length(items)",[job.id]);return;}
-   const item=job.items[job.completed],started=Date.now(),controller=new AbortController();let checking=false;
+   const itemIndex=job.completed,item=job.items[itemIndex],started=Date.now(),controller=new AbortController();let checking=false,attemptStarted=false;
+   const shutdown=()=>controller.abort();
+   signal?.addEventListener('abort',shutdown,{once:true});
+   if(signal?.aborted)shutdown();
    const cancellation=setInterval(async()=>{if(checking)return;checking=true;try{const row=(await pool.query('SELECT status FROM vocal_jobs WHERE id=$1',[job.id])).rows[0];if(row?.status!=='running')controller.abort();}catch{controller.abort();}finally{checking=false;}},2000);
    try{
+    controller.signal.throwIfAborted();
     const library=(await pool.query("SELECT data FROM library_state WHERE id='main'")).rows[0]?.data;
     const video=library?.videos.find(v=>v.id===item.videoId);
     if(!vocalEligible(video,item)||video.url!==item.url){await finish(pool,job,item,{mean:null,coverage:0},(Date.now()-started)/1000);continue;}
     if(job.current_attempts>=3){await finish(pool,job,item,{error:'检测多次被中断，已跳过；请手动核对'},0);continue;}
     await pool.query("UPDATE vocal_jobs SET current_attempts=current_attempts+1,current_title=$2,current_phase='download',current_seconds=0,current_duration=NULL,updated_at=now() WHERE id=$1 AND status='running'",[job.id,item.title]);
+    attemptStarted=true;controller.signal.throwIfAborted();
     const audio=await prepare(item,controller.signal);controller.signal.throwIfAborted();
     let result;
     if(audio.needsReview)result={mean:null,coverage:0};
@@ -105,6 +112,10 @@ export async function runVocalQueue(pool,{workDirectory=work,prepare=prepareAudi
     await finish(pool,job,item,{error:String(error.message).slice(-400)},(Date.now()-started)/1000);
    }finally{
     clearInterval(cancellation);
+    signal?.removeEventListener('abort',shutdown);
+    // Graceful service restarts do not consume the crash retry budget. The
+    // cursor guard prevents refunding an attempt belonging to the next item.
+    if(signal?.aborted&&attemptStarted)await pool.query("UPDATE vocal_jobs SET current_attempts=GREATEST(current_attempts-1,0),current_phase=NULL,current_seconds=0,current_duration=NULL,updated_at=now() WHERE id=$1 AND completed=$2 AND status='running'",[job.id,job.completed]);
     if(canonicalVocalUrl(item.url))await cleanupVocalAudio(workDirectory,item.url);
    }
   }
@@ -112,6 +123,9 @@ export async function runVocalQueue(pool,{workDirectory=work,prepare=prepareAudi
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){
+ const shutdown=new AbortController();
+ for(const name of ['SIGTERM','SIGINT'])process.once(name,()=>shutdown.abort());
  await mkdir(work,{recursive:true});const pool=createPool();await pool.query(vocalJobSchema);
- while(true){try{await runVocalQueue(pool);}catch(error){console.error('Vocal worker:',error.message);}await sleep(5000);}
+ while(!shutdown.signal.aborted){try{await runVocalQueue(pool,{signal:shutdown.signal});}catch(error){console.error('Vocal worker:',error.message);}if(!shutdown.signal.aborted)await sleep(5000);}
+ await pool.end();
 }
