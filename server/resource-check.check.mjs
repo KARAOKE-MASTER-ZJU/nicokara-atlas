@@ -27,6 +27,28 @@ test('unavailable archive labels all selected parts, while successful recheck re
  assert.equal(applyResourceInspection(library,item,restored).checked,2);
  assert(library.videos.every(v=>v.available&&!v.tagIds.includes(unavailableTag)));
 });
+test('owner-only response marks every selected part unavailable with a specific persisted reason',async()=>{
+ const library=data(),result=await inspectVideo(item.key,{fetchImpl:fetchResult({code:62012,message:'62012',ttl:1})});
+ assert.deepEqual(result,{available:false,reason:'UP 主设置为仅自己可见',reasonCode:'owner_only',code:62012});
+ assert.deepEqual(applyResourceInspection(library,item,result),{checked:0,unavailable:2,skipped:0});
+ for(const video of library.videos){
+  assert.equal(video.available,false);assert(video.tagIds.includes(unavailableTag));
+  assert.equal(video.resourceCheck.reasonCode,'owner_only');assert.equal(video.resourceCheck.upstreamCode,62012);
+  assert.equal(video.resourceCheck.reason,'UP 主设置为仅自己可见');
+ }
+ const restored=await inspectVideo(item.key,{fetchImpl:fetchResult(upstream)});
+ applyResourceInspection(library,item,restored);
+ assert.equal(library.videos[0].available,true);assert(!library.videos[0].tagIds.includes(unavailableTag));
+ assert.equal(library.videos[0].resourceCheck.reasonCode,undefined);assert.equal(library.videos[0].resourceCheck.upstreamCode,undefined);
+ assert.equal(library.videos[1].resourceCheck.reason,'所选分 P 不存在');assert.equal(library.videos[1].resourceCheck.reasonCode,undefined);
+});
+test('HTTP errors, challenges and unknown permission codes cannot be mistaken for owner-only visibility',async()=>{
+ for(const [body,status] of [[{code:62012},404],[{code:62012},429],[{code:62012,data:{v_voucher:'captcha'}},200],[{code:-403},200],[{code:62099},200]]){
+  await assert.rejects(inspectVideo(item.key,{fetchImpl:fetchResult(body,status)}));
+ }
+ const missing=await inspectVideo(item.key,{fetchImpl:fetchResult({code:-404})});
+ assert.equal(missing.available,false);assert.equal(missing.reasonCode,undefined);
+});
 test('HTTP failures, voucher, wind control and incomplete responses never become unavailable',async()=>{
  for(const [body,status] of [[{code:-404},404],[{code:-412},200],[{code:-352},200],[{code:0,data:{v_voucher:'captcha'}},200],[{code:0,data:{pages:[]}},200],[{...upstream,data:{...upstream.data,stat:{}}},200]])await assert.rejects(inspectVideo(item.key,{fetchImpl:fetchResult(body,status)}));
  await assert.rejects(inspectVideo(item.key,{fetchImpl:async()=>{throw Error('timeout');}}));

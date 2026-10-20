@@ -34,6 +34,7 @@ export async function inspectVideo(key,{fetchImpl=fetch,signal}={}){
  if(!response.ok)throw Object.assign(Error('资源检查请求失败：HTTP '+response.status),{searchRejected:[412,429].includes(response.status)});
  const body=await response.json();
  if(!response.ok||[-352,-412,-509].includes(body.code)||body.data?.v_voucher)throw Object.assign(Error('平台暂时拒绝检查，请稍后重试'),{searchRejected:[412,429].includes(response.status)||[-352,-412,-509].includes(body.code)||!!body.data?.v_voucher});
+ if(body.code===62012)return {available:false,reason:'UP 主设置为仅自己可见',reasonCode:'owner_only',code:body.code};
  if([-404,62002,62004].includes(body.code))return {available:false,reason:'视频已删除或不可访问',code:body.code};
  if(body.code!==0||!body.data)throw Error('无法确认资源状态');
  const data=body.data;
@@ -55,6 +56,10 @@ export function applyResourceInspection(data,item,result,checkedAt=new Date().to
   video.tagIds=video.tagIds.filter(id=>id!==unavailableTag);
   video.available=available;
   video.resourceCheck={checkedAt,status:available?'available':'unavailable',reason:available?'':result.available?'所选分 P 不存在':result.reason};
+  if(!result.available){
+   if(result.reasonCode)video.resourceCheck.reasonCode=result.reasonCode;
+   if(Number.isInteger(result.code))video.resourceCheck.upstreamCode=result.code;
+  }
   if(available){
    checked++;
    video.resourceCheck.cid=page.cid;
