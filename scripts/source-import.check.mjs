@@ -74,10 +74,12 @@ test('rules prefer part titles, use aliases, leave ambiguous matches unclassifie
  assert.equal(planSourceImport(tracks,{title:'普通视频',parts:[{page:1,part:'Song Alpha'}]}).length,0);
  assert.equal(planSourceImport(tracks,{title:'Unknown',tags:['カラオケ'],parts:[{page:1,part:'unknown'}]})[0].trackId,null);
 });
-test('recording places tasks before songs, links, schedules and resource search',()=>{
- const source=fs.readFileSync('src/app/resource-search.js','utf8');assert.match(source,/data-resource-job-host><\/section>\$\{vocalProgressPanel\(\)\}\$\{resourceCheckProgressPanel\(\)\}\$\{importReviewPanel\(\)\}<div class="entry-methods">\$\{admin\(\)\}\$\{sourceImportPanel\(\)\}<\/div>\$\{scheduledTasksPanel\(\)\}<section class="resource-finder-heading"/);
+test('task page presents progress, resource actions, entry forms, review and schedules in order',()=>{
+ const source=fs.readFileSync('src/app/resource-search.js','utf8');
+ const sections=['data-resource-job-host','id="task-resources"','${admin()}','${sourceImportPanel()}','${importReviewPanel()}','${scheduledTasksPanel()}'];
+ let previous=-1;for(const section of sections){const at=source.indexOf(section);assert(at>previous,section);previous=at;}
  const context=vm.createContext({});vm.runInContext(fs.readFileSync('src/app/source-import.js','utf8'),context);
- assert.match(context.sourceImportPanel(),/自动识别链接来源/);assert.match(context.sourceImportPanel(),/收藏夹/);assert.doesNotMatch(context.sourceImportPanel(),/sourceImportKind/);
+ assert.match(context.sourceImportPanel(),/支持视频、UP 主、合集和收藏夹/);assert.doesNotMatch(context.sourceImportPanel(),/sourceImportKind/);
 });
 
 test('bulk video reading retrieves source tags and preserves page metadata',async()=>{

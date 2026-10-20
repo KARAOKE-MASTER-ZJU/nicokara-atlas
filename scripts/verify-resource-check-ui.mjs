@@ -31,7 +31,7 @@ const server=http.createServer(async(req,res)=>{
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const browser=await chromium.launch({headless:true,channel:process.env.NICOKARA_BROWSER_CHANNEL||'msedge'});
 await fs.mkdir('outputs/resource-check-ui',{recursive:true});
-try{for(const skin of ['pink','blue'])for(const width of [390,1440]){
+try{for(const skin of ['pink','blue'])for(const width of [320,390,820,1440]){
  requests=[];const page=await browser.newPage({viewport:{width,height:960}}),errors=[];
  page.on('pageerror',e=>errors.push(e.stack));
  await page.addInitScript(s=>localStorage.setItem('nicokara-skin',s),skin);
@@ -46,6 +46,13 @@ try{for(const skin of ['pink','blue'])for(const width of [390,1440]){
  await page.locator('[data-batch-delete-tags]').click();await page.screenshot({path:`outputs/resource-check-ui/${skin}-${width}-delete-tags.png`});
  await page.locator('[data-tag-cancel]').click();await page.locator('[data-edit-mode]').click();
  await page.locator('[data-admin-page]').click();
+ assert.equal(await page.locator('.task-page-nav a').count(),4);
+ assert.equal(await page.locator('.task-page-nav a').evaluateAll(links=>links.every(a=>document.querySelector(a.getAttribute('href')))),true);
+ await page.screenshot({path:`outputs/resource-check-ui/${skin}-${width}-task-overview.png`,fullPage:true});
+ await page.locator('.task-page-nav a[href="#task-add-song"]').click();
+ await page.locator('[data-entry-mode="batch"]').click();assert(await page.locator('#adminBatchImport').isVisible());
+ await page.locator('[data-entry-mode="single"]').click();assert(await page.locator('[data-admin-single]').isVisible());
+ await page.locator('.task-page-nav a[href="#task-resources"]').click();
  assert(await page.locator('[data-task-check]').isDisabled());assert(await page.locator('[data-task-vocal]').isDisabled());
  await page.locator('[data-task-expand="t"]').click();await page.locator('[data-resource-track="t"]').check();
  assert.equal(await page.locator('[data-task-video]:checked').count(),2);
@@ -63,6 +70,17 @@ try{for(const skin of ['pink','blue'])for(const width of [390,1440]){
  const vocal=requests.find(r=>r.route==='/api/vocal-jobs');assert.deepEqual(vocal.body.videoIds,['good']);assert.equal(vocal.body.relabel,true);
  await page.locator('[data-resource-start]').click();await page.waitForFunction(()=>!resourceSearchSubmitting);
  assert.deepEqual(requests.find(r=>r.route==='/api/resource-jobs').body.trackIds,['t']);
+ await page.evaluate(()=>{
+  const currentTitle='正在处理的歌曲与资源标题：少女歌剧 资源示例';
+  resourceSearchJob={id:'running',status:'running',track_ids:['t','other'],completed:1,added:2,failures:[],current_title:currentTitle,estimated_seconds:90,queued_jobs:[{id:'next',status:'queued',job_type:'import',source:{kind:'uploader',input:'114882'},track_ids:[]}]};
+  vocalJobs=[{id:'vocal',status:'running',total:10,completed:3,labeled:2,review_count:1,failed:0,skipped:0,current_title:currentTitle,current_phase:'inference',current_duration:200,current_seconds:50,estimated_seconds:90}];
+  resourceCheckJobs=[{id:'check',status:'paused',total:10,checked:2,unavailable:1,failed:1,skipped:0,current_title:currentTitle,estimated_seconds:120}];
+  const state={items:[{id:'review',payload:{item:{bvid:'BV1fpv6BaEHD',title:'待核对的视频资源示例',author:'测试 UP 主'},part:{page:1,part:'Off Vocal',duration:120},reason:'ambiguous-song'}}],total:1};
+  importReviewState=state;cloud.getImportReviews=async()=>state;render();displayResourceSearchProgress();displayVocalProgress();displayResourceChecks();
+ });
+ await page.locator('[data-import-review]').waitFor();
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await page.locator('.task-progress-area').screenshot({path:`outputs/resource-check-ui/${skin}-${width}-active-tasks.png`});
+ await page.locator('.source-import-reviews').screenshot({path:`outputs/resource-check-ui/${skin}-${width}-review.png`});
  assert.deepEqual(errors,[]);await page.close();console.log(`${skin} ${width}px: task selection, all three submissions, tag colors and responsive layout passed`);
 }}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

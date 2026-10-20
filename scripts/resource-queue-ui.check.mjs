@@ -16,7 +16,7 @@ test('active job allows another submission, displays queue only on search page a
  const context=vm.createContext({vocalTime:()=>"30 秒",document,page:'resource-search',localStorage:{getItem(){return '';},setItem(){}},esc:String,resourceSearchSelection:new Set(['b']),hasUnsavedEditChanges:()=>false,showEditNotice(){},adminSession:null,batchSelectedTrackIds:new Set(),batchSelectedVideoIds:new Set(),render(){renderCount++;},cloud:{getResourceSearch:async()=>active,startResourceSearch:async()=>{submissions++;await pending;return{id:'new',status:'queued'};}}});
  vm.runInContext(await readFile(new URL('../src/app/tools.js',import.meta.url),'utf8'),context);
  vm.runInContext('resourceSearchJob='+JSON.stringify(active)+';displayResourceSearchProgress()',context);
- assert.equal(button.disabled,false);assert.equal(button.textContent,'加入搜索队列');
+ assert.equal(button.disabled,false);assert.equal(button.textContent,'加入队列');
  assert.match(panels.get('resourceSearchProgress').innerHTML,/取消排队/);
  vm.runInContext("page='library';displayResourceSearchProgress()",context);
  assert.equal(panels.size,0);
@@ -27,7 +27,7 @@ test('active job allows another submission, displays queue only on search page a
  assert.equal(submissions,1);
  release();await first;
  assert.equal(renderCount,1);assert.equal(context.resourceSearchSelection.size,1);
- assert.equal(button.textContent,'加入搜索队列');assert.equal(button.disabled,false);
+ assert.equal(button.textContent,'加入队列');assert.equal(button.disabled,false);
 });
 
 test('search progress changes never pull or apply the remote library',async()=>{

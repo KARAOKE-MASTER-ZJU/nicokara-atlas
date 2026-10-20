@@ -36,7 +36,7 @@ test('cancelled jobs hide progress and re-enable starting a search',()=>{
  const ctx=vm.createContext({document:{getElementById:()=>({remove(){removed++;}}),querySelector:()=>start},resourceSearchSelection:new Set(['one'])});
  vm.runInContext(fs.readFileSync('src/app/tools.js','utf8'),ctx);
  vm.runInContext("resourceSearchJob={status:'cancelled'};displayResourceSearchProgress();displayResourceSearchProgress();",ctx);
- assert.equal(removed,2);assert.equal(start.disabled,false);assert.equal(start.textContent,'开始搜索资源');
+ assert.equal(removed,2);assert.equal(start.disabled,false);assert.equal(start.textContent,'查找资源');
 });
 test('completed job retry targets only failures and closing survives progress polling',async()=>{
  const listeners={};let removed=0,retried;

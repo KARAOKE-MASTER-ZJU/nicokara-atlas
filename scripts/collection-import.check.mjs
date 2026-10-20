@@ -26,7 +26,7 @@ test('collection import appears under resource search',()=>{
  const markup=context.resourceSearchPage();
  assert.match(markup,/<h1>任务<\/h1>/);
  assert.match(markup,/id="sourceImportStart"/);
- assert.match(markup,/链接录入/);
+ assert.match(markup,/链接导入/);
  assert.doesNotMatch(markup,/id="collectionRead"/);
  assert.match(markup,/data-resource-start/);
  assert.doesNotMatch(fs.readFileSync('src/app/collection-import.js','utf8'),/data-admin-mode/);

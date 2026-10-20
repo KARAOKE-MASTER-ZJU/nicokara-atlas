@@ -1,6 +1,113 @@
 /* theme-polish */
 /* Loaded first so these intentional important rules precede the legacy palette. */
 @layer theme-polish, atlas-palette;
+/* Task page: one visual language for actions, forms, queues and schedules. */
+@layer theme-polish {
+  body .resource-search-page {
+    --task-line: #e3e7ed;
+    max-width: 1320px !important;
+    margin-inline: auto !important;
+    padding: 28px 24px 48px !important;
+    color: var(--ui-text) !important;
+  }
+  body .resource-search-page [hidden] { display: none !important; }
+  body .resource-search-page :is(h1,h2,h3,p) { margin-top: 0; }
+  body .resource-search-page h1 { font-size: 26px !important; line-height: 1.35 !important; letter-spacing: -.02em; }
+  body .resource-search-page h2 { font-size: 18px !important; font-weight: 650 !important; line-height: 1.5 !important; }
+  body .resource-search-page h3 { font-size: 15px !important; font-weight: 600 !important; line-height: 1.5 !important; }
+  body .resource-search-page :is(p,.field-help,.resource-muted,.tag-scope-description) { font-size: 13px !important; line-height: 1.7 !important; color: var(--ui-muted) !important; }
+  body .resource-search-page .resource-page-heading { display: flex; align-items: center; gap: 16px; margin: 0 0 18px !important; padding: 0 !important; }
+  body .resource-search-page .resource-page-heading :is(h1,p) { margin-bottom: 5px !important; }
+  body .resource-search-page .entry-library-total { border: 1px solid var(--task-line) !important; background: #fff !important; padding: 7px 12px !important; border-radius: 20px !important; color: var(--ui-muted) !important; font-size: 12px !important; white-space: nowrap; }
+  body .resource-search-page .task-page-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 24px; }
+  body .resource-search-page .task-page-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 16px; border: 1px solid var(--task-line); border-radius: 8px; background: #fff; font-size: 14px; text-decoration: none; }
+  body .resource-search-page .task-page-nav a:hover { border-color: var(--atlas-accent); background: var(--atlas-soft); }
+  body .resource-search-page :is(.task-page-nav a,button,input,select):focus-visible { outline: 2px solid var(--atlas-accent) !important; outline-offset: 3px !important; }
+  body .resource-search-page :is(.task-section,.song-entry-panel,.source-import-panel,.scheduled-tasks-panel,.source-import-reviews) { margin: 0 0 24px !important; padding: 22px !important; border: 1px solid var(--task-line) !important; border-radius: 12px !important; box-shadow: none !important; background: #fff !important; min-width: 0; scroll-margin-top: 20px; }
+  body .resource-search-page .resource-finder-heading { padding: 0 !important; margin: 0 0 16px !important; border: 0 !important; }
+  body .resource-search-page .resource-finder-heading :is(h2,p) { margin: 0 0 5px !important; }
+  body .resource-search-page .resource-workspace { grid-template-columns: 220px minmax(0,1fr) !important; gap: 18px !important; height: auto !important; align-items: start !important; }
+  body .resource-search-page .resource-workspace.filters-collapsed { grid-template-columns: 48px minmax(0,1fr) !important; }
+  body .resource-search-page .resource-workspace .filter-sidebar { align-self: start !important; }
+  body .resource-search-page :is(.resource-song-panel,.filter-panel) { background: #fff !important; border: 1px solid var(--task-line) !important; border-radius: 10px !important; box-shadow: none !important; }
+  body .resource-search-page .filter-panel { padding: 16px !important; max-height: 540px !important; overflow: auto; }
+  body .resource-search-page .resource-toolbar { padding: 14px !important; gap: 10px !important; }
+  body .resource-search-page .resource-list-heading { padding: 12px 16px !important; background: #f8f9fb !important; border-block: 1px solid var(--task-line) !important; gap: 8px !important; }
+  body .resource-search-page .resource-list-heading h2 { font-size: 14px !important; margin: 0 auto 0 0 !important; }
+  body .resource-search-page .resource-song-list { height: auto !important; flex: 0 1 auto !important; max-height: 400px !important; min-height: 100px !important; }
+  body .resource-search-page .resource-song-row { padding: 14px !important; gap: 10px !important; }
+  body .resource-search-page .task-song { border-color: var(--task-line) !important; }
+  body .resource-search-page .task-song-heading > button { min-height: 36px !important; font-size: 12px !important; padding: 6px 10px !important; }
+  body .resource-search-page .task-song-heading > button:disabled { border-color: transparent !important; background: transparent !important; }
+  body .resource-search-page .task-video-row { border-color: var(--task-line) !important; }
+  body .resource-search-page .resource-selection-bar { padding: 16px !important; gap: 14px !important; background: #f8f9fb !important; border-top: 1px solid var(--task-line) !important; border-radius: 0 0 10px 10px !important; align-items: flex-start !important; }
+  body .resource-search-page .resource-selection-bar > div:first-child { flex: 1 1 100%; }
+  body .resource-search-page .resource-selection-bar small { color: var(--ui-muted) !important; font-size: 12px !important; }
+  body .resource-search-page .task-action-buttons { width: 100%; display: grid !important; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px !important; }
+  body .resource-search-page button { border: 1px solid var(--task-line) !important; border-radius: 8px !important; background: #fff !important; min-height: 40px !important; padding: 8px 12px !important; font-size: 13px !important; font-weight: 500 !important; box-shadow: none !important; line-height: 1.5 !important; }
+  body .resource-search-page button:hover:not(:disabled) { background: var(--atlas-soft) !important; border-color: var(--atlas-accent) !important; }
+  body .resource-search-page :is([data-resource-start],#sourceImportStart,#bilibiliSearchButton,#batchCsvImport,[data-schedule-form] button[type=submit]) { background: var(--atlas-selected) !important; border-color: var(--atlas-accent) !important; font-weight: 600 !important; }
+  body .resource-search-page button:disabled { opacity: .5 !important; cursor: not-allowed !important; }
+  body .resource-search-page :is(input:not([type=checkbox]):not([type=file]),select,textarea) { min-height: 42px !important; border: 1px solid var(--task-line) !important; background: #fff !important; border-radius: 8px !important; font-size: 14px !important; padding: 9px 12px !important; box-shadow: none !important; }
+  body .resource-search-page :is(.search-box,.tag-search) { border: 0 !important; background: transparent !important; padding: 0 !important; }
+  body .resource-search-page :is(.search-box,.tag-search) input { border: 1px solid var(--task-line) !important; border-radius: 8px !important; }
+  body .resource-search-page label { font-size: 13px !important; line-height: 1.6 !important; }
+  body .resource-search-page .entry-methods { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap: 20px !important; margin: 0 !important; align-items: stretch !important; }
+  body .resource-search-page .entry-methods > section { align-self: stretch !important; }
+  body .resource-search-page :is(.admin-wrap,.auto-import-wrap) { width: 100%; max-width: none !important; padding: 0 !important; }
+  body .resource-search-page :is(.admin-intro,.collection-import-heading,.schedule-heading) { background: transparent !important; border: 0 !important; padding: 0 !important; margin-bottom: 18px !important; }
+  body .resource-search-page :is(.admin-intro h2,.collection-import-heading h2,.schedule-heading h2) { margin-bottom: 0 !important; }
+  body .resource-search-page :is(.auto-import-panel,.collection-import-body) { border: 0 !important; background: transparent !important; padding: 0 !important; }
+  body .resource-search-page .single-import-fields { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap: 14px !important; }
+  body .resource-search-page .entry-mode-switch { display: flex; width: fit-content !important; background: #f5f6f8 !important; padding: 3px !important; margin-bottom: 16px !important; border: 0 !important; gap: 2px !important; border-radius: 9px !important; }
+  body .resource-search-page .entry-mode-switch button { min-height: 34px !important; padding: 5px 18px !important; border-color: transparent !important; background: transparent !important; }
+  body .resource-search-page .entry-mode-switch button[aria-pressed=true] { background: #fff !important; border-color: var(--task-line) !important; }
+  body .resource-search-page .entry-action-row { padding-top: 12px !important; gap: 12px !important; }
+  body .resource-search-page .csv-file-button { border: 1px dashed var(--task-line) !important; background: #f8f9fb !important; border-radius: 8px !important; min-height: 70px !important; }
+  body .resource-search-page .schedule-list { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+  body .resource-search-page .schedule-card { padding: 16px !important; border: 1px solid var(--task-line) !important; border-radius: 10px !important; background: #fff !important; }
+  body .resource-search-page .schedule-subscriptions { grid-column: 1/-1; padding-top: 12px !important; border-top: 1px solid var(--task-line) !important; }
+  body .resource-search-page .subscription-group-heading { padding-top: 0 !important; }
+  body .resource-search-page .subscription-row { margin-top: 10px !important; }
+  body .resource-search-page .schedule-state { font-size: 12px !important; border-radius: 5px !important; padding: 3px 8px !important; }
+  body .resource-search-page .schedule-form { padding: 18px !important; border: 1px solid var(--task-line) !important; background: #f8f9fb !important; border-radius: 10px !important; margin-bottom: 16px !important; }
+  body .resource-search-page .task-progress-area { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,340px),1fr)); gap: 14px; }
+  body .resource-search-page .task-progress-area:has(.resource-progress-card) { margin-bottom: 24px; }
+  body .resource-search-page .task-progress-area > .entry-task-section { padding: 0 !important; margin: 0 !important; }
+  body .resource-search-page .entry-task-section:empty { display: none !important; }
+  body .resource-search-page .resource-progress-card { background: #fff !important; border: 1px solid var(--task-line) !important; border-top: 3px solid var(--atlas-accent) !important; border-radius: 10px !important; padding: 18px !important; box-shadow: none !important; margin: 0 !important; }
+  body .resource-search-page :is(.schedule-error,[role=alert]) { color: var(--ui-danger) !important; }
+  body .resource-search-page .job-metrics { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap: 8px !important; padding: 12px 0 !important; }
+  body .resource-search-page .job-metrics > span { padding: 10px !important; background: #f8f9fb !important; border: 0 !important; border-radius: 6px !important; }
+  body .resource-search-page .job-metrics b { font-size: 19px !important; white-space: nowrap; }
+  body .resource-search-page .job-metrics small { font-size: 12px !important; color: var(--ui-muted) !important; line-height: 1.5 !important; }
+  body .resource-search-page .job-current { display: block; margin-block: 10px !important; font-size: 13px !important; line-height: 1.7 !important; overflow-wrap: anywhere; }
+  body .resource-search-page .resource-job-queue { margin-top: 14px !important; padding-top: 14px !important; border-top: 1px solid var(--task-line) !important; }
+  body .resource-search-page .resource-job-queue-row { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px !important; }
+  body .resource-search-page .resource-job-queue-row > span { grid-column: 1/-1; overflow-wrap: anywhere; }
+  body .resource-search-page :is(.schedule-notice,#sourceImportStatus,#importReviewStatus,.csv-preview):empty { display: none !important; }
+  body .resource-search-page :is(.schedule-notice,#sourceImportStatus,#importReviewStatus) { margin: 12px 0 0 !important; padding: 10px 12px !important; border-radius: 8px; background: #f8f9fb !important; font-size: 13px !important; line-height: 1.7 !important; }
+  @media(max-width:900px) {
+    body .resource-search-page .entry-methods { grid-template-columns: 1fr !important; gap: 0 !important; }
+    body .resource-search-page .resource-workspace { grid-template-columns: 180px minmax(0,1fr) !important; gap: 12px !important; }
+  }
+  @media(max-width:700px) {
+    body .resource-search-page { padding: 20px 14px 32px !important; }
+    body .resource-search-page .resource-page-heading { flex-wrap: wrap; gap: 8px; }
+    body .resource-search-page .task-page-nav { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+    body .resource-search-page .task-page-nav a { justify-content: center; padding: 8px; }
+    body .resource-search-page :is(.task-section,.song-entry-panel,.source-import-panel,.scheduled-tasks-panel,.source-import-reviews) { padding: 16px !important; margin-bottom: 18px !important; }
+    body .resource-search-page :is(.resource-workspace,.resource-workspace.filters-collapsed) { grid-template-columns: minmax(0,1fr) !important; }
+    body .resource-search-page .schedule-list { grid-template-columns: minmax(0,1fr); }
+    body .resource-search-page .single-import-fields { grid-template-columns: minmax(0,1fr) !important; }
+    body .resource-search-page .task-action-buttons { grid-template-columns: minmax(0,1fr); }
+    body .resource-search-page button { min-height: 44px !important; }
+    body .resource-search-page .resource-song-list { max-height: 340px !important; }
+    body .resource-search-page .resource-list-heading { flex-wrap: wrap !important; }
+    body .resource-search-page .resource-list-heading h2 { flex: 1 1 100%; }
+    body .resource-search-page .schedule-fields { grid-template-columns: minmax(0,1fr) !important; }
+  }
+}
 @layer theme-polish {
   .subscription-row .schedule-card-heading > div { flex: 1; min-width: 0; }
   .subscription-row .schedule-card-heading strong { overflow-wrap: anywhere; }
