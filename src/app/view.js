@@ -1,6 +1,9 @@
 function resourceUnavailable(video) {
     return !video || video.available === false || video.resourceCheck?.status === 'unavailable' || (video.tagIds || []).includes('resource-unavailable');
 }
+function resourceCheckEligible(video) {
+    return !!video && (!resourceUnavailable(video) || video.resourceCheck?.reasonCode === 'owner_only');
+}
 function selectPreferredResource(resources) {
     const usable = resources.filter(video => !resourceUnavailable(video));
     return usable.find(video => (video.tagIds || []).includes('on')) || usable[0];

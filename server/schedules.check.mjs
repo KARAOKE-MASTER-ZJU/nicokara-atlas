@@ -84,3 +84,22 @@ test('schedule API requires login and rejects cross-site mutation',async()=>{
  for(const method of ['GET','POST'])assert.equal((await api(new Request('https://atlas.test/api/schedules',{method,...(method==='POST'?{headers:{'Content-Type':'application/json'},body:'{}'}:{})}))).status,401);
  assert.equal((await api(new Request('https://atlas.test/api/schedules',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://evil.example'},body:'{}'}))).status,403);
 });
+
+test('scheduled scan queues public and owner-only resources but excludes other unavailable resources',async()=>{
+ const url='https://www.bilibili.com/video/BV1fpv6BaEHD/';
+ const data={videos:[
+  {id:'public',url,tagIds:[]},
+  {id:'private',url:url+'?p=2',available:false,tagIds:['resource-unavailable'],resourceCheck:{status:'unavailable',reasonCode:'owner_only'}},
+  {id:'deleted',url,available:false,tagIds:['resource-unavailable']},
+  {id:'unsupported',url:'https://example.com',available:false,resourceCheck:{reasonCode:'owner_only'}}
+ ]};
+ let items;
+ const query=async(sql,args)=>{
+  if(sql.startsWith('SELECT data'))return {rows:[{data}]};
+  if(sql.startsWith('INSERT INTO resource_check_jobs')){items=JSON.parse(args[1]);return {rows:[{id:args[0],items,status:'queued',completed:0}]};}
+  return {rows:[]};
+ };
+ const result=await runScheduledTask({query,connect:async()=>({query,release(){}})},{kind:'scan'});
+ assert.equal(result.status,'submitted');assert.equal(result.queue,'check');assert.equal(result.jobIds.length,1);
+ assert.deepEqual(items.flatMap(item=>item.resources.map(resource=>resource.videoId)),['public','private']);
+});

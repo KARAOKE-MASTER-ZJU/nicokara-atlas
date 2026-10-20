@@ -3,6 +3,9 @@ export const vocalTagIds = ['on', 'off', 'vocal-unmarked', 'vocal-pending-confir
 export function resourceUnavailable(video) {
   return video.available === false || video.resourceCheck?.status === 'unavailable' || (video.tagIds || []).includes(unavailableTag);
 }
+export function resourceCheckEligible(video) {
+  return !!video && (!resourceUnavailable(video) || video.resourceCheck?.reasonCode === 'owner_only');
+}
 export function enforceResourceStatus(data, detectedAt = new Date().toISOString()) {
   let count = 0;
   for (const video of data.videos) {
