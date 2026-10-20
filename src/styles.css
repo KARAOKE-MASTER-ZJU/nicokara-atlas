@@ -2,6 +2,10 @@
 /* Loaded first so these intentional important rules precede the legacy palette. */
 @layer theme-polish, atlas-palette;
 @layer theme-polish {
+  .subscription-row .schedule-card-heading > div { flex: 1; min-width: 0; }
+  .subscription-row .schedule-card-heading strong { overflow-wrap: anywhere; }
+  .subscription-row .subscription-delete-button { flex: 0 0 auto; min-height: 44px; padding: 8px 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-control-radius); background: var(--atlas-soft); color: var(--ui-text); }
+  .subscription-delete-button:focus-visible { outline: 2px solid var(--atlas-accent); outline-offset: 3px; }
   .task-song { border-bottom: 1px solid var(--ui-line); }
   .task-song-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .task-song-heading .resource-song-row { flex: 1; min-width: 0; border: 0; }

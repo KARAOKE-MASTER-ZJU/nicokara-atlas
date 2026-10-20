@@ -71,9 +71,10 @@ test('invalid subscription remains removable and is visibly distinct from a temp
  vm.runInContext(fs.readFileSync('src/app/schedules.js','utf8'),ctx);
  vm.runInContext("scheduleLoaded=true;subscriptionsExpanded=true;scheduledTasks=[{id:'deleted',name:'订阅收藏集更新',kind:'subscription',enabled:false,last_status:'failed',last_run_at:'2026-10-20T08:00:00Z',config:{input:'https://space.bilibili.com/123/lists/456?type=season',sourceInfoError:'deleted',sourceUnavailable:{code:'SOURCE_NOT_FOUND'},sourceInfo:{title:'Collection'}}}]",ctx);
  const html=vm.runInContext('scheduleListMarkup()',ctx);
- assert.match(html,/来源已失效 · 已停止更新/);assert.match(html,/可在“编辑”中移除/);
+ assert.match(html,/来源已失效 · 已停止更新/);assert.match(html,/可点击旁边的“删除订阅”移除/);
  assert.doesNotMatch(html,/将在下次更新时重试/);
  assert.match(html,/data-subscription-action="run" disabled/);assert.match(html,/data-subscription-action="enable" disabled/);
  vm.runInContext("scheduleDraft={kind:'subscription',sharedTiming:true,config:{cadence:'daily',time:'05:00',weekday:1}}",ctx);
- assert.match(vm.runInContext('subscriptionManagementMarkup()',ctx),/value="deleted"/);
+ assert.match(html,/data-schedule-action="delete" data-schedule-id="deleted"/);
+ assert.doesNotMatch(vm.runInContext('scheduleFormMarkup()',ctx),/removeSubscription|收藏集列表/);
 });

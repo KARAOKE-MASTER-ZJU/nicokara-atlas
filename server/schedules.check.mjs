@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import {validateSchedule,nextScheduleTime,saveSchedule,controlSchedule,seedMetadataSchedules} from './schedules.mjs';
 import {runScheduledTask,refreshSubmittedSchedules,scheduleTick} from './schedule-runner.mjs';
 import {createApi} from './api.mjs';
+test('deleting a subscription only removes its scheduled configuration and preserves library data',async()=>{
+ const queries=[],task={id:'sub',kind:'subscription',config:{},last_status:'completed'};
+ const client={release(){},async query(sql,args){queries.push({sql,args});return {rows:sql.startsWith('SELECT * FROM scheduled_tasks')?[task]:[]};}};
+ await controlSchedule({connect:async()=>client},{id:'sub',action:'delete'},null);
+ assert.deepEqual(queries.filter(q=>q.sql.startsWith('DELETE')).map(q=>q.sql),['DELETE FROM scheduled_tasks WHERE id=$1']);
+ assert(!queries.some(q=>/library_state|resource_search_jobs|videos|tracks/.test(q.sql)));
+});
 test('Beijing schedule boundaries roll strictly into the future',()=>{
  assert.equal(nextScheduleTime({cadence:'daily',time:'00:00'},'2026-10-12T15:59:59Z'),'2026-10-12T16:00:00.000Z');
  assert.equal(nextScheduleTime({cadence:'daily',time:'00:00'},'2026-10-12T16:00:00Z'),'2026-10-13T16:00:00.000Z');

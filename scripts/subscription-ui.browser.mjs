@@ -6,11 +6,12 @@ import {chromium} from 'playwright';
 const root=path.resolve('dist');
 const server=http.createServer(async(req,res)=>{try{const file=path.resolve(root,'.'+(req.url==='/'?'/index.html':req.url.split('?')[0]));if(!file.startsWith(root+path.sep)){res.writeHead(403);return res.end();}res.setHeader('Content-Type',({'.js':'application/javascript','.css':'text/css','.html':'text/html'})[path.extname(file)]||'text/plain');res.end(await fs.readFile(file));}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const browser=await chromium.launch({headless:true,channel:'chrome'});
+const browser=await chromium.launch({headless:true,channel:process.env.NICOKARA_BROWSER_CHANNEL||'msedge'});
 try{
- for(const width of [390,1440]){
+ for(const skin of ['pink','blue'])for(const width of [390,1440]){
   const page=await browser.newPage({viewport:{width,height:900}}),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
+  await page.addInitScript(skin=>localStorage.setItem('nicokara-skin',skin),skin);
   await page.route('**/api/**',route=>route.fulfill({json:null}));
   await page.goto(`http://127.0.0.1:${server.address().port}`,{waitUntil:'networkidle'});
   await page.evaluate(()=>{
@@ -27,9 +28,9 @@ try{
   });
   assert.equal(await page.locator('.schedule-subscriptions').count(),1);assert.equal(await page.locator('.subscription-row').count(),2);
   assert.equal(await page.locator('#subscription-list').isHidden(),true);
-  assert.equal(await page.locator('.subscription-row [data-schedule-action]').count(),0);
+  assert.equal(await page.locator('.subscription-row [data-schedule-action=delete]').count(),2);
   assert.equal(await page.locator('.schedule-create-list').count(),0);
-  await fs.mkdir('outputs/subscription-ui',{recursive:true});await page.locator('.scheduled-tasks-panel').screenshot({path:`outputs/subscription-ui/${width}-tasks.png`});
+  await fs.mkdir('outputs/subscription-ui',{recursive:true});await page.locator('.scheduled-tasks-panel').screenshot({path:`outputs/subscription-ui/${skin}-${width}-tasks.png`});
   await page.locator('[data-subscription-action="disable"]').click();await page.waitForFunction(()=>!scheduleBusy&&window.savedSubscriptions.every(task=>!task.enabled));
   assert.equal(await page.locator('#subscription-list').isHidden(),true);
   await page.locator('[data-subscription-action="enable"]').click();await page.waitForFunction(()=>!scheduleBusy&&window.savedSubscriptions.every(task=>task.enabled));
@@ -53,13 +54,24 @@ try{
   assert.equal(await page.evaluate(()=>window.savedSubscriptions.every(task=>task.config.cadence==='daily'&&task.config.time==='04:30')),true);
   assert.match(await page.locator('.subscription-group-heading').textContent(),/每天 04:30/);
   await page.locator('[data-subscription-timing]').click();assert.equal(await page.locator('[data-subscription-add]').count(),0);
-  assert.equal(await page.locator('[name=removeSubscription]').count(),4);
-  assert(await page.locator('[name=removeSubscription]').first().evaluate(element=>element.getBoundingClientRect().width<30));
-  await page.locator('[name=removeSubscription]').last().check();await page.locator('[data-schedule-form] [type=submit]').click();await page.waitForFunction(()=>!scheduleBusy&&!scheduleDraft);
-  assert.equal(await page.locator('.subscription-row').count(),3);
+  assert.equal(await page.locator('[name=removeSubscription]').count(),0);
+  await page.locator('[data-schedule-cancel]').click();
   await page.locator('[data-subscriptions-toggle]').click();assert.equal(await page.locator('#subscription-list').isVisible(),true);
+  const beforeLibrary=await page.evaluate(()=>JSON.stringify({tracks,versions,videos}));
+  const remove=page.locator('.subscription-delete-button').last();
+  page.once('dialog',dialog=>{assert.match(dialog.message(),/已导入的歌曲和资源会保留/);void dialog.dismiss();});
+  await remove.click();assert.equal(await page.locator('.subscription-row').count(),4);
+  await page.evaluate(()=>{window.realDelete=cloud.controlSchedule;cloud.controlSchedule=async()=>{throw Error('测试删除失败');};});
+  page.once('dialog',dialog=>void dialog.accept());await remove.click();await page.waitForFunction(()=>!scheduleBusy);
+  assert.equal(await page.locator('.subscription-row').count(),4);assert(await remove.isEnabled());
+  assert.match(await page.locator('[data-schedule-notice]').textContent(),/测试删除失败/);
+  await page.evaluate(()=>{cloud.controlSchedule=window.realDelete;});
+  page.once('dialog',dialog=>void dialog.accept());await remove.click();await page.waitForFunction(()=>!scheduleBusy);
+  assert.equal(await page.locator('.subscription-row').count(),3);
+  assert.match(await page.locator('[data-schedule-notice]').textContent(),/已导入的歌曲和资源已保留/);
+  assert.equal(await page.evaluate(()=>JSON.stringify({tracks,versions,videos})),beforeLibrary);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
-  await fs.mkdir('outputs/subscription-ui',{recursive:true});await page.screenshot({path:`outputs/subscription-ui/${width}.png`,fullPage:true});
-  await page.close();console.log(`Grouped subscriptions and multi-add verified at ${width}px`);
+  await fs.mkdir('outputs/subscription-ui',{recursive:true});await page.screenshot({path:`outputs/subscription-ui/${skin}-${width}.png`,fullPage:true});
+  await page.close();console.log(`Subscriptions: direct delete, no bulk removal, cancel/failure protection and resource retention verified at ${skin} ${width}px`);
  }
 }finally{await browser.close();await new Promise(r=>server.close(r));}
