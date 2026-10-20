@@ -148,7 +148,7 @@ export async function runImportJob(pool,initial,{now=Date.now,wait=abortableSlee
      const result=await read('/api/bilibili-source?'+new URLSearchParams({kind:job.source.kind,input:job.source.input,page:cursor.page,...(cursor.sourceCursor?{after:cursor.sourceCursor}:{})}),controller.signal,{wait});
      if(!Array.isArray(result.items)||typeof result.finished!=='boolean')throw Error('来源分页结果不完整');
      cursor={...cursor,items:result.items,finished:result.finished,position:0,nextSourceCursor:result.nextSourceCursor};
-     job.total=result.total;
+     job.total=result.total??(result.finished?Number(job.completed)+result.items.length:null);
     }
     await pool.query("UPDATE resource_search_jobs SET cursor=$2,total=$3,updated_at=now() WHERE id=$1 AND status='running'",[job.id,JSON.stringify(cursor),job.total]);
    }

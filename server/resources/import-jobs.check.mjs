@@ -274,14 +274,14 @@ test('UP playback cursor is durable across a page failure and a fresh runner',as
  const job=store.jobs.get(created.id);job.status='running';
  await runImportJob(pool,clone(job),{read:async path=>{
   const url=new URL('http://test'+path);
-  if(url.searchParams.get('page')==='1')return {items:[{bvid:'BV0000000001',unavailable:true}],finished:false,total:2,nextSourceCursor:'123456'};
+  if(url.searchParams.get('page')==='1')return {items:[{bvid:'BV0000000001',unavailable:true}],finished:false,total:null,nextSourceCursor:'123456'};
   assert.equal(url.searchParams.get('after'),'123456');throw Error('temporary page failure');
  }});
  assert.equal(job.status,'paused');assert.equal(job.completed,1);assert.equal(job.cursor.page,2);assert.equal(job.cursor.sourceCursor,'123456');
  job.status='running';
  await runImportJob(pool,clone(job),{read:async path=>{
   const url=new URL('http://test'+path);assert.equal(url.searchParams.get('page'),'2');assert.equal(url.searchParams.get('after'),'123456');
-  return {items:[{bvid:'BV0000000002',unavailable:true}],finished:true,total:2,nextSourceCursor:'789012'};
+  return {items:[{bvid:'BV0000000002',unavailable:true}],finished:true,total:null,nextSourceCursor:'789012'};
  }});
  assert.equal(job.status,'completed');assert.equal(job.completed,2);
 });
