@@ -1,5 +1,42 @@
 # 本地人声检测
 
+## 本机检测后上传（Windows 工具）
+
+双击项目根目录的 `local-vocal.bat` 打开菜单。首次选 1 安装隔离的 Python 环境和官方 PANNs 模型（需要 Python 3.12，约数百 MB 下载）；之后选 2 本机检测，选 3 查看上传预览，选 4 输入网站用户名和密码后上传。选 5 可以登录后检测并上传。密码不回显，登录令牌仅在当前进程内存中，不保存到文件。GitHub 登录与网站登录相互独立。
+
+工具从 `https://nicokara-atlas.com/api/library` 读取资源，下载与模型推理均在本机执行。上传的是 On/Off/待确认标签，音频不会上传。无需在网站服务器安装模型或部署新接口。普通网站账号即可使用；管理员邮箱登录可用 `-Admin`。
+
+```powershell
+# 首次安装（仅需一次）
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/setup-local.ps1
+# 列出候选队列，不下载、不推理、不改网站
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action plan
+# 先试一首（仅保存本机结果）
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action detect -Limit 1
+# 预览本机结果中哪些可上传
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action preview
+# 输入网站账号，上传本机已完成结果
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action upload
+# 登录、检测全部候选，然后上传
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action run
+# 重试失败、指定源站 Cookie
+powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action detect -RetryErrors -Cookies C:\path\cookies.txt
+```
+
+默认 CPU 两线程；已自行安装兼容 CUDA PyTorch 时可指定 `-Device cuda`，工具不会自动更换显卡驱动。Python 命令入口是 `scripts/vocal-detect/local_upload.py`，另支持 `--ids 视频资源ID ...` 与 `--output 目录`。`plan`、`preview` 和 `upload` 只依赖 Python 标准库；检测依赖安装步骤。模型下载受代理影响停滞时，可用 `setup-local.ps1 -Direct` 仅对模型文件直连；模型下载带进度、超时和校验，校验通过后才替换旧文件。
+
+结果在 `outputs/local-vocal/`：`queue.json` 为候选，`results.json` 保存每条结果及检测时标签，`audio/<哈希>/` 保存源音频及单条结果，`upload-preview.json` 保存预览，`upload-receipt.json` 保存最近一次成功上传回执。`model.log` 与音频目录的 `download.log` 用于排错。音频缓存不会自动删除，可在任务结束后自行清理 `audio`。至少保留 3 GiB 空闲空间。
+
+只处理带“未标注Vocal”、没有 On/Off、待审核或不可用标记的 Bilibili 资源，保留分 P。每次下载及上传前重新读网站。检测采用下文现行 PANNs 策略；疑似和声、时长异常或解码不完整的音频进入“Vocal待确认”，失败记录不会上传或误标 Off。模型判断仍可能出错，待确认结果需人工试听。
+
+上传重新核对 URL、检测时完整标签集合和资源可用状态，已修改的条目跳过。提交使用网站现有 `PUT /api/library` 和 `expectedVersion`，版本冲突最多重读三次，不覆盖并发修改。响应丢失后可以重新上传，相同标签结果会跳过。上传成功可在网站刷新查看标签；此工具不创建网站“后台 Vocal 任务”进度卡。
+
+支持断点继续，相同网站、资源 ID、URL 和检测策略的已完成结果会复用。按 Ctrl+C 立即停止；或创建 `outputs/local-vocal/stop.request` 在当前资源结束后停止，恢复前删除它。`run` 模式遇到暂停标记后仍会上传已完成结果，如需先试听请使用 `detect`。崩溃遗留的 `run.lock` 仅在确认没有任务进程后删除。网站会话过期时已保存结果仍保留，重新执行 `upload` 登录即可。源站下载失败可提供自己的 Netscape Cookie 文件，详见对应 `download.log`。
+
+验证：`python scripts/vocal-detect/test_local_upload.py`，覆盖真实本机 HTTP 传输、鉴权头、版本冲突重读、重复提交、人工修改保护、分 P 与判定边界，不写线上数据。
+
+以下为历史实验脚本说明；新工具与旧 Demucs 队列使用不同输出目录。
+
 读取线上 `/api/library`，按返回的 `videos` 数组顺序处理：必须带 `vocal-unmarked`，不能带 `pending-review`、`on` 或 `off`。每次下载前重新检查线上标签及 URL，保留分 P 参数。不会修改线上标签或数据库；这是本地计算工作流，无需在 ECS 安装模型。
 
 ## 启动与暂停
