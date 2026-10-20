@@ -3,6 +3,17 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const flush = () => new Promise(resolve => setImmediate(resolve));
+test('entering tasks immediately refreshes every queue once and repeat renders do not refetch',async()=>{
+ const calls=[0,0,0,0];let release;const pending=new Promise(resolve=>release=resolve);
+ const context=vm.createContext({taskPollers:calls.map((_,index)=>({refresh(){calls[index]++;return index===0?pending:Promise.resolve();}}))});
+ const bootstrap=readFileSync('src/app/core/bootstrap.js','utf8');
+ vm.runInContext(bootstrap.slice(bootstrap.indexOf('function refreshTaskProgress()'),bootstrap.indexOf("window.addEventListener('pageshow'")),context);
+ context.refreshTaskProgressOnPageChange('resource-search');
+ assert.deepEqual(calls,[1,1,1,1]);
+ context.refreshTaskProgressOnPageChange('resource-search');assert.deepEqual(calls,[1,1,1,1]);
+ context.refreshTaskProgressOnPageChange('library');context.refreshTaskProgressOnPageChange('resource-search');assert.deepEqual(calls,[2,2,2,2]);
+ release();await flush();
+});
 function setup(poll) {
   let next=0, active=false, enabled=true;
   const timers=new Map(),listeners=new Map();

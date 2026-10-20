@@ -1406,6 +1406,7 @@ function render() {
     displayResourceSearchProgress();
     displayVocalProgress();
     displayResourceChecks();
+    if(typeof refreshTaskProgressOnPageChange==='function')refreshTaskProgressOnPageChange(page);
     bind();
     bindTagScopeToggles();
     bindResourceSearch();
@@ -3433,6 +3434,7 @@ function modal(html) {
 
 async function finishUserLogin(profile, overlay) {
     currentUser = profile.username;
+    if(typeof refreshTaskProgress==='function')void refreshTaskProgress();
     favorites = await cloud.getFavorites(currentUser);
     localStorage.setItem('nicokara-favorites', JSON.stringify(favorites));
     overlay.remove(); render(); showEditNotice('已登录：' + currentUser);
@@ -3546,6 +3548,7 @@ async function initializeCloud() {
       }
       refreshStartupView();
       if(cloud.configured&&currentUser){
+        if(typeof refreshTaskProgress==='function')void refreshTaskProgress();
         const owner=currentUser;
         try{const saved=await cloud.getFavorites(owner);if(currentUser!==owner)return;favorites=saved;localStorage.setItem('nicokara-favorites',JSON.stringify(favorites));}
         catch(error){showEditNotice('收藏连接失败：'+error.message);}
@@ -4448,7 +4451,6 @@ function createTaskPoller({poll, active, enabled = () => true, interval = 3000, 
 
 // ---- bootstrap ----
 // Browser application: bootstrap. See src/app/README.md.
-void initializeCloud().then(backfillCollectionResourceWeights).catch(error => console.warn('合集权重补算暂未完成', error.message));
 window.addEventListener('beforeunload', guardEditUnload);
 window.addEventListener('pagehide', () => { if (favoriteStorageTimer !== null) saveFavoriteCache(); });
 
@@ -4459,7 +4461,19 @@ const taskPollers = [
     createTaskPoller({poll: pollVocalJobs, active: () => hasActiveTasks(vocalJobs), enabled: () => Boolean(currentUser && cloud.getVocalJobs)}),
     createTaskPoller({poll: refreshScheduledTasks, active: () => hasActiveTasks(scheduledTasks), interval:15000, enabled: () => Boolean(currentUser && cloud.getSchedules)})
 ];
+function refreshTaskProgress(){
+    if(typeof taskPollers==='undefined')return Promise.resolve([]);
+    return Promise.allSettled(taskPollers.map(poller=>poller.refresh()));
+}
+let taskProgressPage='';
+function refreshTaskProgressOnPageChange(nextPage){
+    const entered=nextPage==='resource-search'&&taskProgressPage!==nextPage;
+    taskProgressPage=nextPage;
+    if(entered)void refreshTaskProgress();
+}
+
 window.addEventListener('pageshow', event => { if (event.persisted) taskPollers.forEach(poller => { void poller.refresh(); }); });
 
 bindBilibiliAppLinks();
 AtlasKtv.bind();
+void initializeCloud().then(backfillCollectionResourceWeights).catch(error => console.warn('合集权重补算暂未完成', error.message));
