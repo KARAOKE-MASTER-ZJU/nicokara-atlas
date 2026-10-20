@@ -27,6 +27,28 @@ test('unavailable archive labels all selected parts, while successful recheck re
  assert.equal(applyResourceInspection(library,item,restored).checked,2);
  assert(library.videos.every(v=>v.available&&!v.tagIds.includes(unavailableTag)));
 });
+test('owner-only response marks every selected part unavailable with a specific persisted reason',async()=>{
+ const library=data(),result=await inspectVideo(item.key,{fetchImpl:fetchResult({code:62012,message:'62012',ttl:1})});
+ assert.deepEqual(result,{available:false,reason:'UP 主设置为仅自己可见',reasonCode:'owner_only',code:62012});
+ assert.deepEqual(applyResourceInspection(library,item,result),{checked:0,unavailable:2,skipped:0});
+ for(const video of library.videos){
+  assert.equal(video.available,false);assert(video.tagIds.includes(unavailableTag));
+  assert.equal(video.resourceCheck.reasonCode,'owner_only');assert.equal(video.resourceCheck.upstreamCode,62012);
+  assert.equal(video.resourceCheck.reason,'UP 主设置为仅自己可见');
+ }
+ const restored=await inspectVideo(item.key,{fetchImpl:fetchResult(upstream)});
+ applyResourceInspection(library,item,restored);
+ assert.equal(library.videos[0].available,true);assert(!library.videos[0].tagIds.includes(unavailableTag));
+ assert.equal(library.videos[0].resourceCheck.reasonCode,undefined);assert.equal(library.videos[0].resourceCheck.upstreamCode,undefined);
+ assert.equal(library.videos[1].resourceCheck.reason,'所选分 P 不存在');assert.equal(library.videos[1].resourceCheck.reasonCode,undefined);
+});
+test('HTTP errors, challenges and unknown permission codes cannot be mistaken for owner-only visibility',async()=>{
+ for(const [body,status] of [[{code:62012},404],[{code:62012},429],[{code:62012,data:{v_voucher:'captcha'}},200],[{code:-403},200],[{code:62099},200]]){
+  await assert.rejects(inspectVideo(item.key,{fetchImpl:fetchResult(body,status)}));
+ }
+ const missing=await inspectVideo(item.key,{fetchImpl:fetchResult({code:-404})});
+ assert.equal(missing.available,false);assert.equal(missing.reasonCode,undefined);
+});
 test('HTTP failures, voucher, wind control and incomplete responses never become unavailable',async()=>{
  for(const [body,status] of [[{code:-404},404],[{code:-412},200],[{code:-352},200],[{code:0,data:{v_voucher:'captcha'}},200],[{code:0,data:{pages:[]}},200],[{...upstream,data:{...upstream.data,stat:{}}},200]])await assert.rejects(inspectVideo(item.key,{fetchImpl:fetchResult(body,status)}));
  await assert.rejects(inspectVideo(item.key,{fetchImpl:async()=>{throw Error('timeout');}}));
@@ -75,6 +97,19 @@ test('submission excludes every unavailable marker before archive grouping',asyn
  assert.equal((await createResourceCheck(pool,['a','b','c','d'])).total,1);
  assert.deepEqual(items[0].resources.map(r=>r.videoId),['b']);
  await assert.rejects(createResourceCheck(pool,['a','c','d']),/没有可检查/);
+});
+
+test('manual submission includes private parts while still excluding other unavailable resources',async()=>{
+ const library=data();library.videos.forEach(video=>{video.available=false;video.tagIds=[unavailableTag];video.resourceCheck={status:'unavailable',reasonCode:'owner_only'};});
+ library.videos.push({id:'deleted',url,available:false,tagIds:[unavailableTag]});
+ let stored;
+ const query=async(sql,args)=>{
+  if(sql.startsWith('SELECT data'))return {rows:[{data:library}]};
+  if(sql.startsWith('INSERT INTO resource_check_jobs')){stored=JSON.parse(args[1]);return {rows:[{id:args[0],items:stored,status:'queued',completed:0}]};}
+  return {rows:[]};
+ };
+ const job=await createResourceCheck({connect:async()=>({query,release(){}})},['a','b','deleted'],null);
+ assert.equal(job.total,2);assert.equal(job.groups,1);assert.deepEqual(stored[0].resources.map(resource=>resource.videoId),['a','b']);
 });
 test('overlapping submissions reuse one running task and merge same archive pages',async()=>{const library=data();let job={id:'existing',status:'running',items:[{...item,resources:[item.resources[0]]}],completed:0,checked:0,unavailable:0,failed:0,skipped:0};let writes=0;const client={query:async(sql,args)=>{if(sql.startsWith('SELECT data'))return{rows:[{data:library}]};if(sql.startsWith('SELECT * FROM resource_check_jobs'))return{rows:[structuredClone(job)]};if(sql.startsWith('UPDATE resource_check_jobs SET items')){job.items=JSON.parse(args[1]);writes++;}if(sql.startsWith('INSERT INTO resource_check_jobs'))throw Error('must merge');return{rows:[]};},release(){}};const pool={connect:async()=>client};const merged=await createResourceCheck(pool,['a','b','b'],null);assert.equal(merged.id,'existing');assert.equal(merged.total,2);assert.equal(merged.groups,1);assert.equal(writes,1);const duplicate=await createResourceCheck(pool,['a','b'],null);assert.equal(duplicate.id,'existing');assert.equal(writes,1);});
 test('resource check ETA uses measured archive speed and resets on completed jobs',async()=>{const {publicResourceCheck}=await import('./resource-check.mjs');const row={id:'j',status:'running',items:[item,item,item],completed:1,elapsed_seconds:8};assert.equal(publicResourceCheck(row).estimated_seconds,16);assert.equal(publicResourceCheck(row).estimate_provisional,false);assert.equal(publicResourceCheck({...row,items:[...row.items,item]}).estimated_seconds,24);assert.equal(publicResourceCheck({...row,completed:0,elapsed_seconds:0}).estimate_provisional,true);assert.equal(publicResourceCheck({...row,status:'completed'}).estimated_seconds,0);});

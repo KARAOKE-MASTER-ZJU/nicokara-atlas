@@ -1166,6 +1166,9 @@ const AtlasKtv = (() => {
 function resourceUnavailable(video) {
     return !video || video.available === false || video.resourceCheck?.status === 'unavailable' || (video.tagIds || []).includes('resource-unavailable');
 }
+function resourceCheckEligible(video) {
+    return !!video && (!resourceUnavailable(video) || video.resourceCheck?.reasonCode === 'owner_only');
+}
 function selectPreferredResource(resources) {
     const usable = resources.filter(video => !resourceUnavailable(video));
     return usable.find(video => (video.tagIds || []).includes('on')) || usable[0];
@@ -1428,12 +1431,13 @@ function videoRow(v) {
     const sortedTagIds = [...new Set(v.tagIds)].filter(id => tag(id)&&(!resourceUnavailable(v)||!['on','off','vocal-unmarked','vocal-pending-confirmation'].includes(id))).sort((a,b) => Number(['on','off'].includes(a)) - Number(['on','off'].includes(b)) || tag(a).name.localeCompare(tag(b).name,'en',{sensitivity:'base'}));
     const filterTag = id => '<span class="mini-tag dark">'+esc(tag(id).name)+'</span>';
     const unavailable=resourceUnavailable(v);
+    const unavailableLabel=v.resourceCheck?.reasonCode==='owner_only'?'仅 UP 主自己可见':'资源不可用';
     const failedAt=v.resourceCheck?.unavailableAt||v.resourceCheck?.checkedAt;
-    const statusLabel=unavailable?'<span class="video-resource-status"><span class="mini-tag dark"'+(failedAt?' title="失效检测时间：'+esc(new Date(failedAt).toLocaleString('zh-CN'))+'"':'')+'>资源不可用</span></span>':'';
+    const statusLabel=unavailable?'<span class="video-resource-status"><span class="mini-tag dark"'+(failedAt?' title="失效检测时间：'+esc(new Date(failedAt).toLocaleString('zh-CN'))+'"':'')+'>'+unavailableLabel+'</span></span>':'';
     const labels = editMode
         ? sortedTagIds.filter(id=>!id.startsWith('uploader-')&&id!=='resource-unavailable').map(id=>'<span class="mini-tag dark">'+esc(tag(id).name)+'<button type="button" data-remove-video-tag="'+esc(id)+'" data-video-id="'+esc(v.id)+'" aria-label="删除标签">×</button></span>').join('') || '<small>拖动标签到此视频</small>'
         : sortedTagIds.filter(id=>['audit-pending-delete','audit-pending-recheck'].includes(id)).map(filterTag).join('')+'<span class="video-vocal-tags">'+sortedTagIds.filter(id=>['on','off','vocal-pending-confirmation'].includes(id)).map(id=>'<span class="mini-tag dark">'+esc(tag(id).name)+'</span>').join('')+'</span>';
-    return '<div class="video-row'+(editMode?' video-edit-row':'')+(resourceUnavailable(v)?' resource-unavailable':'')+'" data-resource-id="'+esc(v.id)+'"'+(editMode?' data-drop-video="'+esc(v.id)+'"':'')+'><div class="video-info"><a '+(resourceUnavailable(v)?'aria-disabled="true" data-resource-disabled="true" title="资源不可用"':'href="'+esc(v.url)+'" target="_blank" rel="noreferrer"')+' class="video-edit-link"><strong>'+esc(v.title)+'</strong></a><div class="video-meta">'+(meta?'<span class="resource-meta-text">'+meta+'</span>':'')+'<span class="video-tags'+(editMode?' edit-video-tags':'')+'">'+labels+statusLabel+'</span></div></div>'+(editMode?'<button type="button" class="video-delete" data-delete-video="'+esc(v.id)+'" title="删除视频" aria-label="删除视频">×</button>':AtlasKtv.button(v))+'</div>';
+    return '<div class="video-row'+(editMode?' video-edit-row':'')+(resourceUnavailable(v)?' resource-unavailable':'')+'" data-resource-id="'+esc(v.id)+'"'+(editMode?' data-drop-video="'+esc(v.id)+'"':'')+'><div class="video-info"><a '+(resourceUnavailable(v)?'aria-disabled="true" data-resource-disabled="true" title="'+unavailableLabel+'"':'href="'+esc(v.url)+'" target="_blank" rel="noreferrer"')+' class="video-edit-link"><strong>'+esc(v.title)+'</strong></a><div class="video-meta">'+(meta?'<span class="resource-meta-text">'+meta+'</span>':'')+'<span class="video-tags'+(editMode?' edit-video-tags':'')+'">'+labels+statusLabel+'</span></div></div>'+(editMode?'<button type="button" class="video-delete" data-delete-video="'+esc(v.id)+'" title="删除视频" aria-label="删除视频">×</button>':AtlasKtv.button(v))+'</div>';
 }
 
 function bindPaging() { const pagination = document.querySelector('.song-pagination'); if (pagination && !pagination.querySelector('.page-jump')) {
@@ -3746,12 +3750,12 @@ async function startSelectedResourceCheck(){
  if(!cloud.startResourceCheck){showEditNotice('服务器尚未支持资源检查');return;}
  resourceCheckSubmitting=true;document.querySelector('[data-check-resources]')?.setAttribute('disabled','');
  try{
-  const selected=videos.filter(video=>batchSelectedVideoIds.has(video.id)&&!resourceUnavailable(video)).map(video=>video.id);
-  if(!selected.length){showEditNotice('所选资源均不可用，已跳过，无需再次检查。');return;}
+  const selected=videos.filter(video=>batchSelectedVideoIds.has(video.id)&&resourceCheckEligible(video)).map(video=>video.id);
+  if(!selected.length){showEditNotice('所选资源均不可用，且不属于“仅 UP 主自己可见”，已跳过。');return;}
   const job=await cloud.startResourceCheck(selected,adminSession?.access_token);
   editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
   page='resource-search';resourceCheckJobs=[job,...resourceCheckJobs.filter(j=>j.id!==job.id)];render();displayResourceChecks();
-  showEditNotice(`已提交 ${job.total} 个资源，合并为 ${job.groups} 个视频检查；将更新评分并标记不可用资源。`);
+  showEditNotice(`已提交 ${job.total} 个资源，合并为 ${job.groups} 个视频检查；将检查可用性、复查私密资源并更新评分。`);
   void pollResourceChecks();
  }catch(error){showEditNotice(error.message);}finally{resourceCheckSubmitting=false;document.querySelector('[data-check-resources]')?.removeAttribute('disabled');}
 }

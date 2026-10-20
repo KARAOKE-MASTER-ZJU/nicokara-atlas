@@ -2,7 +2,7 @@ import '../scripts/test-database-env.mjs';
 // Session-local temporary tables shadow production tables; no production rows are changed.
 import assert from 'node:assert/strict';
 import {createPool} from './database.mjs';
-const {resourceCheckSchema,createResourceCheck,finishResourceCheck,finishResourceCheckBatch,cancelResourceCheck,startResourceCheckRunner}=await import(process.env.RESOURCE_CHECK_TEST_MODULE||'./resource-check.mjs');
+const {resourceCheckSchema,createResourceCheck,finishResourceCheck,finishResourceCheckBatch,cancelResourceCheck,startResourceCheckRunner,applyResourceInspection}=await import(process.env.RESOURCE_CHECK_TEST_MODULE||'./resource-check.mjs');
 const pool=createPool(),client=await pool.connect(),query=client.query.bind(client),temporary={query,connect:async()=>({query,release(){}})};
 const url='https://www.bilibili.com/video/BV1fpv6BaEHD/';
 const fixture={tags:[],tracks:[{id:'t',title:'Test',aliases:[],tagIds:[]}],versions:[{id:'v',trackId:'t',displayName:'',tagIds:[]}],videos:[{id:'a',songVersionId:'v',title:'P1',url,tagIds:[],priority:5},{id:'b',songVersionId:'v',title:'P2',url:url+'?p=2',tagIds:[],priority:9}]};
@@ -20,14 +20,17 @@ try{
  assert.equal(library.videos[0].priority,88);assert(library.videos[1].tagIds.includes('resource-unavailable'));
  assert.equal((await query('SELECT status FROM resource_check_jobs WHERE id=$1',[job.id])).rows[0].status,'completed');
  assert.equal((await query('SELECT count(*)::int AS n FROM account_activity')).rows[0].n,2);
- const recovery=await createResourceCheck(temporary,['a','b'],null);
+ applyResourceInspection(library,raw.items[0],{available:false,reason:'UP 主设置为仅自己可见',reasonCode:'owner_only',code:62012});
+ await query("UPDATE library_state SET data=$1 WHERE id='main'",[JSON.stringify(library)]);
+ const recovery=await createResourceCheck(temporary,['a','b'],null);assert.equal(recovery.total,2);
  raw=(await query('SELECT * FROM resource_check_jobs WHERE id=$1',[recovery.id])).rows[0];
  // Run the actual worker against temporary tables and an injected successful upstream.
  const timer=startResourceCheckRunner(temporary,{tickIntervalMs:10,policy:{run:fn=>fn()},inspect:async()=>({available:true,pages:[{page:1,cid:'22'},{page:2,cid:'33'}],weighted:{videoWeight:99,weightMetadata:{favorites:200}}})});
- try{for(let i=0;i<100;i++){await new Promise(r=>setTimeout(r,20));if((await query('SELECT status FROM resource_check_jobs WHERE id=$1',[recovery.id])).rows[0].status==='completed')break;}}finally{clearInterval(timer);}
+ try{for(let i=0;i<100;i++){await new Promise(r=>setTimeout(r,20));if((await query('SELECT status FROM resource_check_jobs WHERE id=$1',[recovery.id])).rows[0].status==='completed')break;}}finally{timer.stop();}
  assert.equal((await query('SELECT status FROM resource_check_jobs WHERE id=$1',[recovery.id])).rows[0].status,'completed');
  library=(await query("SELECT data FROM library_state WHERE id='main'")).rows[0].data;
  assert(library.videos.every(v=>v.available&&!v.tagIds.includes('resource-unavailable')));
+ assert(library.videos.every(v=>v.resourceCheck.reasonCode===undefined&&v.resourceCheck.upstreamCode===undefined&&v.resourceCheck.unavailableAt===undefined));
  const cancelled=await createResourceCheck(temporary,['a'],null);
  raw=(await query('SELECT * FROM resource_check_jobs WHERE id=$1',[cancelled.id])).rows[0];
  await cancelResourceCheck(temporary,cancelled.id);
