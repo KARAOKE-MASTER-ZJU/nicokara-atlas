@@ -308,12 +308,12 @@ def public_audio(url):
         return body['data']
 
     video = read('/x/web-interface/view', {'bvid': bvid})
-    part = next((p for p in video.get('pages', []) if p['page'] == page), None)
+    part = next((p for p in (video.get('pages') or []) if p['page'] == page), None)
     if not part:
         raise ValueError('视频分 P 不存在')
     play = read('/x/player/playurl', {'bvid': bvid, 'cid': part['cid'], 'fnval': '16', 'fnver': '0'})
     formats = []
-    for audio in play.get('dash', {}).get('audio', []):
+    for audio in (play.get('dash') or {}).get('audio') or []:
         media = audio.get('baseUrl') or audio.get('base_url') or ''
         source = urllib.parse.urlsplit(media)
         if source.scheme != 'https' or not any(source.hostname == d or (source.hostname or '').endswith('.' + d) for d in ('bilivideo.com', 'bilivideo.cn')):

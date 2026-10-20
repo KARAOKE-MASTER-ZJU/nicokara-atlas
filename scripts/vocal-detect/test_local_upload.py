@@ -437,6 +437,30 @@ class LocalTests(unittest.TestCase):
                     download({'url': 'https://www.bilibili.com/video/BV123/'}, Path(folder))
                 public.assert_not_called()
 
+    def test_download_failure_does_not_stop_next_song(self):
+        state, _ = fixture()
+        state['data']['videos'].append({**state['data']['videos'][0], 'id': 'v2'})
+        api = SimpleNamespace(site='https://fixture.example', library=lambda: copy.deepcopy(state))
+        args = SimpleNamespace(ids=None, command='detect', limit=0, device='cpu', threads=1, retry_errors=True, cookies=None, downloads=1)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            with patch('local_upload.download', side_effect=[RuntimeError('未取得公开音频'), (out / 'source.m4a', {'duration': 5})]), patch('local_upload.Model') as model:
+                detect(api, out, args)
+                model.assert_not_called()
+            rows = {r['videoId']: r for r in read_rows(out, api.site)}
+            self.assertEqual(rows['v1']['status'], 'error')
+            self.assertEqual(rows['v2']['status'], 'done')
+
+    def test_public_audio_null_formats_are_a_recoverable_failure(self):
+        video = {'code': 0, 'data': {'pages': [{'page': 1, 'cid': 7}]}}
+        for dash in (None, {'audio': None}, {'audio': []}):
+            with self.subTest(dash=dash):
+                play = {'code': 0, 'data': {'dash': dash, 'timelength': 30000}}
+                responses = [io.BytesIO(json.dumps(v).encode()) for v in (video, play)]
+                with patch('local_upload.urllib.request.urlopen', side_effect=responses):
+                    with self.assertRaisesRegex(RuntimeError, '未取得公开音频'):
+                        public_audio('https://www.bilibili.com/video/BV123/')
+
     def test_public_audio_fallback_keeps_part_and_filters_hosts(self):
         video = {'code': 0, 'data': {'bvid': 'BV123', 'title': 'title', 'pages': [{'page': 2, 'cid': 7, 'duration': 30}]}}
         play = {'code': 0, 'data': {'dash': {'audio': [
