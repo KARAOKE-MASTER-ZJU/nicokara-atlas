@@ -1,5 +1,6 @@
 """Transport, concurrency and classification checks; no live writes or model needed."""
 import copy
+import gzip
 import io
 import json
 from pathlib import Path
@@ -72,6 +73,7 @@ class LocalTests(unittest.TestCase):
 
     def test_http_conflict_recheck_preview_and_lost_response(self):
         state, row = fixture()
+        state['data']['videos'][0]['note'] = 'x' * (1024 * 1024)
         requests = []
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -80,14 +82,16 @@ class LocalTests(unittest.TestCase):
             def reply(self, status, value):
                 self.send_response(status)
                 self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Encoding', 'gzip')
                 self.end_headers()
-                self.wfile.write(json.dumps(value).encode())
+                self.wfile.write(gzip.compress(json.dumps(value).encode()))
 
             def do_GET(self):
                 self.reply(200, state)
 
             def do_PUT(self):
-                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                assert self.headers['Content-Encoding'] == 'gzip'
+                body = json.loads(gzip.decompress(self.rfile.read(int(self.headers['Content-Length']))))
                 requests.append(body)
                 if len(requests) == 1:
                     state['version'] = 'two'

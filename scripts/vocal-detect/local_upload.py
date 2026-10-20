@@ -1,6 +1,7 @@
 """Local PANNs detection and authenticated Atlas label upload (no audio upload)."""
 import argparse
 import getpass
+import gzip
 import hashlib
 import json
 import math
@@ -33,6 +34,13 @@ def atomic(path, value):
     temp.replace(path)
 
 
+def read_json(response):
+    if response.headers.get('Content-Encoding', '').lower() == 'gzip':
+        with gzip.GzipFile(fileobj=response) as decoded:
+            return json.load(decoded)
+    return json.load(response)
+
+
 class ApiError(RuntimeError):
     def __init__(self, status, message):
         self.status = status
@@ -56,21 +64,24 @@ class Api:
         self.opener = urllib.request.build_opener(NoRedirect)
 
     def request(self, route, method='GET', body=None):
-        headers = {'Accept': 'application/json', 'User-Agent': 'Nicokara-Local-Vocal/1'}
+        headers = {'Accept': 'application/json', 'Accept-Encoding': 'gzip', 'User-Agent': 'Nicokara-Local-Vocal/1'}
         if self.token:
             headers['Authorization'] = 'Bearer ' + self.token
         data = None
         if body is not None:
             data = json.dumps(body, ensure_ascii=False, allow_nan=False).encode('utf-8')
             headers['Content-Type'] = 'application/json'
+            if len(data) >= 1024 * 1024:
+                data = gzip.compress(data)
+                headers['Content-Encoding'] = 'gzip'
         request = urllib.request.Request(self.site + '/api/' + route, data=data, headers=headers, method=method)
         try:
             with self.opener.open(request, timeout=90) as response:
-                return json.load(response)
+                return read_json(response)
         except urllib.error.HTTPError as error:
             try:
-                message = json.load(error).get('message', error.reason)
-            except (ValueError, AttributeError):
+                message = read_json(error).get('message', error.reason)
+            except (ValueError, AttributeError, OSError):
                 message = error.reason
             raise ApiError(error.code, message) from None
 

@@ -29,7 +29,7 @@ powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action 
 
 只处理带“未标注Vocal”、没有 On/Off、待审核或不可用标记的 Bilibili 资源，保留分 P。每次下载及上传前重新读网站。检测采用下文现行 PANNs 策略；疑似和声、时长异常或解码不完整的音频进入“Vocal待确认”，失败记录不会上传或误标 Off。模型判断仍可能出错，待确认结果需人工试听。
 
-上传重新核对 URL、检测时完整标签集合和资源可用状态，已修改的条目跳过。提交使用网站现有 `PUT /api/library` 和 `expectedVersion`，版本冲突最多重读三次，不覆盖并发修改。响应丢失后可以重新上传，相同标签结果会跳过。上传成功可在网站刷新查看标签；此工具不创建网站“后台 Vocal 任务”进度卡。
+上传重新核对 URL、检测时完整标签集合和资源可用状态，已修改的条目跳过。提交使用网站现有 `PUT /api/library` 和 `expectedVersion`，版本冲突最多重读三次，不覆盖并发修改。曲库读取支持 gzip 响应，超过 1 MiB 的写入按网站现有协议 gzip 压缩。响应丢失后可以重新上传，相同标签结果会跳过。上传成功可在网站刷新查看标签；此工具不创建网站“后台 Vocal 任务”进度卡。
 
 支持断点继续，相同网站、资源 ID、URL 和检测策略的已完成结果会复用。按 Ctrl+C 立即停止；或创建 `outputs/local-vocal/stop.request` 在当前资源结束后停止，恢复前删除它。`run` 模式遇到暂停标记后仍会上传已完成结果，如需先试听请使用 `detect`。崩溃遗留的 `run.lock` 仅在确认没有任务进程后删除。网站会话过期时已保存结果仍保留，重新执行 `upload` 登录即可。源站下载失败可提供自己的 Netscape Cookie 文件，详见对应 `download.log`。
 
