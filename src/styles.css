@@ -3,6 +3,18 @@
 @layer theme-polish, atlas-palette;
 /* Task page: one visual language for actions, forms, queues and schedules. */
 @layer theme-polish {
+  body .auth-dialog > a,body .auth-dialog .ktv-room-link {
+    display: flex; align-items: center; justify-content: center;
+    min-height: 44px; padding: 10px 14px; margin-top: 12px;
+    border: 1px solid var(--ui-line) !important; border-radius: var(--ui-control-radius);
+    background: var(--atlas-soft) !important; color: var(--ui-text) !important;
+    text-decoration: none !important; overflow-wrap: anywhere;
+  }
+  body .auth-dialog > a:hover,body .auth-dialog .ktv-room-link:hover { border-color: var(--atlas-accent) !important; }
+  body .auth-dialog > a:focus-visible { outline: 2px solid var(--atlas-accent); outline-offset: 3px; }
+  body .auth-dialog button:not(.auth-close):not(.dialog-close) { border: 1px solid var(--ui-line) !important; border-radius: var(--ui-control-radius); min-height: 44px; }
+  body .resource-search-page :is(#aProject,#aGroup),
+  body .resource-search-page :is(#aProject,#aGroup)::placeholder { font-weight: 400 !important; }
   body .resource-search-page {
     --task-line: #e3e7ed;
     max-width: 1320px !important;

@@ -52,6 +52,15 @@ try{for(const skin of ['pink','blue'])for(const width of [320,390,820,1440]){
  await page.locator('.task-page-nav a[href="#task-add-song"]').click();
  await page.locator('[data-entry-mode="batch"]').click();assert(await page.locator('#adminBatchImport').isVisible());
  await page.locator('[data-entry-mode="single"]').click();assert(await page.locator('[data-admin-single]').isVisible());
+ const inputWeights=await page.locator('#aProject,#aGroup').evaluateAll(inputs=>inputs.map(input=>[getComputedStyle(input).fontWeight,getComputedStyle(input,'::placeholder').fontWeight]));
+ assert.deepEqual(inputWeights,[['400','400'],['400','400']]);
+ await page.locator('[data-ktv-room]').click();
+ const option=page.locator('.auth-dialog .ktv-room-link');await option.waitFor();
+ assert.equal(await option.evaluate(a=>getComputedStyle(a).borderTopWidth),'1px');
+ assert.equal(await page.locator('.auth-dialog button[type=submit]').evaluate(button=>getComputedStyle(button).borderTopWidth),'1px');
+ await page.locator('.auth-dialog').screenshot({path:`outputs/resource-check-ui/${skin}-${width}-connection-options.png`});
+ await page.locator('[data-auth-close]').click();
+
  await page.locator('.task-page-nav a[href="#task-resources"]').click();
  assert(await page.locator('[data-task-check]').isDisabled());assert(await page.locator('[data-task-vocal]').isDisabled());
  await page.locator('[data-task-expand="t"]').click();await page.locator('[data-resource-track="t"]').check();

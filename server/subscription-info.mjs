@@ -1,9 +1,11 @@
 import {detectImportSource,readSourcePage} from '../worker/source-import.mjs';
-export async function resolveSubscriptionInfo(input,{read=readSourcePage}={}){
+export async function resolveSubscriptionInfo(input,{read=readSourcePage,signal}={}){
  const source=detectImportSource(input);
  if(!['favorite','season','series'].includes(source.kind))throw Error('订阅仅支持收藏夹或合集');
  const url='https://atlas.local/api/bilibili-source?'+new URLSearchParams({kind:source.kind,input:source.input,metadata:'1'});
- const response=await read(new Request(url,{signal:AbortSignal.timeout(20000)})),body=await response.json();
+ // Queue admission and rate-limit cooldowns can legitimately exceed 20s.
+ // fetchUpstream bounds each actual network request to 15s instead.
+ const response=await read(new Request(url,{signal})),body=await response.json();
  if(!response.ok)throw Object.assign(Error(body.message||'收藏集信息解析失败'),{code:body.code,retryable:body.retryable,upstreamCode:body.upstreamCode});
  if(!body.sourceInfo?.title)throw Error('收藏集信息缺少名称');
  return body.sourceInfo;
@@ -15,6 +17,8 @@ export async function markSubscriptionUnavailable(pool,row,error){
 export async function refreshSubscriptionInfo(pool,row,{resolveInfo=resolveSubscriptionInfo}={}){
  try{
   const info=await resolveInfo(row.config.input);
+  const previous=row.config.sourceInfo;
+  if(!info.ownerName&&info.ownerId&&info.ownerId===previous?.ownerId)info.ownerName=previous.ownerName||'';
   await pool.query("UPDATE scheduled_tasks SET config=(config-'sourceInfoError'-'sourceUnavailable')||jsonb_build_object('sourceInfo',$2::jsonb),updated_at=now() WHERE id=$1 AND config->>'input'=$3",[row.id,JSON.stringify(info),row.config.input]);
   return {id:row.id,sourceInfo:info};
  }catch(error){

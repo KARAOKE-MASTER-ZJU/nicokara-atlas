@@ -10,6 +10,24 @@ test('season name and owner are resolved without assigning a different video own
  const other=await readSourcePage(request('season','https://space.bilibili.com/123/lists/456?type=season'),{policy,fetcher:async url=>Response.json({code:0,data:url.includes('/view?')?{owner:{mid:999,name:'Wrong UP'}}:{meta:{name:'Collection'},archives:[{bvid:'BV1fpv6BaEHD'}],page:{total:1}}})});
  assert.equal((await other.json()).sourceInfo.ownerName,'');
 });
+test('optional owner lookup rejection does not discard valid collection metadata',async()=>{
+ const response=await readSourcePage(request('season','https://space.bilibili.com/123/lists/456?type=season'),{policy,fetcher:async url=>Response.json(url.includes('/view?')?{code:-352,message:'temporary verification'}:{code:0,data:{meta:{name:'Collection',mid:123},archives:[{bvid:'BV1fpv6BaEHD'}],page:{total:42}}})});
+ assert.equal(response.status,200);
+ const {sourceInfo}=await response.json();assert.equal(sourceInfo.title,'Collection');assert.equal(sourceInfo.count,42);assert.equal(sourceInfo.ownerId,'123');assert.equal(sourceInfo.ownerName,'');
+ const writes=[];
+ await refreshSubscriptionInfo({query:async(...args)=>writes.push(args)},{id:'sub',config:{input:'original',sourceInfo:{ownerId:'123',ownerName:'Known UP'}}},{resolveInfo:async()=>sourceInfo});
+ assert.equal(JSON.parse(writes[0][1][1]).ownerName,'Known UP');
+ assert.match(writes[0][0],/config-'sourceInfoError'-'sourceUnavailable'/);
+});
+test('metadata resolver respects caller cancellation without imposing a deadline on policy waits',async()=>{
+ const controller=new AbortController(),original=AbortSignal.timeout;
+ AbortSignal.timeout=()=>{throw Error('A whole-operation deadline would cut off policy cooldowns');};
+ try{
+  const input='https://space.bilibili.com/123/lists/456?type=season';
+  const info=await resolveSubscriptionInfo(input,{read:async()=>Response.json({sourceInfo:{title:'Collection'}})});assert.equal(info.title,'Collection');
+  await assert.rejects(resolveSubscriptionInfo(input,{signal:controller.signal,read:async req=>{controller.abort();req.signal.throwIfAborted();}}),{name:'AbortError'});
+ }finally{AbortSignal.timeout=original;}
+});
 test('favorite uses collection upper and series uses its own metadata',async()=>{
  const favorite=await readSourcePage(request('favorite','https://space.bilibili.com/123/favlist?fid=456'),{policy,fetcher:async()=>Response.json({code:0,data:{info:{title:'Fav',media_count:0,upper:{mid:123,name:'UP'}},medias:[]}})});
  assert.equal((await favorite.json()).sourceInfo.ownerName,'UP');

@@ -85,7 +85,9 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy=searc
    const info=data.info||data.meta||{},upper=info.upper||data.upper||{};
    let ownerId=String(upper.mid||info.mid||source.mid||''),ownerName=String(upper.name||'');
    if(!ownerName&&rows?.[0]?.bvid){
-    try{const view=await get('/x/web-interface/view',{bvid:rows[0].bvid});if(!ownerId||String(view.owner?.mid)===ownerId){ownerId=String(view.owner?.mid||ownerId);ownerName=String(view.owner?.name||'');}}catch(error){request.signal.throwIfAborted();if(error.searchRejected)throw error;}
+    // The collection metadata is already valid. An optional member lookup
+    // must not turn its missing owner name into a failed collection refresh.
+    try{const view=await get('/x/web-interface/view',{bvid:rows[0].bvid});if(!ownerId||String(view.owner?.mid)===ownerId){ownerId=String(view.owner?.mid||ownerId);ownerName=String(view.owner?.name||'');}}catch{request.signal.throwIfAborted();}
    }
    const title=String(info.title||info.name||'');
    if(!title)throw Error('来源未返回收藏集名称，请稍后重试');

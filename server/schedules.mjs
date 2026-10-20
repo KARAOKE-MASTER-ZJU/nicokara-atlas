@@ -66,7 +66,9 @@ export async function saveSchedule(pool,input,actor,{resolveInfo=resolveSubscrip
  if(!input.id&&value.kind!=='subscription')throw invalid('资源扫描和数据库更新为固定任务，请编辑已有配置');
  if(input.id!=null&&(typeof input.id!=='string'||input.id.length>100))throw invalid('任务 ID 无效');
  if(value.kind==='subscription'){
-  try{value.config.sourceInfo=await resolveInfo(value.config.input);}catch(error){if(error.code==='SOURCE_NOT_FOUND')throw invalid(error.message);value.config.sourceInfoError=error.message;}
+  // Keep interactive saves inside the client request budget. Scheduled refreshes
+  // have no whole-operation deadline and can wait through normal cooldowns.
+  try{value.config.sourceInfo=await resolveInfo(value.config.input,{signal:AbortSignal.timeout(12000)});}catch(error){if(error.code==='SOURCE_NOT_FOUND')throw invalid(error.message);value.config.sourceInfoError=error.message;}
  }
  return transaction(pool,async client=>{
   await client.query('SELECT pg_advisory_xact_lock(742951)');
