@@ -5,6 +5,24 @@ import {addExclusiveVideoTag} from '../../shared/rules/tag-rules.mjs';
 import {publicAudioInfo,fetchPublicAudio} from './vocal-audio.mjs';
 const item={videoId:'a',url:'https://www.bilibili.com/video/BVTEST/'};
 const library=()=>({tags:[],videos:[{id:'a',url:item.url,tagIds:['vocal-unmarked','manual']}]});
+test('unmarked resources awaiting review enter automatic jobs and keep their review tag after detection',async()=>{
+ const data=library();data.videos[0].tagIds.push('pending-review');
+ const client={release(){},async query(sql,args){
+  if(sql.startsWith('SELECT data FROM'))return {rows:[{data}]};
+  if(sql.startsWith('INSERT INTO vocal_jobs'))return {rows:[{id:args[0],items:JSON.parse(args[1]),completed:0,elapsed_seconds:0}]};
+  return {rows:[]};
+ }};
+ assert.equal((await createVocalJob({connect:async()=>client},['a'],null)).total,1);
+ for(const mean of [.002,.04,.006]){
+  const copy=structuredClone(data);
+  assert.notEqual(applyVocalResult(copy,item,{mean,coverage:.2}).outcome,'skipped');
+  assert(copy.videos[0].tagIds.includes('pending-review'));
+ }
+ for(const label of ['on','off']){
+  const copy=structuredClone(data);copy.videos[0].tagIds.push(label);
+  assert.equal(applyVocalResult(copy,item,{mean:.04,coverage:1}).outcome,'skipped');
+ }
+});
 test('manual relabel jobs snapshot selected labels while automatic jobs retain their existing eligibility rules',async()=>{
  const data=library();data.videos[0].tagIds=['on','pending-review'];
  const client={release(){},async query(sql,args){
@@ -41,7 +59,7 @@ test('automatic tags preserve manual tags and uncertainty remains searchable',()
  assert.deepEqual(addExclusiveVideoTag(['manual','vocal-unmarked','vocal-pending-confirmation'],'on'),['manual','on']);
 });
 test('background result never replaces manually changed or deleted resources',()=>{
- for(const edit of [d=>d.videos[0].tagIds=['on'],d=>d.videos[0].url+='?p=2',d=>d.videos=[],d=>d.videos[0].tagIds.push('pending-review')]){
+ for(const edit of [d=>d.videos[0].tagIds=['on'],d=>d.videos[0].url+='?p=2',d=>d.videos=[]]){
   const data=library();edit(data);const before=structuredClone(data);
   assert.equal(applyVocalResult(data,item,{mean:.002,coverage:0}).outcome,'skipped');assert.deepEqual(data,before);
  }

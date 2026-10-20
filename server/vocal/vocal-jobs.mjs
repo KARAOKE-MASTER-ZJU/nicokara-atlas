@@ -23,7 +23,7 @@ export function classifyVocal(mean,coverage){
  if(mean>=vocalPolicy.reviewOnMeanThreshold&&typeof coverage==='number'&&Number.isFinite(coverage)&&coverage>vocalPolicy.reviewOnCoverageThreshold)return 'on';
  return 'review';
 }
-export function vocalEligible(video,item){if(item?.relabel)return !!video&&!resourceUnavailable(video)&&JSON.stringify([...(video.tagIds||[])].sort())===JSON.stringify(item.expectedTags);return !!video&&!resourceUnavailable(video)&&(video.tagIds||[]).includes('vocal-unmarked')&&!(video.tagIds||[]).some(id=>['on','off','pending-review'].includes(id));}
+export function vocalEligible(video,item){if(item?.relabel)return !!video&&!resourceUnavailable(video)&&JSON.stringify([...(video.tagIds||[])].sort())===JSON.stringify(item.expectedTags);return !!video&&!resourceUnavailable(video)&&(video.tagIds||[]).includes('vocal-unmarked')&&!(video.tagIds||[]).some(id=>['on','off'].includes(id));}
 export function canonicalVocalUrl(value){
  try{const url=new URL(value);if(!['www.bilibili.com','bilibili.com'].includes(url.hostname)||!/^\/video\/BV[0-9a-zA-Z]+\/?$/.test(url.pathname))return null;
  const part=url.searchParams.get('p');if(part!==null&&!/^[1-9][0-9]{0,4}$/.test(part))return null;

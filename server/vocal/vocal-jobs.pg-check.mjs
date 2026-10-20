@@ -14,7 +14,7 @@ try{
  await client.query("INSERT INTO library_state VALUES('main',$1,'initial')",[JSON.stringify(data)]);
  const query=(...args)=>client.query(...args),temporaryPool={query,connect:async()=>({query,release(){}})};
  const actor={id:'test',username:'Temporary verification',kind:'user'};
- const job=await createVocalJob(temporaryPool,['a','b','c','manual','pending'],actor);assert.equal(job.total,3);
+ const job=await createVocalJob(temporaryPool,['a','b','c','manual','pending'],actor);assert.equal(job.total,4);
  assert.equal((await createVocalJob(temporaryPool,['a'],actor)).id,job.id);
  await query("UPDATE vocal_jobs SET status='running' WHERE id=$1",[job.id]);
  let stored=(await query('SELECT * FROM vocal_jobs WHERE id=$1',[job.id])).rows[0];
