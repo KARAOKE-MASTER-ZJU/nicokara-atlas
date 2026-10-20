@@ -4,6 +4,7 @@ import contextlib
 import gzip
 import io
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 import threading
@@ -12,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from local_upload import Api, ApiError, METHOD, Model, atomic, audio_directory, build_upload, canonical_url, detect, eligible, infer_with_guard, near_boundary, public_audio, read_rows, resolve_threads, resolve_workers, run_download, run_lock, upload, valid_result
+from local_upload import Api, ApiError, METHOD, Model, atomic, audio_directory, build_upload, canonical_url, detect, download, eligible, infer_with_guard, near_boundary, public_audio, read_rows, resolve_threads, resolve_workers, run_download, run_lock, upload, valid_result
 from panns_policy import predict
 
 
@@ -405,6 +406,36 @@ class LocalTests(unittest.TestCase):
             Api('http://nicokara-atlas.com')
         with self.assertRaises(ValueError):
             Api('https://user:pass@example.com')
+
+    def test_download_extractor_failures_use_public_audio(self):
+        for reason in ('HTTP Error 412', 'No video formats found', 'Requested format is not available'):
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as folder:
+                directory = Path(folder)
+                def run(args, log, stop):
+                    if '--load-info-json' not in args:
+                        log.write('ERROR: ' + reason)
+                        raise subprocess.CalledProcessError(1, args)
+                    source = directory / 'source.m4a'
+                    source.write_bytes(b'audio')
+                    (directory / 'download-path.txt').write_text(str(source), encoding='utf-8')
+                    atomic(directory / 'source.info.json', {'duration': 30})
+                url = 'https://www.bilibili.com/video/BV123/?p=2'
+                with patch('local_upload.run_download', side_effect=run) as runner, patch('local_upload.public_audio', return_value={'formats': []}) as public:
+                    source, info = download({'url': url}, directory)
+                self.assertTrue(source.exists())
+                self.assertEqual(info['duration'], 30)
+                self.assertEqual(runner.call_count, 2)
+                public.assert_called_once_with(url)
+
+    def test_download_other_failures_keep_specific_reason(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def run(args, log, stop):
+                log.write('ERROR: video unavailable')
+                raise subprocess.CalledProcessError(1, args)
+            with patch('local_upload.run_download', side_effect=run), patch('local_upload.public_audio') as public:
+                with self.assertRaisesRegex(RuntimeError, 'ERROR: video unavailable'):
+                    download({'url': 'https://www.bilibili.com/video/BV123/'}, Path(folder))
+                public.assert_not_called()
 
     def test_public_audio_fallback_keeps_part_and_filters_hosts(self):
         video = {'code': 0, 'data': {'bvid': 'BV123', 'title': 'title', 'pages': [{'page': 2, 'cid': 7, 'duration': 30}]}}

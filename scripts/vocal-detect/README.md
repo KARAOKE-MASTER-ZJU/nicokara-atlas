@@ -33,6 +33,8 @@ powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action 
 
 已自行安装兼容 CUDA PyTorch 时可指定 `-Device cuda`，工具不会自动更换显卡驱动。Python 命令入口是 `scripts/vocal-detect/local_upload.py`，另支持 `--ids 视频资源ID ...` 与 `--output 目录`。`plan`、`preview` 和 `upload` 只依赖 Python 标准库；检测依赖安装步骤。模型下载受代理影响停滞时，可用 `setup-local.ps1 -Direct` 仅对模型文件直连；模型下载带进度、超时和校验，校验通过后才替换旧文件。
 
+下载器遇到 HTTP 412、`No video formats found` 或格式不可用时，会尝试 Bilibili 公开播放接口提供的音频，保留分 P 选择并校验音频域名；无法公开播放的资源仍记为失败。终端显示具体下载错误，完整日志保留。更新后停止旧进程，再执行 `powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action run -RetryErrors` 可重试失败条目并继续处理剩余资源。
+
 结果在 `outputs/local-vocal/`：`queue.json` 为候选，`results.json` 保存每条结果及检测时标签，`audio/<哈希>/` 保存源音频及单条结果，`upload-preview.json` 保存预览，`upload-receipt.json` 保存最近一次成功上传回执和音频清理记录。`workers/<编号>/model.log` 与音频目录的 `download.log` 用于排错。默认 2 路下载要求保留至少 5 GiB 空闲空间。主线程统一保存汇总结果，多个模型不会同时改写 `results.json`。
 
 On、Off 和“Vocal待确认”都在上传成功、服务器返回的 URL 和标签与本机结果一致后自动删除下载的音频文件。检测失败、上传失败、未上传、人工修改后跳过或仅做预览的条目保留音频，便于重新检测或上传。结果 JSON、源站信息和日志保留，不会随音频删除。若上传响应丢失，下次 `upload` 确认网站已有相同结果时也会清理对应音频。文件被占用等清理失败会提示并记入回执，不影响已保存的标签，可在下次上传时重试清理。单独 `detect` 不删除音频；检测失败使用 `-RetryErrors` 重跑。
