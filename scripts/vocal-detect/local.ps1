@@ -6,7 +6,10 @@ param(
     [switch]$RetryErrors,
     [switch]$Admin,
     [ValidateSet('cpu','cuda')][string]$Device = 'cpu',
-    [int]$Threads = 0
+    [int]$Threads = 0,
+    [int]$Workers = 0,
+    [int]$Downloads = 2,
+    [int]$Prefetch = 8
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -18,7 +21,7 @@ if ($Action -in @('detect','run') -and (!(Test-Path -LiteralPath $python) -or !(
 }
 # Plan, preview and upload require only the Python standard library.
 if (!(Test-Path -LiteralPath $python)) { $python = (Get-Command python -ErrorAction Stop).Source }
-$arguments = @('-u', 'scripts/vocal-detect/local_upload.py', $Action, '--site', $Site, '--limit', "$Limit", '--device', $Device, '--threads', "$Threads")
+$arguments = @('-u', 'scripts/vocal-detect/local_upload.py', $Action, '--site', $Site, '--limit', "$Limit", '--device', $Device, '--threads', "$Threads", '--workers', "$Workers", '--downloads', "$Downloads", '--prefetch', "$Prefetch")
 if ($Cookies) { $arguments += @('--cookies', $Cookies) }
 if ($RetryErrors) { $arguments += '--retry-errors' }
 if ($Admin) { $arguments += '--admin' }

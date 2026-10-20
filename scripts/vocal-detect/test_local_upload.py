@@ -1,5 +1,6 @@
 """Transport, concurrency and classification checks; no live writes or model needed."""
 import copy
+import contextlib
 import gzip
 import io
 import json
@@ -11,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from local_upload import Api, ApiError, METHOD, atomic, audio_directory, build_upload, canonical_url, detect, eligible, infer_with_guard, near_boundary, public_audio, read_rows, resolve_threads, run_lock, upload, valid_result
+from local_upload import Api, ApiError, METHOD, Model, atomic, audio_directory, build_upload, canonical_url, detect, eligible, infer_with_guard, near_boundary, public_audio, read_rows, resolve_threads, resolve_workers, run_download, run_lock, upload, valid_result
 from panns_policy import predict
 
 
@@ -24,6 +25,107 @@ def fixture():
 
 
 class LocalTests(unittest.TestCase):
+    def test_cancelled_download_is_terminated_and_old_metadata_cache_is_recomputed(self):
+        stop = threading.Event()
+        stop.set()
+        child = Mock()
+        child.poll.return_value = None
+        with patch('local_upload.subprocess.Popen', return_value=child):
+            with self.assertRaises(RuntimeError):
+                run_download(['test-downloader'], io.StringIO(), stop)
+        child.kill.assert_called_once()
+        child.wait.assert_called_once()
+        state, row = fixture()
+        state['data']['videos'][0]['tagIds'].append('pending-review')
+        row['expectedTags'].append('pending-review')
+        row.update(label='review', result={'mean': None, 'coverage': 0}, reviewReason='和声、时长或音频不完整，需试听')
+        row['method'] = {**METHOD, 'reviewPolicy': 'server-source-metadata-v1'}
+        args = SimpleNamespace(ids=None, command='detect', limit=1, device='cpu', threads=12, workers=1, retry_errors=False, cookies=None)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            atomic(out / 'results.json', {'site': 'https://fixture.example', 'rows': [row]})
+            api = SimpleNamespace(site='https://fixture.example', library=lambda: copy.deepcopy(state))
+            with patch('local_upload.download', return_value=(out / 'source.m4a', {'duration': 30, 'description': '和声'})), patch('local_upload.Model') as model:
+                model.return_value.infer.return_value = {'mean': .04, 'coverage': .8, 'durationSeconds': 30}
+                detect(api, out, args)
+                model.return_value.infer.assert_called_once()
+            self.assertEqual(read_rows(out, api.site)[0]['label'], 'on')
+
+    def test_downloads_continue_while_single_model_is_computing(self):
+        state, _ = fixture()
+        state['data']['videos'].append({**state['data']['videos'][0], 'id': 'v2', 'url': 'https://www.bilibili.com/video/BV456/'})
+        inference_started, second_downloaded = threading.Event(), threading.Event()
+        class FakeModel:
+            def __init__(self, out, device, threads):
+                self.out, self.device, self.threads = out, device, threads
+            def infer(self, source):
+                if source.name == 'v1':
+                    inference_started.set()
+                    if not second_downloaded.wait(5):
+                        raise RuntimeError('Download did not overlap inference')
+                return {'mean': .04, 'coverage': .4, 'durationSeconds': 30}
+            def close(self):
+                pass
+        def fake_download(video, directory, cookies, stop=None):
+            if video['id'] == 'v2':
+                if not inference_started.wait(5):
+                    raise RuntimeError('Inference was blocked by another download')
+                second_downloaded.set()
+            return directory / video['id'], {'duration': 30}
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            args = SimpleNamespace(ids=None, command='detect', limit=2, device='cpu', threads=12, workers=1, downloads=2, prefetch=2, retry_errors=False, cookies=None)
+            api = SimpleNamespace(site='https://fixture.example', library=lambda: copy.deepcopy(state))
+            with patch('local_upload.Model', FakeModel), patch('local_upload.download', side_effect=fake_download):
+                detect(api, out, args)
+            self.assertTrue(second_downloaded.is_set())
+            self.assertTrue(all(r['status'] == 'done' for r in read_rows(out, api.site)))
+
+    def test_parallel_songs_have_independent_models_and_saved_results(self):
+        state, _ = fixture()
+        state['data']['videos'].append({**state['data']['videos'][0], 'id': 'v2', 'url': 'https://www.bilibili.com/video/BV456/', 'tagIds': ['vocal-unmarked', 'pending-review']})
+        barrier = threading.Barrier(2)
+        instances = []
+        class FakeModel:
+            def __init__(self, out, device, threads):
+                self.out, self.device, self.threads = out, device, threads
+                instances.append(self)
+            def infer(self, source):
+                barrier.wait(timeout=5)
+                return {'mean': .04 if source.name == 'v1' else .001, 'coverage': .4, 'durationSeconds': 30}
+            def close(self):
+                pass
+        def fake_download(video, directory, cookies, stop=None):
+            return directory / video['id'], {'duration': 30, 'description': '有on vocal,off vocal和ハモリ和声三种版本'}
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            args = SimpleNamespace(ids=None, command='detect', limit=2, device='cpu', threads=12, workers=2, retry_errors=False, cookies=None)
+            api = SimpleNamespace(site='https://fixture.example', library=lambda: copy.deepcopy(state))
+            with patch('local_upload.resolve_workers', return_value=2), patch('local_upload.Model', FakeModel), patch('local_upload.download', side_effect=fake_download):
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    detect(api, out, args)
+            self.assertNotIn('已检测', output.getvalue())
+            rows = {r['videoId']: r for r in read_rows(out, api.site)}
+            self.assertEqual(rows['v1']['label'], 'on')
+            self.assertEqual(rows['v2']['label'], 'off')
+            self.assertIn('pending-review', rows['v2']['expectedTags'])
+            self.assertEqual(len(instances), 2)
+            self.assertTrue(all(model.threads == 6 for model in instances))
+            self.assertNotEqual(instances[0].out, instances[1].out)
+
+    def test_model_progress_is_silent_and_memory_caps_parallelism(self):
+        result = {'type': 'result', 'audio': 'audio.m4a', 'mean': .04, 'coverage': .4}
+        model = Model(Path('.'), 'cpu', 6)
+        model.child = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(
+            'PANNSEVENT ' + json.dumps({'type': 'progress', 'audio': 'audio.m4a', 'seconds': 10}) + '\nPANNSEVENT ' + json.dumps(result) + '\n'))
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(model.infer(Path('audio.m4a')), result)
+        self.assertEqual(output.getvalue(), '')
+        self.assertEqual(resolve_workers(0, 12, 16 * 1024**3), 1)
+        self.assertEqual(resolve_workers(2, 12, 16 * 1024**3), 2)
+        self.assertEqual(resolve_workers(4, 12, 6 * 1024**3), 1)
+        self.assertEqual(resolve_workers(4, 1, 16 * 1024**3), 1)
+
     def prepare_cached_audio(self, out, row, site='https://fixture.example'):
         directory = audio_directory(out, row)
         directory.mkdir(parents=True)
@@ -175,7 +277,8 @@ class LocalTests(unittest.TestCase):
         self.assertTrue(canonical_url(video['url']).endswith('?p=2'))
         for url in ['https://evil.test/video/BV123', 'https://www.bilibili.com/video/BV123/?p=0', 'file:///video/BV123']:
             self.assertIsNone(canonical_url(url))
-        for extra in [{'available': False}, {'resourceCheck': {'status': 'unavailable'}}, {'tagIds': ['vocal-unmarked', 'pending-review']}]:
+        self.assertTrue(eligible({**video, 'tagIds': ['vocal-unmarked', 'pending-review']}))
+        for extra in [{'available': False}, {'resourceCheck': {'status': 'unavailable'}}]:
             self.assertFalse(eligible({**video, **extra}))
 
     def test_preservation_idempotency_and_edits(self):

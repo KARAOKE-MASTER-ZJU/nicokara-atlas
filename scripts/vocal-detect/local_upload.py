@@ -1,5 +1,7 @@
 """Local PANNs detection and authenticated Atlas label upload (no audio upload)."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from collections import deque
 import getpass
 import gzip
 import hashlib
@@ -11,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -23,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 POLICY = json.loads(Path(__file__).with_name('panns-policy.json').read_text(encoding='utf-8'))
 METHOD = {'model': 'Cnn14_DecisionLevelMax_mAP=0.385', 'stream': True,
           'sampleRate': 32000, 'chunkSeconds': 10, 'policy': POLICY,
-          'reviewPolicy': 'server-source-metadata-v1'}
+          'reviewPolicy': 'unmarked-audio-v2'}
 VOCAL = {'on', 'off', 'vocal-unmarked', 'vocal-pending-confirmation'}
 NAMES = {'on': 'On Vocal', 'off': 'Off Vocal', 'vocal-pending-confirmation': 'Vocal待确认'}
 
@@ -53,6 +56,29 @@ def available_cpus():
 def resolve_threads(requested, logical=None):
     logical = available_cpus() if logical is None else max(1, logical)
     return min(requested, logical) if requested > 0 else min(12, max(1, logical // 2))
+
+
+def free_memory():
+    if os.name != 'nt':
+        return None
+    import ctypes
+    class Memory(ctypes.Structure):
+        _fields_ = [('length', ctypes.c_uint32), ('load', ctypes.c_uint32)] + [
+            (name, ctypes.c_uint64) for name in ('total', 'available', 'pageTotal', 'pageAvailable', 'virtualTotal', 'virtualAvailable', 'extended')]
+    memory = Memory()
+    memory.length = ctypes.sizeof(memory)
+    return memory.available if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory)) else None
+
+
+def resolve_workers(requested, budget, memory=None):
+    memory = free_memory() if memory is None else memory
+    # Budget 2 GiB per model including occasional single-thread rechecks,
+    # and keep 4 GiB outside the detection pool. Unknown memory stays serial.
+    capacity = max(1, int((memory - 4 * 1024**3) // (2 * 1024**3))) if memory is not None else 1
+    # Two-model whole-song measurements were slightly slower on the target
+    # machine; overlap downloads by default, keep multi-model inference opt-in.
+    wanted = requested if requested > 0 else 1
+    return max(1, min(wanted, capacity, budget, 4))
 
 
 def near_boundary(result):
@@ -158,7 +184,7 @@ def canonical_url(value):
 
 def eligible(video):
     tags = set(video.get('tagIds', []))
-    return ('vocal-unmarked' in tags and not tags.intersection({'on', 'off', 'pending-review', 'resource-unavailable'})
+    return ('vocal-unmarked' in tags and not tags.intersection({'on', 'off', 'resource-unavailable'})
             and video.get('available') is not False and video.get('resourceCheck', {}).get('status') != 'unavailable'
             and bool(canonical_url(video.get('url', ''))))
 
@@ -170,7 +196,14 @@ def harmony(text):
 
 def needs_review(info):
     duration = float(info.get('duration') or 0)
-    return harmony(' '.join(str(info.get(k) or '') for k in ('title', 'description'))) or not 10 <= duration <= 720
+    return not 10 <= duration <= 720
+
+
+def review_reason(info):
+    duration = float(info.get('duration') or 0)
+    if not 10 <= duration <= 720:
+        return '源站时长不在 10–720 秒内，未运行模型'
+    return ''
 
 
 @contextmanager
@@ -189,7 +222,26 @@ def run_lock(out):
         path.unlink(missing_ok=True)
 
 
-def download(video, directory, cookies=None):
+def run_download(args, log, stop=None):
+    if stop is None:
+        return subprocess.run(args, stdout=log, stderr=log, check=True, timeout=600)
+    process = subprocess.Popen(args, stdout=log, stderr=log)
+    started = time.monotonic()
+    try:
+        while process.poll() is None:
+            if stop.wait(.2):
+                raise RuntimeError('任务已停止，保留音频以便重试')
+            if time.monotonic() - started > 600:
+                raise subprocess.TimeoutExpired(args, 600)
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, args)
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+
+
+def download(video, directory, cookies=None, stop=None):
     directory.mkdir(parents=True, exist_ok=True)
     source_pointer = directory / 'download-path.txt'
     if source_pointer.exists():
@@ -203,7 +255,7 @@ def download(video, directory, cookies=None):
     log_path = directory / 'download.log'
     try:
         with log_path.open('w', encoding='utf-8') as log:
-            subprocess.run(args + ['--', canonical_url(video['url'])], stdout=log, stderr=log, check=True, timeout=600)
+            run_download(args + ['--', canonical_url(video['url'])], log, stop)
     except subprocess.CalledProcessError:
         if 'HTTP Error 412' not in log_path.read_text(encoding='utf-8', errors='replace'):
             raise
@@ -212,7 +264,7 @@ def download(video, directory, cookies=None):
         info_path = directory / 'public-audio.json'
         atomic(info_path, public_audio(video['url']))
         with log_path.open('a', encoding='utf-8') as log:
-            subprocess.run(args + ['--load-info-json', str(info_path)], stdout=log, stderr=log, check=True, timeout=600)
+            run_download(args + ['--load-info-json', str(info_path)], log, stop)
     source = Path(source_pointer.read_text(encoding='utf-8').strip().splitlines()[-1]).resolve()
     if source.parent != directory.resolve() or not source.is_file():
         raise ValueError('下载路径异常')
@@ -261,8 +313,13 @@ class Model:
         self.out, self.device, self.threads = out, device, threads
         self.child = None
         self.log = None
+        self.close_lock = threading.Lock()
 
     def close(self):
+        with self.close_lock:
+            self._close()
+
+    def _close(self):
         if self.child:
             try:
                 self.child.stdin.close()
@@ -296,7 +353,6 @@ class Model:
                     raise RuntimeError('模型返回了错误的音频路径')
                 if event['type'] == 'result':
                     return event
-                print(f"  已检测 {event['seconds']:.0f} 秒", flush=True)
         raise RuntimeError('模型已退出，详见 model.log；结果不会作为 Off 上传')
 
 
@@ -308,7 +364,6 @@ def infer_with_guard(model, source, out):
     directory.mkdir(parents=True, exist_ok=True)
     baseline = Model(directory, 'cpu', 1)
     try:
-        print('  分数接近判定边界，按服务器单线程设置复核…', flush=True)
         return {**baseline.infer(source), 'singleThreadFallback': True, 'requestedThreads': model.threads}
     finally:
         baseline.close()
@@ -326,62 +381,150 @@ def audio_directory(out, row):
 
 
 def detect(api, out, args):
-    queue = [v for v in api.library()['data']['videos'] if eligible(v) and (not args.ids or v['id'] in args.ids)]
+    initial = api.library()
+    queue = [v for v in initial['data']['videos'] if eligible(v) and (not args.ids or v['id'] in args.ids)]
     atomic(out / 'queue.json', {'site': api.site, 'videos': queue})
     print(f'候选资源：{len(queue)}', flush=True)
     if args.command == 'plan':
         return
     rows = read_rows(out, api.site)
     previous = {(r['videoId'], r['url']): r for r in rows}
-    threads = resolve_threads(args.threads)
-    print(f'本机计算：{threads} 个推理线程（可用逻辑 CPU：{available_cpus()}），资源逐条处理', flush=True)
-    model, count = Model(out, args.device, threads), 0
-    try:
-        for video in queue:
-            if (out / 'stop.request').exists() or args.limit and count >= args.limit:
-                break
-            identity = video['id'], video['url']
-            prior = previous.get(identity)
-            if prior and (prior.get('status') == 'done' and prior.get('method') == METHOD or not args.retry_errors and prior.get('status') == 'error'):
-                continue
-            fresh = next((v for v in api.library()['data']['videos'] if v['id'] == video['id']), None)
-            if not fresh or not eligible(fresh) or fresh['url'] != video['url']:
-                continue
-            if shutil.disk_usage(out).free < 3 * 1024**3:
-                raise RuntimeError('剩余磁盘不足 3 GiB，请清理缓存')
-            count += 1
-            directory = audio_directory(out, {'videoId': fresh['id'], 'url': fresh['url']})
-            row = {'videoId': fresh['id'], 'url': fresh['url'], 'title': fresh.get('title', ''),
-                   'expectedTags': sorted(set(fresh['tagIds'])), 'method': METHOD, 'status': 'error',
-                   'execution': {'device': args.device, 'threads': threads}}
-            print(f"[{count}] {row['title']} ({row['videoId']})", flush=True)
-            try:
-                source, info = download(fresh, directory, args.cookies)
-                duration = float(info.get('duration') or 0)
-                if not math.isfinite(duration):
-                    raise ValueError('源站返回了无效时长')
-                review = needs_review(info)
-                result = {'mean': None, 'coverage': 0, 'durationSeconds': duration} if review else infer_with_guard(model, source, out)
-                if not valid_result(result):
-                    raise ValueError('模型返回无效分数')
-                if not review and result['durationSeconds'] < duration * .9:
-                    result['mean'] = None
-                    review = True
-                label = 'review' if review else predict(result['mean'], result['coverage'])
-                row.update(status='done', result=result, label=label, reviewReason='和声、时长或音频不完整，需试听' if review else '')
-                atomic(directory / 'result.json', row)
-                print(f'  结果：{label}', flush=True)
-            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+    budget = resolve_threads(args.threads)
+    workers = resolve_workers(getattr(args, 'workers', 0), budget) if args.device == 'cpu' else 1
+    threads = max(1, budget // workers)
+    downloads = min(4, max(1, getattr(args, 'downloads', 2)))
+    prefetch = min(32, max(workers, downloads, getattr(args, 'prefetch', 8)))
+    print(f'本机计算：同时检测 {workers} 首，每首 {threads} 线程；{downloads} 路下载，最多预取 {prefetch} 首', flush=True)
+    stop, local, model_lock = threading.Event(), threading.local(), threading.Lock()
+    models = []
+    snapshot_lock = threading.Lock()
+    snapshot = {'batch': 0, 'videos': {v['id']: v for v in initial['data']['videos']}}
+
+    def prepare(video, batch):
+        with snapshot_lock:
+            if snapshot['batch'] < batch:
+                snapshot['videos'] = {v['id']: v for v in api.library()['data']['videos']}
+                snapshot['batch'] = batch
+            current = snapshot['videos'].get(video['id'])
+        if not current or not eligible(current) or current['url'] != video['url']:
+            return None
+        video = current
+        directory = audio_directory(out, {'videoId': video['id'], 'url': video['url']})
+        row = {'videoId': video['id'], 'url': video['url'], 'title': video.get('title', ''),
+               'expectedTags': sorted(set(video['tagIds'])), 'method': METHOD, 'status': 'error',
+               'execution': {'device': args.device, 'threads': threads, 'workers': workers}}
+        try:
+            if stop.is_set():
+                raise RuntimeError('任务已停止')
+            source, info = download(video, directory, args.cookies, stop=stop)
+            return row, directory, source, info
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            row['error'] = str(error)
+            return row, directory, None, None
+
+    def process(prepared):
+        row, directory, source, info = prepared
+        model = getattr(local, 'model', None)
+        try:
+            if stop.is_set():
+                raise RuntimeError('任务已停止')
+            duration = float(info.get('duration') or 0)
+            if not math.isfinite(duration):
+                raise ValueError('源站返回了无效时长')
+            review = needs_review(info)
+            reason = review_reason(info) if review else ''
+            if review:
+                result = {'mean': None, 'coverage': 0, 'durationSeconds': duration}
+            else:
+                if model is None:
+                    model_out = out / 'workers' / str(threading.get_ident())
+                    model_out.mkdir(parents=True, exist_ok=True)
+                    model = local.model = Model(model_out, args.device, threads)
+                    with model_lock:
+                        models.append(model)
+                if stop.is_set():
+                    raise RuntimeError('任务已停止')
+                result = infer_with_guard(model, source, model.out)
+            if not valid_result(result):
+                raise ValueError('模型返回无效分数')
+            if not review and result['durationSeconds'] < duration * .9:
+                result['mean'] = None
+                review = True
+                reason = '解码音频不足源站时长的 90%'
+            label = 'review' if review else predict(result['mean'], result['coverage'])
+            row.update(status='done', result=result, label=label, reviewReason=reason)
+            atomic(directory / 'result.json', row)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            if model:
                 model.close()
-                row.update(status='error', error=str(error))
-                print(f'  失败：{error}', flush=True)
-            if prior:
-                rows.remove(prior)
-            rows.append(row)
-            previous[identity] = row
-            atomic(out / 'results.json', {'site': api.site, 'rows': rows})
+            row.update(status='error', error=str(error))
+        return row
+
+    pending = []
+    for video in queue:
+        prior = previous.get((video['id'], video['url']))
+        if prior and (prior.get('status') == 'done' and prior.get('method') == METHOD or not args.retry_errors and prior.get('status') == 'error'):
+            continue
+        pending.append(video)
+    def record(row):
+        identity = row['videoId'], row['url']
+        prior = previous.get(identity)
+        if prior:
+            rows.remove(prior)
+        rows.append(row)
+        previous[identity] = row
+        atomic(out / 'results.json', {'site': api.site, 'rows': rows})
+        result = NAMES.get(row.get('label'), 'Vocal待确认') if row['status'] == 'done' else '失败：' + row['error']
+        if row.get('label') == 'review':
+            result += '（' + (row.get('reviewReason') or '模型分数处于灰区') + '）'
+        print(f"{row['title']} ({row['videoId']}) → {result}", flush=True)
+
+    count, cursor = 0, 0
+    ready, fetching, computing = deque(), set(), set()
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix='vocal')
+    download_pool = ThreadPoolExecutor(max_workers=downloads, thread_name_prefix='audio-download')
+    try:
+        while True:
+            paused = (out / 'stop.request').exists()
+            while (not paused and cursor < len(pending) and len(fetching) < downloads
+                   and len(fetching) + len(ready) < prefetch and (not args.limit or count < args.limit)):
+                if shutil.disk_usage(out).free < (3 + downloads) * 1024**3:
+                    raise RuntimeError(f'剩余磁盘不足 {3 + downloads} GiB，请清理缓存')
+                fetching.add(download_pool.submit(prepare, pending[cursor], cursor // prefetch))
+                cursor += 1
+                count += 1
+            while ready and len(computing) < workers:
+                computing.add(pool.submit(process, ready.popleft()))
+            active = fetching | computing
+            if not active:
+                if ready:
+                    continue
+                if paused or cursor >= len(pending) or args.limit and count >= args.limit:
+                    break
+                continue
+            completed, _ = wait(active, return_when=FIRST_COMPLETED)
+            for future in completed:
+                if future in fetching:
+                    fetching.remove(future)
+                    prepared = future.result()
+                    if prepared is None:
+                        count -= 1
+                    elif prepared[0].get('error'):
+                        record(prepared[0])
+                    else:
+                        ready.append(prepared)
+                else:
+                    computing.remove(future)
+                    record(future.result())
     finally:
-        model.close()
+        stop.set()
+        with model_lock:
+            for model in models:
+                model.close()
+        download_pool.shutdown(wait=True, cancel_futures=True)
+        pool.shutdown(wait=True, cancel_futures=True)
+        for model in models:
+            model.close()
 
 
 def read_rows(out, site):
@@ -518,10 +661,13 @@ def main():
     parser.add_argument('--retry-errors', action='store_true')
     parser.add_argument('--device', choices=['cpu', 'cuda'], default='cpu')
     parser.add_argument('--threads', type=int, default=0, help='0 = auto (up to 12, within process CPU affinity)')
+    parser.add_argument('--workers', type=int, default=0, help='0 = auto; simultaneous songs (memory-limited, up to 4)')
+    parser.add_argument('--downloads', type=int, default=2, help='simultaneous downloads, up to 4')
+    parser.add_argument('--prefetch', type=int, default=8, help='bounded prepared/download queue, up to 32')
     parser.add_argument('--admin', action='store_true', help='使用网站管理员邮箱登录')
     args = parser.parse_args()
-    if args.limit < 0 or args.threads < 0:
-        parser.error('limit 和 threads 必须非负，threads=0 表示自动选择')
+    if args.limit < 0 or args.threads < 0 or args.workers < 0 or not 1 <= args.downloads <= 4 or not 1 <= args.prefetch <= 32:
+        parser.error('limit、threads 和 workers 必须非负；downloads 为 1–4，prefetch 为 1–32')
     out = args.output.resolve()
     api = Api(args.site)
     with run_lock(out):

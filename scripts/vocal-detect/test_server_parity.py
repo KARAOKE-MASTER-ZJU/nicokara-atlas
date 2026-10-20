@@ -10,7 +10,7 @@ from panns_policy import predict
 
 
 class ServerParity(unittest.TestCase):
-    def test_decisions_and_review_against_production_functions(self):
+    def test_decisions_and_duration_against_production_functions(self):
         rng = random.Random(20261021)
         means = [None, 0, .004 - 1e-12, .004, .004 + 1e-12, .01 - 1e-12,
                  .01, .01 + 1e-12, .03 - 1e-12, .03, .03 + 1e-12, 1]
@@ -39,7 +39,7 @@ const classify=eval('('+classifier+')');
 const harmony=eval('('+harmonyCode+')');
 const needsReview=new Function('info','harmony','return '+review);
 process.stdout.write(JSON.stringify({labels:input.scores.map(([m,c])=>classify(m,c)),
-  harmony:input.texts.map(t=>harmony(t)),review:input.infos.map(i=>needsReview(i,harmony))}));
+  harmony:input.texts.map(t=>harmony(t)),review:input.infos.map(i=>needsReview({...i,title:'',description:''},harmony))}));
 """
         result = subprocess.run(['node', '--input-type=module', '-e', script], cwd=ROOT,
                                 input=json.dumps({'scores': scores, 'texts': texts, 'infos': infos}),
@@ -48,7 +48,11 @@ process.stdout.write(JSON.stringify({labels:input.scores.map(([m,c])=>classify(m
         self.assertEqual(server['labels'], [predict(*score) for score in scores])
         self.assertEqual(server['harmony'], [harmony(text) for text in texts])
         self.assertEqual(server['review'], [needs_review(info) for info in infos])
-        print(f'Parity OK: {len(scores)} decisions, {len(infos)} metadata cases, {len(texts)} harmony cases')
+        print(f'Parity OK: {len(scores)} decisions, {len(infos)} duration cases; metadata harmony does not bypass local inference')
+
+    def test_unmarked_audio_always_runs_model_despite_harmony_metadata(self):
+        for text in ('和声', 'ハモリ', 'コーラス', 'with chorus', '有on vocal,off vocal和ハモリ和声三种版本'):
+            self.assertFalse(needs_review({'title': text, 'description': text, 'duration': 275}))
 
     def test_both_use_same_inference_script_and_verified_weights(self):
         worker = (ROOT / 'server/vocal-worker.mjs').read_text(encoding='utf-8')
