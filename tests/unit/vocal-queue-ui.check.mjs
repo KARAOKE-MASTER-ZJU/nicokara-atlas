@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 const source=await readFile(new URL('../../src/app/tasks/task-progress.js',import.meta.url),'utf8')+await readFile(new URL('../../src/app/tasks/vocal-jobs.js',import.meta.url),'utf8');
+
+test('task Vocal action submits selected resources without forcing relabeling',async()=>{
+ const page=await readFile(new URL('../../src/app/tasks/resource-search.js',import.meta.url),'utf8');
+ const binding=page.split('\n').find(line=>line.includes("document.querySelector('[data-task-vocal]').onclick="));
+ const button={};let submitted;
+ const context=vm.createContext({document:{querySelector:()=>button},taskSelectedVideoIds:()=>['unmarked','on','off'],startSelectedVocalJob:(ids,relabel=false)=>{submitted={ids,relabel};}});
+ vm.runInContext(binding,context);button.onclick();
+ assert.deepEqual(submitted,{ids:['unmarked','on','off'],relabel:false});
+});
 test('unsaved edits block submission, duplicate clicks do not submit twice',async()=>{
  let unsaved=true,submits=0,release;const pending=new Promise(r=>release=r);
  const context=vm.createContext({document:{querySelector:()=>null},batchSelectedVideoIds:new Set(['a']),batchSelectedTrackIds:new Set(),adminSession:null,hasUnsavedEditChanges:()=>unsaved,showEditNotice(){},render(){},cloud:{startVocalJob:async()=>{submits++;await pending;return{id:'j',total:1};}}});

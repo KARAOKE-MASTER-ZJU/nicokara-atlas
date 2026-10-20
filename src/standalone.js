@@ -4131,7 +4131,7 @@ function bindResourceSearch(){
  document.querySelectorAll('[data-resource-track]').forEach(el=>el.onchange=()=>{el.checked?resourceSearchSelection.add(el.dataset.resourceTrack):resourceSearchSelection.delete(el.dataset.resourceTrack);refreshResourceSelection();});
  document.querySelector('[data-resource-start]').onclick=()=>researchSelectedTracks(taskSelectedTrackIds());
  document.querySelector('[data-task-check]').onclick=()=>startSelectedResourceCheck(taskSelectedVideoIds());
- document.querySelector('[data-task-vocal]').onclick=()=>startSelectedVocalJob(taskSelectedVideoIds(),true);
+ document.querySelector('[data-task-vocal]').onclick=()=>startSelectedVocalJob(taskSelectedVideoIds());
  document.querySelectorAll('[data-task-expand]').forEach(button=>button.onclick=()=>{const id=button.dataset.taskExpand;resourceTaskExpanded.has(id)?resourceTaskExpanded.delete(id):resourceTaskExpanded.add(id);refreshResourceSongList();});
  document.querySelectorAll('[data-task-video]').forEach(input=>input.onchange=()=>{toggleTaskVideo(input.dataset.taskVideo,input.checked);refreshResourceSelection();});
 }
