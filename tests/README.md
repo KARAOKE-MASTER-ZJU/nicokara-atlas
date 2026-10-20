@@ -20,5 +20,6 @@
 - `npm run test:local`：[本地启动检查](<integration/local-start.check.mjs>)。
 - 真实 PostgreSQL：各领域的 `*.pg-check.mjs`、[跨模块集成检查](<../server/tests/integration.check.mjs>) 和[曲库变更集成检查](<../server/library/library-changes.integration.mjs>)；只接受 `ATLAS_TEST_DATABASE_URL` 指向独立本机测试库，两项集成检查另需唯一 `ATLAS_TEST_SCHEMA=atlas_test_...`。会创建临时表/schema 并写数据，不得使用生产库或生产隧道。
 - [人工验证](<../scripts/verify/>)、[诊断](<../scripts/diagnostics/>) 及依赖历史采集输出的检查不属于默认 CI，先阅读目标地址和前置条件。[恢复演练](<../server/restore-check.mjs>) 属于人工运维，不属于测试集。
+- [备份恢复回归](<../server/db/backup-restore.check.mjs>) 使用合成数据覆盖上传结果到恢复入口；[真实 PostgreSQL 回归](<../server/db/backup-restore.pg-check.mjs>) 另需两个预先创建的空测试库，配置与清理范围见[备份说明](../docs/ecs-backups.md)。
 
 新增默认检查放入合适分类并使用 `*.check.mjs`；需真实浏览器、数据库、网络或历史输出时明确单独入口与安全条件，必要时更新[发现器](<../scripts/run-tests.mjs>) 的人工排除清单。不要把临时输出当固定测试数据。
