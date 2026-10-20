@@ -289,6 +289,17 @@ def download(video, directory, cookies=None, stop=None):
     if source.parent != directory.resolve() or not source.is_file():
         raise ValueError('下载路径异常')
     info = json.loads((directory / 'source.info.json').read_text(encoding='utf-8'))
+    if info.get('format_id') == 'public-mp4':
+        import imageio_ffmpeg
+        extracted = directory / 'source.m4a'
+        try:
+            with log_path.open('a', encoding='utf-8') as log:
+                run_download([imageio_ffmpeg.get_ffmpeg_exe(), '-nostdin', '-v', 'error', '-y',
+                              '-i', str(source), '-map', '0:a:0', '-vn', '-c:a', 'copy', str(extracted)], log, stop)
+        except subprocess.CalledProcessError:
+            raise RuntimeError('普通 MP4 未能提取音轨（可能没有音轨），已保留源文件，详见 download.log') from None
+        source = extracted.resolve()
+        source_pointer.write_text(str(source), encoding='utf-8')
     return source, info
 
 
@@ -313,15 +324,28 @@ def public_audio(url):
         raise ValueError('视频分 P 不存在')
     play = read('/x/player/playurl', {'bvid': bvid, 'cid': part['cid'], 'fnval': '16', 'fnver': '0'})
     formats = []
+    def public_media(media):
+        source = urllib.parse.urlsplit(media)
+        return source.scheme == 'https' and any(source.hostname == d or (source.hostname or '').endswith('.' + d) for d in ('bilivideo.com', 'bilivideo.cn'))
+
     for audio in (play.get('dash') or {}).get('audio') or []:
         media = audio.get('baseUrl') or audio.get('base_url') or ''
-        source = urllib.parse.urlsplit(media)
-        if source.scheme != 'https' or not any(source.hostname == d or (source.hostname or '').endswith('.' + d) for d in ('bilivideo.com', 'bilivideo.cn')):
+        if not public_media(media):
             continue
         formats.append({'format_id': str(audio['id']), 'url': media, 'ext': 'm4a', 'vcodec': 'none',
                         'acodec': audio.get('codecs', 'mp4a.40.2'), 'abr': audio.get('bandwidth', 0) / 1000})
     if not formats:
-        raise RuntimeError('未取得公开音频')
+        # Older uploads may expose only a muxed MP4 instead of DASH audio.
+        # download() verifies and copies the audio track without re-encoding;
+        # inference keeps the identical resampling/channel settings.
+        muxed = read('/x/player/playurl', {'bvid': bvid, 'cid': part['cid'], 'fnval': '0', 'fnver': '0', 'qn': '16'})
+        segments = muxed.get('durl') or []
+        if len(segments) != 1 or muxed.get('format') != 'mp4':
+            raise RuntimeError('未取得公开音频或完整的普通 MP4')
+        media = segments[0].get('url') or ''
+        if not public_media(media):
+            raise RuntimeError('普通 MP4 下载域名无效')
+        formats.append({'format_id': 'public-mp4', 'url': media, 'ext': 'mp4'})
     return {'id': bvid + '_' + str(page), 'title': video['title'] + ' / ' + part.get('part', ''),
             'description': video.get('desc', ''), 'duration': part.get('duration'), 'webpage_url': canonical,
             'extractor': 'BilibiliPublicAudio', 'formats': formats, 'http_headers': headers}

@@ -427,6 +427,34 @@ class LocalTests(unittest.TestCase):
                 self.assertEqual(runner.call_count, 2)
                 public.assert_called_once_with(url)
 
+    def test_muxed_download_requires_audio_and_copies_without_encoding(self):
+        for has_audio in (True, False):
+            with self.subTest(has_audio=has_audio), tempfile.TemporaryDirectory() as folder:
+                directory = Path(folder)
+                def run(args, log, stop):
+                    if '--load-info-json' in args:
+                        source = directory / 'source.mp4'
+                        source.write_bytes(b'video')
+                        (directory / 'download-path.txt').write_text(str(source), encoding='utf-8')
+                        atomic(directory / 'source.info.json', {'format_id': 'public-mp4', 'duration': 30})
+                    elif '-map' in args:
+                        self.assertIn('0:a:0', args)
+                        self.assertEqual(args[args.index('-c:a') + 1], 'copy')
+                        if not has_audio:
+                            raise subprocess.CalledProcessError(1, args)
+                        Path(args[-1]).write_bytes(b'audio')
+                    else:
+                        log.write('ERROR: No video formats found')
+                        raise subprocess.CalledProcessError(1, args)
+                with patch('local_upload.run_download', side_effect=run), patch('local_upload.public_audio', return_value={}):
+                    if has_audio:
+                        source, _ = download({'url': 'https://www.bilibili.com/video/BV123/'}, directory)
+                        self.assertEqual(source.name, 'source.m4a')
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'MP4'):
+                            download({'url': 'https://www.bilibili.com/video/BV123/'}, directory)
+                    self.assertTrue((directory / 'source.mp4').exists())
+
     def test_download_other_failures_keep_specific_reason(self):
         with tempfile.TemporaryDirectory() as folder:
             def run(args, log, stop):
@@ -456,10 +484,32 @@ class LocalTests(unittest.TestCase):
         for dash in (None, {'audio': None}, {'audio': []}):
             with self.subTest(dash=dash):
                 play = {'code': 0, 'data': {'dash': dash, 'timelength': 30000}}
-                responses = [io.BytesIO(json.dumps(v).encode()) for v in (video, play)]
+                responses = [io.BytesIO(json.dumps(v).encode()) for v in (video, play, {'code': 0, 'data': {'format': 'mp4', 'durl': []}})]
                 with patch('local_upload.urllib.request.urlopen', side_effect=responses):
                     with self.assertRaisesRegex(RuntimeError, '未取得公开音频'):
                         public_audio('https://www.bilibili.com/video/BV123/')
+
+    def test_public_audio_muxed_mp4_fallback_keeps_cid(self):
+        video = {'code': 0, 'data': {'title': 'test', 'pages': [{'page': 4, 'cid': 77, 'duration': 213}]}}
+        dash = {'code': 0, 'data': {'dash': {'audio': None}}}
+        for media, count, format_name, succeeds in [
+            ('https://cdn.bilivideo.com/video.mp4', 1, 'mp4', True),
+            ('https://evil.test/video.mp4', 1, 'mp4', False),
+            ('https://cdn.bilivideo.com/video.mp4', 2, 'mp4', False),
+            ('https://cdn.bilivideo.com/video.flv', 1, 'flv', False),
+        ]:
+            muxed = {'code': 0, 'data': {'format': format_name, 'durl': [{'url': media}] * count}}
+            responses = [io.BytesIO(json.dumps(v).encode()) for v in (video, dash, muxed)]
+            with self.subTest(media=media, count=count, format=format_name), patch('local_upload.urllib.request.urlopen', side_effect=responses) as fetch:
+                if succeeds:
+                    result = public_audio('https://www.bilibili.com/video/BV123/?p=4')
+                    self.assertEqual(result['formats'][0]['ext'], 'mp4')
+                    self.assertEqual(result['duration'], 213)
+                    self.assertIn('cid=77', fetch.call_args[0][0].full_url)
+                    self.assertIn('fnval=0', fetch.call_args[0][0].full_url)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        public_audio('https://www.bilibili.com/video/BV123/?p=4')
 
     def test_public_audio_fallback_keeps_part_and_filters_hosts(self):
         video = {'code': 0, 'data': {'bvid': 'BV123', 'title': 'title', 'pages': [{'page': 2, 'cid': 7, 'duration': 30}]}}
