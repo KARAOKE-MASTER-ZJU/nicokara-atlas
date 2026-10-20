@@ -468,7 +468,11 @@ def detect(api, out, args):
         if cached or prior and not args.retry_errors and prior.get('status') == 'error':
             continue
         pending.append(video)
+    total = min(len(pending), args.limit) if args.limit else len(pending)
+    processed, skipped = 0, 0
+
     def record(row):
+        nonlocal processed
         identity = row['videoId'], row['url']
         prior = previous.get(identity)
         if prior:
@@ -479,7 +483,8 @@ def detect(api, out, args):
         result = NAMES.get(row.get('label'), 'Vocal待确认') if row['status'] == 'done' else '失败：' + row['error']
         if row.get('label') == 'review':
             result += '（' + (row.get('reviewReason') or '模型分数处于灰区') + '）'
-        print(f"{row['title']} ({row['videoId']}) → {result}", flush=True)
+        processed += 1
+        print(f"[{processed}/{total}] {row['title']} ({row['videoId']}) → {result}", flush=True)
 
     count, cursor = 0, 0
     ready, fetching, computing = deque(), set(), set()
@@ -511,6 +516,8 @@ def detect(api, out, args):
                     prepared = future.result()
                     if prepared is None:
                         count -= 1
+                        skipped += 1
+                        total = min(len(pending) - skipped, args.limit) if args.limit else len(pending) - skipped
                     elif prepared[0].get('error'):
                         record(prepared[0])
                     else:

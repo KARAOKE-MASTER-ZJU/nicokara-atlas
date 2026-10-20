@@ -27,6 +27,8 @@ powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action 
 
 例如 `powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action run -Downloads 2 -Prefetch 8 -Workers 1` 使用默认流水线。下载批次在后台刷新曲库，不阻塞已有音频的检测；已下载队列达到上限时暂停补充。更新工具后，已经运行的旧终端进程不会自动切换规则，需要停止后重新启动。
 
+每首结果或失败信息带本次进度，例如 `[1/1001] 歌名 → On Vocal`。分母排除缓存跳过项并遵守 `-Limit`，分子按实际处理完成顺序递增（失败也计数）；下载前发现线上标签或 URL 已改变的跳过项会从分母扣除。断点恢复时从本次剩余任务重新计数。
+
 `-Threads 4` 显式设置总推理线程预算，`-Threads 1 -Workers 1` 使用服务器单线程计算设置，`-Threads 0` 恢复自动；预算不超过进程 CPU 亲和性范围。线程和并发不改变模型、分块或阈值。分数距离判定门槛不超过 0.000001，或灰区演唱占比接近 60% 时，自动用 CPU 单线程重新计算并采用复核结果，以降低浮点误差跨过标签边界的可能。边界复核期间会短暂加载额外模型。
 
 已自行安装兼容 CUDA PyTorch 时可指定 `-Device cuda`，工具不会自动更换显卡驱动。Python 命令入口是 `scripts/vocal-detect/local_upload.py`，另支持 `--ids 视频资源ID ...` 与 `--output 目录`。`plan`、`preview` 和 `upload` 只依赖 Python 标准库；检测依赖安装步骤。模型下载受代理影响停滞时，可用 `setup-local.ps1 -Direct` 仅对模型文件直连；模型下载带进度、超时和校验，校验通过后才替换旧文件。
