@@ -6,7 +6,7 @@ param(
     [switch]$RetryErrors,
     [switch]$Admin,
     [ValidateSet('cpu','cuda')][string]$Device = 'cpu',
-    [int]$Threads = 1
+    [int]$Threads = 0
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent

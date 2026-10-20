@@ -23,7 +23,9 @@ powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action 
 powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action detect -RetryErrors -Cookies C:\path\cookies.txt
 ```
 
-默认 CPU 单线程，与服务器 worker 相同；已自行安装兼容 CUDA PyTorch 时可指定 `-Device cuda`，工具不会自动更换显卡驱动。Python 命令入口是 `scripts/vocal-detect/local_upload.py`，另支持 `--ids 视频资源ID ...` 与 `--output 目录`。`plan`、`preview` 和 `upload` 只依赖 Python 标准库；检测依赖安装步骤。模型下载受代理影响停滞时，可用 `setup-local.ps1 -Direct` 仅对模型文件直连；模型下载带进度、超时和校验，校验通过后才替换旧文件。
+默认自动使用 CPU 多核推理：按进程可用逻辑 CPU 的一半选择，最多 12 个线程，在这台 16 核 / 32 线程电脑上默认 12 线程。资源仍逐条检测，仅加载一个常驻模型。可用 `-Threads 4` 显式选择，`-Threads 1` 复现服务器单线程设置，`-Threads 0` 恢复自动；显式值也不超过进程 CPU 亲和性范围。线程数仅影响执行配置，不更改模型、分块或阈值，既有结果可以复用。分数距离判定门槛不超过 0.000001，或灰区演唱占比接近 60% 时，自动用 CPU 单线程重新计算并采用复核结果，以降低浮点误差跨过标签边界的可能。边界复核期间会短暂加载第二个模型。
+
+已自行安装兼容 CUDA PyTorch 时可指定 `-Device cuda`，工具不会自动更换显卡驱动。Python 命令入口是 `scripts/vocal-detect/local_upload.py`，另支持 `--ids 视频资源ID ...` 与 `--output 目录`。`plan`、`preview` 和 `upload` 只依赖 Python 标准库；检测依赖安装步骤。模型下载受代理影响停滞时，可用 `setup-local.ps1 -Direct` 仅对模型文件直连；模型下载带进度、超时和校验，校验通过后才替换旧文件。
 
 结果在 `outputs/local-vocal/`：`queue.json` 为候选，`results.json` 保存每条结果及检测时标签，`audio/<哈希>/` 保存源音频及单条结果，`upload-preview.json` 保存预览，`upload-receipt.json` 保存最近一次成功上传回执。`model.log` 与音频目录的 `download.log` 用于排错。音频缓存不会自动删除，可在任务结束后自行清理 `audio`。至少保留 3 GiB 空闲空间。
 
@@ -35,7 +37,11 @@ powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action 
 
 验证：`python scripts/vocal-detect/test_local_upload.py`，覆盖真实本机 HTTP 传输、鉴权头、版本冲突重读、重复提交、人工修改保护、分 P 与判定边界，不写线上数据。
 
-与服务器一致性验证：`python scripts/vocal-detect/test_server_parity.py` 直接提取仓库中服务器 JavaScript 的判定函数、和声规则及元数据复核表达式，对照本机 Python 的 10060 组分数、360 组元数据与 20 组和声文本。两端共用 `try_panns.py`、同一官方 MD5 校验权重、32 kHz 左右声道平均、连续 10 秒分块、静音门槛 −50 dBFS 和 `panns-policy.json`；默认均为 CPU 单线程。复核只检查源站标题、说明和时长（10–720 秒），解码不足源站时长 90% 则复核，不额外检查曲库自定义标题。本机复核策略标识纳入结果缓存，旧策略结果需重新检测。
+与服务器一致性验证：`python scripts/vocal-detect/test_server_parity.py` 直接提取仓库中服务器 JavaScript 的判定函数、和声规则及元数据复核表达式，对照本机 Python 的 10060 组分数、360 组元数据与 20 组和声文本。两端共用 `try_panns.py`、同一官方 MD5 校验权重、32 kHz 左右声道平均、连续 10 秒分块、静音门槛 −50 dBFS 和 `panns-policy.json`；服务器单线程，本机自动多核且对判定边界单线程复核。复核只检查源站标题、说明和时长（10–720 秒），解码不足源站时长 90% 则复核，不额外检查曲库自定义标题。本机复核策略标识纳入结果缓存，旧策略结果需重新检测。
+
+真实音频线程对照可运行 `.tools/vocal-env/Scripts/python.exe scripts/vocal-detect/benchmark_cpu.py 音频路径`，默认每个线程配置连续处理同一整曲三次并比较中位耗时、Singing mean、演唱占比及标签。输出保存在 `outputs/local-vocal-cpu`，不下载、不上传、不改网站。
+
+2026-10-21 本机 Ryzen 9 7940HX（16 核 / 32 线程、32 GB RAM）以同一 362.79 秒音频重复三次，中位处理耗时：1 线程 14.14 秒、2 线程 8.06 秒、4 线程 4.77 秒、8 线程 3.32 秒、12 线程 2.91 秒、16 线程 3.08 秒。各次 Singing mean、演唱占比与标签均和单线程完全一致，故本机默认采用 12 线程，约快 4.9 倍。耗时不含下载和首次模型加载；单首实测不代表所有音频均有相同加速比或逐位数值一致，因此保留边界单线程复核。
 
 此检查证明本机与仓库中的服务器检测实现一致，不能替代服务器部署文件、模型哈希及运行环境的现场核查。操作系统、FFmpeg/PyTorch 版本或用户主动选择 GPU/多线程可能带来微小浮点差异。队列操作范围仍有区别：本机只处理未标注且非待审核的资源；网站可以主动重标注既有标签。本机也会额外核对完整标签集合以保护并发人工修改，这些不改变相同音频的检测算法。
 

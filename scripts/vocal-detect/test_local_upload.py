@@ -8,10 +8,10 @@ import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from local_upload import Api, METHOD, atomic, build_upload, canonical_url, detect, eligible, public_audio, read_rows, run_lock, upload, valid_result
+from local_upload import Api, METHOD, atomic, build_upload, canonical_url, detect, eligible, infer_with_guard, near_boundary, public_audio, read_rows, resolve_threads, run_lock, upload, valid_result
 from panns_policy import predict
 
 
@@ -24,6 +24,28 @@ def fixture():
 
 
 class LocalTests(unittest.TestCase):
+    def test_thread_selection_respects_available_cpus(self):
+        self.assertEqual(resolve_threads(0, 32), 12)
+        self.assertEqual(resolve_threads(0, 8), 4)
+        self.assertEqual(resolve_threads(0, 1), 1)
+        self.assertEqual(resolve_threads(12, 4), 4)
+        self.assertEqual(resolve_threads(1, 32), 1)
+
+    def test_multicore_borderline_uses_single_thread_result(self):
+        parallel = {'mean': .004000001, 'coverage': .1, 'durationSeconds': 30}
+        single = {'mean': .003999999, 'coverage': .1, 'durationSeconds': 30}
+        model = SimpleNamespace(device='cpu', threads=8, infer=Mock(return_value=parallel))
+        with tempfile.TemporaryDirectory() as folder, patch('local_upload.Model') as baseline:
+            baseline.return_value.infer.return_value = single
+            result = infer_with_guard(model, Path('audio.m4a'), Path(folder))
+            self.assertTrue(result['singleThreadFallback'])
+            self.assertEqual(predict(result['mean'], result['coverage']), 'off')
+            self.assertEqual(baseline.call_args.args[1:], ('cpu', 1))
+            baseline.return_value.close.assert_called_once()
+        self.assertTrue(near_boundary({'mean': .02, 'coverage': .600000001}))
+        self.assertFalse(near_boundary({'mean': .02, 'coverage': .4}))
+        self.assertFalse(near_boundary({'mean': None, 'coverage': 0}))
+
     def test_labels_and_boundaries(self):
         self.assertEqual(predict(.004, 0), 'off')
         self.assertEqual(predict(.03, 0), 'on')

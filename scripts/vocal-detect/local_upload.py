@@ -28,6 +28,45 @@ VOCAL = {'on', 'off', 'vocal-unmarked', 'vocal-pending-confirmation'}
 NAMES = {'on': 'On Vocal', 'off': 'Off Vocal', 'vocal-pending-confirmation': 'Vocal待确认'}
 
 
+def available_cpus():
+    """Respect process affinity; do not count host CPUs outside our allocation."""
+    logical = os.cpu_count() or 1
+    if hasattr(os, 'sched_getaffinity'):
+        try:
+            logical = min(logical, len(os.sched_getaffinity(0)))
+        except OSError:
+            pass
+    elif os.name == 'nt':
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.GetCurrentProcess.restype = wintypes.HANDLE
+        mask, system = ctypes.c_size_t(), ctypes.c_size_t()
+        affinity = kernel.GetProcessAffinityMask
+        affinity.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t)]
+        affinity.restype = wintypes.BOOL
+        if affinity(kernel.GetCurrentProcess(), ctypes.byref(mask), ctypes.byref(system)):
+            logical = min(logical, mask.value.bit_count() or 1)
+    return max(1, logical)
+
+
+def resolve_threads(requested, logical=None):
+    logical = available_cpus() if logical is None else max(1, logical)
+    return min(requested, logical) if requested > 0 else min(12, max(1, logical // 2))
+
+
+def near_boundary(result):
+    """Recheck borderline CPU predictions in the server's single-thread mode."""
+    mean, coverage = result.get('mean'), result.get('coverage')
+    if not valid_result(result) or mean is None:
+        return False
+    tolerance = 1e-6
+    if any(abs(mean - POLICY[key]) <= tolerance for key in ('offThreshold', 'onThreshold', 'reviewOnMeanThreshold')):
+        return True
+    return (POLICY['reviewOnMeanThreshold'] - tolerance <= mean <= POLICY['onThreshold'] + tolerance
+            and abs(coverage - POLICY['reviewOnCoverageThreshold']) <= tolerance)
+
+
 def atomic(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(path.suffix + '.tmp')
@@ -261,6 +300,20 @@ class Model:
         raise RuntimeError('模型已退出，详见 model.log；结果不会作为 Off 上传')
 
 
+def infer_with_guard(model, source, out):
+    result = model.infer(source)
+    if not near_boundary(result) or model.device != 'cpu' or model.threads <= 1:
+        return result
+    directory = out / 'single-thread-check'
+    directory.mkdir(parents=True, exist_ok=True)
+    baseline = Model(directory, 'cpu', 1)
+    try:
+        print('  分数接近判定边界，按服务器单线程设置复核…', flush=True)
+        return {**baseline.infer(source), 'singleThreadFallback': True, 'requestedThreads': model.threads}
+    finally:
+        baseline.close()
+
+
 def valid_result(result):
     mean, coverage = result.get('mean'), result.get('coverage')
     return ((mean is None or type(mean) in (int, float) and math.isfinite(mean) and 0 <= mean <= 1)
@@ -275,7 +328,9 @@ def detect(api, out, args):
         return
     rows = read_rows(out, api.site)
     previous = {(r['videoId'], r['url']): r for r in rows}
-    model, count = Model(out, args.device, args.threads), 0
+    threads = resolve_threads(args.threads)
+    print(f'本机计算：{threads} 个推理线程（可用逻辑 CPU：{available_cpus()}），资源逐条处理', flush=True)
+    model, count = Model(out, args.device, threads), 0
     try:
         for video in queue:
             if (out / 'stop.request').exists() or args.limit and count >= args.limit:
@@ -292,7 +347,8 @@ def detect(api, out, args):
             count += 1
             directory = out / 'audio' / hashlib.sha256(('\n'.join(identity)).encode()).hexdigest()[:20]
             row = {'videoId': fresh['id'], 'url': fresh['url'], 'title': fresh.get('title', ''),
-                   'expectedTags': sorted(set(fresh['tagIds'])), 'method': METHOD, 'status': 'error'}
+                   'expectedTags': sorted(set(fresh['tagIds'])), 'method': METHOD, 'status': 'error',
+                   'execution': {'device': args.device, 'threads': threads}}
             print(f"[{count}] {row['title']} ({row['videoId']})", flush=True)
             try:
                 source, info = download(fresh, directory, args.cookies)
@@ -300,7 +356,7 @@ def detect(api, out, args):
                 if not math.isfinite(duration):
                     raise ValueError('源站返回了无效时长')
                 review = needs_review(info)
-                result = {'mean': None, 'coverage': 0, 'durationSeconds': duration} if review else model.infer(source)
+                result = {'mean': None, 'coverage': 0, 'durationSeconds': duration} if review else infer_with_guard(model, source, out)
                 if not valid_result(result):
                     raise ValueError('模型返回无效分数')
                 if not review and result['durationSeconds'] < duration * .9:
@@ -397,11 +453,11 @@ def main():
     parser.add_argument('--cookies', help='yt-dlp Netscape Cookie 文件')
     parser.add_argument('--retry-errors', action='store_true')
     parser.add_argument('--device', choices=['cpu', 'cuda'], default='cpu')
-    parser.add_argument('--threads', type=int, default=1)
+    parser.add_argument('--threads', type=int, default=0, help='0 = auto (up to 12, within process CPU affinity)')
     parser.add_argument('--admin', action='store_true', help='使用网站管理员邮箱登录')
     args = parser.parse_args()
-    if args.limit < 0 or args.threads < 1:
-        parser.error('limit 必须非负，threads 必须为正')
+    if args.limit < 0 or args.threads < 0:
+        parser.error('limit 和 threads 必须非负，threads=0 表示自动选择')
     out = args.output.resolve()
     api = Api(args.site)
     with run_lock(out):
