@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from local_upload import Api, METHOD, atomic, build_upload, canonical_url, detect, eligible, infer_with_guard, near_boundary, public_audio, read_rows, resolve_threads, run_lock, upload, valid_result
+from local_upload import Api, ApiError, METHOD, atomic, audio_directory, build_upload, canonical_url, detect, eligible, infer_with_guard, near_boundary, public_audio, read_rows, resolve_threads, run_lock, upload, valid_result
 from panns_policy import predict
 
 
@@ -24,6 +24,120 @@ def fixture():
 
 
 class LocalTests(unittest.TestCase):
+    def prepare_cached_audio(self, out, row, site='https://fixture.example'):
+        directory = audio_directory(out, row)
+        directory.mkdir(parents=True)
+        media = directory / 'source.m4a'
+        media.write_bytes(b'test audio')
+        (directory / 'source.info.json').write_text('{}')
+        (directory / 'result.json').write_text('{}')
+        (directory / 'download.log').write_text('saved evidence')
+        atomic(out / 'results.json', {'site': site, 'rows': [row]})
+        return media
+
+    def test_audio_deleted_only_after_confirmed_on_off_or_review_upload(self):
+        for mean in (.04, .001, .02, None):
+            with self.subTest(mean=mean), tempfile.TemporaryDirectory() as folder:
+                out = Path(folder)
+                state, row = fixture()
+                row['result'].update(mean=mean, coverage=.4)
+                if mean is None:
+                    row['reviewReason'] = '需试听'
+                media = self.prepare_cached_audio(out, row)
+                outside = out / 'keep.m4a'
+                outside.write_bytes(b'unrelated audio')
+                row['result']['audio'] = str(outside)
+                atomic(out / 'results.json', {'site': 'https://fixture.example', 'rows': [row]})
+                def save(route, method, body):
+                    self.assertTrue(media.exists(), 'Must keep audio until upload acknowledges success')
+                    return {'version': 'two', 'data': body['data']}
+                api = SimpleNamespace(site='https://fixture.example', library=Mock(side_effect=lambda: copy.deepcopy(state)), request=Mock(side_effect=save))
+                upload(api, out, True)
+                self.assertTrue(media.exists())
+                api.request.assert_not_called()
+                upload(api, out)
+                self.assertFalse(media.exists())
+                self.assertTrue(outside.exists())
+                for name in ('source.info.json', 'result.json', 'download.log'):
+                    self.assertTrue((media.parent / name).exists())
+                self.assertTrue((out / 'results.json').exists())
+                receipt = json.loads((out / 'upload-receipt.json').read_text(encoding='utf-8'))
+                self.assertEqual(receipt['cleanup'][0]['removed'], ['source.m4a'])
+
+    def test_detection_error_and_edited_resources_retain_audio(self):
+        for mode in ('error', 'legacy-error', 'edited'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                out = Path(folder)
+                state, row = fixture()
+                if mode == 'error':
+                    row.update(status='error', error='download failed')
+                elif mode == 'legacy-error':
+                    row['error'] = 'result file write failed'
+                else:
+                    state['data']['videos'][0]['tagIds'] = ['off']
+                media = self.prepare_cached_audio(out, row)
+                api = SimpleNamespace(site='https://fixture.example', library=Mock(return_value=state),
+                                      request=Mock(side_effect=lambda route, method, body: {'version': 'two', 'data': body['data']}))
+                upload(api, out)
+                self.assertTrue(media.exists())
+
+    def test_upload_failure_or_unconfirmed_response_retain_audio(self):
+        for failure in (ApiError(401, 'login required'), TimeoutError('response lost'), None):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
+                out = Path(folder)
+                state, row = fixture()
+                media = self.prepare_cached_audio(out, row)
+                request = Mock(side_effect=failure) if failure else Mock(return_value=copy.deepcopy(state))
+                api = SimpleNamespace(site='https://fixture.example', library=Mock(return_value=copy.deepcopy(state)), request=request)
+                if failure:
+                    with self.assertRaises(type(failure)):
+                        upload(api, out)
+                else:
+                    upload(api, out)
+                self.assertTrue(media.exists())
+
+    def test_confirmed_existing_label_cleans_after_lost_upload_response(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            state, row = fixture()
+            media = self.prepare_cached_audio(out, row)
+            build_upload(state, [row])
+            api = SimpleNamespace(site='https://fixture.example', library=Mock(return_value=state), request=Mock())
+            upload(api, out)
+            api.request.assert_not_called()
+            self.assertFalse(media.exists())
+
+    def test_old_url_and_linked_directory_are_not_cleaned(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            state, row = fixture()
+            old = {**copy.deepcopy(row), 'url': 'https://www.bilibili.com/video/BVold/'}
+            old_media = self.prepare_cached_audio(out, old)
+            media = self.prepare_cached_audio(out, row)
+            atomic(out / 'results.json', {'site': 'https://fixture.example', 'rows': [old, row]})
+            build_upload(state, [row])
+            api = SimpleNamespace(site='https://fixture.example', library=Mock(return_value=state), request=Mock())
+            if hasattr(Path, 'is_junction'):
+                with patch.object(Path, 'is_junction', return_value=True):
+                    upload(api, out)
+                self.assertTrue(media.exists())
+            upload(api, out)
+            self.assertFalse(media.exists())
+            self.assertTrue(old_media.exists())
+
+    def test_audio_cleanup_failure_does_not_fail_saved_upload(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            state, row = fixture()
+            media = self.prepare_cached_audio(out, row)
+            api = SimpleNamespace(site='https://fixture.example', library=Mock(return_value=state),
+                                  request=Mock(side_effect=lambda route, method, body: {'version': 'two', 'data': body['data']}))
+            with patch.object(Path, 'unlink', side_effect=PermissionError('audio in use')):
+                upload(api, out)
+            self.assertTrue(media.exists())
+            receipt = json.loads((out / 'upload-receipt.json').read_text(encoding='utf-8'))
+            self.assertIn('error', receipt['cleanup'][0])
+
     def test_thread_selection_respects_available_cpus(self):
         self.assertEqual(resolve_threads(0, 32), 12)
         self.assertEqual(resolve_threads(0, 8), 4)
@@ -133,12 +247,14 @@ class LocalTests(unittest.TestCase):
             api.token = 'test-session'
             with tempfile.TemporaryDirectory() as folder:
                 out = Path(folder)
-                atomic(out / 'results.json', {'site': api.site, 'rows': [row]})
+                media = self.prepare_cached_audio(out, row, api.site)
                 upload(api, out, True)
                 self.assertEqual(requests, [])
+                self.assertTrue(media.exists())
                 with patch('local_upload.time.sleep'):
                     upload(api, out)
                 self.assertEqual(len(requests), 2)
+                self.assertFalse(media.exists())
                 self.assertEqual(state['data']['videos'][0]['title'], 'concurrent edit')
                 upload(api, out)
                 self.assertEqual(len(requests), 2)

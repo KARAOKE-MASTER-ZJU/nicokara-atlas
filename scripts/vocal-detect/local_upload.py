@@ -320,6 +320,11 @@ def valid_result(result):
             and type(coverage) in (int, float) and math.isfinite(coverage) and 0 <= coverage <= 1)
 
 
+def audio_directory(out, row):
+    key = hashlib.sha256((row['videoId'] + '\n' + row['url']).encode()).hexdigest()[:20]
+    return out / 'audio' / key
+
+
 def detect(api, out, args):
     queue = [v for v in api.library()['data']['videos'] if eligible(v) and (not args.ids or v['id'] in args.ids)]
     atomic(out / 'queue.json', {'site': api.site, 'videos': queue})
@@ -345,7 +350,7 @@ def detect(api, out, args):
             if shutil.disk_usage(out).free < 3 * 1024**3:
                 raise RuntimeError('剩余磁盘不足 3 GiB，请清理缓存')
             count += 1
-            directory = out / 'audio' / hashlib.sha256(('\n'.join(identity)).encode()).hexdigest()[:20]
+            directory = audio_directory(out, {'videoId': fresh['id'], 'url': fresh['url']})
             row = {'videoId': fresh['id'], 'url': fresh['url'], 'title': fresh.get('title', ''),
                    'expectedTags': sorted(set(fresh['tagIds'])), 'method': METHOD, 'status': 'error',
                    'execution': {'device': args.device, 'threads': threads}}
@@ -368,7 +373,7 @@ def detect(api, out, args):
                 print(f'  结果：{label}', flush=True)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 model.close()
-                row['error'] = str(error)
+                row.update(status='error', error=str(error))
                 print(f'  失败：{error}', flush=True)
             if prior:
                 rows.remove(prior)
@@ -394,7 +399,7 @@ def build_upload(state, rows):
     videos = {v['id']: v for v in state['data']['videos']}
     outcomes = []
     for row in rows:
-        if row.get('status') != 'done' or row.get('method') != METHOD or not valid_result(row.get('result', {})):
+        if row.get('status') != 'done' or row.get('error') or row.get('method') != METHOD or not valid_result(row.get('result', {})):
             continue
         video = videos.get(row['videoId'])
         label = 'review' if row.get('reviewReason') else predict(row['result']['mean'], row['result']['coverage'])
@@ -402,16 +407,67 @@ def build_upload(state, rows):
         before = set(row['expectedTags'])
         desired = (before - VOCAL) | {target}
         if video and video['url'] == row['url'] and set(video.get('tagIds', [])) == desired:
-            outcomes.append({'videoId': row['videoId'], 'outcome': 'already-present'})
+            outcomes.append({'videoId': row['videoId'], 'url': row['url'], 'outcome': 'already-present', 'label': target})
             continue
         if not video or video['url'] != row['url'] or not eligible(video) or set(video.get('tagIds', [])) != before:
-            outcomes.append({'videoId': row['videoId'], 'outcome': 'skipped-edited'})
+            outcomes.append({'videoId': row['videoId'], 'url': row['url'], 'outcome': 'skipped-edited'})
             continue
         video['tagIds'] = [t for t in video['tagIds'] if t not in VOCAL] + [target]
         if not any(t['id'] == target for t in state['data']['tags']):
             state['data']['tags'].append({'id': target, 'name': NAMES[target], 'scope': 'video', 'category': '人声'})
-        outcomes.append({'videoId': row['videoId'], 'outcome': 'upload', 'label': target})
+        outcomes.append({'videoId': row['videoId'], 'url': row['url'], 'outcome': 'upload', 'label': target})
     return outcomes
+
+
+def cleanup_uploaded_audio(out, rows, outcomes, confirmed):
+    """Unlink downloaded media only after its completed result is confirmed online."""
+    videos = {v['id']: v for v in (confirmed or {}).get('data', {}).get('videos', [])}
+    saved = {(r['videoId'], r['url']): r for r in rows}
+    root = out.resolve()
+    cleaned = []
+    for item in outcomes:
+        if item['outcome'] not in ('upload', 'already-present') or item.get('label') not in NAMES:
+            continue
+        row = saved.get((item['videoId'], item['url']))
+        video = videos.get(item['videoId'])
+        if (not row or row.get('status') != 'done' or row.get('error') or row.get('method') != METHOD
+                or not valid_result(row.get('result', {}))
+                or not video or video.get('url') != item['url']
+                or set(video.get('tagIds', [])) & VOCAL != {item['label']}
+                or video.get('available') is False or video.get('resourceCheck', {}).get('status') == 'unavailable'):
+            continue
+        label = 'review' if row.get('reviewReason') else predict(row['result']['mean'], row['result']['coverage'])
+        expected = 'vocal-pending-confirmation' if label == 'review' else label
+        if expected != item['label']:
+            continue
+        directory = audio_directory(root, row)
+        entry = {'videoId': item['videoId'], 'url': item['url'], 'removed': []}
+        try:
+            # Derive the folder from ID+URL, never from a saved audio path.
+            # Reject symlinks/junctions and verify containment before any unlink.
+            for folder in (root / 'audio', directory):
+                if folder.is_symlink() or (hasattr(folder, 'is_junction') and folder.is_junction()):
+                    raise OSError('音频目录是链接，已保留音频')
+            if directory.resolve().parent != root / 'audio' or (root / 'audio').resolve().parent != root:
+                raise OSError('音频目录超出结果目录，已保留音频')
+            if directory.exists():
+                for media in directory.iterdir():
+                    if not re.fullmatch(r'source\.(?:m4a|mp3|mp4|webm|mkv|ogg|opus|wav|flac|aac|weba|mka|mov|ts)(?:\.part)?', media.name, re.I):
+                        continue
+                    if media.is_symlink() or not media.is_file():
+                        continue
+                    if media.resolve().parent != directory.resolve():
+                        raise OSError('音频文件路径异常，已保留')
+                    media.unlink()
+                    entry['removed'].append(media.name)
+        except OSError as error:
+            entry['error'] = str(error)
+            print(f"  标签已保存，音频清理未完成：{item['videoId']}：{error}", flush=True)
+        cleaned.append(entry)
+    removed = sum(len(item['removed']) for item in cleaned)
+    if removed:
+        print(f'已清理 {removed} 个上传成功的音频文件（含待确认）；检测或上传失败的音频保留。', flush=True)
+    return cleaned
 
 
 def upload(api, out, dry_run=False):
@@ -428,18 +484,26 @@ def upload(api, out, dry_run=False):
             for item in outcomes:
                 print(f"  {states[item['outcome']]} | {NAMES.get(item.get('label'), '')} | {titles.get(item['videoId'], '')} | {item['videoId']}")
             print(f'预览已保存：{out / "upload-preview.json"}', flush=True)
-        if dry_run or not count:
+        if dry_run:
+            return outcomes
+        if not count:
+            cleanup = cleanup_uploaded_audio(out, rows, outcomes, state)
+            if cleanup:
+                atomic(out / 'upload-receipt.json', {'site': api.site, 'confirmedAt': time.time(), 'outcomes': outcomes, 'cleanup': cleanup})
             return outcomes
         try:
-            api.request('library', 'PUT', {'data': state['data'], 'expectedVersion': state['version']})
+            confirmed = api.request('library', 'PUT', {'data': state['data'], 'expectedVersion': state['version']})
         except ApiError as error:
             if error.status == 409 and attempt < 2:
                 print('曲库有并发更新，重新读取并核对…', flush=True)
                 time.sleep(1)
                 continue
             raise
-        atomic(out / 'upload-receipt.json', {'site': api.site, 'uploadedAt': time.time(), 'outcomes': outcomes})
-        print('上传成功（仅提交标签，音频保留在本机）', flush=True)
+        receipt = {'site': api.site, 'uploadedAt': time.time(), 'outcomes': outcomes}
+        atomic(out / 'upload-receipt.json', receipt)
+        receipt['cleanup'] = cleanup_uploaded_audio(out, rows, outcomes, confirmed)
+        atomic(out / 'upload-receipt.json', receipt)
+        print('上传成功（仅提交标签；检测或上传失败的音频保留在本机）', flush=True)
         return outcomes
 
 

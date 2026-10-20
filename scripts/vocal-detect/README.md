@@ -27,7 +27,9 @@ powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action 
 
 已自行安装兼容 CUDA PyTorch 时可指定 `-Device cuda`，工具不会自动更换显卡驱动。Python 命令入口是 `scripts/vocal-detect/local_upload.py`，另支持 `--ids 视频资源ID ...` 与 `--output 目录`。`plan`、`preview` 和 `upload` 只依赖 Python 标准库；检测依赖安装步骤。模型下载受代理影响停滞时，可用 `setup-local.ps1 -Direct` 仅对模型文件直连；模型下载带进度、超时和校验，校验通过后才替换旧文件。
 
-结果在 `outputs/local-vocal/`：`queue.json` 为候选，`results.json` 保存每条结果及检测时标签，`audio/<哈希>/` 保存源音频及单条结果，`upload-preview.json` 保存预览，`upload-receipt.json` 保存最近一次成功上传回执。`model.log` 与音频目录的 `download.log` 用于排错。音频缓存不会自动删除，可在任务结束后自行清理 `audio`。至少保留 3 GiB 空闲空间。
+结果在 `outputs/local-vocal/`：`queue.json` 为候选，`results.json` 保存每条结果及检测时标签，`audio/<哈希>/` 保存源音频及单条结果，`upload-preview.json` 保存预览，`upload-receipt.json` 保存最近一次成功上传回执和音频清理记录。`model.log` 与音频目录的 `download.log` 用于排错。至少保留 3 GiB 空闲空间。
+
+On、Off 和“Vocal待确认”都在上传成功、服务器返回的 URL 和标签与本机结果一致后自动删除下载的音频文件。检测失败、上传失败、未上传、人工修改后跳过或仅做预览的条目保留音频，便于重新检测或上传。结果 JSON、源站信息和日志保留，不会随音频删除。若上传响应丢失，下次 `upload` 确认网站已有相同结果时也会清理对应音频。文件被占用等清理失败会提示并记入回执，不影响已保存的标签，可在下次上传时重试清理。单独 `detect` 不删除音频；检测失败使用 `-RetryErrors` 重跑。
 
 只处理带“未标注Vocal”、没有 On/Off、待审核或不可用标记的 Bilibili 资源，保留分 P。每次下载及上传前重新读网站。检测采用下文现行 PANNs 策略；疑似和声、时长异常或解码不完整的音频进入“Vocal待确认”，失败记录不会上传或误标 Off。模型判断仍可能出错，待确认结果需人工试听。
 
