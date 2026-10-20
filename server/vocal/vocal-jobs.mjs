@@ -23,7 +23,7 @@ export function classifyVocal(mean,coverage){
  if(mean>=vocalPolicy.reviewOnMeanThreshold&&typeof coverage==='number'&&Number.isFinite(coverage)&&coverage>vocalPolicy.reviewOnCoverageThreshold)return 'on';
  return 'review';
 }
-export function vocalEligible(video,item){if(item?.relabel)return !!video&&!resourceUnavailable(video)&&JSON.stringify([...(video.tagIds||[])].sort())===JSON.stringify(item.expectedTags);return !!video&&!resourceUnavailable(video)&&(video.tagIds||[]).includes('vocal-unmarked')&&!(video.tagIds||[]).some(id=>['on','off','pending-review'].includes(id));}
+export function vocalEligible(video,item){if(item?.relabel)return !!video&&!resourceUnavailable(video)&&JSON.stringify([...(video.tagIds||[])].sort())===JSON.stringify(item.expectedTags);return !!video&&!resourceUnavailable(video)&&(video.tagIds||[]).includes('vocal-unmarked')&&!(video.tagIds||[]).some(id=>['on','off'].includes(id));}
 export function canonicalVocalUrl(value){
  try{const url=new URL(value);if(!['www.bilibili.com','bilibili.com'].includes(url.hostname)||!/^\/video\/BV[0-9a-zA-Z]+\/?$/.test(url.pathname))return null;
  const part=url.searchParams.get('p');if(part!==null&&!/^[1-9][0-9]{0,4}$/.test(part))return null;
@@ -40,12 +40,13 @@ export function applyVocalResult(data,item,result){
  return {outcome:label==='review'?'review':'labeled',label};
 }
 export async function createVocalJob(pool,videoIds,actor,{relabel=false}={}){
- if(!Array.isArray(videoIds)||!videoIds.length||videoIds.length>10000||videoIds.some(id=>typeof id!=='string'||id.length>200))throw Object.assign(new Error('请选择已保存的视频资源'),{status:400});
+ if(!Array.isArray(videoIds)||!videoIds.length||videoIds.some(id=>typeof id!=='string'||id.length>200))throw Object.assign(new Error('请选择已保存的视频资源'),{status:400});
  return transaction(pool,async client=>{
   await client.query('SELECT pg_advisory_xact_lock(742911)');
   const data=(await client.query("SELECT data FROM library_state WHERE id='main'")).rows[0]?.data;
   const selected=new Set(videoIds);
-  if([...selected].some(id=>!data?.videos.some(v=>v.id===id)))throw Object.assign(new Error('选中资源尚未保存，请先保存编辑内容'),{status:400});
+  const savedIds=new Set(data?.videos.map(v=>v.id));
+  if([...selected].some(id=>!savedIds.has(id)))throw Object.assign(new Error('选中资源尚未保存，请先保存编辑内容'),{status:400});
   const active=(await client.query("SELECT * FROM vocal_jobs WHERE status IN ('queued','running','paused') ORDER BY created_at,id FOR UPDATE")).rows;
   const occupied=new Set(active.flatMap(j=>j.items.map(i=>i.videoId)));
   const items=data.videos.filter(v=>selected.has(v.id)&&!occupied.has(v.id)&&(relabel?!resourceUnavailable(v):vocalEligible(v))&&canonicalVocalUrl(v.url)).map(v=>({videoId:v.id,title:v.title,url:v.url,...(relabel?{relabel:true,expectedTags:[...(v.tagIds||[])].sort()}:{})}));
