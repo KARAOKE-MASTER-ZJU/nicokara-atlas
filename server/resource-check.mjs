@@ -1,5 +1,5 @@
 import {historyPolicy} from './history.mjs';
-import {enforceResourceStatus,resourceUnavailable} from './resource-status.mjs';
+import {enforceResourceStatus,resourceCheckEligible} from './resource-status.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaction} from './database.mjs';
 import {validateLibrary} from './library.mjs';
@@ -83,7 +83,7 @@ export async function createResourceCheck(pool,videoIds,actor){
   const groups=new Map();
   for(const id of selected){
    if(occupied.has(id))continue;
-   const video=byId.get(id);if(resourceUnavailable(video))continue;
+   const video=byId.get(id);if(!resourceCheckEligible(video))continue;
    const identity=checkIdentity(video.url);if(!identity)continue;
    const item=groups.get(identity.key)||{key:identity.key,title:video.title,resources:[]};
    item.resources.push({videoId:id,url:video.url,page:identity.page});groups.set(identity.key,item);
@@ -125,7 +125,7 @@ export async function finishResourceCheckBatch(pool,job,entries,elapsedSeconds=0
   if(successful.length){
    const row=(await client.query("SELECT data,version FROM library_state WHERE id='main' FOR UPDATE")).rows[0];
    const data=structuredClone(row.data),byId=new Map(data.videos.map(v=>[v.id,v]));
-   for(const entry of successful){const item={...current.items[entry.index],resources:current.items[entry.index].resources.filter(target=>!resourceUnavailable(byId.get(target.videoId)||{}))};counts.skipped+=current.items[entry.index].resources.length-item.resources.length;const added=applyResourceInspection(data,item,entry.result,entry.checkedAt,{byId,enforce:false});for(const name of Object.keys(counts))counts[name]+=added[name];}
+   for(const entry of successful){const item={...current.items[entry.index],resources:current.items[entry.index].resources.filter(target=>resourceCheckEligible(byId.get(target.videoId)))};counts.skipped+=current.items[entry.index].resources.length-item.resources.length;const added=applyResourceInspection(data,item,entry.result,entry.checkedAt,{byId,enforce:false});for(const name of Object.keys(counts))counts[name]+=added[name];}
    if(counts.checked+counts.unavailable){
     enforceResourceStatus(data);validateLibrary(data);version=randomUUID();
     // Copy the already locked library inside PostgreSQL, rather than sending
@@ -148,8 +148,8 @@ export async function runResourceCheckWindow(pool,job,{inspect=inspectVideo,poli
  const controller=new AbortController(),abort=()=>controller.abort(signal?.reason);signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
  concurrency=concurrency===2?2:1;batchSize=Math.min(20,Math.max(1,Math.trunc(batchSize)||20));flushIntervalMs=Math.max(1,Number(flushIntervalMs)||10000);
  const start=job.completed,end=Math.min(job.items.length,start+batchSize),ready=new Map();
- const unavailableRows=(await pool.query("SELECT video->>'id' AS id FROM library_state CROSS JOIN LATERAL jsonb_array_elements(data->'videos') AS resources(video) WHERE library_state.id='main' AND (video->>'available'='false' OR video->'resourceCheck'->>'status'='unavailable' OR video->'tagIds' ? 'resource-unavailable')")).rows;
- const unavailableIds=new Set(unavailableRows.map(video=>video.id));
+ const unavailableRows=(await pool.query("SELECT video FROM library_state CROSS JOIN LATERAL jsonb_array_elements(data->'videos') AS resources(video) WHERE library_state.id='main' AND (video->>'available'='false' OR video->'resourceCheck'->>'status'='unavailable' OR video->'tagIds' ? 'resource-unavailable')")).rows;
+ const unavailableIds=new Set(unavailableRows.filter(row=>!resourceCheckEligible(row.video)).map(row=>row.video.id));
  let next=start,cursor=start,lastFlush=Date.now(),done=false,stopped=false;
  const worker=async()=>{
   while(next<end&&!stopped&&!controller.signal.aborted){

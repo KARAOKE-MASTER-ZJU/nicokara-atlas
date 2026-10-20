@@ -1166,6 +1166,9 @@ const AtlasKtv = (() => {
 function resourceUnavailable(video) {
     return !video || video.available === false || video.resourceCheck?.status === 'unavailable' || (video.tagIds || []).includes('resource-unavailable');
 }
+function resourceCheckEligible(video) {
+    return !!video && (!resourceUnavailable(video) || video.resourceCheck?.reasonCode === 'owner_only');
+}
 function selectPreferredResource(resources) {
     const usable = resources.filter(video => !resourceUnavailable(video));
     return usable.find(video => (video.tagIds || []).includes('on')) || usable[0];
@@ -3747,12 +3750,12 @@ async function startSelectedResourceCheck(){
  if(!cloud.startResourceCheck){showEditNotice('服务器尚未支持资源检查');return;}
  resourceCheckSubmitting=true;document.querySelector('[data-check-resources]')?.setAttribute('disabled','');
  try{
-  const selected=videos.filter(video=>batchSelectedVideoIds.has(video.id)&&!resourceUnavailable(video)).map(video=>video.id);
-  if(!selected.length){showEditNotice('所选资源均不可用，已跳过，无需再次检查。');return;}
+  const selected=videos.filter(video=>batchSelectedVideoIds.has(video.id)&&resourceCheckEligible(video)).map(video=>video.id);
+  if(!selected.length){showEditNotice('所选资源均不可用，且不属于“仅 UP 主自己可见”，已跳过。');return;}
   const job=await cloud.startResourceCheck(selected,adminSession?.access_token);
   editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
   page='resource-search';resourceCheckJobs=[job,...resourceCheckJobs.filter(j=>j.id!==job.id)];render();displayResourceChecks();
-  showEditNotice(`已提交 ${job.total} 个资源，合并为 ${job.groups} 个视频检查；将更新评分并标记不可用资源。`);
+  showEditNotice(`已提交 ${job.total} 个资源，合并为 ${job.groups} 个视频检查；将检查可用性、复查私密资源并更新评分。`);
   void pollResourceChecks();
  }catch(error){showEditNotice(error.message);}finally{resourceCheckSubmitting=false;document.querySelector('[data-check-resources]')?.removeAttribute('disabled');}
 }

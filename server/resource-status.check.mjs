@@ -2,10 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {enforceResourceStatus} from './resource-status.mjs';
+import {enforceResourceStatus,resourceCheckEligible,resourceUnavailable} from './resource-status.mjs';
 import {applyResourceInspection} from './resource-check.mjs';
 import {vocalEligible} from './vocal-jobs.mjs';
 const checked='2026-10-11T08:00:00.000Z';
+
+test('browser and server allow private rechecks without treating private resources as playable',()=>{
+ const ctx=vm.createContext({});vm.runInContext(readFileSync('src/app/view.js','utf8'),ctx);
+ const cases=[
+  [undefined,false],[null,false],[{tagIds:[]},true],
+  [{available:false},false],[{tagIds:['resource-unavailable']},false],[{resourceCheck:{status:'unavailable'}},false],
+  [{available:false,resourceCheck:{reasonCode:'owner_only'}},true],
+  [{tagIds:['resource-unavailable'],resourceCheck:{reasonCode:'owner_only'}},true],
+  [{resourceCheck:{status:'unavailable',reasonCode:'owner_only'}},true],
+  [{available:false,resourceCheck:{reasonCode:'deleted'}},false]
+ ];
+ for(const [video,expected] of cases){assert.equal(resourceCheckEligible(video),expected);assert.equal(ctx.resourceCheckEligible(video),expected);}
+ const privateVideo=cases[6][0];assert.equal(resourceUnavailable(privateVideo),true);assert.equal(ctx.selectPreferredResource([privateVideo]),undefined);
+});
 test('unavailable resources remove vocal labels, retain other labels and first detection time',()=>{
  const data={tags:[{id:'resource-unavailable',category:'人声'}],videos:[{id:'v',available:false,tagIds:['on','off','vocal-unmarked','vocal-pending-confirmation','custom'],resourceCheck:{checkedAt:checked}}]};
  enforceResourceStatus(data,'2026-10-12T08:00:00.000Z');

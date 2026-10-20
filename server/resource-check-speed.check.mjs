@@ -15,7 +15,7 @@ function fixture(size=20){
   if(sql.startsWith('SELECT * FROM resource_check_jobs'))return{rows:job.status==='completed'&&sql.includes("status IN")?[]:[structuredClone(job)]};
   if(sql.startsWith('SELECT status'))return{rows:[{status:job.status}]};
   if(sql.startsWith('SELECT data,version'))return{rows:[{data:structuredClone(data),version:'old'}]};
-  if(sql.startsWith("SELECT video->>'id'"))return{rows:data.videos.filter(v=>v.available===false||v.resourceCheck?.status==='unavailable'||v.tagIds.includes('resource-unavailable')).map(v=>({id:v.id}))};
+  if(sql.startsWith('SELECT video FROM'))return{rows:data.videos.filter(v=>v.available===false||v.resourceCheck?.status==='unavailable'||v.tagIds.includes('resource-unavailable')).map(v=>({video:structuredClone(v)}))};
   if(sql.startsWith('UPDATE library_state')){if(failWrite)throw Error('injected transaction failure');data=structuredClone(args[0]);writes++;}
   if(sql.startsWith('UPDATE resource_check_jobs SET completed')){job.completed+=args[1];job.checked+=args[2];job.unavailable+=args[3];job.failed+=args[4];job.skipped+=args[5];job.elapsed_seconds+=args[7];if(job.completed>=job.items.length)job.status='completed';}
   if(sql.startsWith("UPDATE resource_check_jobs SET status='running'"))return{rows:[{id:job.id}]};
@@ -25,6 +25,54 @@ function fixture(size=20){
 }
 const success=()=>({available:true,pages:[{page:1,cid:'123'}],weighted:{videoWeight:99,weightMetadata:{favorites:100}}});
 const immediate={run:fn=>fn(),runConcurrent:fn=>fn()};
+function markPrivate(video){
+ Object.assign(video,{available:false,tagIds:['resource-unavailable'],resourceCheck:{status:'unavailable',reasonCode:'owner_only',upstreamCode:62012,reason:'UP 主设置为仅自己可见',checkedAt:'2026-10-20T00:00:00.000Z',unavailableAt:'2026-10-20T00:00:00.000Z'}});
+}
+
+test('worker rechecks a private archive and restores all selected parts through the save transaction',async()=>{
+ const f=fixture(3);markPrivate(f.data().videos[0]);markPrivate(f.data().videos[1]);
+ f.data().videos[1].url=f.data().videos[0].url+'?p=2';
+ f.job.items[0].resources.push({videoId:'v1',url:f.data().videos[1].url,page:2});f.job.items.splice(1,1);
+ f.data().videos[2].available=false;let calls=0;
+ await runResourceCheckWindow(f.pool,structuredClone(f.job),{policy:immediate,inspect:async()=>{calls++;return {...success(),pages:[{page:1,cid:'123'},{page:2,cid:'456'}]};}});
+ assert.equal(calls,1);assert.equal(f.job.checked,2);assert.equal(f.job.skipped,1);assert.equal(f.job.failed,0);assert.equal(f.job.status,'completed');
+ for(const video of f.data().videos.slice(0,2)){
+  assert.equal(video.available,true);assert.equal(video.priority,99);assert.equal(video.resourceCheck.status,'available');
+  assert(!video.tagIds.includes('resource-unavailable'));
+  for(const key of ['reasonCode','upstreamCode','unavailableAt'])assert.equal(video.resourceCheck[key],undefined);
+ }
+ assert.equal(f.data().videos[2].available,false);
+});
+
+test('private rechecks retain visibility on temporary errors and replace it only with confirmed results',async()=>{
+ for(const outcome of ['timeout','private','deleted','missing-part']){
+  const f=fixture(1);markPrivate(f.data().videos[0]);const before=structuredClone(f.data());
+  await runResourceCheckWindow(f.pool,structuredClone(f.job),{policy:immediate,inspect:async()=>{
+   if(outcome==='timeout')throw Error('timeout');
+   if(outcome==='private')return {available:false,reasonCode:'owner_only',code:62012,reason:'UP 主设置为仅自己可见'};
+   if(outcome==='deleted')return {available:false,code:-404,reason:'视频已删除或不可访问'};
+   return {available:true,pages:[{page:2,cid:'456'}]};
+  }});
+  assert.equal(f.job.skipped,0);assert.equal(f.data().videos[0].available,false);
+  if(outcome==='timeout'){assert.equal(f.job.failed,1);assert.equal(f.writes(),0);assert.deepEqual(f.data(),before);}
+  else{
+   assert.equal(f.job.unavailable,1);assert.equal(f.job.failed,0);
+   assert.equal(f.data().videos[0].resourceCheck.reasonCode,outcome==='private'?'owner_only':undefined);
+   assert.equal(f.data().videos[0].resourceCheck.unavailableAt,before.videos[0].resourceCheck.unavailableAt);
+  }
+ }
+});
+
+test('private recovery respects URL changes and a new non-private unavailable state during inspection',async()=>{
+ const f=fixture(2);f.data().videos.forEach(markPrivate);
+ await runResourceCheckWindow(f.pool,structuredClone(f.job),{policy:immediate,inspect:async key=>{
+  if(key===f.job.items[0].key)f.data().videos[0].url+='?p=2';
+  else f.data().videos[1].resourceCheck={status:'unavailable',reason:'视频已删除或不可访问'};
+  return success();
+ }});
+ assert.equal(f.job.checked,0);assert.equal(f.job.skipped,2);assert.equal(f.writes(),0);
+ assert(f.data().videos.every(video=>video.available===false));
+});
 test('previously queued unavailable archives advance without network requests',async()=>{
  const f=fixture(3);f.data().videos[0].available=false;f.data().videos[1].tagIds=['resource-unavailable'];
  let calls=0;

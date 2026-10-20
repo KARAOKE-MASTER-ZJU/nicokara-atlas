@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process';
 import {createResourceCheck,checkIdentity} from './resource-check.mjs';
 import {createImportJob} from './import-jobs.mjs';
 import {nextScheduleTime} from './schedules.mjs';
-import {resourceUnavailable} from './resource-status.mjs';
+import {resourceCheckEligible} from './resource-status.mjs';
 import {refreshSubscriptionInfo} from './subscription-info.mjs';
 
 const metadataScripts={bandori:'bandori-server-update.mjs',llfans:'llfans-server-update.mjs',fuji:'fuji-server-update.mjs'};
@@ -18,7 +18,7 @@ export async function runScheduledTask(pool,task,{runMetadata=executeMetadata}={
   return {status:'submitted',summary:'已加入链接录入队列；匹配不确定的资源进入待手动核对。',jobIds:[job.id],queue:'resource'};
  }
  const data=(await pool.query("SELECT data FROM library_state WHERE id='main'")).rows[0]?.data;
- const ids=(data?.videos||[]).filter(v=>!resourceUnavailable(v)&&checkIdentity(v.url)).map(v=>v.id);
+ const ids=(data?.videos||[]).filter(v=>resourceCheckEligible(v)&&checkIdentity(v.url)).map(v=>v.id);
  if(!ids.length)return {status:'completed',summary:'曲库中暂无可检查的 Bilibili 资源。'};
  const jobIds=[];
  for(let start=0;start<ids.length;start+=20000){const job=await createResourceCheck(pool,ids.slice(start,start+20000),actor);jobIds.push(job.id);}
