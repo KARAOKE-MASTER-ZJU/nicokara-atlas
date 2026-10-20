@@ -45,6 +45,15 @@ test('failed and rejected requests make three attempts',async()=>{
  try{for(const searchRejected of [false,true]){let calls=0;worker.fetch=async()=>{calls++;return Response.json({success:false,message:'failure',searchRejected},{status:502});};await assert.rejects(searchResources(new Request('http://localhost'),{},{wait:async()=>{}}),error=>error.message==='failure'&&error.attempts===3);assert.equal(calls,3);}}
  finally{worker.fetch=original;}
 });
+
+test('partial metadata gets three attempts and retains completed candidates for durable saving',async()=>{
+ const original=worker.fetch;let calls=0;
+ const items=[{bvid:'BVgood',parts:[{page:1,part:'Song'}],metadataComplete:true},{bvid:'BVfailed',parts:[],metadataComplete:false}];
+ worker.fetch=async()=>{calls++;return Response.json({success:true,incomplete:true,items});};
+ try{await assert.rejects(searchResources(new Request('http://test'),{},{wait:async()=>{}}),error=>{
+  assert.equal(error.attempts,3);assert.deepEqual(error.partialResult.items,items);return true;
+ });assert.equal(calls,3);}finally{worker.fetch=original;}
+});
 test('retry tags are scoped to songs, deduplicated and cleared after recovery',()=>{
  const data={tags:[],tracks:[{id:'a',tagIds:['manual']},{id:'b',tagIds:[]}]};
  assert.ok(setSearchRetryTag(data,'a',true));assert.equal(setSearchRetryTag(data,'a',true),false);

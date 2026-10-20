@@ -23,10 +23,11 @@ export async function readCollection(request, fetcher = fetchUpstream, {policy=s
     const result = await get(`https://api.bilibili.com/x/web-interface/view?${key}=${encodeURIComponent(key === 'aid' ? id.slice(2) : id)}`);
     if (result.code !== 0 || !result.data?.pages?.length) throw new Error('视频不存在或无法读取');
     const data = result.data;
+    if(!data.pages.every((p,i)=>Number(p.page)===i+1)||(Number(data.videos)>0&&Number(data.videos)!==data.pages.length))throw Error('视频分P目录不完整');
     const tags=bulk?(await get(`https://api.bilibili.com/x/tag/archive/tags?bvid=${encodeURIComponent(data.bvid)}`)).data:[];
     if(bulk&&!Array.isArray(tags))throw Error('标签列表不完整');
     const play = Number(data.stat?.view) || 0, favorites = Number(data.stat?.favorite) || 0, publishedDate = Number(data.pubdate) || null;
-    return response({item:applyVideoWeight({bvid:data.bvid,title:data.title,tags:tags.map(tag=>tag.tag_name),author:data.owner?.name || '',uploaderId:String(data.owner?.mid || ''),play,favorites,publishedDate,parts:data.pages.map(page=>({page:page.page,part:page.part,duration:page.duration}))})});
+    return response({item:applyVideoWeight({bvid:data.bvid,title:data.title,metadataComplete:true,tags:tags.map(tag=>tag.tag_name),author:data.owner?.name || '',uploaderId:String(data.owner?.mid || ''),play,favorites,publishedDate,parts:data.pages.map(page=>({page:page.page,part:page.part,duration:page.duration}))})});
   } catch { return response({message:'无法读取视频，请稍后重试或检查视频是否公开'},502); }
 }
 function response(data,status=200) { return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}}); }

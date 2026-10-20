@@ -4,12 +4,12 @@ import worker from '../worker/index.js';
 import {searchPolicyStatus} from '../worker/index.js';
 import {transaction} from './database.mjs';
 import {validateLibrary,enforceRecordingStatus} from './library.mjs';
-import {prepareNewResourceParts,planSourceImport,tagNewResources} from '../scripts/new-resource-rules.mjs';
+import {prepareAssignedResourceParts,planSourceImport,tagNewResources} from '../scripts/new-resource-rules.mjs';
 import {enforceUploaderTags} from './uploader-tags.mjs';
 import {resourceIdentity} from '../scripts/search-rules.mjs';
 import {recordActivity} from './audit.mjs';
 import {abortableSleep} from '../worker/search-policy.mjs';
-import {runImportJob} from './import-jobs.mjs';
+import {runImportJob,saveResourceReview} from './import-jobs.mjs';
 import {searchPolicy} from '../worker/search-policy.mjs';
 
 export const resourceJobSchema=`CREATE TABLE IF NOT EXISTS resource_search_jobs (
@@ -22,30 +22,53 @@ export const resourceJobSchema=`CREATE TABLE IF NOT EXISTS resource_search_jobs 
  ALTER TABLE resource_search_jobs ADD COLUMN IF NOT EXISTS retry_completed integer NOT NULL DEFAULT 0;
  ALTER TABLE resource_search_jobs ADD COLUMN IF NOT EXISTS resource_track_ids jsonb;
  ALTER TABLE resource_search_jobs ADD COLUMN IF NOT EXISTS elapsed_seconds double precision NOT NULL DEFAULT 0;
+ ALTER TABLE resource_search_jobs ADD COLUMN IF NOT EXISTS attribution_counts jsonb NOT NULL DEFAULT '{}';
  DROP INDEX IF EXISTS one_active_resource_job;
  CREATE UNIQUE INDEX IF NOT EXISTS one_running_resource_job ON resource_search_jobs ((true)) WHERE status='running';`;
 
-export function appendSearchResources(library,trackId,items) {
+export function appendSearchResources(library,trackId,items,{reviewedIds=new Set()}={}) {
  const data=structuredClone(library),track=data.tracks.find(t=>t.id===trackId);
  if(!track)throw new Error('歌曲已删除，跳过');
- const version=data.versions.find(v=>v.trackId===trackId);
- if(!version)throw new Error('没有明确演唱版本，跳过');
+ if(!data.versions.some(v=>v.trackId===trackId))throw new Error('没有明确演唱版本，跳过');
  let count=0;
+ const reviews=[],counts={added:0,duplicate:0,noName:0,ambiguous:0,metadataFailure:0,unrelated:0};
  const trackVersionIds=new Set(data.versions.filter(v=>v.trackId===trackId).map(v=>v.id));
  const existingUrls=new Set(data.videos.filter(v=>trackVersionIds.has(v.songVersionId)).map(v=>resourceIdentity(v.url)));
- const performerNames=[version.displayName,...data.tags.filter(t=>version.tagIds.includes(t.id)&&t.category==='performer').map(t=>t.name)];
  for(const item of items){
-  const sourcePlan=new Map(planSourceImport(data.tracks,item,data.versions).map(entry=>[Number(entry.part.page)||1,entry]));
-  const candidates=new Map([track.title,...track.aliases||[]].flatMap(name=>prepareNewResourceParts(name,item,null,performerNames)).map(part=>[resourceIdentity(part.url),part]));
-  const parts=[...candidates.values()].filter(p=>sourcePlan.get(Number(p.page)||1)?.trackId===trackId&&!existingUrls.has(resourceIdentity(p.url)));
+  if(item.metadataComplete===false||!item.parts?.length){counts.metadataFailure++;continue;}
+  const sourcePlan=planSourceImport(data.tracks,item,data.versions).filter(entry=>!reviewedIds.has(`${item.bvid}#${Number(entry.part.page)||1}`));
+  for(const entry of sourcePlan){
+   if(entry.status==='review'&&entry.candidateIds.includes(trackId)){
+    const identity=`${item.bvid}#${Number(entry.part.page)||1}`;
+    if(!data.videos.some(v=>resourceIdentity(v.url)===identity)){reviews.push({item,entry});counts.ambiguous++;}
+   }else if(entry.status==='unmatched')counts.noName++;
+   else if(entry.trackId&&entry.trackId!==trackId)counts.unrelated++;
+  }
+  const parts=prepareAssignedResourceParts(trackId,item,sourcePlan).filter(p=>{
+   if(existingUrls.has(resourceIdentity(p.url))){counts.duplicate++;return false;}return true;
+  });
   const multi=item.parts?.length>1;
-  const added=parts.map(p=>({id:`video-background-${randomUUID()}`,songVersionId:version.id,title:item.title+(multi?` / ${p.part||'P'+p.page}`:''),sourceTitle:item.title,sourcePartTitle:multi?p.part||'':'',sourceTags:p.sourceTags,url:p.url,platform:'Bilibili',duration:p.duration||(multi?'':item.duration)||'',tagIds:[],note:'',uploader:item.author||'',uploaderId:/^[1-9][0-9]*$/.test(String(item.uploaderId??''))?String(item.uploaderId):null,priority:Number(item.videoWeight)||0,weightMetadata:item.weightMetadata,available:true,reviewEligible:true}));
+  const added=parts.map(p=>({id:`video-background-${randomUUID()}`,songVersionId:p.versionId,title:item.title+(multi?` / ${p.part||'P'+p.page}`:''),sourceTitle:item.title,sourcePartTitle:p.part||'',sourceTags:p.sourceTags,url:p.url,platform:'Bilibili',duration:p.duration||(multi?'':item.duration)||'',tagIds:[],note:'',uploader:item.author||'',uploaderId:/^[1-9][0-9]*$/.test(String(item.uploaderId??''))?String(item.uploaderId):null,priority:Number(item.videoWeight)||0,weightMetadata:item.weightMetadata,available:true,reviewEligible:true}));
   tagNewResources(added,data.videos,[track.title,...track.aliases||[]]);
   for(const video of added){video.tagIds.push('pending-review');for(const id of video.tagIds)if(!data.tags.some(t=>t.id===id))data.tags.push({id,name:({on:'On Vocal',off:'Off Vocal','vocal-unmarked':'未标注Vocal','pending-review':'待审核','custom-time-anomaly':'时间异常'})[id]||id,scope:'video'});}
   data.videos.push(...added);added.forEach(video=>existingUrls.add(resourceIdentity(video.url)));count+=added.length;
  }
  if(count){enforceUploaderTags(data);enforceRecordingStatus(data);validateLibrary(data);}
- return {data,added:count,hasResources:existingUrls.size>0};
+ counts.added=count;
+ return {data,added:count,reviews,counts,hasResources:existingUrls.size>0};
+}
+
+async function persistSearchAttribution(client,job,merged){
+ if(!Object.values(merged.counts).some(Boolean))return;
+ let pending=0;
+ for(const {item,entry} of merged.reviews)pending+=await saveResourceReview(client,job.id,item,entry);
+ await client.query('UPDATE resource_search_jobs SET pending=pending+$2,attribution_counts=$3 WHERE id=$1',[job.id,pending,JSON.stringify(Object.fromEntries(Object.entries(merged.counts).map(([key,value])=>[key,(Number(job.attribution_counts?.[key])||0)+value])))]);
+}
+
+async function prepareSearchAttribution(client,library,trackId,items){
+ const identities=[...new Set(items.flatMap(item=>(item.parts||[]).map(part=>`${item.bvid}#${Number(part.page)||1}`)))];
+ const reviews=identities.length?(await client.query('SELECT id FROM resource_import_reviews WHERE id=ANY($1::text[])',[identities])).rows:[];
+ return appendSearchResources(library,trackId,items,{reviewedIds:new Set(reviews.map(r=>r.id))});
 }
 
 export async function createResourceJob(pool,trackIds,actor){
@@ -137,6 +160,7 @@ export function setSearchRetryTag(data,trackId,pending){
 }
 export const RESOURCE_SEARCH_MAX_ATTEMPTS=3;
 export async function searchResources(request,context,{wait=abortableSleep}={}){
+ let partialResult;
  for(let attempt=1;attempt<=RESOURCE_SEARCH_MAX_ATTEMPTS;attempt++){
   request.signal.throwIfAborted();
   try{
@@ -144,10 +168,12 @@ export async function searchResources(request,context,{wait=abortableSleep}={}){
    request.signal.throwIfAborted();
    const result=await response.json();
    if(!response.ok||!result.success)throw Object.assign(new Error(result.message||'搜索失败'),{retryable:response.status>=500||response.status===429||!!result.searchRejected});
+   if(result.incomplete){partialResult=result;throw Object.assign(new Error('部分视频目录获取失败，将重试当前歌曲'),{retryable:true});}
    return result;
   }catch(error){
    request.signal.throwIfAborted();
    error.attempts=attempt;
+   if(partialResult)error.partialResult=partialResult;
    if(error.retryable===false||attempt===RESOURCE_SEARCH_MAX_ATTEMPTS)throw error;
    await wait(attempt*5000,request.signal);
   }
@@ -200,7 +226,8 @@ export function startResourceJobRunner(pool,{now=Date.now,tickIntervalMs=3000,wa
       if(state?.status!=='running')return;
       await client.query('UPDATE resource_search_jobs SET elapsed_seconds=elapsed_seconds+$2 WHERE id=$1',[job.id,Math.max(0,(now()-stepStarted)/1000)]);
       const row=(await client.query("SELECT data,version FROM library_state WHERE id='main' FOR UPDATE")).rows[0];
-      const merged=appendSearchResources(row.data,trackId,result.items||[]);
+      const merged=await prepareSearchAttribution(client,row.data,trackId,result.items||[]);
+      await persistSearchAttribution(client,job,merged);
       const visited=new Set(job.track_ids.slice(0,retry?job.completed:i+1));
       const resourceVersionIds=new Set(merged.data.videos.map(v=>v.songVersionId));
       const resourceTrackIds=[...new Set(merged.data.versions.filter(v=>visited.has(v.trackId)&&resourceVersionIds.has(v.id)).map(v=>v.trackId))];
@@ -216,11 +243,16 @@ export function startResourceJobRunner(pool,{now=Date.now,tickIntervalMs=3000,wa
       const state=(await client.query('SELECT status FROM resource_search_jobs WHERE id=$1 FOR UPDATE',[job.id])).rows[0];
       if(state?.status!=='running')return;
       const row=(await client.query("SELECT data,version FROM library_state WHERE id='main' FOR UPDATE")).rows[0];
-      const data=structuredClone(row.data);
-      if(setSearchRetryTag(data,trackId,true)){
+      const partial=error.partialResult?await prepareSearchAttribution(client,row.data,trackId,error.partialResult.items||[]):null;
+      const data=partial?.data||structuredClone(row.data);
+      if(partial){await persistSearchAttribution(client,job,partial);await client.query('UPDATE resource_search_jobs SET added=added+$2 WHERE id=$1',[job.id,partial.added]);}
+      const retryTagChanged=setSearchRetryTag(data,trackId,true);
+      if(partial?.added||retryTagChanged){
        validateLibrary(data);
        await saveHistorySnapshot(client,row.version,row.data,{background:true});
-       await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[data,randomUUID()]);
+       const version=randomUUID();
+       await client.query("UPDATE library_state SET data=$1,version=$2 WHERE id='main'",[data,version]);
+       if(partial?.added)await recordActivity(client,Object.hasOwn(job.track_actors||{},trackId)?job.track_actors[trackId]:job.actor,'search.import',{jobId:job.id,trackId,version,added:partial.added,partial:true});
       }
       const retryCurrent=error.attempts>=RESOURCE_SEARCH_MAX_ATTEMPTS;
       const pauseUntil=retryCurrent?new Date(now()+SKIPPED_SONG_PAUSE_MS).toISOString():skippedSongPauseUntil(job,i,now());
