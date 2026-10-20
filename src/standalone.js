@@ -1406,6 +1406,7 @@ function render() {
     displayResourceSearchProgress();
     displayVocalProgress();
     displayResourceChecks();
+    if(typeof refreshTaskProgressOnPageChange==='function')refreshTaskProgressOnPageChange(page);
     bind();
     bindTagScopeToggles();
     bindResourceSearch();
@@ -3433,6 +3434,7 @@ function modal(html) {
 
 async function finishUserLogin(profile, overlay) {
     currentUser = profile.username;
+    if(typeof refreshTaskProgress==='function')void refreshTaskProgress();
     favorites = await cloud.getFavorites(currentUser);
     localStorage.setItem('nicokara-favorites', JSON.stringify(favorites));
     overlay.remove(); render(); showEditNotice('已登录：' + currentUser);
@@ -3546,6 +3548,7 @@ async function initializeCloud() {
       }
       refreshStartupView();
       if(cloud.configured&&currentUser){
+        if(typeof refreshTaskProgress==='function')void refreshTaskProgress();
         const owner=currentUser;
         try{const saved=await cloud.getFavorites(owner);if(currentUser!==owner)return;favorites=saved;localStorage.setItem('nicokara-favorites',JSON.stringify(favorites));}
         catch(error){showEditNotice('收藏连接失败：'+error.message);}
@@ -3618,7 +3621,8 @@ function displayVocalProgress(){
  const markup=shown.map(job=>{
   const done=['completed','cancelled'].includes(job.status),fraction=job.current_phase==='inference'&&job.current_duration?Math.min(.95,job.current_seconds/job.current_duration):0;
   const status=job.status==='completed'?'标注完成':job.status==='cancelled'?'已停止':job.current_phase==='memory-wait'?'等待空闲时开始':job.status==='paused'?'已暂停':job.status==='queued'?'排队中':'正在标注 Vocal';
-  const phase=job.current_phase==='download'?'正在下载音频':job.current_phase==='inference'?'正在检测人声':'';
+  const audioProgress=!done&&job.current_phase==='inference'&&Number.isFinite(job.current_duration)&&job.current_duration>0?` · 已检测 ${Math.floor(Math.min(job.current_duration,Math.max(0,Number.isFinite(job.current_seconds)?job.current_seconds:0)))} / ${Math.ceil(job.current_duration)} 秒`:'';
+  const phase=job.current_phase==='download'?'正在下载音频':job.current_phase==='inference'?'正在检测人声'+audioProgress:'';
   return `${done?`<button type="button" class="task-close" data-close-vocal-job="${esc(job.id)}" aria-label="关闭已完成任务" title="关闭已完成任务">×</button>`:''}<article class="resource-progress-card vocal-progress-card ${done?'resource-progress-completed':''}"><div class="vocal-progress-heading"><strong>${status}</strong><span>${done?'任务已结束':'预计剩余约 '+vocalTime(job.estimated_seconds)+(job.estimate_provisional?' · 预估':'')}</span></div><div class="job-metrics"><span><b>${job.completed} / ${job.total}</b><small>已处理</small></span><span><b>${job.labeled}</b><small>已标注</small></span><span><b>${job.review_count}</b><small>待确认</small></span><span><b>${job.failed}</b><small>失败</small></span></div><progress max="${Math.max(1,job.total)}" value="${job.completed+fraction}" aria-label="Vocal标注进度"></progress><p class="job-current" role="status">${esc(job.current_title?(phase+'：'+job.current_title):done?'标签已保存，刷新页面查看。':'关闭网页后仍会继续。')}${job.skipped?' · 已跳过 '+job.skipped+' 个已修改或不符合条件的资源':''}</p>${!done?`<div class="resource-job-actions"><button type="button" data-pause-vocal-job="${esc(job.id)}">${job.status==='paused'?'继续':'暂停'}</button><button type="button" data-cancel-vocal-job="${esc(job.id)}">停止</button></div>`:''}</article>`;
  }).join('');
  updateTaskProgress(host,JSON.stringify(shown.map(job=>[job.id,job.status])),markup);
@@ -4447,7 +4451,6 @@ function createTaskPoller({poll, active, enabled = () => true, interval = 3000, 
 
 // ---- bootstrap ----
 // Browser application: bootstrap. See src/app/README.md.
-void initializeCloud().then(backfillCollectionResourceWeights).catch(error => console.warn('合集权重补算暂未完成', error.message));
 window.addEventListener('beforeunload', guardEditUnload);
 window.addEventListener('pagehide', () => { if (favoriteStorageTimer !== null) saveFavoriteCache(); });
 
@@ -4458,7 +4461,19 @@ const taskPollers = [
     createTaskPoller({poll: pollVocalJobs, active: () => hasActiveTasks(vocalJobs), enabled: () => Boolean(currentUser && cloud.getVocalJobs)}),
     createTaskPoller({poll: refreshScheduledTasks, active: () => hasActiveTasks(scheduledTasks), interval:15000, enabled: () => Boolean(currentUser && cloud.getSchedules)})
 ];
+function refreshTaskProgress(){
+    if(typeof taskPollers==='undefined')return Promise.resolve([]);
+    return Promise.allSettled(taskPollers.map(poller=>poller.refresh()));
+}
+let taskProgressPage='';
+function refreshTaskProgressOnPageChange(nextPage){
+    const entered=nextPage==='resource-search'&&taskProgressPage!==nextPage;
+    taskProgressPage=nextPage;
+    if(entered)void refreshTaskProgress();
+}
+
 window.addEventListener('pageshow', event => { if (event.persisted) taskPollers.forEach(poller => { void poller.refresh(); }); });
 
 bindBilibiliAppLinks();
 AtlasKtv.bind();
+void initializeCloud().then(backfillCollectionResourceWeights).catch(error => console.warn('合集权重补算暂未完成', error.message));

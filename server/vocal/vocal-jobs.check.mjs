@@ -5,6 +5,18 @@ import {addExclusiveVideoTag} from '../../shared/rules/tag-rules.mjs';
 import {publicAudioInfo,fetchPublicAudio} from './vocal-audio.mjs';
 const item={videoId:'a',url:'https://www.bilibili.com/video/BVTEST/'};
 const library=()=>({tags:[],videos:[{id:'a',url:item.url,tagIds:['vocal-unmarked','manual']}]});
+test('failed resources before the current cursor can be requeued while pending resources stay deduplicated',async()=>{
+ const data=library();data.videos.push({id:'waiting',url:item.url,tagIds:['vocal-unmarked']});
+ const active={id:'job',items:[item,{videoId:'waiting',url:item.url}],completed:1,elapsed_seconds:0};let merged;
+ const client={release(){},async query(sql,args){
+  if(sql.startsWith('SELECT data FROM'))return {rows:[{data}]};
+  if(sql.startsWith('SELECT * FROM vocal_jobs'))return {rows:[active]};
+  if(sql.startsWith('UPDATE vocal_jobs SET items'))merged=JSON.parse(args[1]);
+  return {rows:[]};
+ }};
+ assert.equal((await createVocalJob({connect:async()=>client},['a','waiting'],null)).total,3);
+ assert.deepEqual(merged.map(i=>i.videoId),['a','waiting','a']);
+});
 test('selecting over 10000 resources queues only eligible saved resources and deduplicates IDs',async()=>{
  const videos=Array.from({length:10001},(_,i)=>({id:'labeled-'+i,url:item.url,tagIds:[i%2?'on':'off']}));
  videos.push(...[

@@ -241,6 +241,7 @@ function render() {
     displayResourceSearchProgress();
     displayVocalProgress();
     displayResourceChecks();
+    if(typeof refreshTaskProgressOnPageChange==='function')refreshTaskProgressOnPageChange(page);
     bind();
     bindTagScopeToggles();
     bindResourceSearch();

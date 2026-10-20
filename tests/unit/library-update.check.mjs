@@ -87,8 +87,10 @@ test('login and favorites finish while initial library request is still pending'
  const storage={initialize:async()=>{},getItem:()=>null,setItem(){},flush:async()=>{}};
  const ctx=vm.createContext({window:{scrollY:0,NicokaraLibraryStorage:{create:()=>storage},NicokaraLibrarySync:{create:()=>({initialize:()=>{events.push('library-start');return libraryRequest;}})}},cloud:{configured:true,restoreUserSession:async()=>{events.push('session-start');return{username:'Alice'};},getFavorites:async()=>{events.push('favorites');return ['song'];}},libraryStorage:null,librarySync:null,currentUser:'',favorites:[],adminSession:null,editMode:false,render(){events.push('render');},hasPendingEntryInput:()=>false,markLibraryViewUpdated(){},updateSyncStatus(){},localStorage:{setItem(){},removeItem(){}},document:{activeElement:null},showEditNotice(){}});
  const source=fs.readFileSync('src/app/sync/accounts.js','utf8');vm.runInContext(source.slice(source.indexOf('async function initializeCloud()'),source.indexOf('async function addBatchFavorites()')),ctx);
+ ctx.refreshTaskProgress=()=>{events.push('tasks-refresh');return Promise.resolve();};
  const pending=ctx.initializeCloud();await new Promise(resolve=>setImmediate(resolve));
  assert.ok(events.includes('library-start'));assert.ok(events.includes('session-start'));assert.ok(events.includes('favorites'));assert.equal(ctx.currentUser,'Alice');assert.deepEqual(Array.from(ctx.favorites),['song']);
+ assert.ok(events.includes('tasks-refresh'));assert.ok(events.indexOf('tasks-refresh')<events.indexOf('favorites'));
  resolveLibrary(true);await pending;
 });
 
