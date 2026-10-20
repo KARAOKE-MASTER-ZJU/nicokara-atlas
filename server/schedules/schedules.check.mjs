@@ -77,6 +77,28 @@ test('only supported sources and valid schedules can be saved',()=>{
  assert.throws(()=>validateSchedule({...base,kind:'subscription',config:{...base.config,input:'https://evil.example/video/BV1fpv6BaEHD/'}}));
  assert.throws(()=>validateSchedule({...base,kind:'subscription',config:{...base.config,input:'https://www.bilibili.com/video/BV1fpv6BaEHD/'}}));
  assert.equal(validateSchedule({...base,kind:'subscription',config:{...base.config,input:'https://space.bilibili.com/123/favlist?fid=456'}}).config.sourceKind,'favorite');
+ for(const input of ['123','https://space.bilibili.com/123','https://space.bilibili.com/123/upload/video']){
+  const config=validateSchedule({...base,kind:'subscription',config:{...base.config,input,sourceKind:'favorite'}}).config;
+  assert.equal(config.sourceKind,'uploader');assert.equal(config.input,input);
+ }
+});
+
+test('UP subscription saves server metadata and shared timing, then submits the uploader to the import queue',async()=>{
+ let saved,queued;
+ const info={kind:'uploader',title:'UP 的全部视频',ownerId:'123',ownerName:'UP',count:42};
+ const query=async(sql,args)=>{
+  if(sql.includes("key='subscription-frequency'"))return {rows:[{value:{cadence:'daily',time:'05:00',weekday:1}}]};
+  if(sql.includes("key='subscription-enabled'"))return {rows:[{value:false}]};
+  if(sql.startsWith('SELECT count(*)'))return {rows:[{count:0}]};
+  if(sql.startsWith('INSERT INTO scheduled_tasks')){saved={id:args[0],kind:args[2],config:JSON.parse(args[3]),enabled:args[6]};return {rows:[saved]};}
+  if(sql.startsWith('INSERT INTO resource_search_jobs')){queued={id:args[0],source:JSON.parse(args[1])};return {rows:[queued]};}
+  return {rows:[]};
+ };
+ const pool={query,connect:async()=>({query,release(){}})};
+ await saveSchedule(pool,{name:'UP subscription',kind:'subscription',config:{input:'123',cadence:'weekly',time:'02:00',sourceInfo:{title:'untrusted'}}},null,{resolveInfo:async input=>{assert.equal(input,'123');return info;}});
+ assert.deepEqual(saved.config.sourceInfo,info);assert.equal(saved.config.sourceKind,'uploader');assert.equal(saved.config.time,'05:00');assert.equal(saved.enabled,false);
+ const result=await runScheduledTask(pool,saved,{refreshInfo:async()=>({sourceInfo:info})});
+ assert.equal(result.status,'submitted');assert.deepEqual(result.jobIds,[queued.id]);assert.deepEqual(queued.source,{kind:'uploader',input:'123'});
 });
 test('metadata uses allowlisted executor; scans ignore unsupported URLs',async()=>{
  let source;const result=await runScheduledTask(null,{kind:'metadata',config:{source:'llfans'}},{runMetadata:async value=>{source=value;}});

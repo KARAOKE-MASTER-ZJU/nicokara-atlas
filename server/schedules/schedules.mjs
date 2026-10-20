@@ -31,9 +31,9 @@ export function validateSchedule(input){
   config.source=cfg.source;
  }
  if(kind==='subscription'){
-  if(typeof cfg.input!=='string'||cfg.input.length>2000)throw invalid('请输入收藏夹或合集的完整链接');
+  if(typeof cfg.input!=='string'||cfg.input.length>2000)throw invalid('请输入收藏夹、合集、UP 主空间链接或 UID');
   let source;try{source=detectImportSource(cfg.input.trim());parseImportSource(source.kind,source.input);}catch(error){throw invalid(error.message);}
-  if(!['favorite','season','series'].includes(source.kind))throw invalid('订阅仅支持 Bilibili 收藏夹或合集');
+  if(!['favorite','season','series','uploader'].includes(source.kind))throw invalid('订阅仅支持 Bilibili 收藏夹、合集或 UP 主全部视频');
   config.input=source.input;config.sourceKind=source.kind;
  }
  return {name,kind,config};

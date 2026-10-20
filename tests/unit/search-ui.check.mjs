@@ -14,6 +14,34 @@ function setup() {
  vm.runInContext(fs.readFileSync('src/app/tasks/resource-search.js','utf8'),c);
  return c;
 }
+test('task song filters share library version matching, custom placement and contextual counts',()=>{
+ const c=setup();
+ c.tags.push({id:'project',name:'Project',scope:'track',sidebarScope:'song',sidebarGroup:'自定企划'},
+  {id:'performer-other',name:'Other',scope:'songVersion'},
+  {id:'custom-song',name:'Song custom',scope:'custom',sidebarScope:'song',sidebarGroup:'自定企划'},
+  {id:'retired',name:'Retired',scope:'track',sidebarScope:'song',sidebarGroup:'已删除'},
+  {id:'settings-sidebar-groups',deletedGroups:{song:['已删除']}},
+  {id:'merged',name:'Merged',scope:'track',mergedInto:'project'});
+ c.tracks[0].tagIds=['project','custom-song','retired','merged'];
+ c.versionsByTrack.get('song').push({id:'other-version',tagIds:['performer-other']});
+ c.videosByVersion.get('version').push({id:'unavailable',title:'Song unavailable',available:false,tagIds:[]});
+ c.tracks.push({id:'empty',title:'Song empty',tagIds:['project']});
+ vm.runInContext("resourceSearchTags.add('project');resourceSearchTags.add('performer-band');resourceSearchQuery='Song'",c);
+ c.selected=['project','performer-band'];c.query='Song';
+ assert.equal(vm.runInContext('resourceSearchMatches().map(t=>t.id).join()',c),vm.runInContext('filter().map(row=>row.track.id).join()',c));
+ assert.equal(vm.runInContext('resourceFilterCounts().songs.get("performer-band")',c),1);
+ assert.equal(vm.runInContext('resourceFilterCounts().resources.get("performer-band")',c),2);
+ assert.equal(vm.runInContext('resourceFilterCounts().songs.get("performer-other")||0',c),0);
+ const html=vm.runInContext('resourceSearchFilters()',c);
+ assert.match(html,/data-label-group="自定企划"/);assert.match(html,/data-label-group="其他标签"/);assert.match(html,/1 \/ 2<\/small>/);
+ assert.doesNotMatch(html,/data-resource-filter="merged"|data-resource-filter="off"|data-label-group="已删除"/);
+ vm.runInContext("resourceSearchTags.add('performer-other')",c);
+ c.selected.push('performer-other');assert.equal(vm.runInContext('resourceSearchMatches().length',c),0);assert.equal(vm.runInContext('filter().length',c),0);
+ vm.runInContext("resourceSearchTags.clear();resourceSearchTags.add('custom-song')",c);
+ assert.equal(vm.runInContext('resourceSearchMatches().map(t=>t.id).join()',c),'song');
+ vm.runInContext("resourceSearchTags.clear();resourceSearchTags.add('project')",c);
+ assert.equal(vm.runInContext('resourceSearchMatches().length',c),2);
+});
 test('editing can search zero-count tags by aliases and fullwidth terms',()=>{
  const c=setup();c.editMode=true;c.query='missing';c.tagQuery=' 别名 ';
  assert.match(vm.runInContext('tagGroups()',c),/Hidden Name/);

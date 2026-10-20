@@ -6,7 +6,7 @@ import {chromium} from 'playwright';
 const root=path.resolve('dist');
 const server=http.createServer(async(req,res)=>{try{const file=path.resolve(root,'.'+(req.url==='/'?'/index.html':req.url.split('?')[0]));if(!file.startsWith(root+path.sep)){res.writeHead(403);return res.end();}res.setHeader('Content-Type',({'.js':'application/javascript','.css':'text/css','.html':'text/html'})[path.extname(file)]||'text/plain');res.end(await fs.readFile(file));}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const browser=await chromium.launch({headless:true,channel:process.env.NICOKARA_BROWSER_CHANNEL||'msedge'});
+const browser=await chromium.launch({headless:true,channel:process.env.NICOKARA_BROWSER_CHANNEL||(process.platform==='win32'?'msedge':undefined)});
 try{
  for(const skin of ['pink','blue'])for(const width of [390,1440]){
   const page=await browser.newPage({viewport:{width,height:900}}),errors=[];
@@ -70,6 +70,28 @@ try{
   assert.equal(await page.locator('.subscription-row').count(),3);
   assert.match(await page.locator('[data-schedule-notice]').textContent(),/已导入的歌曲和资源已保留/);
   assert.equal(await page.evaluate(()=>JSON.stringify({tracks,versions,videos})),beforeLibrary);
+  await page.locator('[data-schedule-new="subscription"]').click();
+  assert.match(await page.locator('#subscription-input-help').textContent(),/全部公开投稿.*nicokara/);
+  await page.locator('[data-schedule-form] [name=input]').fill('456');
+  await page.locator('[data-subscription-add]').click();
+  await page.locator('[data-schedule-form] [name=input]').nth(1).fill('https://space.bilibili.com/789/upload/video');
+  await page.locator('[data-schedule-form] [type=submit]').click();await page.waitForFunction(()=>!scheduleBusy&&!scheduleDraft);
+  assert.deepEqual(await page.evaluate(()=>window.submissions.slice(-2).map(s=>s.config.input)),['456','https://space.bilibili.com/789/upload/video']);
+  await page.evaluate(async()=>{
+   // Simulate the server resolving one UP and postponing the other metadata lookup.
+   const [resolved,pending]=window.savedSubscriptions.slice(-2);
+   resolved.config.sourceKind=pending.config.sourceKind='uploader';
+   resolved.config.sourceInfo={title:'测试 UP 的全部视频',ownerId:'456',ownerName:'测试 UP',kind:'uploader',count:80};
+   delete pending.config.sourceInfo;
+   pending.config.sourceInfoError='temporary';
+   await refreshScheduledTasks();
+  });
+  const uploaders=page.locator('.subscription-row').filter({hasText:'UP 主全部视频'});
+  assert.equal(await uploaders.count(),2);assert.match(await uploaders.first().textContent(),/80 个投稿（筛选前）/);
+  assert.equal(await uploaders.first().getByRole('link',{name:'查看全部投稿'}).getAttribute('href'),'https://space.bilibili.com/456/upload/video');
+  assert.equal(await uploaders.last().getByRole('link',{name:'查看全部投稿'}).getAttribute('href'),'https://space.bilibili.com/789/upload/video');
+  assert.match(await uploaders.last().textContent(),/UID 789.*nicokara.*下次更新时重试/s);
+  assert.match(await page.locator('.subscription-group-heading').textContent(),/5 个订阅/);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
   await fs.mkdir('outputs/subscription-ui',{recursive:true});await page.screenshot({path:`outputs/subscription-ui/${skin}-${width}.png`,fullPage:true});
   await page.close();console.log(`Subscriptions: direct delete, no bulk removal, cancel/failure protection and resource retention verified at ${skin} ${width}px`);

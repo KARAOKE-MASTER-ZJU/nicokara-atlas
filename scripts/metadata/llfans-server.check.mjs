@@ -32,7 +32,7 @@ test('catalog selection keeps the smallest named vocal version, numeric song ord
 });
 test('project and series groups remain ordered; resource filters show song tags once',()=>{
  const tags=[{id:'metadata-project:ll',scope:'track',category:'企划',name:'Love Live!'},{id:'llfans:series:1',scope:'track',category:'系列与组合',name:'ラブライブ！'},{id:'performer-ll',scope:'songVersion',category:'performer',name:'μs'}];
- const ctx=vm.createContext({tags,tracks:[{id:'song',title:'Song',tagIds:tags.map(t=>t.id)}],versionsByTrack:new Map(),countCache:Object.fromEntries(tags.map(t=>[t.id,1])),count:()=>1,norm:value=>String(value).toLowerCase(),chip:id=>`<button>${id}</button>`,ensureVocalTagDefinitions:()=>{},ensureUploaderTagDefinitions:()=>{},tagQuery:'',selected:[],editMode:false,esc:String,tag:id=>tags.find(t=>t.id===id)});
+ const ctx=vm.createContext({tags,tracks:[{id:'song',title:'Song',tagIds:tags.map(t=>t.id)}],versionsByTrack:new Map([['song',[{id:'v',tagIds:['performer-ll']}]]]),countCache:Object.fromEntries(tags.map(t=>[t.id,1])),count:()=>1,norm:value=>String(value).toLowerCase(),chip:id=>`<button>${id}</button>`,ensureVocalTagDefinitions:()=>{},ensureUploaderTagDefinitions:()=>{},tagQuery:'',selected:[],editMode:false,esc:String,tag:id=>tags.find(t=>t.id===id)});
  vm.runInContext(readFileSync('src/app/core/view.js','utf8'),ctx);
  vm.runInContext('count = () => 1; resourceCount = () => 1',ctx);
  let html=vm.runInContext('tagGroups()',ctx);
@@ -41,5 +41,5 @@ test('project and series groups remain ordered; resource filters show song tags 
  html=vm.runInContext('resourceSearchFilters()',ctx);
  assert(html.indexOf('企划')<html.indexOf('系列与组合'));
  assert.equal((html.match(/data-resource-filter="llfans:series:1"/g)||[]).length,1);
- assert(!html.includes('data-resource-filter="performer-ll"'));
+ assert(html.includes('data-resource-filter="performer-ll"'));
 });

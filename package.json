@@ -36,7 +36,8 @@
     "test:local": "node tests/integration/local-start.check.mjs",
     "metadata:fuji:audit": "node scripts/metadata/fuji-audit.mjs",
     "test:list": "node scripts/run-tests.mjs --list",
-    "test:appearance": "node tests/browser/appearance.browser.mjs"
+    "test:appearance": "node tests/browser/appearance.browser.mjs",
+    "test:task-ui": "node tests/browser/subscription-ui.browser.mjs && node tests/browser/resource-filters.browser.mjs"
   },
   "dependencies": {
     "@neteasecloudmusicapienhanced/api": "4.41.1",

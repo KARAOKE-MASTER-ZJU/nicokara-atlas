@@ -71,5 +71,7 @@ jobs:
         if: runner.os == 'Linux'
       - run: npm run test:appearance
         if: runner.os == 'Linux'
+      - run: npm run test:task-ui
+        if: runner.os == 'Linux'
       - name: Generated sources are committed
         run: git diff --exit-code -- src/standalone.js src/search-rules.js src/new-resource-rules.js src/vocal-tags.js src/imported-data.js worker/search-rules.mjs

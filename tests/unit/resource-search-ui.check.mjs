@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 const view=fs.readFileSync('src/app/core/view.js','utf8');
-const searchHelpers=view.slice(view.indexOf('function searchTerms'),view.indexOf('function filter('));
+const searchHelpers=view;
 test('search module selects filtered songs without entering edit mode',()=>{
  const context=vm.createContext({tracks:[{id:'one',title:'Song',aliases:[]},{id:'two',title:'Other',aliases:[]}],versionsByTrack:new Map(),norm:s=>s.toLowerCase(),esc:s=>String(s),resourceSearchJob:null,tags:[],vocalProgressPanel:()=>'',resourceCheckProgressPanel:()=>'',importReviewPanel:()=>'',scheduledTasksPanel:()=>'',admin:()=>'',sourceImportPanel:()=>''});
  vm.runInContext(searchHelpers,context);
@@ -21,12 +21,12 @@ test('navigation has requested order and editor no longer starts searches',()=>{
  let previous=-1;for(const label of labels){const index=nav.indexOf(label);assert.ok(index>previous,label);previous=index;}
  assert.ok(!fs.readFileSync('src/app/tasks/tools.js','utf8').includes('data-batch-research>'));
 });
-test('resource lookup filters only song tags and preserves selections',()=>{
+test('resource lookup filters song and singer tags and preserves selections',()=>{
  const ctx=vm.createContext({tracks:[{id:'a',title:'Song',aliases:[],tagIds:['project']},{id:'b',title:'Other',aliases:[],tagIds:['project']}],tags:[{id:'project',scope:'track'},{id:'singer',scope:'songVersion'},{id:'off',scope:'video'}],versionsByTrack:new Map([['a',[{id:'va',displayName:'Band',tagIds:['singer']}]],['b',[{id:'vb',displayName:'Other',tagIds:[]}]]]),videosByVersion:new Map([['va',[{tagIds:['off']}]],['vb',[]]]),norm:s=>s.toLowerCase()});
  vm.runInContext(searchHelpers,ctx);
  vm.runInContext(fs.readFileSync('src/app/tasks/resource-search.js','utf8'),ctx);
  vm.runInContext("resourceSearchTags.add('project');resourceSearchTags.add('singer');resourceSearchTags.add('off');resourceSearchSelection.add('b')",ctx);
- assert.equal(vm.runInContext('resourceSearchMatches().map(t=>t.id).join()',ctx),'a,b');
+ assert.equal(vm.runInContext('resourceSearchMatches().map(t=>t.id).join()',ctx),'a');
  vm.runInContext('resourceSearchTags.clear()',ctx);
  assert.equal(vm.runInContext('resourceSearchMatches().length',ctx),2);
  assert.equal(vm.runInContext("resourceSearchSelection.has('b')",ctx),true);
