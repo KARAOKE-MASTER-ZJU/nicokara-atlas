@@ -55,3 +55,25 @@ test('historical completion stays hidden on a new domain with no browser storage
  vm.runInContext("resourceSearchJob={id:'old',status:'completed'};displayResourceSearchProgress();displayResourceSearchProgress();",ctx);
  assert.equal(removed,2);assert.equal(start.disabled,false);
 });
+
+test('deleted import shows a terminal source error without automatic retry or continue controls',()=>{
+ const host={append(panel){panel.parentElement=this;}},panel={innerHTML:'',querySelectorAll:()=>[],querySelector:()=>({addEventListener(){}})};
+ const ctx=vm.createContext({document:{getElementById:()=>panel,querySelector:s=>s==='[data-resource-job-host]'?host:null},dismissedTaskIds:()=>[],localStorage:{getItem:()=>''},resourceSearchSelection:new Set(),page:'resource-search',esc:String});
+ vm.runInContext(fs.readFileSync('src/app/tools.js','utf8'),ctx);
+ vm.runInContext("resourceSearchJob={id:'missing',status:'failed',job_type:'import',source:{kind:'season'},total:null,completed:0,added:0,failures:[{code:'SOURCE_NOT_FOUND',message:'合集不存在或已删除'}]};displayResourceSearchProgress()",ctx);
+ assert.match(panel.innerHTML,/来源已失效/);assert.match(panel.innerHTML,/停止自动重试/);
+ assert.match(panel.innerHTML,/data-close-resource-job/);
+ assert.doesNotMatch(panel.innerHTML,/data-pause-resource-job|data-retry-resource-job|分钟后自动继续/);
+});
+
+test('invalid subscription remains removable and is visibly distinct from a temporary metadata failure',()=>{
+ const ctx=vm.createContext({esc:String});
+ vm.runInContext(fs.readFileSync('src/app/schedules.js','utf8'),ctx);
+ vm.runInContext("scheduleLoaded=true;subscriptionsExpanded=true;scheduledTasks=[{id:'deleted',name:'订阅收藏集更新',kind:'subscription',enabled:false,last_status:'failed',last_run_at:'2026-10-20T08:00:00Z',config:{input:'https://space.bilibili.com/123/lists/456?type=season',sourceInfoError:'deleted',sourceUnavailable:{code:'SOURCE_NOT_FOUND'},sourceInfo:{title:'Collection'}}}]",ctx);
+ const html=vm.runInContext('scheduleListMarkup()',ctx);
+ assert.match(html,/来源已失效 · 已停止更新/);assert.match(html,/可在“编辑”中移除/);
+ assert.doesNotMatch(html,/将在下次更新时重试/);
+ assert.match(html,/data-subscription-action="run" disabled/);assert.match(html,/data-subscription-action="enable" disabled/);
+ vm.runInContext("scheduleDraft={kind:'subscription',sharedTiming:true,config:{cadence:'daily',time:'05:00',weekday:1}}",ctx);
+ assert.match(vm.runInContext('subscriptionManagementMarkup()',ctx),/value="deleted"/);
+});

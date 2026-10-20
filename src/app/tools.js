@@ -53,13 +53,14 @@ function displayResourceSearchProgress() {
     if(active)observedResourceJobIds.add(resourceSearchJob.id);
     const startButton=document.querySelector('[data-resource-start]');
     if(startButton){startButton.disabled=resourceSearchSubmitting||!resourceSearchSelection.size;startButton.textContent=resourceSearchSubmitting?'正在提交…':active?'加入搜索队列':'开始搜索资源';}
-    if(!resourceSearchJob||resourceSearchJob.status==='cancelled'||(resourceSearchJob.status==='completed'&&(resourceSearchJob.id===dismissedResourceJobId||dismissedTaskIds('resource').includes(resourceSearchJob.id)))||(resourceSearchJob.status==='completed'&&!resourceSearchJob.failures?.length&&!observedResourceJobIds.has(resourceSearchJob.id))){panel?.remove();return;}
+    if(!resourceSearchJob||resourceSearchJob.status==='cancelled'||(['completed','failed'].includes(resourceSearchJob.status)&&(resourceSearchJob.id===dismissedResourceJobId||dismissedTaskIds('resource').includes(resourceSearchJob.id)))||(resourceSearchJob.status==='completed'&&!resourceSearchJob.failures?.length&&!observedResourceJobIds.has(resourceSearchJob.id))){panel?.remove();return;}
     const host=['resource-search','admin'].includes(page)?document.querySelector('[data-resource-job-host]'):null;
     if(!host){panel?.remove();return;}
     if(!panel){panel=document.createElement('div');panel.id='resourceSearchProgress';}
     if(panel.parentElement!==host)host.append(panel);
     panel.className='resource-progress-card';
-    const job=resourceSearchJob,done=['completed','cancelled'].includes(job.status);
+    const job=resourceSearchJob,done=['completed','cancelled','failed'].includes(job.status),failed=job.status==='failed';
+    const missingSource=failed&&job.failures?.some(f=>f.code==='SOURCE_NOT_FOUND');
     const importing=job.job_type==='import',total=importing?job.total:job.track_ids.length;
     const totalText=total==null?'—':total,progressMax=total||Math.max(1,job.completed+1),label=resourceJobLabel(job);
     if(done)panel.className+=' resource-progress-completed';
@@ -70,11 +71,11 @@ function displayResourceSearchProgress() {
     const strategyText=strategy&&!done?' · 当前间隔 '+strategy.intervalSeconds.join('–')+' 秒 · 最近 '+strategy.samples+' 次请求被拒绝 '+strategy.rejected+' 次（'+Math.round(strategy.rejectionRate*100)+'%） · 连续请求成功 '+strategy.successStreak+' 次（非新增资源数）'+(cooldown?' · 队列冷却 '+cooldown+' 秒':''):'';
     const autoPause=job.status==='paused'&&job.retry_not_before;
     const pauseMinutes=autoPause?Math.max(0,Math.ceil((new Date(job.retry_not_before).getTime()-Date.now())/60000)):0;
-    const heading=done?label+'已完成':job.status==='paused'?label+'已暂停':job.status==='queued'?'等待开始 · '+label:'正在执行 · '+label;
+    const heading=missingSource?label+' · 来源已失效':failed?label+'失败':done?label+'已完成':job.status==='paused'?label+'已暂停':job.status==='queued'?'等待开始 · '+label:'正在执行 · '+label;
     const etaText=!importing&&!done?' · '+(job.status==='queued'?'预计执行约 ':'预计剩余约 ')+vocalTime(job.estimated_seconds)+(job.estimate_provisional?' · 初步估算':''):'';
     const counts=job.attribution_counts;
     const attributionText=counts?' · 重复 '+(counts.duplicate||0)+' · 无曲名匹配 '+(counts.noName||0)+' · 归属待核对 '+(counts.ambiguous||0)+' · 目录失败 '+(counts.metadataFailure||0):'';
-    const currentText = (job.status==='paused'?(autoPause?'搜索暂时失败，暂停 10 分钟；约 '+pauseMinutes+' 分钟后自动继续，重试当前未完成项目。':'任务已暂停，继续后从当前进度接着执行。'):job.current_title?(importing?'当前视频：':'当前歌曲：')+job.current_title:done?(job.failures.length?'本轮已结束，可手动重试失败歌曲。刷新页面查看已入库资源。':'本轮任务已完成，刷新页面查看新增资源；未匹配资源可在下方手动核对。'):'任务已提交，等待后台处理。')+(retrying?' · 补充重试 '+(job.retry_completed||0)+' / '+job.retry_track_ids.length:'')+etaText+(importing?" · 跳过未变化视频 "+(job.skipped||0)+" 个":"")+attributionText;
+    const currentText = (failed?(job.failures?.[0]?.message||'任务失败，请检查来源。')+(missingSource?' 已停止自动重试，已导入资源保留。':''):job.status==='paused'?(autoPause?'搜索暂时失败，暂停 10 分钟；约 '+pauseMinutes+' 分钟后自动继续，重试当前未完成项目。':'任务已暂停，继续后从当前进度接着执行。'):job.current_title?(importing?'当前视频：':'当前歌曲：')+job.current_title:done?(job.failures.length?'本轮已结束，可手动重试失败歌曲。刷新页面查看已入库资源。':'本轮任务已完成，刷新页面查看新增资源；未匹配资源可在下方手动核对。'):'任务已提交，等待后台处理。')+(retrying?' · 补充重试 '+(job.retry_completed||0)+' / '+job.retry_track_ids.length:'')+etaText+(importing?" · 跳过未变化视频 "+(job.skipped||0)+" 个":"")+attributionText;
     const structure = JSON.stringify([job.id,job.status,job.job_type,!!autoPause,resourceSearchSubmitting,done?job.failures:null,job.queued_jobs]);
     if (panel.progressStructure === structure) {
         const metrics = [job.completed+' / '+totalText,job.added,resourceCount===null?'—':resourceCount,job.failures.length];
@@ -85,8 +86,8 @@ function displayResourceSearchProgress() {
         return;
     }
     panel.progressStructure = structure;
-    panel.innerHTML='<strong>'+heading+'</strong><div class="job-metrics"><span><b>'+job.completed+' / '+totalText+'</b><small>'+(importing?'已处理视频':'已完成歌曲')+'</small></span><span><b>'+job.added+'</b><small>新增资源</small></span><span><b>'+(resourceCount===null?'—':resourceCount)+'</b><small>'+(importing?'进入手动核对':'有资源歌曲')+'</small></span><span><b>'+job.failures.length+'</b><small>待重试项目</small></span></div><span class="job-current" role="status">'+esc(currentText)+'</span>';
-    if(done)panel.innerHTML+='<div class="resource-job-actions resource-completed-actions">'+(!importing&&job.failures.length?'<button type="button" data-retry-resource-job title="重新搜索本轮失败歌曲">重试</button>':'')+'<button type="button" data-close-resource-job class="task-close" aria-label="关闭已完成任务" title="关闭已完成任务">×</button></div>';
+    panel.innerHTML='<strong>'+heading+'</strong><div class="job-metrics"><span><b>'+job.completed+' / '+totalText+'</b><small>'+(importing?'已处理视频':'已完成歌曲')+'</small></span><span><b>'+job.added+'</b><small>新增资源</small></span><span><b>'+(resourceCount===null?'—':resourceCount)+'</b><small>'+(importing?'进入手动核对':'有资源歌曲')+'</small></span><span><b>'+job.failures.length+'</b><small>'+(failed?'失败项目':'待重试项目')+'</small></span></div><span class="job-current" role="status">'+esc(currentText)+'</span>';
+    if(done)panel.innerHTML+='<div class="resource-job-actions resource-completed-actions">'+(!importing&&job.failures.length?'<button type="button" data-retry-resource-job title="重新搜索本轮失败歌曲">重试</button>':'')+'<button type="button" data-close-resource-job class="task-close" aria-label="关闭已结束任务" title="关闭已结束任务">×</button></div>';
     if(strategyText)panel.querySelector('.job-current').append(document.createTextNode(strategyText));
     if(['resource-search','admin'].includes(page))panel.innerHTML+=`<progress max="${progressMax}" value="${job.completed}" aria-label="搜索资源进度"></progress>`;
     if(job.status==='queued')panel.querySelector('strong').textContent=label+'等待开始';

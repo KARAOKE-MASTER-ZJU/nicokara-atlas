@@ -128,7 +128,7 @@ export async function readImportRequest(path,signal,{wait=abortableSleep,fetcher
   try{
    const response=await fetcher(new Request('http://127.0.0.1'+path,{signal}),{},{waitUntil(p){p.catch(()=>{});}});
    signal.throwIfAborted();const body=await response.json();
-   if(!response.ok)throw Object.assign(Error(body.message||'读取失败'),{retryable:response.status>=500||response.status===429});
+   if(!response.ok)throw Object.assign(Error(body.message||'读取失败'),{retryable:body.retryable??(response.status>=500||response.status===429),code:body.code,upstreamCode:body.upstreamCode});
    return body;
   }catch(error){signal.throwIfAborted();error.attempts=attempt;if(attempt===3||error.retryable===false)throw error;await wait(attempt*5000,signal);}
  }
@@ -177,6 +177,9 @@ export async function runImportJob(pool,initial,{now=Date.now,wait=abortableSlee
    }
   }catch(error){
    if(controller.signal.aborted)return;
+   if(error.code==='SOURCE_NOT_FOUND'){
+    await pool.query("UPDATE resource_search_jobs SET status='failed',retry_not_before=NULL,current_title=NULL,failures=$2,updated_at=now() WHERE id=$1 AND status='running'",[job.id,JSON.stringify([{message:error.message,code:error.code,upstreamCode:error.upstreamCode,retryable:false,attempts:error.attempts||1}])]);return;
+   }
    const resume=error.retryable===false?null:new Date(now()+600000).toISOString();
    await pool.query("UPDATE resource_search_jobs SET status='paused',retry_not_before=$2,failures=$3,updated_at=now() WHERE id=$1 AND status='running'",[job.id,resume,JSON.stringify([{message:error.message,attempts:error.attempts||1}])]);return;
   }finally{clearInterval(monitor);}

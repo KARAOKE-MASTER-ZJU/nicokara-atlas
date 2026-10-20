@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validateSchedule,nextScheduleTime,saveSchedule,controlSchedule,seedMetadataSchedules} from './schedules.mjs';
-import {runScheduledTask} from './schedule-runner.mjs';
+import {runScheduledTask,refreshSubmittedSchedules,scheduleTick} from './schedule-runner.mjs';
 import {createApi} from './api.mjs';
 test('Beijing schedule boundaries roll strictly into the future',()=>{
  assert.equal(nextScheduleTime({cadence:'daily',time:'00:00'},'2026-10-12T15:59:59Z'),'2026-10-12T16:00:00.000Z');
@@ -36,6 +36,32 @@ test('subscription pause and update act on the whole group without affecting fix
  queries.length=0;const updated=await controlSchedule(pool,{scope:'subscriptions',action:'run'},{id:'test'});assert.equal(updated.count,2);
  assert(queries.find(q=>q.sql.startsWith('UPDATE scheduled_tasks')).sql.includes("NOT IN ('running','submitted')"));
  assert(!queries.some(q=>q.sql.includes('subscription-enabled')));
+ assert.match(queries.find(q=>q.sql.startsWith('UPDATE scheduled_tasks')).sql,/NOT \(config \? 'sourceUnavailable'\)/);
+ queries.length=0;await controlSchedule(pool,{scope:'subscriptions',action:'enable'},{id:'test'});
+ assert.match(queries.find(q=>q.sql.startsWith('UPDATE scheduled_tasks')).sql,/NOT \(config \? 'sourceUnavailable'\)/);
+});
+
+test('deleted source metadata ends a scheduled run without creating an import job',async()=>{
+ const result=await runScheduledTask({query(){throw Error('must not enqueue');}},{kind:'subscription',config:{}},{refreshInfo:async()=>({code:'SOURCE_NOT_FOUND',error:'合集不存在或已删除'})});
+ assert.equal(result.status,'failed');assert.match(result.summary,/停止自动更新/);
+ await assert.rejects(saveSchedule(null,{name:'Deleted',kind:'subscription',config:{input:'https://space.bilibili.com/123/lists/456?type=season',cadence:'daily',time:'05:00'}},{},{resolveInfo:async()=>{throw Object.assign(Error('deleted'),{code:'SOURCE_NOT_FOUND'});}}),error=>error.status===400);
+});
+
+test('terminal import failure stops its subscription and cannot become a successful scheduled run',async()=>{
+ const task={id:'s',kind:'subscription',config:{input:'https://space.bilibili.com/123/lists/456?type=season'},last_result:{queue:'resource',jobIds:['j']}},queries=[];
+ const pool={query:async(sql,values)=>{
+  queries.push({sql,values});
+  if(sql.startsWith('SELECT *'))return {rows:[task]};
+  if(sql.startsWith('SELECT status'))return {rows:[{status:'failed',failures:[{code:'SOURCE_NOT_FOUND',message:'合集已删除',upstreamCode:-404}]}]};
+  return {rows:[]};
+ }};
+ await refreshSubmittedSchedules(pool);
+ assert(queries.some(q=>q.sql.includes('enabled=false,requested=false')));
+ const update=queries.find(q=>q.sql.startsWith('UPDATE scheduled_tasks SET last_status'));
+ assert.equal(update.values[1],'failed');assert.equal(JSON.parse(update.values[2]).status,'failed');
+ assert.match(JSON.parse(update.values[2]).summary,/停止自动更新/);
+ const selections=[];await scheduleTick({query:async sql=>{selections.push(sql);return {rows:[]};}});
+ assert.match(selections.find(sql=>sql.includes('next_run_at<=now()')),/NOT \(config \? 'sourceUnavailable'\)/);
 });
 test('only supported sources and valid schedules can be saved',()=>{
  const base={name:'test',kind:'metadata',config:{cadence:'weekly',time:'04:00',weekday:3,source:'fuji'}};

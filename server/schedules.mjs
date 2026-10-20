@@ -66,7 +66,7 @@ export async function saveSchedule(pool,input,actor,{resolveInfo=resolveSubscrip
  if(!input.id&&value.kind!=='subscription')throw invalid('资源扫描和数据库更新为固定任务，请编辑已有配置');
  if(input.id!=null&&(typeof input.id!=='string'||input.id.length>100))throw invalid('任务 ID 无效');
  if(value.kind==='subscription'){
-  try{value.config.sourceInfo=await resolveInfo(value.config.input);}catch(error){value.config.sourceInfoError=error.message;}
+  try{value.config.sourceInfo=await resolveInfo(value.config.input);}catch(error){if(error.code==='SOURCE_NOT_FOUND')throw invalid(error.message);value.config.sourceInfoError=error.message;}
  }
  return transaction(pool,async client=>{
   await client.query('SELECT pg_advisory_xact_lock(742951)');
@@ -97,8 +97,8 @@ export async function controlSchedule(pool,input,actor){
    await client.query('SELECT pg_advisory_xact_lock(742951)');
    const common=(await client.query("SELECT value FROM schedule_settings WHERE key='subscription-frequency'")).rows[0]?.value||{cadence:'daily',time:'05:00',weekday:1};
    const rows=input.action==='run'?
-    (await client.query("UPDATE scheduled_tasks SET requested=true,actor=$1,updated_at=now() WHERE kind='subscription' AND COALESCE(last_status,'') NOT IN ('running','submitted') RETURNING id",[JSON.stringify(actor)])).rows:
-    (await client.query("UPDATE scheduled_tasks SET enabled=$1,requested=false,next_run_at=$2,actor=$3,updated_at=now() WHERE kind='subscription' RETURNING id",[input.action==='enable',nextScheduleTime(common),JSON.stringify(actor)])).rows;
+    (await client.query("UPDATE scheduled_tasks SET requested=true,actor=$1,updated_at=now() WHERE kind='subscription' AND NOT (config ? 'sourceUnavailable') AND COALESCE(last_status,'') NOT IN ('running','submitted') RETURNING id",[JSON.stringify(actor)])).rows:
+    (await client.query("UPDATE scheduled_tasks SET enabled=$1,requested=false,next_run_at=$2,actor=$3,updated_at=now() WHERE kind='subscription'"+(input.action==='enable'?" AND NOT (config ? 'sourceUnavailable')":"")+" RETURNING id",[input.action==='enable',nextScheduleTime(common),JSON.stringify(actor)])).rows;
    if(input.action!=='run')await client.query("INSERT INTO schedule_settings(key,value) VALUES('subscription-enabled',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[JSON.stringify(input.action==='enable')]);
    await recordActivity(client,actor,'schedule.subscriptions.'+input.action,{count:rows.length});return {success:true,count:rows.length};
   });
@@ -108,6 +108,7 @@ export async function controlSchedule(pool,input,actor){
  return transaction(pool,async client=>{
   const row=(await client.query('SELECT * FROM scheduled_tasks WHERE id=$1 FOR UPDATE',[input.id])).rows[0];
   if(!row)throw Object.assign(Error('定时任务不存在'),{status:404});
+  if(row.config.sourceUnavailable&&['enable','run'].includes(input.action))throw invalid('来源已失效，请移除该订阅或更换来源链接。');
   if(input.action==='delete'&&row.kind!=='subscription')throw invalid('固定任务不可删除，可暂停或编辑执行时间');
   if(['run','delete'].includes(input.action)&&['running','submitted'].includes(row.last_status))throw Object.assign(Error('本次任务仍在执行，请稍后操作'),{status:409});
   if(input.action==='delete')await client.query('DELETE FROM scheduled_tasks WHERE id=$1',[row.id]);

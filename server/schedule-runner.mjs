@@ -3,17 +3,18 @@ import {createResourceCheck,checkIdentity} from './resource-check.mjs';
 import {createImportJob} from './import-jobs.mjs';
 import {nextScheduleTime} from './schedules.mjs';
 import {resourceUnavailable} from './resource-status.mjs';
-import {refreshSubscriptionInfo} from './subscription-info.mjs';
+import {refreshSubscriptionInfo,markSubscriptionUnavailable} from './subscription-info.mjs';
 
 const metadataScripts={bandori:'bandori-server-update.mjs',llfans:'llfans-server-update.mjs',fuji:'fuji-server-update.mjs'};
-export async function runScheduledTask(pool,task,{runMetadata=executeMetadata}={}){
+export async function runScheduledTask(pool,task,{runMetadata=executeMetadata,refreshInfo=refreshSubscriptionInfo}={}){
  const actor=task.actor||{id:'scheduler',username:'系统定时任务',kind:'system'};
  if(task.kind==='metadata'){
   const result=await runMetadata(task.config.source);
   return {status:'completed',...(result||{summary:'来源更新完成，结果已保存到曲库。'})};
  }
  if(task.kind==='subscription'){
-  await refreshSubscriptionInfo(pool,task);
+  const info=await refreshInfo(pool,task);
+  if(info.code==='SOURCE_NOT_FOUND')return {status:'failed',code:info.code,summary:info.error+' 已停止自动更新，已导入资源保留。'};
   const job=await createImportJob(pool,{kind:task.config.sourceKind,input:task.config.input},actor);
   return {status:'submitted',summary:'已加入链接录入队列；匹配不确定的资源进入待手动核对。',jobIds:[job.id],queue:'resource'};
  }
@@ -49,19 +50,22 @@ export async function refreshSubmittedSchedules(pool){
  for(const task of pending){
   const ids=task.last_result?.jobIds;if(!ids?.length)continue;
   const table=task.last_result.queue==='check'?'resource_check_jobs':'resource_search_jobs';
-  const jobs=(await pool.query(`SELECT status FROM ${table} WHERE id=ANY($1::text[])`,[ids])).rows;
+  const jobs=(await pool.query(`SELECT status${table==='resource_search_jobs'?',failures':''} FROM ${table} WHERE id=ANY($1::text[])`,[ids])).rows;
   if(jobs.some(j=>['queued','running','paused'].includes(j.status)))continue;
   const cancelled=jobs.some(j=>j.status==='cancelled');
-  const result={...task.last_result,summary:cancelled?'本次后台任务已中断。':jobs.length===ids.length?'本次后台任务已结束，具体处理结果见上方任务记录。':'本次后台任务记录已清理。'};
-  await pool.query('UPDATE scheduled_tasks SET last_status=$2,last_result=$3,updated_at=now() WHERE id=$1 AND last_status=\'submitted\'',[task.id,cancelled?'cancelled':'completed',JSON.stringify(result)]);
+  const failed=jobs.find(j=>j.status==='failed'),missing=failed?.failures?.find(f=>f.code==='SOURCE_NOT_FOUND');
+  if(missing&&task.kind==='subscription')await markSubscriptionUnavailable(pool,task,missing);
+  const status=failed?'failed':cancelled?'cancelled':'completed';
+  const result={...task.last_result,status,...(missing?{code:missing.code}:{}),summary:missing?missing.message+' 已停止自动更新，已导入资源保留。':failed?'本次后台任务失败，请检查来源后重试。':cancelled?'本次后台任务已中断。':jobs.length===ids.length?'本次后台任务已结束，具体处理结果见上方任务记录。':'本次后台任务记录已清理。'};
+  await pool.query('UPDATE scheduled_tasks SET last_status=$2,last_result=$3,updated_at=now() WHERE id=$1 AND last_status=\'submitted\'',[task.id,status,JSON.stringify(result)]);
  }
 }
 export async function scheduleTick(pool,{runTask=runScheduledTask,skipMetadata=false,dispatchMetadata}={}){
  await refreshSubmittedSchedules(pool);
- const row=(await pool.query("SELECT * FROM scheduled_tasks WHERE (requested OR (enabled AND next_run_at<=now())) AND COALESCE(last_status,'') NOT IN ('running','submitted')"+(skipMetadata?" AND kind<>'metadata'":"")+" ORDER BY requested DESC,next_run_at,id LIMIT 1")).rows[0];
+ const row=(await pool.query("SELECT * FROM scheduled_tasks WHERE (requested OR (enabled AND next_run_at<=now())) AND NOT (config ? 'sourceUnavailable') AND COALESCE(last_status,'') NOT IN ('running','submitted')"+(skipMetadata?" AND kind<>'metadata'":"")+" ORDER BY requested DESC,next_run_at,id LIMIT 1")).rows[0];
  if(!row)return false;
  // Worker owns a process-wide advisory lock; API actions lock this row independently.
- const claimed=(await pool.query("UPDATE scheduled_tasks SET requested=false,last_status='running',last_run_at=now(),last_result=NULL,next_run_at=$2,updated_at=now() WHERE id=$1 AND (requested OR (enabled AND next_run_at<=now())) AND COALESCE(last_status,'') NOT IN ('running','submitted') RETURNING *",[row.id,nextScheduleTime(row.config)])).rows[0];
+ const claimed=(await pool.query("UPDATE scheduled_tasks SET requested=false,last_status='running',last_run_at=now(),last_result=NULL,next_run_at=$2,updated_at=now() WHERE id=$1 AND (requested OR (enabled AND next_run_at<=now())) AND NOT (config ? 'sourceUnavailable') AND COALESCE(last_status,'') NOT IN ('running','submitted') RETURNING *",[row.id,nextScheduleTime(row.config)])).rows[0];
  if(!claimed)return false;
  const complete=async()=>{
   let result;try{result=await runTask(pool,claimed);}catch(error){console.error('Scheduled task failed:',claimed.id,error.message);result={status:'failed',summary:'执行失败，请检查来源或网络后重试。'};}

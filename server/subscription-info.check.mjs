@@ -21,3 +21,15 @@ test('failed metadata never invents a title and save resolver does not trust cli
  const calls=[];const result=await refreshSubscriptionInfo({query:async(...args)=>calls.push(args)},{id:'test',config:{input:'https://evil.example'}});
  assert(result.error);assert.equal(calls.length,1);assert(calls[0][0].includes('sourceInfoError'));
 });
+
+test('missing collection stops its subscription, while a missing member video does not',async()=>{
+ const input='https://space.bilibili.com/123/lists/456?type=season';
+ const missing=Object.assign(Error('合集不存在或已删除'),{code:'SOURCE_NOT_FOUND',upstreamCode:-404,retryable:false});
+ await assert.rejects(resolveSubscriptionInfo(input,{read:async()=>Response.json({message:missing.message,code:missing.code,retryable:false,upstreamCode:-404},{status:410})}),error=>error.code==='SOURCE_NOT_FOUND'&&error.retryable===false);
+ const calls=[];
+ const result=await refreshSubscriptionInfo({query:async(...args)=>{calls.push(args);return {rows:[]};}},{id:'deleted',config:{input}},{resolveInfo:async()=>{throw missing;}});
+ assert.equal(result.code,'SOURCE_NOT_FOUND');assert.equal(calls.length,1);
+ assert.match(calls[0][0],/enabled=false,requested=false/);assert.match(calls[0][0],/config->>'input'=\$4/);assert.equal(calls[0][1][3],input);
+ const response=await readSourcePage(request('season',input),{policy,fetcher:async url=>Response.json(url.includes('/view?')?{code:-404,message:'member gone'}:{code:0,data:{meta:{name:'Existing collection',mid:123},archives:[{bvid:'BV1fpv6BaEHD'}],page:{total:1}}})});
+ assert.equal(response.status,200);assert.equal((await response.json()).sourceInfo.title,'Existing collection');
+});

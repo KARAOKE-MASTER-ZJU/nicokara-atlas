@@ -5,6 +5,7 @@ import {createResourceJob,startResourceJobRunner,appendSearchResources} from './
 import {createApi} from './api.mjs';
 import worker from '../worker/index.js';
 import {importSourceKey,importItemFingerprint} from './import-incremental.mjs';
+import {readSourcePage} from '../worker/source-import.mjs';
 
 const clone=structuredClone;
 test('collection checkpoints skip unchanged videos across jobs but still scan later pages for new items',async()=>{
@@ -67,6 +68,7 @@ function fixture(){
    if(sql.includes("SET status='running'")){job.status='running';return rows([{id:job.id}]);}
    if(sql.includes("SET status='completed'")){job.status='completed';job.failures=[];return rows([]);}
    if(sql.includes("SET status='paused'")){job.status='paused';job.retry_not_before=values[1];job.failures=JSON.parse(values[2]);return rows([]);}
+   if(sql.includes("SET status='failed'")){if(job.status==='running'){job.status='failed';job.retry_not_before=null;job.current_title=null;job.failures=JSON.parse(values[1]);}return rows([]);}
    if(sql.includes('SET cursor=')){job.cursor=JSON.parse(values[1]);if(sql.includes('completed=completed+1')){job.completed++;job.added+=values[2];job.pending+=values[3];job.filtered+=values[4];job.failures=[];}else if(sql.includes('total='))job.total=values[2];return rows([]);}
    if(sql.includes('SET track_ids=')){job.track_ids=JSON.parse(values[1]);return rows([job]);}
    if(sql.includes('SET current_title=')){job.current_title=values[1];return rows(job.status==='running'?[{id:job.id}]:[]);}
@@ -92,6 +94,18 @@ function fixture(){
  return {store,pool};
 }
 const video=(bvid,title='【ニコカラ】Song Alph')=>({bvid,title,author:'UP',uploaderId:'123',parts:[{page:1,part:'Song Alph',duration:120}]});
+
+test('deleted source stops after one request and does not schedule retries or mutate the library',async()=>{
+ const {pool,store}=fixture(),job=await createImportJob(pool,{kind:'season',input:'https://space.bilibili.com/123/lists/456?type=season'});
+ store.jobs.get(job.id).status='running';
+ const before=clone(store.library);let requests=0;
+ const read=(path,signal)=>readImportRequest(path,signal,{wait:async()=>{throw Error('must not retry deleted source');},fetcher:request=>readSourcePage(request,{policy:{run:op=>op()},fetcher:async()=>{requests++;return Response.json({code:-404,message:'啥都木有'});}})});
+ await runImportJob(pool,clone(store.jobs.get(job.id)),{read});
+ const failed=store.jobs.get(job.id);
+ assert.equal(requests,1);assert.equal(failed.status,'failed');assert.equal(failed.retry_not_before,null);
+ assert.equal(failed.failures[0].code,'SOURCE_NOT_FOUND');assert.equal(failed.failures[0].attempts,1);
+ assert.equal(failed.completed,0);assert.equal(failed.cursor.position,0);assert.deepEqual(store.library,before);
+});
 
 test('automatic import does not turn a technical quality marker into a short-song review',async()=>{
  const {pool,store}=fixture();

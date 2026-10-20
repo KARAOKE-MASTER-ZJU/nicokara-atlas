@@ -56,6 +56,17 @@ test('rejected and malformed source pages are errors, never successful empty imp
   assert.equal(response.status,502);assert.ok((await response.json()).message);
  }
 });
+
+test('deleted collections return a structured terminal error; temporary errors stay retryable',async()=>{
+ const request=()=>new Request('http://localhost/api/bilibili-source?'+new URLSearchParams({kind:'season',input:'https://space.bilibili.com/123/lists/456'}));
+ const missing=await readSourcePage(request(),{policy,fetcher:async()=>Response.json({code:-404,message:'啥都木有'})});
+ assert.equal(missing.status,410);
+ assert.deepEqual(await missing.json(),{message:'合集不存在或已删除，请移除该订阅或更换来源链接。',code:'SOURCE_NOT_FOUND',retryable:false,upstreamCode:-404});
+ for(const [body,status] of [[{code:-352,message:'blocked'},200],[{code:0,data:{v_voucher:'challenge'}},200],[{code:-404,data:{v_voucher:'challenge'}},200],[{code:-500,message:'temporary'},200],[{},429],[{},503]]){
+  const response=await readSourcePage(request(),{policy,fetcher:async()=>Response.json(body,{status})}),result=await response.json();
+  assert.equal(response.status,502);assert.equal(result.retryable,true);assert.notEqual(result.code,'SOURCE_NOT_FOUND');
+ }
+});
 test('rules prefer part titles, use aliases, leave ambiguous matches unclassified and reject ordinary videos',()=>{
  const tracks=[{id:'a',title:'Song Alpha',aliases:[]},{id:'b',title:'Song Beta',aliases:['別名曲']},{id:'c',title:'Duplicate',aliases:[]},{id:'d',title:'Duplicate',aliases:[]}];
  const plan=planSourceImport(tracks,{title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'別名曲'},{page:2,part:'Duplicate'}]});
