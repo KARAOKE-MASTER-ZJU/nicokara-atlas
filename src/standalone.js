@@ -3080,8 +3080,9 @@ function collectionCandidateAllowed(query,track) {
     const title=collectionSearchKey(track.title);
     return [...title].length!==1||collectionSearchKey(query)===title;
 }
-function collectionSearchCandidates(query) {
-    if(typeof window!=='undefined'&&window.NicokaraNewResources?.sourceImportCandidates)return window.NicokaraNewResources.sourceImportCandidates(tracks,query);
+function collectionSearchCandidates(query,{automatic=false}={}) {
+    if(typeof window!=='undefined'&&window.NicokaraNewResources?.sourceImportCandidates)return window.NicokaraNewResources.sourceImportCandidates(tracks,query,{automatic,versions:typeof versions==='undefined'?[]:versions});
+    if(automatic)return [];
     const key = collectionSearchKey(query);
     if (!key) return [];
     return tracks.filter(track=>collectionCandidateAllowed(query,track)).map(track => {
@@ -3173,7 +3174,7 @@ function bindCollectionImport() {
             results.innerHTML = collectionResultsMarkup(rows);
             const fill = (index,query='') => {
                 const row = rows[index], holder = results.querySelector(`[data-match-candidates="${index}"]`);
-                const options = collectionSearchCandidates(query.trim() || row.part.part);
+                const options = collectionSearchCandidates(query.trim() || row.part.part,{automatic:!query.trim()});
                 const selected = tracks.find(track=>track.id===row.trackId);
                 if (selected && !options.some(candidate=>candidate.track.id===selected.id)) options.unshift({track:selected,kind:'已选择',matchedName:selected.title});
                 results.querySelector(`[data-match-summary="${index}"]`).textContent = options.length ? `显示 ${options.length} 个候选；模糊匹配仅供参考，请核对后点击歌曲。` : '没有找到候选歌曲，请尝试正式歌名或更短的关键词。';
@@ -3216,8 +3217,15 @@ function bindCollectionImport() {
 }
 
 // ---- source-import ----
-const importReviewSaving=new Set(),importReviewCandidateCache=new Map();let importReviewCacheTracks=null,importReviewRefreshPending=false;
-function cachedImportReviewCandidates(query){if(importReviewCacheTracks!==tracks){importReviewCandidateCache.clear();importReviewCacheTracks=tracks;}if(!importReviewCandidateCache.has(query)){if(importReviewCandidateCache.size>100)importReviewCandidateCache.clear();importReviewCandidateCache.set(query,collectionSearchCandidates(query));}return [...importReviewCandidateCache.get(query)];}
+const importReviewSaving=new Set(),importReviewCandidateCache=new Map();let importReviewCacheTracks=null,importReviewCacheVersions=null,importReviewRefreshPending=false;
+function cachedImportReviewCandidates(query,automatic=false){const currentVersions=typeof versions==='undefined'?null:versions;if(importReviewCacheTracks!==tracks||importReviewCacheVersions!==currentVersions){importReviewCandidateCache.clear();importReviewCacheTracks=tracks;importReviewCacheVersions=currentVersions;}const key=JSON.stringify([query,automatic]);if(!importReviewCandidateCache.has(key)){if(importReviewCandidateCache.size>100)importReviewCandidateCache.clear();importReviewCandidateCache.set(key,collectionSearchCandidates(query,{automatic}));}return [...importReviewCandidateCache.get(key)];}
+function importReviewCandidateOptions(payload,query=''){
+ query=query.trim();
+ if(query)return cachedImportReviewCandidates(query);
+ const sourceQuery=typeof window!=='undefined'&&window.NicokaraNewResources?.sourceCandidateQuery?window.NicokaraNewResources.sourceCandidateQuery(payload.item,payload.part):payload.part.part||payload.item.title;
+ const candidates=[...new Set([sourceQuery,payload.item.title])].flatMap(text=>cachedImportReviewCandidates(text,true));
+ return [...new Map(candidates.map(candidate=>[candidate.track.id,candidate])).values()];
+}
 let sourceImportSubmitting=false,importReviewsLoading=false,importReviewPage=1,importReviewState={items:[],total:0};
 function sourceImportPanel(){
  return `<section class="collection-import-panel source-import-panel"><header class="collection-import-heading"><strong>链接录入</strong></header><div class="collection-import-body"><label for="sourceImportInput">Bilibili 链接<input id="sourceImportInput" placeholder="粘贴视频、UP 主空间、合集或收藏夹完整链接"></label><small class="field-help">自动识别链接来源；也可输入 UP 主 UID。任务在后台排队执行，关闭网页后继续。通过 Nicokara 筛选且唯一匹配的资源自动加入已有歌曲，其余进入页面上方待手动核对列表。核对记录保存在服务器，刷新或重开网页后仍可处理。</small><button type="button" class="batch-search-button" id="sourceImportStart">加入后台队列</button><p id="sourceImportStatus" class="field-help" role="status">提交后可在任务队列查看进度。</p></div></section>`;
@@ -3261,9 +3269,9 @@ async function refreshImportReviews(force=false){
   document.getElementById('importReviewCount').textContent='待手动核对（'+state.total+'）';if(same)return;
   results.dataset.loaded='true';
   const fresh=reconcileImportReviewCards(results,state.items,(row,index)=>{
-   const {item,part,candidateIds=[],reason}=row.payload;
+   const {item,part,reason}=row.payload;
    const reasonLabel=({'conflicting-song':'主标题与分P指向不同歌曲','ambiguous-song':'歌曲不唯一','ambiguous-version':'演唱版本不唯一','identity-conflict':'歌曲身份与署名待核对','uncertain-part-credit':'分P歌曲署名待核对','placeholder':'分P疑似预告或占位内容',fuzzy:'仅有模糊候选'})[reason]||'归属待核对';
-   const candidates=candidateIds.map(id=>tracks.find(t=>t.id===id)).filter(Boolean);
+   const candidates=importReviewCandidateOptions(row.payload).map(candidate=>candidate.track);
    return `<article class="bilibili-search-item source-review-item" data-import-review="${esc(row.id)}"><div><strong>${esc(item.title)} / P${Number(part.page)||1} · ${esc(part.part||'')}</strong><small>${esc(reasonLabel)} · ${esc(item.author||'未知UP主')} · ${esc(typeof part.duration==='string'&&part.duration.includes(':')?part.duration:formatDuration(part.duration))} · ${candidates.length?'匹配有歧义：'+esc(candidates.map(t=>t.title).join(' / ')):'未找到唯一歌曲，请手动核对'}</small><a href="https://www.bilibili.com/video/${esc(item.bvid)}/?p=${Number(part.page)||1}" target="_blank" rel="noopener noreferrer">查看视频</a><label>搜索并选择已有歌曲<input data-review-query="${index}" placeholder="输入歌名进行手动匹配"></label><div class="collection-song-candidates" data-review-candidates="${index}"></div><div class="resource-job-actions"><button type="button" data-review-unclassified="${index}">保留到未归类</button><button type="button" data-review-ignore="${index}">忽略此资源</button></div></div></article>`;
   });
   const articleFor=index=>[...results.querySelectorAll('[data-import-review]')].find(node=>node.dataset.importReview===state.items[index].id);
@@ -3281,9 +3289,7 @@ async function refreshImportReviews(force=false){
   const fill=(index,query='')=>{
    const holder=articleFor(index).querySelector('[data-review-candidates]');
    const payload=state.items[index].payload;
-   const candidateQuery=query||(typeof window!=='undefined'&&window.NicokaraNewResources?.sourceCandidateQuery?window.NicokaraNewResources.sourceCandidateQuery(payload.item,payload.part):payload.part.part||payload.item.title);
-   const options=cachedImportReviewCandidates(candidateQuery);
-   if(!query)for(const id of state.items[index].payload.candidateIds||[]){const track=tracks.find(t=>t.id===id);if(track&&collectionCandidateAllowed(candidateQuery,track)&&!options.some(option=>option.track.id===id))options.unshift({track,kind:'匹配候选 · 需确认'});}
+   const options=importReviewCandidateOptions(payload,query);
    holder.innerHTML=options.map(({track,kind})=>{
     const vs=versionsByTrack.get(track.id)||[];
     return `<div class="source-review-choice"><strong><label class="review-select-label"><input type="checkbox" data-review-select="${esc(track.id)}">${esc(track.title)}</label></strong><small>${esc(kind)}</small><select data-review-version="${esc(track.id)}" aria-label="选择演唱版本">${importReviewVersionOptions(vs)}</select><button type="button" data-review-match="${esc(track.id)}">确认加入此歌曲</button></div>`;

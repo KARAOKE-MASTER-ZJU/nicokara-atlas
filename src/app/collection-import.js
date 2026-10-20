@@ -30,8 +30,9 @@ function collectionCandidateAllowed(query,track) {
     const title=collectionSearchKey(track.title);
     return [...title].length!==1||collectionSearchKey(query)===title;
 }
-function collectionSearchCandidates(query) {
-    if(typeof window!=='undefined'&&window.NicokaraNewResources?.sourceImportCandidates)return window.NicokaraNewResources.sourceImportCandidates(tracks,query);
+function collectionSearchCandidates(query,{automatic=false}={}) {
+    if(typeof window!=='undefined'&&window.NicokaraNewResources?.sourceImportCandidates)return window.NicokaraNewResources.sourceImportCandidates(tracks,query,{automatic,versions:typeof versions==='undefined'?[]:versions});
+    if(automatic)return [];
     const key = collectionSearchKey(query);
     if (!key) return [];
     return tracks.filter(track=>collectionCandidateAllowed(query,track)).map(track => {
@@ -123,7 +124,7 @@ function bindCollectionImport() {
             results.innerHTML = collectionResultsMarkup(rows);
             const fill = (index,query='') => {
                 const row = rows[index], holder = results.querySelector(`[data-match-candidates="${index}"]`);
-                const options = collectionSearchCandidates(query.trim() || row.part.part);
+                const options = collectionSearchCandidates(query.trim() || row.part.part,{automatic:!query.trim()});
                 const selected = tracks.find(track=>track.id===row.trackId);
                 if (selected && !options.some(candidate=>candidate.track.id===selected.id)) options.unshift({track:selected,kind:'已选择',matchedName:selected.title});
                 results.querySelector(`[data-match-summary="${index}"]`).textContent = options.length ? `显示 ${options.length} 个候选；模糊匹配仅供参考，请核对后点击歌曲。` : '没有找到候选歌曲，请尝试正式歌名或更短的关键词。';

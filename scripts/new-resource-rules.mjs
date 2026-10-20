@@ -1,4 +1,4 @@
-import {planResourceAttribution, cleanResourceCaption, resourceFormatLabel} from './resource-attribution.mjs';
+import {planResourceAttribution, cleanResourceCaption, resourceFormatLabel, extractResourceSongTitle} from './resource-attribution.mjs';
 import { resourceIdentity } from './search-rules.mjs';
 import { inferVideoTags, inferSiblingVocalTags, screenVideoDurations } from './tag-rules.mjs';
 
@@ -44,11 +44,12 @@ export function sourceCandidateKey(value) {
         .replace(/[\p{P}\p{S}\s_]+/gu, '');
 }
 
-export function sourceCandidateSimilarity(left, right) {
+export function sourceCandidateSimilarity(left, right, {automatic=false}={}) {
     if (!left || !right) return 0;
     if (left === right) return 1;
-    if (left.includes(right) || right.includes(left)) return .9;
     const a = [...left], b = [...right];
+    if(automatic && Math.min(a.length,b.length)<=4)return 0;
+    if (!automatic && (left.includes(right) || right.includes(left))) return .9;
     if (Math.min(a.length, b.length) < 3 || Math.max(a.length, b.length) > 200) return 0;
     let previous = Array.from({length:b.length + 1}, (_, index) => index);
     for (let i = 1; i <= a.length; i++) {
@@ -63,17 +64,24 @@ export function sourceCandidateAllowed(query,track) {
     const title=sourceCandidateKey(track.title);
     return [...title].length!==1||sourceCandidateKey(query)===title;
 }
-export function sourceImportCandidates(tracks,query) {
+export function sourceImportCandidates(tracks,query,{automatic=false,versions=[]}={}) {
+    if(automatic){
+        const extracted=extractResourceSongTitle(query,tracks,versions);
+        if(extracted.candidateIds.length)return extracted.candidateIds.map(id=>({track:tracks.find(t=>t.id===id),score:1,matchedName:extracted.field,kind:'完整歌名匹配',rule:extracted.rule}));
+        // Unknown export labels and failed credit parsing are not song names.
+        if(extracted.status!=='extracted')return [];
+        query=extracted.field;
+    }
     const key = sourceCandidateKey(query);
     if (!key) return [];
     return tracks.filter(track=>track.id!=='unclassified-resources'&&track.title!=='未归类'&&sourceCandidateAllowed(query,track)).map(track => {
         const names = [track.title];
         let score = 0, matchedName = '';
-        names.forEach(name => { const similarity = sourceCandidateSimilarity(key, sourceCandidateKey(name)); if (similarity > score) {score = similarity; matchedName = name;} });
+        names.forEach(name => { const nameKey=sourceCandidateKey(name);if(automatic&&Math.min([...key].length,[...nameKey].length)<=4)return;const similarity = sourceCandidateSimilarity(key,nameKey,{automatic}); if (similarity > score) {score = similarity; matchedName = name;} });
         const matchedKey = sourceCandidateKey(matchedName);
         const kind = key === matchedKey ? '精确匹配' : matchedKey.includes(key) || key.includes(matchedKey) ? '包含匹配' : '模糊匹配';
         return {track, score, matchedName, kind};
-    }).filter(candidate => candidate.score >= .55).sort((a,b) => b.score - a.score || a.track.title.localeCompare(b.track.title)).slice(0,20);
+    }).filter(candidate => candidate.score >= (automatic ? .85 : .55)).sort((a,b) => b.score - a.score || a.track.title.localeCompare(b.track.title)).slice(0,20);
 }
 
 

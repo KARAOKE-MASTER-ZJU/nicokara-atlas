@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {readCollection} from '../worker/collection.mjs';
 import {matchesSongTitle,resourceIdentity} from './search-rules.mjs';
-import {videoSourceTags} from './new-resource-rules.mjs';
+import {videoSourceTags,sourceImportCandidates} from './new-resource-rules.mjs';
 import {calculateVideoWeight} from '../worker/video-weight.mjs';
 import {collectionWeightChanges} from '../server/collection-weights.mjs';
 test('collection import appears under resource search',()=>{
@@ -57,7 +57,7 @@ test('unmatched rows visibly show fuzzy songs and only import after a user selec
  const results={innerHTML:'',querySelector(selector){return selector.includes('data-match-candidates')?holder:selector.includes('data-match-summary')?summary:article;},querySelectorAll(selector){return selector.includes('data-match-search')?[input]:selector.includes('data-match-cancel')?[cancel]:[];}};
  const read={},elements={collectionRead:read,collectionStatus:status,collectionResults:results,collectionConfirm:confirm,collectionUrl:{value:'https://www.bilibili.com/video/BV1qs411Z7KX/'}};
  let persisted=0;
- const context=vm.createContext({tracks,versions,videos,document:{getElementById:id=>elements[id]},searchApiBase:'',esc:String,norm:s=>s.toLowerCase(),formatDuration:String,pendingDurationResources:new WeakSet(),markNewResource(){},ensureVocalTagDefinitions(){},rebuildIndexes(){},persistLibrary(){persisted++;},fetch:async()=>Response.json({item:{bvid:'BV1qs411Z7KX',title:'合集',parts:[{page:1,part:'Cutie Panter (off Vocal)',duration:123}]}}),window:{NicokaraSearchRules:{matchesSongTitle},NicokaraNewResources:{videoSourceTags,isExistingResource:()=>false,tagNewResources(){}}}});
+ const context=vm.createContext({tracks,versions,videos,document:{getElementById:id=>elements[id]},searchApiBase:'',esc:String,norm:s=>s.toLowerCase(),formatDuration:String,pendingDurationResources:new WeakSet(),markNewResource(){},ensureVocalTagDefinitions(){},rebuildIndexes(){},persistLibrary(){persisted++;},fetch:async()=>Response.json({item:{bvid:'BV1qs411Z7KX',title:'合集',parts:[{page:1,part:'Cutie Panter (off Vocal)',duration:123}]}}),window:{NicokaraSearchRules:{matchesSongTitle},NicokaraNewResources:{videoSourceTags,sourceImportCandidates,isExistingResource:()=>false,tagNewResources(){}}}});
  vm.runInContext(fs.readFileSync('src/app/collection-import.js','utf8'),context);
  context.bindCollectionImport();await read.onclick();
  assert.match(holder.innerHTML,/Cutie Panther/);assert.match(holder.innerHTML,/模糊匹配 · 需确认/);

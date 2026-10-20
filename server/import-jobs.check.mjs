@@ -93,6 +93,18 @@ function fixture(){
 }
 const video=(bvid,title='【ニコカラ】Song Alph')=>({bvid,title,author:'UP',uploaderId:'123',parts:[{page:1,part:'Song Alph',duration:120}]});
 
+test('automatic import does not turn a technical quality marker into a short-song review',async()=>{
+ const {pool,store}=fixture();
+ store.library.tracks.push({id:'re',title:'RE:',aliases:[],tagIds:[]});
+ const title='【卡拉OK/拯救纯K】22/7「11人が集まった理由-Off Vocal-」 Hi-Res 96/24';
+ const item={...video('BVquality',title),parts:[{page:1,part:title,duration:120}]};
+ const counts=await importItem(pool,{version:'old',data:store.library},item,'import');
+ assert.equal(counts.pending,0);assert.equal(store.reviews.size,0);
+ assert.equal(counts.added,1);
+ const version=store.library.versions.find(v=>v.id===store.library.videos[0].songVersionId);
+ assert.equal(version.trackId,'unclassified-resources');
+});
+
 test('source jobs share the queue and search submissions never merge across an import task',async()=>{
  const {pool,store}=fixture();store.library.tracks.push({id:'b',title:'Song Beta',tagIds:[],aliases:[]});
  const first=await createResourceJob(pool,['a']);

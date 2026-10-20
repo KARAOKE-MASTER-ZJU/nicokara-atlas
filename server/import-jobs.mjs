@@ -78,7 +78,7 @@ export async function importItem(client,row,item,jobId,actor){
   if(review)continue;
   if(entry.trackId){added+=appendImportPart(data,item,entry.part,entry.trackId,entry.versionId);continue;}
   if(data.videos.some(video=>resourceIdentity(video.url)===id))continue;
-  const candidateIds=[...new Set([...(entry.candidateIds||[]),...sourceImportCandidates(data.tracks,sourceCandidateQuery(item,entry.part)).map(c=>c.track.id)])];
+  const candidateIds=[...new Set([...(entry.candidateIds||[]),...sourceImportCandidates(data.tracks,sourceCandidateQuery(item,entry.part),{automatic:true,versions:data.versions}).map(c=>c.track.id)])];
   const needsReview=/(?:分词版|mv\s*&\s*live|live现场|cp联动)/iu.test(item.title);
   if(!candidateIds.length&&!needsReview&&entry.status!=='review'){added+=appendImportPart(data,item,entry.part,unclassifiedTrack(data).id);continue;}
   pending+=await saveResourceReview(client,jobId,item,{...entry,candidateIds,reason:entry.status==='review'?entry.reason:'fuzzy'});

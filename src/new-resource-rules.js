@@ -3,7 +3,7 @@
 const {matchesSongTitle, matchedKaraokeKeywords, resourceIdentity} = window.NicokaraSearchRules;
 const {inferVideoTags, inferSiblingVocalTags, screenVideoDurations} = window.NicokaraVocalTags;
 
-const canonical = value => String(value || '').normalize('NFKC').replace(/[‐‑‒–—―−－]/gu, '-').trim();
+const canonical = value => String(value || '').normalize('NFKC').replace(/[‐‑‒–—―−－]/gu, '-').replace(/[’‘`]/gu, "'").replace(/[“”]/gu, '"').trim();
 const keyOf = value => canonical(value).toLowerCase().replace(/[\p{P}\p{S}\s_]+/gu, '');
 
 // Build once per video; tracks/aliases can be edited in place in the browser.
@@ -16,7 +16,8 @@ function catalogFor(tracks, versions) {
  const names = tracks.filter(t => t.id !== 'unclassified-resources' && t.title !== '未归类').flatMap(track =>
   [track.title, ...(track.aliases || [])].filter(Boolean).map(name => ({track, name, key:keyOf(name)})));
  const artists = new Set(versions.flatMap(v => String(v.displayName || '').split(/[、，,]/u)).map(keyOf).filter(Boolean));
- return {byTrack, names, artists};
+ const artistNames = [...new Set(versions.flatMap(v => String(v.displayName || '').split(/[、，,]/u)).map(canonical).filter(name=>keyOf(name).length>=2&&name!=='待确认演唱者'))];
+ return {byTrack, names, artists, artistNames};
 }
 
 function cleanResourceCaption(value) {
@@ -28,6 +29,7 @@ function cleanResourceCaption(value) {
 }
 
 function resourceFormatLabel(value) {
+ if (/^(?:one\s*p|[a-z]+\s+mix)\.?\s*ver\.?$/iu.test(canonical(value))) return true;
  const label = canonical(value).toLowerCase().replace(/[【】[\]()「」『』＜＞<>]/gu, ' ')
   .replace(/(?:[+\-±]\s*\d+\s*(?:key|キー)?|(?:key|キー)\s*[+\-±]?\d+)/giu, ' pitch ')
   .replace(/\d+(?:mix|d)|master\d*|mdx\d+[a-z]?/giu, ' mix ')
@@ -36,11 +38,48 @@ function resourceFormatLabel(value) {
  return !!label && new RegExp(`^(?:${token}\\s*)+$`, 'u').test(label);
 }
 
+// Only explicit technical spans are removed; punctuation inside a song stays.
+function withoutTechnicalMetadata(value) {
+ return canonical(value).replace(/\bhi[- ]?res\s+\d{2,3}\s*\/\s*(?:16|24|32)\b/giu,' ').trim();
+}
+
+function performanceSuffix(value) {
+ return /^(?:ML\d+(?:st|nd|rd|th)?\s+DAY[12]|(?:亚巡\s*)?live现场)(?:\s*\([^)]*\))?$/iu.test(canonical(value));
+}
+
+function knownArtistSuffix(value, catalog) {
+ const text=canonical(value).toLowerCase();
+ return catalog.artistNames.some(name=>{
+  const artist=canonical(name).toLowerCase();
+  if(!text.startsWith(artist))return false;
+  const tail=text.slice(artist.length).trim();
+  if(/^[/、×]/u.test(tail))return knownArtistSuffix(tail.slice(1).trim(),catalog);
+  return !tail||resourceFormatLabel(tail)||performanceSuffix(tail);
+ });
+}
+
+function cleanSongField(value, catalog) {
+ let text=withoutTechnicalMetadata(value);
+ // A catalogue title may itself end in "(Live)" or "(MyGO!!!!! ver.)".
+ if(catalog.names.some(n=>canonical(n.name).toLowerCase()===text.toLowerCase()))return text;
+ while(true){
+  const suffix=text.match(/\s*\(([^()]*)\)\s*$/u);
+  if(!suffix||!resourceFormatLabel(suffix[1]))break;
+  text=text.slice(0,suffix.index).trim();
+ }
+ return text.replace(/(?:\s+|[-_])(?:on|off)[ _-]*vocal[-_ ]*$/iu,'').trim();
+}
+
 function nameMatches(value, catalog) {
- const text = cleanResourceCaption(value), key = keyOf(text);
+ const text = withoutTechnicalMetadata(cleanResourceCaption(value)), key = keyOf(text);
  const found = catalog.names.filter(entry => entry.key && key.includes(entry.key) && (
   matchesSongTitle(text, entry.name, true, catalog.byTrack.get(entry.track.id)?.map(v => v.displayName) || [], false) ||
-  canonical(text).toLowerCase().startsWith(canonical(entry.name).toLowerCase()) && resourceFormatLabel(text.slice(canonical(entry.name).length))
+  /-/u.test(entry.name) && matchesSongTitle(text.replace(/\s*-\s*/gu,'-'),canonical(entry.name).replace(/\s*-\s*/gu,'-'),true,[],false) ||
+  canonical(text).toLowerCase().startsWith(canonical(entry.name).toLowerCase()) && (
+   resourceFormatLabel(text.slice(canonical(entry.name).length)) ||
+   knownArtistSuffix(text.slice(canonical(entry.name).length),catalog) ||
+   performanceSuffix(text.slice(canonical(entry.name).length))
+  )
  ));
  if (!found.length) return [];
  const first = Math.min(...found.map(entry => key.indexOf(entry.key)));
@@ -51,10 +90,15 @@ function nameMatches(value, catalog) {
 
 function songField(value, catalog) {
  let text = cleanResourceCaption(value).replace(/^(?:自用|卡拉OK字幕|纯K\/(?:on|off) vocal)\s*/iu, '');
- const result = (field, structured = false) => ({matches:nameMatches(field, catalog), structured, field});
+ const result = (field, structured = false, rule = 'catalog-boundary', extracted = false) => {
+  field=cleanSongField(field,catalog);
+  const matches=nameMatches(field,catalog);
+  return {matches,structured,field,rule,extracted:extracted||matches.length>0};
+ };
  const exact = catalog.names.filter(n => n.key === keyOf(text) && matchesSongTitle(text,n.name,true,[],false));
  if (exact.length) return result(text);
- if(resourceFormatLabel(text))return result('');
+ if(resourceFormatLabel(text))return result('',false,'format');
+ if(/^(?:[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}|\d{4}-\d{2}-\d{2}[ T_]\d{2}[-:]\d{2}[-:]\d{2}(?:_\d+)*|nicovideo[-_].*)$/iu.test(text))return result('',false,'export-label');
  const artist = value => catalog.artists.has(keyOf(value.replace(/\([^)]*\)/gu, '')));
  const stripMarker = value => value.replace(/^(?:(?:ニコカラ|カラオケ|ビリカラ|ktv|纯k(?:投屏)?|卡拉ok(?:字幕)?)\s*[/|-]?\s*)+/iu, '');
  text = text.replace(/^(?:on|off)[ _-]*(?:vocal|vocla|v)\s*/iu, '');
@@ -65,15 +109,24 @@ function songField(value, catalog) {
   const rest = text.slice(block[0].length);
   // Preserve names such as "UNIONS" Road and franchise/title roles around OP/ED.
   if (catalog.names.some(n => n.key.length > keyOf(block[1]).length && keyOf(text).startsWith(n.key) && matchesSongTitle(text,n.name,true,[],false))) break;
-  if (!artist(block[1]) && nameMatches(block[1], catalog).length && !/^(?:op|ed)\d*\b/iu.test(rest)) return result(block[1],!!rest&&!resourceFormatLabel(rest)&&/^(?:[-/|]|[\p{L}\p{N}])/u.test(rest));
-  if (/^[「『《"]/u.test(block[0]) && !artist(block[1]) && !matchedKaraokeKeywords(block[1]).length && /^[-/|]/u.test(rest)) return result(block[1], true);
+  if (!artist(block[1]) && nameMatches(block[1], catalog).length && !/^(?:op|ed)\d*(?:\s|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/iu.test(rest)) return result(block[1],!!rest&&!resourceFormatLabel(rest)&&/^(?:[-/|]|[\p{L}\p{N}])/u.test(rest),'quoted-song',true);
+  if (/^[「『《"]/u.test(block[0]) && !artist(block[1]) && !matchedKaraokeKeywords(block[1]).length && (!rest||/^[-/|]|\bhi[- ]?res\s+\d/iu.test(rest)||resourceFormatLabel(rest))) return result(block[1],true,'quoted-song',true);
   text = rest;
  }
  text = stripMarker(text.replace(/^(?:\([^)]*\)\s*|自用\s*)+/u, ''));
- const opening = text.match(/^.{1,100}?(?:(?<![a-z])(?:op|ed)\d*|片头曲|片尾曲|插曲|角色歌)\s*(?:完整版)?\s*[-:|]?\s+(.+)$/iu);
- if (opening && !resourceFormatLabel(opening[1])) return result(opening[1], true);
+ // Known names containing quotes and following OP/ED metadata must not be
+ // replaced by a later quoted franchise, e.g. Singing “OURS” / 怪物『...OP』.
+ const leading=nameMatches(text,catalog);
+ const prefixName=leading.flatMap(t=>[t.title,...t.aliases||[]]).find(n=>canonical(text).toLowerCase().startsWith(canonical(n).toLowerCase())&&(
+  /["']/u.test(canonical(n)) || /^[【[『「(]/u.test(text.slice(canonical(n).length).trim()) ||
+  knownArtistSuffix(text.slice(canonical(n).length),catalog) || performanceSuffix(text.slice(canonical(n).length))
+ ));
+ if(prefixName&&!artist(prefixName)&&!/^[-/|]/u.test(text.slice(canonical(prefixName).length).trim()))return result(text,knownArtistSuffix(text.slice(canonical(prefixName).length),catalog),'catalog-prefix',true);
+ const opening = text.match(/^(?:.{0,100}?(?<![a-z])(?:op|ed)\d*|.{0,100}?(?:片头曲|片尾曲|插曲|角色歌))(?:\s*(?:完整版)?\s*[-:|]?\s+|(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]))(.+)$/iu);
+ const startsWithSong=leading.some(t=>[t.title,...t.aliases||[]].some(n=>!artist(n)&&keyOf(text).startsWith(keyOf(n))));
+ if (opening && !startsWithSong && !resourceFormatLabel(opening[1])) return result(opening[1],true,'theme-song',true);
  const quoted = text.match(/^(.*?)\s*[「『“"《]([^」』”"》]+)[」』”"》]/u);
- if (quoted && (artist(quoted[1]) || !nameMatches(quoted[1],catalog).length)) return result(quoted[2], true);
+ if (quoted && (!prefixName||artist(prefixName)) && (artist(quoted[1]) || !nameMatches(quoted[1],catalog).length)) return result(quoted[2],true,'quoted-song',true);
  text = text.replace(/[【[《『「].*$/u, '').trim();
  // A complete catalogue name (including its hyphens) wins before credit splitting.
  const full = nameMatches(text, catalog);
@@ -84,15 +137,24 @@ function songField(value, catalog) {
   if (resourceFormatLabel(text) && !full.length) return result('');
   if (resourceFormatLabel(right) && a.length) return result(left);
   if(a.length&&b.length&&artist(left)&&artist(right))return {matches:[...new Map([...a,...b].map(t=>[t.id,t])).values()],structured:true,field:text,ambiguous:true};
-  if (artist(left) && b.length) return result(right,true);
-  if (artist(right) && a.length) return result(left,true);
+  if (artist(left) && !b.length && /^(?:one|two|first|second|final)\b/iu.test(right)) return result('',false,'export-label');
+  if (artist(left) && b.length) return result(right,true,'artist-prefix',true);
+  if (artist(right) && a.length) return result(left,true,'artist-suffix',true);
   // Evaluate both orientations. Two plausible song fields remain ambiguous.
   if (a.length && b.length) return {matches:[...new Map([...a,...b].map(t=>[t.id,t])).values()],structured:true,field:text,ambiguous:true};
-  if (b.length && !artist(right)) return result(right,true);
-  if (a.length && !artist(left)) return result(left,true);
-  return {matches:[],structured:true,field:text};
+  if (b.length && !artist(right)) return result(right,true,'credit-boundary',true);
+  if (a.length && !artist(left)) return result(left,true,'credit-boundary',true);
+  return {matches:[],structured:true,field:text,rule:'unparsed-credit',extracted:false};
  }
- return result(text);
+ return result(text,false,'plain-title',!!text);
+}
+
+// Also used by automatic suggestions, so they cannot search the discarded
+// artist/quality text after the attribution parser has isolated a song.
+function extractResourceSongTitle(value, tracks = [], versions = []) {
+ const parsed=songField(value,catalogFor(tracks,versions));
+ const {field,rule,extracted,matches,ambiguous}=parsed;
+ return {field,title:matches.length===1?matches[0].title:extracted?field:null,rule:rule||'ambiguous-credit',status:ambiguous?'ambiguous':extracted?'extracted':field?'unparsed':'format',candidateIds:matches.map(t=>t.id)};
 }
 
 function performerMention(context, displayName) {
@@ -136,7 +198,7 @@ function planResourceAttribution(tracks, item, versions = []) {
   if (placeholder) {matches=parent.matches;reason='placeholder';}
   else if (page.ambiguous) reason='ambiguous-song';
   else if (!matches.length && !strictParts && parentSong && !page.structured) {matches=[parentSong];reason='main-title';}
-  else if (!matches.length && page.structured) {matches=parent.matches;reason='uncertain-part-credit';}
+  else if (!matches.length && page.structured && (!page.extracted||parent.matches.length)) {matches=parent.matches;reason='uncertain-part-credit';}
   else if (!matches.length && !strictParts && parent.matches.length) {matches=parent.matches;reason='ambiguous-song';}
   const selected = matches.length===1 ? matches[0] : evidenceWinner(matches,contexts,t=>(catalog.byTrack.get(t.id)||[]).map(v=>v.displayName));
   const candidateIds = matches.map(t=>t.id);
@@ -200,11 +262,12 @@ function sourceCandidateKey(value) {
         .replace(/[\p{P}\p{S}\s_]+/gu, '');
 }
 
-function sourceCandidateSimilarity(left, right) {
+function sourceCandidateSimilarity(left, right, {automatic=false}={}) {
     if (!left || !right) return 0;
     if (left === right) return 1;
-    if (left.includes(right) || right.includes(left)) return .9;
     const a = [...left], b = [...right];
+    if(automatic && Math.min(a.length,b.length)<=4)return 0;
+    if (!automatic && (left.includes(right) || right.includes(left))) return .9;
     if (Math.min(a.length, b.length) < 3 || Math.max(a.length, b.length) > 200) return 0;
     let previous = Array.from({length:b.length + 1}, (_, index) => index);
     for (let i = 1; i <= a.length; i++) {
@@ -219,17 +282,24 @@ function sourceCandidateAllowed(query,track) {
     const title=sourceCandidateKey(track.title);
     return [...title].length!==1||sourceCandidateKey(query)===title;
 }
-function sourceImportCandidates(tracks,query) {
+function sourceImportCandidates(tracks,query,{automatic=false,versions=[]}={}) {
+    if(automatic){
+        const extracted=extractResourceSongTitle(query,tracks,versions);
+        if(extracted.candidateIds.length)return extracted.candidateIds.map(id=>({track:tracks.find(t=>t.id===id),score:1,matchedName:extracted.field,kind:'完整歌名匹配',rule:extracted.rule}));
+        // Unknown export labels and failed credit parsing are not song names.
+        if(extracted.status!=='extracted')return [];
+        query=extracted.field;
+    }
     const key = sourceCandidateKey(query);
     if (!key) return [];
     return tracks.filter(track=>track.id!=='unclassified-resources'&&track.title!=='未归类'&&sourceCandidateAllowed(query,track)).map(track => {
         const names = [track.title];
         let score = 0, matchedName = '';
-        names.forEach(name => { const similarity = sourceCandidateSimilarity(key, sourceCandidateKey(name)); if (similarity > score) {score = similarity; matchedName = name;} });
+        names.forEach(name => { const nameKey=sourceCandidateKey(name);if(automatic&&Math.min([...key].length,[...nameKey].length)<=4)return;const similarity = sourceCandidateSimilarity(key,nameKey,{automatic}); if (similarity > score) {score = similarity; matchedName = name;} });
         const matchedKey = sourceCandidateKey(matchedName);
         const kind = key === matchedKey ? '精确匹配' : matchedKey.includes(key) || key.includes(matchedKey) ? '包含匹配' : '模糊匹配';
         return {track, score, matchedName, kind};
-    }).filter(candidate => candidate.score >= .55).sort((a,b) => b.score - a.score || a.track.title.localeCompare(b.track.title)).slice(0,20);
+    }).filter(candidate => candidate.score >= (automatic ? .85 : .55)).sort((a,b) => b.score - a.score || a.track.title.localeCompare(b.track.title)).slice(0,20);
 }
 
 
@@ -238,5 +308,5 @@ function sourceCandidateQuery(item,part) {
  return !title||resourceFormatLabel(title)||/^(?:\d+月\d+日(?:\s*\(\d+\))?|现地mv|nicovideo[-_].*|_avs.*)$/iu.test(title)?item.title:title;
 }
 
-window.NicokaraNewResources = {prepareNewResourceParts, prepareAssignedResourceParts, tagNewResources, isExistingResource, videoSourceTags, planSourceImport, sourceImportCandidates, sourceCandidateQuery};
+window.NicokaraNewResources = {prepareNewResourceParts, prepareAssignedResourceParts, tagNewResources, isExistingResource, videoSourceTags, planSourceImport, sourceImportCandidates, sourceCandidateQuery, extractResourceSongTitle};
 })();
