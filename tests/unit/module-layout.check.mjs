@@ -36,7 +36,9 @@ test('local imports and import-meta asset URLs resolve after module relocation',
       const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), value.split(/[?#]/, 1)[0]));
       const optionalRootConfig = ['.env.local', '.env.server.local', '.env.test.local'].includes(target);
       const optionalBenchmark = file === 'scripts/diagnostics/benchmark-resource-scan.mjs' && target === 'server/resource-check-legacy.mjs';
-      if (!(optionalRootConfig || optionalBenchmark || existsSync(target))) missing.push(file + ' needs ' + target);
+      // Both static servers name the build output before CI has built it.
+      const generatedFrontend = ['server/index.mjs', 'scripts/local-server.mjs'].includes(file) && target === 'dist/';
+      if (!(optionalRootConfig || optionalBenchmark || generatedFrontend || existsSync(target))) missing.push(file + ' needs ' + target);
     };
     const visit = node => {
       if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) check(node.moduleSpecifier.text);
