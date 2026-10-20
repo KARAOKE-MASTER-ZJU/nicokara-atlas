@@ -23,7 +23,7 @@ powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action 
 powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action detect -RetryErrors -Cookies C:\path\cookies.txt
 ```
 
-默认 CPU 两线程；已自行安装兼容 CUDA PyTorch 时可指定 `-Device cuda`，工具不会自动更换显卡驱动。Python 命令入口是 `scripts/vocal-detect/local_upload.py`，另支持 `--ids 视频资源ID ...` 与 `--output 目录`。`plan`、`preview` 和 `upload` 只依赖 Python 标准库；检测依赖安装步骤。模型下载受代理影响停滞时，可用 `setup-local.ps1 -Direct` 仅对模型文件直连；模型下载带进度、超时和校验，校验通过后才替换旧文件。
+默认 CPU 单线程，与服务器 worker 相同；已自行安装兼容 CUDA PyTorch 时可指定 `-Device cuda`，工具不会自动更换显卡驱动。Python 命令入口是 `scripts/vocal-detect/local_upload.py`，另支持 `--ids 视频资源ID ...` 与 `--output 目录`。`plan`、`preview` 和 `upload` 只依赖 Python 标准库；检测依赖安装步骤。模型下载受代理影响停滞时，可用 `setup-local.ps1 -Direct` 仅对模型文件直连；模型下载带进度、超时和校验，校验通过后才替换旧文件。
 
 结果在 `outputs/local-vocal/`：`queue.json` 为候选，`results.json` 保存每条结果及检测时标签，`audio/<哈希>/` 保存源音频及单条结果，`upload-preview.json` 保存预览，`upload-receipt.json` 保存最近一次成功上传回执。`model.log` 与音频目录的 `download.log` 用于排错。音频缓存不会自动删除，可在任务结束后自行清理 `audio`。至少保留 3 GiB 空闲空间。
 
@@ -34,6 +34,10 @@ powershell -ExecutionPolicy Bypass -File scripts/vocal-detect/local.ps1 -Action 
 支持断点继续，相同网站、资源 ID、URL 和检测策略的已完成结果会复用。按 Ctrl+C 立即停止；或创建 `outputs/local-vocal/stop.request` 在当前资源结束后停止，恢复前删除它。`run` 模式遇到暂停标记后仍会上传已完成结果，如需先试听请使用 `detect`。崩溃遗留的 `run.lock` 仅在确认没有任务进程后删除。网站会话过期时已保存结果仍保留，重新执行 `upload` 登录即可。源站下载失败可提供自己的 Netscape Cookie 文件，详见对应 `download.log`。
 
 验证：`python scripts/vocal-detect/test_local_upload.py`，覆盖真实本机 HTTP 传输、鉴权头、版本冲突重读、重复提交、人工修改保护、分 P 与判定边界，不写线上数据。
+
+与服务器一致性验证：`python scripts/vocal-detect/test_server_parity.py` 直接提取仓库中服务器 JavaScript 的判定函数、和声规则及元数据复核表达式，对照本机 Python 的 10060 组分数、360 组元数据与 20 组和声文本。两端共用 `try_panns.py`、同一官方 MD5 校验权重、32 kHz 左右声道平均、连续 10 秒分块、静音门槛 −50 dBFS 和 `panns-policy.json`；默认均为 CPU 单线程。复核只检查源站标题、说明和时长（10–720 秒），解码不足源站时长 90% 则复核，不额外检查曲库自定义标题。本机复核策略标识纳入结果缓存，旧策略结果需重新检测。
+
+此检查证明本机与仓库中的服务器检测实现一致，不能替代服务器部署文件、模型哈希及运行环境的现场核查。操作系统、FFmpeg/PyTorch 版本或用户主动选择 GPU/多线程可能带来微小浮点差异。队列操作范围仍有区别：本机只处理未标注且非待审核的资源；网站可以主动重标注既有标签。本机也会额外核对完整标签集合以保护并发人工修改，这些不改变相同音频的检测算法。
 
 以下为历史实验脚本说明；新工具与旧 Demucs 队列使用不同输出目录。
 

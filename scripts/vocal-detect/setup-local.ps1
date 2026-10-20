@@ -17,5 +17,5 @@ if ($LASTEXITCODE -ne 0) { throw 'PyTorch installation failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
 & (Join-Path $PSScriptRoot 'setup-panns.ps1') -Direct:$Direct
 if ($LASTEXITCODE -ne 0) { throw 'Model installation failed' }
-& $python -c 'import torch, imageio_ffmpeg, yt_dlp; print("Local vocal tool ready; CPU threads default to 2")'
+& $python -c 'import torch, imageio_ffmpeg, yt_dlp; print("Local vocal tool ready; CPU threads default to 1 (same as server)")'
 if ($LASTEXITCODE -ne 0) { throw 'Runtime validation failed' }

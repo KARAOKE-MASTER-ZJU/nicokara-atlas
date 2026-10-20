@@ -22,7 +22,8 @@ from panns_policy import predict
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = json.loads(Path(__file__).with_name('panns-policy.json').read_text(encoding='utf-8'))
 METHOD = {'model': 'Cnn14_DecisionLevelMax_mAP=0.385', 'stream': True,
-          'sampleRate': 32000, 'chunkSeconds': 10, 'policy': POLICY}
+          'sampleRate': 32000, 'chunkSeconds': 10, 'policy': POLICY,
+          'reviewPolicy': 'server-source-metadata-v1'}
 VOCAL = {'on', 'off', 'vocal-unmarked', 'vocal-pending-confirmation'}
 NAMES = {'on': 'On Vocal', 'off': 'Off Vocal', 'vocal-pending-confirmation': 'Vocal待确认'}
 
@@ -126,6 +127,11 @@ def eligible(video):
 def harmony(text):
     text = re.sub(r'(?:无|無|没有|不带|不含)[和聲声]+|(?:ハモリ|コーラス)(?:なし|無し|無)|(?:no|without)\s+(?:backing\s+vocals?|chorus|harmony)', '', text, flags=re.I)
     return bool(re.search(r'和[声聲]|ハモリ|コーラス|backing\s+vocals?|with\s+(?:chorus|harmon(?:y|ies))', text, re.I))
+
+
+def needs_review(info):
+    duration = float(info.get('duration') or 0)
+    return harmony(' '.join(str(info.get(k) or '') for k in ('title', 'description'))) or not 10 <= duration <= 720
 
 
 @contextmanager
@@ -293,7 +299,7 @@ def detect(api, out, args):
                 duration = float(info.get('duration') or 0)
                 if not math.isfinite(duration):
                     raise ValueError('源站返回了无效时长')
-                review = harmony(' '.join(str(info.get(k) or '') for k in ('title', 'description'))) or harmony(fresh.get('title', '')) or not 10 <= duration <= 720
+                review = needs_review(info)
                 result = {'mean': None, 'coverage': 0, 'durationSeconds': duration} if review else model.infer(source)
                 if not valid_result(result):
                     raise ValueError('模型返回无效分数')
@@ -391,7 +397,7 @@ def main():
     parser.add_argument('--cookies', help='yt-dlp Netscape Cookie 文件')
     parser.add_argument('--retry-errors', action='store_true')
     parser.add_argument('--device', choices=['cpu', 'cuda'], default='cpu')
-    parser.add_argument('--threads', type=int, default=2)
+    parser.add_argument('--threads', type=int, default=1)
     parser.add_argument('--admin', action='store_true', help='使用网站管理员邮箱登录')
     args = parser.parse_args()
     if args.limit < 0 or args.threads < 1:
