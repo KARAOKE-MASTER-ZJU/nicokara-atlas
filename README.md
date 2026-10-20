@@ -70,13 +70,15 @@ npm run check:repository
 
 `pretest` / `prelint` / 构建均从源文件生成浏览器入口、规则和内置曲库。请修改 `src/app/`、`scripts/*-rules.mjs` 等原始规则及 `src/imported-data.json`，不要直接手改生成的 `src/standalone.js`、浏览器规则和 `src/imported-data.js`；已跟踪的生成文件要随源码一起提交。内置 JSON 是默认本地曲库的唯一来源，构建或发布不会用它覆盖 ECS 数据库。
 
-GitHub Actions 在 Windows 和 Linux 上运行锁文件安装、仓库检查、类型检查、测试、Lint、构建及本地模拟点歌、主题和视口浏览器检查。Actions 只有读取仓库权限，无生产 Secrets，无部署步骤；推送或合并不会自动部署。
+GitHub Actions 的完整检查在 Windows 和 Linux 上运行锁文件安装、仓库检查、离线测试、Lint、构建及本地启动检查；类型检查包含在构建中，不再单独重复执行。模拟点歌、主题和视口浏览器检查只在 Linux 运行。Actions 只有读取仓库权限，无生产 Secrets，无部署步骤；推送或合并不会自动部署。ECS 发布仍使用 `scripts/deploy-ecs.ps1`，保留构建、健康检查、失败自动回滚，以及发布后的线上资产验证。
 
-`main` / `codex/**` 的推送和目标为 `main` 的 PR 会自动触发检查。个人 fork 首次使用时，必须在 Actions 页面确认 **I understand my workflows, go ahead and enable them**；仅看到 API 的 `enabled: true` 或工作流 `active`，不能证明已经完成这一步。2026-10-20 已为 `NSH1RO/nicokara-atlas` 完成启用。
+个人 fork 的 `main` / `codex/**` 推送、主仓 `main` 推送和目标为 `main` 的 PR 执行检查。主仓 `codex/**` 推送只产生跳过的工作流，不执行完整检查，由随后创建的主仓内部 PR 检查合并结果，避免重复运行。个人 fork 首次使用时，必须在 Actions 页面确认 **I understand my workflows, go ahead and enable them**；仅看到 API 的 `enabled: true` 或工作流 `active`，不能证明已经完成这一步。2026-10-20 已为 `NSH1RO/nicokara-atlas` 完成启用。
+
+仅修改 `README.md` 或 `docs/` 下 Markdown 文件时走快速检查：仍执行仓库安全检查和差异空白检查，跳过安装依赖及两平台完整检查。其他 Markdown（包括 `AGENTS.md`、运行说明和技能）、工作流、配置及混合改动均执行完整检查。PR 比较整个任务分支与目标分支的共同祖先，重命名同时检查旧路径；新建分支、无法读取比较历史和手动补跑一律执行完整检查。
 
 组织主仓的私有 fork PR 仍被组织策略禁止运行 Actions（2026-10-20 核验）。当前账户具有仓库管理员权限，但不是组织所有者。需要自动 PR 检查时，由有写权限的维护者在获准提交主仓后，将已检查的分支推送到主仓 `codex/**`，再建立**主仓内分支 → main** 的 PR。不要使用 `pull_request_target` 执行未审查的 PR 代码来绕过限制。若要直接从 fork 提 PR，需组织所有者先允许 `Run workflows from fork pull requests`，再由仓库启用；保持写令牌、Secrets / 变量传递关闭，无写权限贡献者的运行需审批。
 
-工作流也支持 **Actions → Checks → Run workflow** 手动补跑；可填写完整 commit SHA / ref，留空则检查所选分支。PR 默认检查 GitHub 的合并结果，手动补跑则检查指定版本。合并前确认 Linux、Windows 两项检查均为 `success`，且对应当前 PR 最新提交；无运行记录、仍在运行或取消均不算通过。
+工作流也支持 **Actions → Checks → Run workflow** 手动补跑；可填写完整 commit SHA / ref，留空则检查所选分支。PR 默认检查 GitHub 的合并结果，手动补跑则检查指定版本。代码 PR 合并前确认 `scope`、Linux 和 Windows 检查均为 `success`，且对应当前 PR 最新版本；纯文档 PR 要求 `scope` 成功，两平台检查按条件跳过。无运行记录、仍在运行或取消均不算通过；主仓分支 push 的跳过记录不能作为合并依据。
 
 可选浏览器检查：
 
@@ -143,11 +145,14 @@ git status --short
 git diff
 git add <本次需要提交的文件>
 git diff --cached --stat
+npm run check:repository
 git commit -m "说明本次修改"
 git push -u origin codex/my-task
 ```
 
-默认仍只向个人 fork 推送。用户授权提交主仓且需要自动 PR 检查时，有主仓写权限的维护者额外执行 `git push upstream codex/my-task`，再从 **`KARAOKE-MASTER-ZJU/nicokara-atlas:codex/my-task`** 向同仓库 **`main`** 建立 PR，核对差异及两项 CI 成功结果后合并。直接从 **`NSH1RO/nicokara-atlas:codex/my-task`** 向主仓提 PR 仍受上述组织策略限制。`codex/my-task` 是示例名称，每个任务换一个分支名。合并后，两台电脑分别重新执行上面的 `main` 同步步骤；个人 fork 不会仅因组织主仓合并了 PR 就自动同步。
+统一流程为：同步稳定 `main` → 创建 `codex/` 任务分支 → 检查、提交并推送个人 fork → 获准后创建主仓内部 PR → 合并后同步个人 fork `main`。不再从个人 `main` 开发或提任务 PR。
+
+默认仍只向个人 fork 推送。用户授权提交主仓时，有主仓写权限的维护者额外执行 `git push upstream codex/my-task`，再从 **`KARAOKE-MASTER-ZJU/nicokara-atlas:codex/my-task`** 向同仓库 **`main`** 建立 PR，核对差异及上述 CI 结果后合并。直接从 **`NSH1RO/nicokara-atlas:codex/my-task`** 向主仓提 PR 仍受上述组织策略限制。`codex/my-task` 是示例名称，每个任务换一个分支名。合并后，两台电脑分别重新执行上面的 `main` 同步步骤；个人 fork 不会仅因组织主仓合并了 PR 就自动同步。快进同步失败时先排查两边独有提交；在任务分支解决差异，不强推或反复创建同步 PR。
 
 另一台电脑接续尚未合并的任务时，先保存当前工作，再运行：
 
