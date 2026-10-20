@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createScheduleDispatcher} from './schedule-runner.mjs';
+test('pending source lookup does not block schedule dispatch and only one lookup runs at once',async()=>{
+ let release,calls=0;const gate=new Promise(resolve=>release=resolve);
+ const dispatcher=createScheduleDispatcher({query:async()=>({rows:[]})},{refreshPendingInfo:async()=>{calls++;await gate;return true;}});
+ assert.equal(await dispatcher.tick(),false);assert.equal(calls,1);
+ assert.equal(await dispatcher.tick(),false);assert.equal(calls,1);
+ release();await dispatcher.drain();
+});
 test('metadata serializes in its own lane while subscriptions and scans are dispatched',async()=>{
  const tasks=[['m1','metadata'],['m2','metadata'],['sub','subscription'],['scan','scan']].map(([id,kind])=>({id,kind,config:{cadence:'daily',time:'05:00'},last_status:null,requested:true}));
  const pool={query:async(sql,values=[])=>{
@@ -11,7 +18,7 @@ test('metadata serializes in its own lane while subscriptions and scans are disp
   throw Error(sql);
  }};
  let release,active=0,maxActive=0;const gate=new Promise(resolve=>release=resolve),calls=[];
- const dispatcher=createScheduleDispatcher(pool,{runTask:async(_pool,task)=>{calls.push(task.id);if(task.kind==='metadata'){active++;maxActive=Math.max(maxActive,active);await gate;active--;}return {status:'completed'};}});
+ const dispatcher=createScheduleDispatcher(pool,{refreshPendingInfo:async()=>false,runTask:async(_pool,task)=>{calls.push(task.id);if(task.kind==='metadata'){active++;maxActive=Math.max(maxActive,active);await gate;active--;}return {status:'completed'};}});
  assert.equal(await dispatcher.tick(),true);assert.deepEqual(calls,['m1']);
  assert.equal(await dispatcher.tick(),true);assert.equal(await dispatcher.tick(),true);assert.deepEqual(calls,['m1','sub','scan']);assert.equal(await dispatcher.tick(),false);
  release();await dispatcher.drain();assert.equal(await dispatcher.tick(),true);await dispatcher.drain();

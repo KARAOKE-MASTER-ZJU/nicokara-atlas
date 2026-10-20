@@ -12,7 +12,7 @@ export async function resolveSubscriptionInfo(input,{read=readSourcePage,signal}
 }
 export async function markSubscriptionUnavailable(pool,row,error){
  const failure={code:'SOURCE_NOT_FOUND',message:error.message,upstreamCode:error.upstreamCode,detectedAt:new Date().toISOString()};
- await pool.query("UPDATE scheduled_tasks SET enabled=false,requested=false,config=config||jsonb_build_object('sourceInfoError',$2::text,'sourceUnavailable',$3::jsonb),updated_at=now() WHERE id=$1 AND kind='subscription' AND config->>'input'=$4",[row.id,error.message,JSON.stringify(failure),row.config.input]);
+ await pool.query("UPDATE scheduled_tasks SET enabled=false,requested=false,config=(config-'sourceInfoPending')||jsonb_build_object('sourceInfoError',$2::text,'sourceUnavailable',$3::jsonb),updated_at=now() WHERE id=$1 AND kind='subscription' AND config->>'input'=$4",[row.id,error.message,JSON.stringify(failure),row.config.input]);
 }
 export async function refreshSubscriptionInfo(pool,row,{resolveInfo=resolveSubscriptionInfo}={}){
  try{
@@ -22,11 +22,16 @@ export async function refreshSubscriptionInfo(pool,row,{resolveInfo=resolveSubsc
    info.ownerName=previous.ownerName||'';
    if(info.kind==='uploader'&&info.ownerName)info.title=info.ownerName+' 的全部视频';
   }
-  await pool.query("UPDATE scheduled_tasks SET config=(config-'sourceInfoError'-'sourceUnavailable')||jsonb_build_object('sourceInfo',$2::jsonb),updated_at=now() WHERE id=$1 AND config->>'input'=$3",[row.id,JSON.stringify(info),row.config.input]);
+  await pool.query("UPDATE scheduled_tasks SET config=(config-'sourceInfoError'-'sourceUnavailable'-'sourceInfoPending')||jsonb_build_object('sourceInfo',$2::jsonb),updated_at=now() WHERE id=$1 AND config->>'input'=$3",[row.id,JSON.stringify(info),row.config.input]);
   return {id:row.id,sourceInfo:info};
  }catch(error){
   if(error.code==='SOURCE_NOT_FOUND')await markSubscriptionUnavailable(pool,row,error);
-  else await pool.query("UPDATE scheduled_tasks SET config=config||jsonb_build_object('sourceInfoError',$2::text),updated_at=now() WHERE id=$1 AND config->>'input'=$3",[row.id,error.message,row.config.input]);
+  else await pool.query("UPDATE scheduled_tasks SET config=(config-'sourceInfoPending')||jsonb_build_object('sourceInfoError',$2::text),updated_at=now() WHERE id=$1 AND config->>'input'=$3",[row.id,error.message,row.config.input]);
   return {id:row.id,error:error.message,code:error.code};
  }
+}
+export async function refreshPendingSubscriptionInfo(pool,{refreshInfo=refreshSubscriptionInfo}={}){
+ const row=(await pool.query("SELECT * FROM scheduled_tasks WHERE kind='subscription' AND config->>'sourceInfoPending'='true' ORDER BY updated_at,id LIMIT 1")).rows[0];
+ if(!row)return false;
+ await refreshInfo(pool,row);return true;
 }

@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readSourcePage} from '../../worker/source-import.mjs';
-import {resolveSubscriptionInfo,refreshSubscriptionInfo} from './subscription-info.mjs';
+import {resolveSubscriptionInfo,refreshSubscriptionInfo,refreshPendingSubscriptionInfo} from './subscription-info.mjs';
+test('persisted source lookup survives worker restart and processes paused subscriptions too',async()=>{
+ const task={id:'saved',enabled:false,config:{input:'123',sourceInfoPending:true}};let refreshed;
+ const pool={query:async sql=>{assert.match(sql,/sourceInfoPending/);assert.doesNotMatch(sql,/AND enabled/);return {rows:[task]};}};
+ assert.equal(await refreshPendingSubscriptionInfo(pool,{refreshInfo:async(_pool,row)=>{refreshed=row;}}),true);
+ assert.equal(refreshed,task);
+ assert.equal(await refreshPendingSubscriptionInfo({query:async()=>({rows:[]})}),false);
+});
 const policy={run:async operation=>operation()};
 const request=(kind,input)=>new Request('https://atlas.test/api/bilibili-source?'+new URLSearchParams({kind,input,metadata:'1'}));
 const nav={code:-101,data:{wbi_img:{img_url:'https://i.example/'+'a'.repeat(32)+'.png',sub_url:'https://i.example/'+'b'.repeat(32)+'.png'}}};

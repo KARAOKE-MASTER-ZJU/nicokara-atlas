@@ -3,6 +3,18 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
+test('accepted search releases submission while progress is still pending and preserves navigation',async()=>{
+ let release,notices=[];const pending=new Promise(resolve=>release=resolve);
+ const context=vm.createContext({page:'library',localStorage:{getItem:()=>''},document:{},adminSession:null,batchSelectedTrackIds:new Set(),batchSelectedVideoIds:new Set(),hasUnsavedEditChanges:()=>false,showEditNotice:message=>notices.push(message),cloud:{startResourceSearch:async()=>({id:'new',status:'queued'})}});
+ vm.runInContext(await readFile(new URL('../../src/app/tasks/tools.js',import.meta.url),'utf8'),context);
+ context.pending=pending;
+ vm.runInContext('displayResourceSearchProgress=()=>{};pollResourceSearch=()=>pending;',context);
+ await vm.runInContext("researchSelectedTracks(['a'])",context);
+ assert.equal(vm.runInContext('resourceSearchSubmitting',context),false);
+ assert.equal(context.page,'library');assert.equal(notices.length,1);
+ release();
+});
+
 test('active job allows another submission, displays queue only on search page and prevents duplicate clicks',async()=>{
  const button={},host={append(panel){panel.parentElement=this;}},panels=new Map();
  let release,submissions=0,renderCount=0;
@@ -26,7 +38,7 @@ test('active job allows another submission, displays queue only on search page a
  await vm.runInContext("researchSelectedTracks(['b'])",context);
  assert.equal(submissions,1);
  release();await first;
- assert.equal(renderCount,1);assert.equal(context.resourceSearchSelection.size,1);
+ assert.equal(renderCount,0);assert.equal(context.resourceSearchSelection.size,1);
  assert.equal(button.textContent,'加入队列');assert.equal(button.disabled,false);
 });
 

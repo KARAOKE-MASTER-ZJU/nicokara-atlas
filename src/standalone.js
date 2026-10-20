@@ -3623,8 +3623,8 @@ function displayVocalProgress(){
  }).join('');
  updateTaskProgress(host,JSON.stringify(shown.map(job=>[job.id,job.status])),markup);
  host.querySelectorAll('[data-close-vocal-job]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const id=button.dataset.closeVocalJob;await dismissFinishedTask('vocal',id);vocalJobs=vocalJobs.filter(job=>job.id!==id);displayVocalProgress();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
- host.querySelectorAll('[data-pause-vocal-job]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const job=vocalJobs.find(item=>item.id===button.getAttribute('data-pause-vocal-job'));await cloud.pauseVocalJob(job.id,job.status!=='paused',adminSession?.access_token);await pollVocalJobs();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
- host.querySelectorAll('[data-cancel-vocal-job]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{await cloud.cancelVocalJob(button.dataset.cancelVocalJob,adminSession?.access_token);await pollVocalJobs();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
+ host.querySelectorAll('[data-pause-vocal-job]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const job=vocalJobs.find(item=>item.id===button.getAttribute('data-pause-vocal-job'));const updated=await cloud.pauseVocalJob(job.id,job.status!=='paused',adminSession?.access_token);vocalJobs=vocalJobs.map(item=>item.id===updated.id?updated:item);displayVocalProgress();void pollVocalJobs();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
+ host.querySelectorAll('[data-cancel-vocal-job]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const updated=await cloud.cancelVocalJob(button.dataset.cancelVocalJob,adminSession?.access_token);vocalJobs=vocalJobs.map(item=>item.id===updated.id?updated:item);displayVocalProgress();void pollVocalJobs();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
 }
 async function pollVocalJobs(){
  if(!cloud.getVocalJobs||!currentUser||vocalPolling)return;vocalPolling=true;
@@ -3634,14 +3634,14 @@ async function startSelectedVocalJob(selectedIds=[...batchSelectedVideoIds],rela
  if(vocalSubmitting||!selectedIds.length)return;
  if(hasUnsavedEditChanges()){showEditNotice('请先保存编辑内容，再启动后台Vocal标注。');return;}
  if(!cloud.startVocalJob){showEditNotice('服务器尚未支持Vocal标注');return;}
- vocalSubmitting=true;document.querySelector('[data-task-vocal]')?.setAttribute('disabled','');
+ vocalSubmitting=true;if(typeof refreshResourceSelection==='function')refreshResourceSelection({selectionChanged:false});
  try{
   const job=await cloud.startVocalJob(selectedIds,adminSession?.access_token,relabel);
   editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
-  page='resource-search';vocalJobs=[job,...vocalJobs.filter(item=>item.id!==job.id)];render();
+  vocalJobs=[job,...vocalJobs.filter(item=>item.id!==job.id)];if(page==='resource-search')displayVocalProgress();
   showEditNotice('已提交 '+job.total+' 个资源。明确结果已标注 On/Off，不确定结果标为 待确认。');
   void pollVocalJobs();
- }catch(error){showEditNotice(error.message);}finally{vocalSubmitting=false;document.querySelector('[data-task-vocal]')?.removeAttribute('disabled');if(typeof refreshResourceSelection==='function')refreshResourceSelection();}
+ }catch(error){showEditNotice(error.message);}finally{vocalSubmitting=false;document.querySelector('[data-task-vocal]')?.removeAttribute('disabled');if(typeof refreshResourceSelection==='function')refreshResourceSelection({selectionChanged:false});}
 }
 
 // ---- resource-check ----
@@ -3657,8 +3657,8 @@ function displayResourceChecks(){
  }).join('');
  updateTaskProgress(host,JSON.stringify(shown.map(job=>[job.id,job.status])),markup);
  host.querySelectorAll('[data-close-resource-check]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const id=button.dataset.closeResourceCheck;await dismissFinishedTask('check',id);resourceCheckJobs=resourceCheckJobs.filter(job=>job.id!==id);displayResourceChecks();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
- host.querySelectorAll('[data-pause-resource-check]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const job=resourceCheckJobs.find(item=>item.id===button.getAttribute('data-pause-resource-check'));await cloud.pauseResourceCheck(job.id,job.status!=='paused',adminSession?.access_token);await pollResourceChecks();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
- host.querySelectorAll('[data-cancel-resource-check]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{await cloud.cancelResourceCheck(button.dataset.cancelResourceCheck,adminSession?.access_token);await pollResourceChecks();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
+ host.querySelectorAll('[data-pause-resource-check]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const job=resourceCheckJobs.find(item=>item.id===button.getAttribute('data-pause-resource-check'));const updated=await cloud.pauseResourceCheck(job.id,job.status!=='paused',adminSession?.access_token);resourceCheckJobs=resourceCheckJobs.map(item=>item.id===updated.id?updated:item);displayResourceChecks();void pollResourceChecks();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
+ host.querySelectorAll('[data-cancel-resource-check]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const updated=await cloud.cancelResourceCheck(button.dataset.cancelResourceCheck,adminSession?.access_token);resourceCheckJobs=resourceCheckJobs.map(item=>item.id===updated.id?updated:item);displayResourceChecks();void pollResourceChecks();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
 }
 async function pollResourceChecks(){
  if(!currentUser||!cloud.getResourceChecks||resourceCheckPolling)return;resourceCheckPolling=true;
@@ -3668,16 +3668,16 @@ async function startSelectedResourceCheck(selectedIds=[...batchSelectedVideoIds]
  if(resourceCheckSubmitting||!selectedIds.length)return;
  if(hasUnsavedEditChanges()){showEditNotice('请先保存编辑内容，再启动后台资源检查。');return;}
  if(!cloud.startResourceCheck){showEditNotice('服务器尚未支持资源检查');return;}
- resourceCheckSubmitting=true;document.querySelector('[data-task-check]')?.setAttribute('disabled','');
+ resourceCheckSubmitting=true;if(typeof refreshResourceSelection==='function')refreshResourceSelection({selectionChanged:false});
  try{
   const selected=videos.filter(video=>selectedIds.includes(video.id)&&resourceCheckEligible(video)).map(video=>video.id);
   if(!selected.length){showEditNotice('所选资源已失效，暂无可检查的资源。');return;}
   const job=await cloud.startResourceCheck(selected,adminSession?.access_token);
   editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
-  page='resource-search';resourceCheckJobs=[job,...resourceCheckJobs.filter(j=>j.id!==job.id)];render();displayResourceChecks();
+  resourceCheckJobs=[job,...resourceCheckJobs.filter(j=>j.id!==job.id)];if(page==='resource-search')displayResourceChecks();
   showEditNotice(`已提交 ${job.total} 个资源，检查结果会自动保存。`);
   void pollResourceChecks();
- }catch(error){showEditNotice(error.message);}finally{resourceCheckSubmitting=false;document.querySelector('[data-task-check]')?.removeAttribute('disabled');if(typeof refreshResourceSelection==='function')refreshResourceSelection();}
+ }catch(error){showEditNotice(error.message);}finally{resourceCheckSubmitting=false;document.querySelector('[data-task-check]')?.removeAttribute('disabled');if(typeof refreshResourceSelection==='function')refreshResourceSelection({selectionChanged:false});}
 }
 
 // ---- schedules ----
@@ -3712,7 +3712,7 @@ function subscriptionSourceMarkup(task){
  const ownerId=String(info?.ownerId||(uploader?task.config.input.match(/^(?:https?:\/\/space\.bilibili\.com\/)?([1-9]\d*)(?:[/?#]|$)/i)?.[1]:'')||'');
  const owner=info?.ownerName||(/^[1-9]\d*$/.test(ownerId)?'UID '+ownerId:'UP 主待确认');
  const sourceUrl=uploader&&/^[1-9]\d*$/.test(ownerId)?`https://space.bilibili.com/${ownerId}/upload/video`:task.config.input;
- return `<p class="subscription-details"><span>${uploader?'UP 主全部视频':kind==='favorite'?'收藏夹':'合集'}</span><span>UP 主：${/^[1-9]\d*$/.test(ownerId)?`<a href="https://space.bilibili.com/${ownerId}" target="_blank" rel="noopener noreferrer">${esc(owner)}</a>`:esc(owner)}</span>${Number.isFinite(info?.count)?`<span>${info.count} 个${uploader?'投稿（筛选前）':'视频'}</span>`:''}</p><p class="schedule-source"><a href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">${uploader?'查看全部投稿':'查看收藏集'}</a>${task.name!==scheduleKinds.subscription.name&&task.name!==info?.title?`<span> · ${esc(task.name)}</span>`:''}</p>${uploader?'<p class="field-help">检查全部公开投稿，仅导入符合 nicokara 过滤规则的资源。</p>':''}${task.config.sourceUnavailable?'<p class="field-help" role="alert">来源不存在或已删除，已停止自动更新。可点击旁边的“删除订阅”移除；已导入的歌曲和资源会保留。</p>':task.config.sourceInfoError?'<p class="field-help">暂时无法读取来源信息，下次更新时重试。</p>':''}`;
+ return `<p class="subscription-details"><span>${uploader?'UP 主全部视频':kind==='favorite'?'收藏夹':'合集'}</span><span>UP 主：${/^[1-9]\d*$/.test(ownerId)?`<a href="https://space.bilibili.com/${ownerId}" target="_blank" rel="noopener noreferrer">${esc(owner)}</a>`:esc(owner)}</span>${Number.isFinite(info?.count)?`<span>${info.count} 个${uploader?'投稿（筛选前）':'视频'}</span>`:''}</p><p class="schedule-source"><a href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">${uploader?'查看全部投稿':'查看收藏集'}</a>${task.name!==scheduleKinds.subscription.name&&task.name!==info?.title?`<span> · ${esc(task.name)}</span>`:''}</p>${uploader?'<p class="field-help">检查全部公开投稿，仅导入符合 nicokara 过滤规则的资源。</p>':''}${task.config.sourceUnavailable?'<p class="field-help" role="alert">来源不存在或已删除，已停止自动更新。可点击旁边的“删除订阅”移除；已导入的歌曲和资源会保留。</p>':task.config.sourceInfoPending?'<p class="field-help" role="status">已保存，正在后台读取来源信息。</p>':task.config.sourceInfoError?'<p class="field-help">暂时无法读取来源信息，下次更新时重试。</p>':''}`;
 }
 function subscriptionInputMarkup(){
  const inputs=scheduleDraft.collectionInputs||[scheduleDraft.config.input||''];
@@ -3727,7 +3727,7 @@ async function refreshScheduledTasks(){
  if(!cloud.getSchedules||!currentUser||scheduleLoading||!document.querySelector('[data-schedule-list-host]'))return;
  scheduleLoading=true;
  try{const result=await cloud.getSchedules();scheduledTasks=result.tasks||[];subscriptionTiming=result.subscriptionTiming||scheduledTasks.find(task=>task.kind==='subscription')?.config||subscriptionTiming;scheduleLoaded=true;scheduleError='';}catch(error){scheduleError=error.message;}finally{scheduleLoading=false;}
- const host=document.querySelector('[data-schedule-list-host]');if(host){host.innerHTML=scheduleListMarkup();bindScheduleList();bindScheduleForm();}
+ const host=document.querySelector('[data-schedule-list-host]');if(host){const form=host.querySelector('[data-subscription-form-host]'),focused=document.activeElement;const restoreFocus=form?.contains(focused);host.innerHTML=scheduleListMarkup();if(form&&scheduleDraft?.kind==='subscription')host.querySelector('[data-subscription-form-host]')?.replaceWith(form);bindScheduleList();bindScheduleForm();if(restoreFocus&&focused.isConnected)focused.focus({preventScroll:true});}
 }
 function scheduleNotice(message){const notice=document.querySelector('[data-schedule-notice]');if(notice)notice.textContent=message;}
 function showScheduleForm(){const standard=document.querySelector('[data-schedule-form-host]'),subscription=document.querySelector('[data-subscription-form-host]');if(standard)standard.innerHTML='';if(subscription)subscription.innerHTML='';const host=scheduleDraft?.kind==='subscription'?subscription:standard;if(host){host.innerHTML=scheduleFormMarkup();bindScheduleForm();host.querySelector('input')?.focus();}}
@@ -3738,7 +3738,7 @@ function bindScheduledTasks(){
 }
 function bindScheduleList(){
  document.querySelector('[data-subscriptions-toggle]')?.addEventListener('click',event=>{subscriptionsExpanded=!subscriptionsExpanded;document.getElementById('subscription-list').hidden=!subscriptionsExpanded;event.currentTarget.setAttribute('aria-expanded',String(subscriptionsExpanded));event.currentTarget.textContent=subscriptionsExpanded?'收起列表':'查看列表';});
- document.querySelectorAll('[data-subscription-action]').forEach(button=>button.onclick=async()=>{if(scheduleBusy)return;scheduleBusy=true;button.disabled=true;try{await cloud.controlSubscriptions(button.dataset.subscriptionAction);scheduleNotice(button.dataset.subscriptionAction==='run'?'已请求更新全部订阅。':'全部订阅状态已更新。');await refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}});
+ document.querySelectorAll('[data-subscription-action]').forEach(button=>button.onclick=async()=>{if(scheduleBusy)return;scheduleBusy=true;button.disabled=true;try{await cloud.controlSubscriptions(button.dataset.subscriptionAction);scheduleNotice(button.dataset.subscriptionAction==='run'?'已请求更新全部订阅。':'全部订阅状态已更新。');void refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}});
  document.querySelectorAll('[data-schedule-new]').forEach(button=>button.onclick=()=>{if(scheduleBusy)return;const kind=button.dataset.scheduleNew,source=button.dataset.scheduleSource||'bandori';scheduleDraft={kind,name:kind==='metadata'?scheduleSources[source]:scheduleKinds[kind].name,config:{...(kind==='subscription'?subscriptionTiming:{cadence:'weekly',weekday:1,time:'03:00'}),source,input:''}};showScheduleForm();});
  document.querySelector('[data-subscription-timing]')?.addEventListener('click',()=>{if(scheduleBusy)return;scheduleDraft={sharedTiming:true,kind:'subscription',name:'订阅收藏集更新',config:{...subscriptionTiming}};showScheduleForm();});
  document.querySelectorAll('[data-schedule-edit]').forEach(button=>button.onclick=()=>{if(scheduleBusy)return;scheduleDraft=structuredClone(scheduledTasks.find(task=>task.id===button.dataset.scheduleEdit));showScheduleForm();});
@@ -3749,7 +3749,7 @@ function bindScheduleList(){
    if(!window.confirm(`删除订阅「${task?.config.sourceInfo?.title||task?.name||'此订阅'}」？已导入的歌曲和资源会保留。`))return;
   }
   scheduleBusy=true;button.disabled=true;
-  try{await cloud.controlSchedule(button.dataset.scheduleId,button.dataset.scheduleAction);scheduleNotice(button.dataset.scheduleAction==='run'?'已请求执行，进度将自动更新。':button.dataset.scheduleAction==='delete'?'订阅已删除，已导入的歌曲和资源已保留。':'定时任务已更新。');await refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}
+  try{await cloud.controlSchedule(button.dataset.scheduleId,button.dataset.scheduleAction);scheduleNotice(button.dataset.scheduleAction==='run'?'已请求执行，进度将自动更新。':button.dataset.scheduleAction==='delete'?'订阅已删除，已导入的歌曲和资源已保留。':'定时任务已更新。');void refreshScheduledTasks();}catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;button.disabled=false;}
  });
 }
 function bindScheduleForm(){
@@ -3769,12 +3769,12 @@ function bindScheduleForm(){
     const inputs=[...new Set(scheduleDraft.collectionInputs)],pending=[],errors=[];let saved=0;
     for(const input of inputs){try{await cloud.saveSchedule({...scheduleDraft,collectionInputs:undefined,config:{...scheduleDraft.config,input}});saved++;}catch(error){pending.push(input);errors.push(error.message);}}
     if(pending.length){scheduleDraft.collectionInputs=pending;scheduleNotice(`已保存 ${saved} 个，${pending.length} 个未保存，请检查后重试。 ${[...new Set(errors)].join('；')}`);}
-    else{scheduleDraft=null;scheduleNotice(`已加入 ${saved} 个订阅。`);}
+    else{scheduleDraft=null;scheduleNotice(`已加入 ${saved} 个订阅，来源信息将在后台读取。`);}
    }else{
     await cloud.saveSchedule(scheduleDraft);
     scheduleDraft=null;scheduleNotice('定时任务已保存。');
    }
-   showScheduleForm();await refreshScheduledTasks();
+   showScheduleForm();void refreshScheduledTasks();
   }catch(error){scheduleNotice(error.message);}finally{scheduleBusy=false;if(scheduleDraft)showScheduleForm();}
  };
 }
@@ -3878,14 +3878,14 @@ function displayResourceSearchProgress() {
         if(job.status==='paused')panel.querySelector('strong').textContent=label+'已暂停';
     }
     if(job.queued_jobs?.length)panel.innerHTML+=`<div class="resource-job-queue"><strong>排队任务（${job.queued_jobs.length}）</strong><p>按顺序执行，无需保持网页打开。</p>${job.queued_jobs.map((queued,index)=>`<div class="resource-job-queue-row"><span>第 ${index+1} 个 · ${esc(resourceJobLabel(queued))} · ${queued.job_type==='import'?esc(queued.source?.input||''):queued.track_ids.length+' 首歌曲'}</span><button type="button" data-pause-queued-job="${esc(queued.id)}">${queued.status==='paused'?'继续':'暂停'}</button><button type="button" data-cancel-queued-job="${esc(queued.id)}">取消排队</button></div>`).join('')}</div>`;
-    panel.querySelectorAll('[data-pause-queued-job]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{const queued=job.queued_jobs.find(item=>item.id===button.dataset.pauseQueuedJob);await cloud.pauseResourceSearch(queued.id,queued.status!=='paused',adminSession?.access_token);await pollResourceSearch();}catch(error){showEditNotice(error.message);button.disabled=false;}}));
-    panel.querySelectorAll('[data-cancel-queued-job]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{await cloud.cancelResourceSearch(button.dataset.cancelQueuedJob,adminSession?.access_token);await pollResourceSearch();}catch(error){showEditNotice(error.message);button.disabled=false;}}));
+    panel.querySelectorAll('[data-pause-queued-job]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{const queued=job.queued_jobs.find(item=>item.id===button.dataset.pauseQueuedJob);const updated=await cloud.pauseResourceSearch(queued.id,queued.status!=='paused',adminSession?.access_token);if(resourceSearchJob?.queued_jobs)resourceSearchJob.queued_jobs=resourceSearchJob.queued_jobs.map(item=>item.id===updated.id?{...item,...updated}:item).filter(item=>item.status!=='cancelled');displayResourceSearchProgress();void pollResourceSearch();}catch(error){showEditNotice(error.message);button.disabled=false;}}));
+    panel.querySelectorAll('[data-cancel-queued-job]').forEach(button=>button.addEventListener('click',async()=>{button.disabled=true;try{const updated=await cloud.cancelResourceSearch(button.dataset.cancelQueuedJob,adminSession?.access_token);if(resourceSearchJob?.queued_jobs)resourceSearchJob.queued_jobs=resourceSearchJob.queued_jobs.map(item=>item.id===updated.id?{...item,...updated}:item).filter(item=>item.status!=='cancelled');displayResourceSearchProgress();void pollResourceSearch();}catch(error){showEditNotice(error.message);button.disabled=false;}}));
     const retryButton=panel.querySelector('[data-retry-resource-job]');
     if(retryButton)retryButton.disabled=resourceSearchSubmitting;
     retryButton?.addEventListener('click',()=>researchSelectedTracks([...new Set(job.failures.map(f=>f.trackId))]));
     panel.querySelector('[data-close-resource-job]')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;try{await dismissFinishedTask('resource',job.id);dismissedResourceJobId=job.id;resourceSearchJob=null;panel.remove();}catch(error){showEditNotice(error.message);button.disabled=false;}});
-    panel.querySelector('[data-cancel-resource-job]')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;try{await cloud.cancelResourceSearch(job.id,adminSession?.access_token);await pollResourceSearch();}catch(error){showEditNotice(error.message);panel.progressStructure=null;displayResourceSearchProgress();}finally{button.disabled=false;}});
-    panel.querySelector('[data-pause-resource-job]')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;try{await cloud.pauseResourceSearch(job.id,job.status!=='paused',adminSession?.access_token);await pollResourceSearch();}catch(error){showEditNotice(error.message);displayResourceSearchProgress();}finally{button.disabled=false;}});
+    panel.querySelector('[data-cancel-resource-job]')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;try{const updated=await cloud.cancelResourceSearch(job.id,adminSession?.access_token);if(resourceSearchJob?.id===updated.id)resourceSearchJob={...resourceSearchJob,...updated};displayResourceSearchProgress();void pollResourceSearch();}catch(error){showEditNotice(error.message);panel.progressStructure=null;displayResourceSearchProgress();}finally{button.disabled=false;}});
+    panel.querySelector('[data-pause-resource-job]')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;try{const updated=await cloud.pauseResourceSearch(job.id,job.status!=='paused',adminSession?.access_token);if(resourceSearchJob?.id===updated.id)resourceSearchJob={...resourceSearchJob,...updated};displayResourceSearchProgress();void pollResourceSearch();}catch(error){showEditNotice(error.message);displayResourceSearchProgress();}finally{button.disabled=false;}});
 
 }
 let resourceSearchPolling=false;
@@ -3906,9 +3906,9 @@ async function researchSelectedTracks(selectedIds) {
         const submitted=await cloud.startResourceSearch(ids,adminSession?.access_token);
         observedResourceJobIds.add(submitted.id);
         // Keep task selections so the same targets can be checked or labeled.
-        await pollResourceSearch();
+        if(!resourceSearchJob||!['queued','running','paused'].includes(resourceSearchJob.status))resourceSearchJob=submitted;
         editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
-        render();displayResourceSearchProgress();
+        displayResourceSearchProgress();void pollResourceSearch();
         showEditNotice(resourceSearchJob?.id!==submitted.id?'已加入队列，前面的任务结束后自动开始':'搜索任务已提交');
     }catch(error){showEditNotice(error.message);}
     finally{resourceSearchSubmitting=false;displayResourceSearchProgress();}
@@ -4131,13 +4131,13 @@ function bindResourceSearch(){
  document.querySelectorAll('[data-resource-track]').forEach(el=>el.onchange=()=>{el.checked?resourceSearchSelection.add(el.dataset.resourceTrack):resourceSearchSelection.delete(el.dataset.resourceTrack);refreshResourceSelection();});
  document.querySelector('[data-resource-start]').onclick=()=>researchSelectedTracks(taskSelectedTrackIds());
  document.querySelector('[data-task-check]').onclick=()=>startSelectedResourceCheck(taskSelectedVideoIds());
- document.querySelector('[data-task-vocal]').onclick=()=>startSelectedVocalJob(taskSelectedVideoIds(),true);
+ document.querySelector('[data-task-vocal]').onclick=()=>startSelectedVocalJob(taskSelectedVideoIds());
  document.querySelectorAll('[data-task-expand]').forEach(button=>button.onclick=()=>{const id=button.dataset.taskExpand;resourceTaskExpanded.has(id)?resourceTaskExpanded.delete(id):resourceTaskExpanded.add(id);refreshResourceSongList();});
  document.querySelectorAll('[data-task-video]').forEach(input=>input.onchange=()=>{toggleTaskVideo(input.dataset.taskVideo,input.checked);refreshResourceSelection();});
 }
 
-function refreshResourceSelection() {
- if(resourceSearchOnlySelected){refreshResourceSongList();return;}
+function refreshResourceSelection({selectionChanged=true}={}) {
+ if(resourceSearchOnlySelected&&selectionChanged){refreshResourceSongList();return;}
  document.querySelectorAll('[data-resource-track]').forEach(input=>{
   input.checked=resourceSearchSelection.has(input.dataset.resourceTrack);
   input.closest('.resource-song-row').classList.toggle('is-selected',input.checked);
@@ -4145,11 +4145,12 @@ function refreshResourceSelection() {
  const count=document.querySelector('.resource-selection-bar strong');
  if(count)count.textContent=taskSelectionSummary();
  const start=document.querySelector('[data-resource-start]');
- if(start)start.disabled=resourceSearchSubmitting||!taskSelectedTrackIds().length;
- document.querySelectorAll('[data-task-video]').forEach(input=>input.checked=taskSelectedVideoIds().includes(input.dataset.taskVideo));
+ if(start){start.disabled=resourceSearchSubmitting||!taskSelectedTrackIds().length;start.textContent=resourceSearchSubmitting?'正在提交…':typeof resourceSearchJob!=='undefined'&&resourceSearchJob&&['queued','running','paused'].includes(resourceSearchJob.status)?'加入队列':'查找资源';}
+ const selectedVideos=new Set(taskSelectedVideoIds());
+ document.querySelectorAll('[data-task-video]').forEach(input=>input.checked=selectedVideos.has(input.dataset.taskVideo));
  const check=document.querySelector('[data-task-check]'),vocal=document.querySelector('[data-task-vocal]');
- if(check)check.disabled=(typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting)||!taskSelectedVideoIds().length;
- if(vocal)vocal.disabled=(typeof vocalSubmitting!=='undefined'&&vocalSubmitting)||!taskSelectedVideoIds().length;
+ if(check){check.disabled=(typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting)||!selectedVideos.size;check.textContent=typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting?'正在提交…':'检查资源';}
+ if(vocal){vocal.disabled=(typeof vocalSubmitting!=='undefined'&&vocalSubmitting)||!selectedVideos.size;vocal.textContent=typeof vocalSubmitting!=='undefined'&&vocalSubmitting?'正在提交…':'标注 Vocal';}
 }
 
 function refreshResourceSongList({resetListScroll=false}={}) {

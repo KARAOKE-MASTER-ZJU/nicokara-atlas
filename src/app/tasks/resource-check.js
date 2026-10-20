@@ -10,8 +10,8 @@ function displayResourceChecks(){
  }).join('');
  updateTaskProgress(host,JSON.stringify(shown.map(job=>[job.id,job.status])),markup);
  host.querySelectorAll('[data-close-resource-check]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const id=button.dataset.closeResourceCheck;await dismissFinishedTask('check',id);resourceCheckJobs=resourceCheckJobs.filter(job=>job.id!==id);displayResourceChecks();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
- host.querySelectorAll('[data-pause-resource-check]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const job=resourceCheckJobs.find(item=>item.id===button.getAttribute('data-pause-resource-check'));await cloud.pauseResourceCheck(job.id,job.status!=='paused',adminSession?.access_token);await pollResourceChecks();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
- host.querySelectorAll('[data-cancel-resource-check]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{await cloud.cancelResourceCheck(button.dataset.cancelResourceCheck,adminSession?.access_token);await pollResourceChecks();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
+ host.querySelectorAll('[data-pause-resource-check]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const job=resourceCheckJobs.find(item=>item.id===button.getAttribute('data-pause-resource-check'));const updated=await cloud.pauseResourceCheck(job.id,job.status!=='paused',adminSession?.access_token);resourceCheckJobs=resourceCheckJobs.map(item=>item.id===updated.id?updated:item);displayResourceChecks();void pollResourceChecks();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
+ host.querySelectorAll('[data-cancel-resource-check]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const updated=await cloud.cancelResourceCheck(button.dataset.cancelResourceCheck,adminSession?.access_token);resourceCheckJobs=resourceCheckJobs.map(item=>item.id===updated.id?updated:item);displayResourceChecks();void pollResourceChecks();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
 }
 async function pollResourceChecks(){
  if(!currentUser||!cloud.getResourceChecks||resourceCheckPolling)return;resourceCheckPolling=true;
@@ -21,14 +21,14 @@ async function startSelectedResourceCheck(selectedIds=[...batchSelectedVideoIds]
  if(resourceCheckSubmitting||!selectedIds.length)return;
  if(hasUnsavedEditChanges()){showEditNotice('请先保存编辑内容，再启动后台资源检查。');return;}
  if(!cloud.startResourceCheck){showEditNotice('服务器尚未支持资源检查');return;}
- resourceCheckSubmitting=true;document.querySelector('[data-task-check]')?.setAttribute('disabled','');
+ resourceCheckSubmitting=true;if(typeof refreshResourceSelection==='function')refreshResourceSelection({selectionChanged:false});
  try{
   const selected=videos.filter(video=>selectedIds.includes(video.id)&&resourceCheckEligible(video)).map(video=>video.id);
   if(!selected.length){showEditNotice('所选资源已失效，暂无可检查的资源。');return;}
   const job=await cloud.startResourceCheck(selected,adminSession?.access_token);
   editMode=false;editSnapshot=null;batchMode=false;batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();
-  page='resource-search';resourceCheckJobs=[job,...resourceCheckJobs.filter(j=>j.id!==job.id)];render();displayResourceChecks();
+  resourceCheckJobs=[job,...resourceCheckJobs.filter(j=>j.id!==job.id)];if(page==='resource-search')displayResourceChecks();
   showEditNotice(`已提交 ${job.total} 个资源，检查结果会自动保存。`);
   void pollResourceChecks();
- }catch(error){showEditNotice(error.message);}finally{resourceCheckSubmitting=false;document.querySelector('[data-task-check]')?.removeAttribute('disabled');if(typeof refreshResourceSelection==='function')refreshResourceSelection();}
+ }catch(error){showEditNotice(error.message);}finally{resourceCheckSubmitting=false;document.querySelector('[data-task-check]')?.removeAttribute('disabled');if(typeof refreshResourceSelection==='function')refreshResourceSelection({selectionChanged:false});}
 }
