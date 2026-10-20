@@ -25,6 +25,38 @@ def fixture():
 
 
 class LocalTests(unittest.TestCase):
+    def test_resources_without_vocal_tags_detect_upload_and_cleanup(self):
+        state, _ = fixture()
+        state['data']['videos'][0]['tagIds'] = ['pending-review', 'uploader-123', 'custom']
+        self.assertTrue(eligible(state['data']['videos'][0]))
+        self.assertTrue(eligible({**state['data']['videos'][0], 'tagIds': []}))
+        for marker in ('on', 'off', 'vocal-pending-confirmation', 'resource-unavailable'):
+            self.assertFalse(eligible({**state['data']['videos'][0], 'tagIds': [marker]}))
+        args = SimpleNamespace(ids=None, command='detect', limit=1, device='cpu', threads=12, workers=1, retry_errors=False, cookies=None)
+        api = SimpleNamespace(site='https://fixture.example', library=Mock(side_effect=lambda: copy.deepcopy(state)),
+                              request=Mock(side_effect=lambda route, method, body: {'version': 'two', 'data': body['data']}))
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            _, previous = fixture()
+            atomic(out / 'results.json', {'site': api.site, 'rows': [previous]})
+            def fake_download(video, directory, cookies, stop=None):
+                directory.mkdir(parents=True, exist_ok=True)
+                media = directory / 'source.m4a'
+                media.write_bytes(b'test audio')
+                return media, {'duration': 30}
+            with patch('local_upload.download', side_effect=fake_download), patch('local_upload.Model') as model:
+                model.return_value.infer.return_value = {'mean': .04, 'coverage': .8, 'durationSeconds': 30}
+                detect(api, out, args)
+                model.return_value.infer.assert_called_once()
+            rows = read_rows(out, api.site)
+            self.assertEqual(rows[0]['expectedTags'], ['custom', 'pending-review', 'uploader-123'])
+            media = audio_directory(out, rows[0]) / 'source.m4a'
+            self.assertTrue(media.exists())
+            upload(api, out)
+            body = api.request.call_args.args[2]
+            self.assertEqual(set(body['data']['videos'][0]['tagIds']), {'pending-review', 'uploader-123', 'custom', 'on'})
+            self.assertFalse(media.exists())
+
     def test_cancelled_download_is_terminated_and_old_metadata_cache_is_recomputed(self):
         stop = threading.Event()
         stop.set()

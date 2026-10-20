@@ -184,7 +184,7 @@ def canonical_url(value):
 
 def eligible(video):
     tags = set(video.get('tagIds', []))
-    return ('vocal-unmarked' in tags and not tags.intersection({'on', 'off', 'resource-unavailable'})
+    return (not tags.intersection({'on', 'off', 'vocal-pending-confirmation', 'resource-unavailable'})
             and video.get('available') is not False and video.get('resourceCheck', {}).get('status') != 'unavailable'
             and bool(canonical_url(video.get('url', ''))))
 
@@ -411,7 +411,7 @@ def detect(api, out, args):
         video = current
         directory = audio_directory(out, {'videoId': video['id'], 'url': video['url']})
         row = {'videoId': video['id'], 'url': video['url'], 'title': video.get('title', ''),
-               'expectedTags': sorted(set(video['tagIds'])), 'method': METHOD, 'status': 'error',
+               'expectedTags': sorted(set(video.get('tagIds', []))), 'method': METHOD, 'status': 'error',
                'execution': {'device': args.device, 'threads': threads, 'workers': workers}}
         try:
             if stop.is_set():
@@ -463,7 +463,9 @@ def detect(api, out, args):
     pending = []
     for video in queue:
         prior = previous.get((video['id'], video['url']))
-        if prior and (prior.get('status') == 'done' and prior.get('method') == METHOD or not args.retry_errors and prior.get('status') == 'error'):
+        cached = (prior and prior.get('status') == 'done' and not prior.get('error') and prior.get('method') == METHOD
+                  and set(prior.get('expectedTags', [])) == set(video.get('tagIds', [])))
+        if cached or prior and not args.retry_errors and prior.get('status') == 'error':
             continue
         pending.append(video)
     def record(row):
