@@ -5055,11 +5055,21 @@ body .manual-resource-form textarea { width: 100%; resize: vertical; min-height:
 body .manual-resource-form .task-action-buttons { grid-template-columns: repeat(2,minmax(0,1fr)) !important; }
 
 body .video-move { flex: 0 0 36px; width: 36px; height: 28px; min-height: 28px; padding: 0; font-size: 11px; line-height: 1; border: 1px solid var(--task-line,#dbe3ec); border-radius: 6px; background: var(--atlas-soft,#f8f9fb); color: inherit; cursor: pointer; }
-body .video-row.video-edit-row { grid-template-columns: minmax(0,1fr) 84px !important; }
-body .video-edit-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; grid-column: 2 !important; grid-row: 1 !important; }
+@layer theme-polish {
+body .video-list.direct .video-row.video-edit-row { grid-template-columns: minmax(0,1fr) 84px !important; column-gap: 12px !important; }
+/* Editing labels must wrap within the information column, away from row actions. */
+body .video-edit-row .video-info { display: flex !important; flex-direction: column; min-width: 0; gap: 4px !important; }
+body .video-edit-row .video-info > .video-meta { display: flex !important; min-width: 0; max-width: 100%; margin-top: 0 !important; }
+body .video-edit-row .video-meta > .edit-video-tags { min-width: 0; max-width: 100%; justify-content: flex-start !important; }
+body .video-edit-row .edit-video-tags .mini-tag { max-width: 100%; box-sizing: border-box; white-space: normal !important; overflow-wrap: anywhere; }
+body .video-edit-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; width: 84px; min-width: 84px; grid-column: 2 !important; grid-row: 1 !important; }
+}
 body .resource-move-dialog { width: min(560px,calc(100vw - 32px)); box-sizing: border-box; max-height: 85vh; overflow-y: auto; }
 body .resource-move-dialog form { display: grid; gap: 12px; }
 body .resource-move-dialog label { display: grid; gap: 6px; }
 body .resource-move-dialog :is(input,select) { width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px; border: 1px solid var(--task-line,#dbe3ec); border-radius: 8px; }
 body .resource-move-dialog p { margin: 0; overflow-wrap: anywhere; }
 body .resource-move-dialog [data-resource-move-error] { color: #b42318; }
+body .video-info > .resource-preference { grid-column: 1 / -1; justify-self: start; align-self: flex-start; width: auto; min-height: 28px; margin-top: 4px; padding: 3px 8px; border: 1px solid var(--task-line,#dbe3ec); border-radius: 6px; background: transparent; color: inherit; font-size: 11px; cursor: pointer; }
+body .resource-preference[aria-pressed=true] { background: var(--atlas-soft,#eef5fb); font-weight: 600; }
+body .resource-preference:disabled { opacity: .55; cursor: default; }

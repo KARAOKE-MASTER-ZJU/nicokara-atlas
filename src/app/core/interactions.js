@@ -187,6 +187,7 @@ function bindCardClickSelection() {
 function bind() {
  document.querySelectorAll('[data-tag-group-page]').forEach(button=>button.onclick=()=>{const name=button.dataset.tagGroupPage,position=window.scrollY;tagGroupPages.set(name,Number(button.dataset.targetPage));render();revealTagGroup(name,'.filter-panel',position);});
 
+    bindResourcePreferences();
     bindFilterPanel();
     bindCardClickSelection();
     document.querySelector('.topbar')?.addEventListener('click', event => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 const labels={live:'LIVE',on:'On Vocal',off:'Off Vocal','uploader-123':'UploaderTag','pending-review':'PendingTag','custom-test':'CustomTag'};
-function setup(){const ctx=vm.createContext({AtlasKtv:{button:()=>''},esc:String,tag:id=>({name:labels[id]||id}),editMode:false,selected:[]});vm.runInContext(fs.readFileSync('src/app/core/view.js','utf8'),ctx);return ctx;}
+function setup(){const ctx=vm.createContext({currentUser:'',versions:[],AtlasKtv:{button:()=>''},esc:String,tag:id=>({name:labels[id]||id}),editMode:false,selected:[]});vm.runInContext(fs.readFileSync('src/app/core/view.js','utf8'),ctx);return ctx;}
 test('browsing shows vocal labels; editing exposes editable metadata without changing stored tags',()=>{
  const ctx=setup();ctx.video={id:'v',title:'Video',url:'https://example.com',tagIds:Object.keys(labels)};
  const before=JSON.stringify(ctx.video),browse=vm.runInContext('videoRow(video)',ctx);

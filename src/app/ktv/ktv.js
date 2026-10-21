@@ -24,13 +24,13 @@ const AtlasKtv = (() => {
     function eligible(video) {
         try { const link = new URL(video?.url); return !resourceUnavailable(video) && link.protocol === 'https:' && ['www.bilibili.com','bilibili.com'].includes(link.hostname) && /^\/video\/(BV[a-zA-Z0-9]{10}|av\d+)\/?$/.test(link.pathname); } catch { return false; }
     }
-    function button(video, card = false) {
+    function button(video, card = false, trackId = '') {
         if (editMode || resourceUnavailable(video)) return '';
         if (!room || !room.username?.trim()) {
             return card ? `<button type="button" class="song-action-icon song-copy-button" data-copy-resource="${esc(video.url)}" title="复制优先资源链接" aria-label="复制优先资源链接">⧉</button>` : `<button type="button" class="video-copy" data-copy-video="${esc(video.url)}" data-copy-title="${esc(video.title)}" title="复制完整分享文本" aria-label="复制视频完整分享文本">⧉</button>`;
         }
         if (batchMode || !eligible(video)) return '';
-        return `<button type="button" class="${card ? 'song-action-icon' : 'video-copy'} ktv-song-button" data-ktv-video="${esc(video.id)}" title="点歌" aria-label="点歌：${esc(video.title)}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>`;
+        return `<button type="button" class="${card ? 'song-action-icon' : 'video-copy'} ktv-song-button" data-ktv-video="${esc(video.id)}" ${trackId?`data-ktv-track="${esc(trackId)}"`:''} title="点歌" aria-label="点歌：${esc(video.title)}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>`;
     }
     function controls() { return `<button type="button" data-ktv-room title="连接或切换 ktv.starfreedomx.top 房间">${room ? '已连接' : '连接'}</button>`; }
     function status() { return `<div class="ktv-status" role="status" aria-live="polite" ${message ? '' : 'hidden'}>${esc(message)}</div>`; }
@@ -108,7 +108,7 @@ const AtlasKtv = (() => {
         savePending();
         return input;
     }
-    async function add(videoId, quiet = false) {
+    async function add(videoId, quiet = false, allowFallback = false) {
         const video = videos.find(item => item.id === videoId);
         if (!eligible(video)) { update('请选择有效的 B 站视频资源'); return; }
         if (!room || !room.username?.trim()) { connect(videoId); return; }
@@ -128,11 +128,27 @@ const AtlasKtv = (() => {
         } catch (error) {
             update(error.message);
             if (error.code === 'KTV_ROOM_CHANGED' && room?.uuid === connected.uuid) { room = null; save(roomKey,null); render(); }
-            return false;
+            return allowFallback&&error.code==='KTV_RESOURCE_INVALID'?'invalid':false;
         } finally {
             active.delete(key);
             root.querySelectorAll('[data-ktv-video]').forEach(button => { if (button.dataset.ktvVideo === videoId) button.disabled = false; });
         }
+    }
+    const activeSongs=new Set();
+    async function addSong(trackId) {
+        if(activeSongs.has(trackId))return;
+        if(!room||!room.username?.trim()){connect(()=>addSong(trackId));return;}
+        activeSongs.add(trackId);
+        let changed=false;
+        try {
+            for(;;){
+                const video=selectPreferredResource(songResources(trackId).filter(eligible),trackId);
+                if(!video){update('没有其他可用资源，请检查资源状态');return false;}
+                const result=await add(video.id,false,true);
+                if(result!=='invalid')return result;
+                rejectedSongResources.add(video.id);changed=true;
+            }
+        }finally{activeSongs.delete(trackId);if(changed)render();}
     }
     const batchKey = 'nicokara-ktv-batch';
     let batch = read(batchKey);
@@ -189,7 +205,7 @@ const AtlasKtv = (() => {
         };
         for (const result of results) {
             const resources = result.versions.flatMap(item => item.videos).filter(eligible).sort((a,b) => resourcePriority(b)-resourcePriority(a));
-            if (batchSelectedTrackIds.has(result.track.id)) include(selectPreferredResource(resources),result.track.id);
+            if (batchSelectedTrackIds.has(result.track.id)) include(selectPreferredResource(resources,result.track.id),result.track.id);
             for (const video of resources) if (batchSelectedVideoIds.has(video.id)) include(video);
         }
         return [...chosen.values()];
@@ -212,7 +228,7 @@ const AtlasKtv = (() => {
             const button = event.target.closest('[data-ktv-video], [data-ktv-room]');
             if (!button || !root.contains(button)) return;
             event.preventDefault(); event.stopPropagation();
-            if (button.hasAttribute('data-ktv-room')) connect(); else void add(button.dataset.ktvVideo);
+            if (button.hasAttribute('data-ktv-room')) connect(); else if(button.dataset.ktvTrack)void addSong(button.dataset.ktvTrack);else void add(button.dataset.ktvVideo);
         });
     }
     return {button, controls, status, bind, parseRoom, batchAdd, batchChoices, isBatchRunning:()=>batchRunning};

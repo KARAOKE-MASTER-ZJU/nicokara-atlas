@@ -95,6 +95,7 @@ function modal(html) {
 async function finishUserLogin(profile, overlay) {
     currentUser = profile.username;
     if(typeof refreshTaskProgress==='function')void refreshTaskProgress();
+    await loadResourcePreferences();
     favorites = await cloud.getFavorites(currentUser);
     localStorage.setItem('nicokara-favorites', JSON.stringify(favorites));
     overlay.remove(); render(); showEditNotice('已登录：' + currentUser);
@@ -210,6 +211,7 @@ async function initializeCloud() {
       if(cloud.configured&&currentUser){
         if(typeof refreshTaskProgress==='function')void refreshTaskProgress();
         const owner=currentUser;
+        await loadResourcePreferences();
         try{const saved=await cloud.getFavorites(owner);if(currentUser!==owner)return;favorites=saved;localStorage.setItem('nicokara-favorites',JSON.stringify(favorites));}
         catch(error){showEditNotice('收藏连接失败：'+error.message);}
         refreshStartupView();
