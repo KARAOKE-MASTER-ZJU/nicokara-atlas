@@ -5054,7 +5054,9 @@ body .manual-resource-form label { display: grid; gap: 6px; }
 body .manual-resource-form textarea { width: 100%; resize: vertical; min-height: 120px; box-sizing: border-box; }
 body .manual-resource-form .task-action-buttons { grid-template-columns: repeat(2,minmax(0,1fr)) !important; }
 
-body .video-move { flex-shrink: 0; min-height: 44px; padding: 6px 10px; border: 1px solid var(--task-line,#dbe3ec); border-radius: 8px; background: var(--atlas-soft,#f8f9fb); color: inherit; cursor: pointer; }
+body .video-move { flex: 0 0 36px; width: 36px; height: 28px; min-height: 28px; padding: 0; font-size: 11px; line-height: 1; border: 1px solid var(--task-line,#dbe3ec); border-radius: 6px; background: var(--atlas-soft,#f8f9fb); color: inherit; cursor: pointer; }
+body .video-row.video-edit-row { grid-template-columns: minmax(0,1fr) 84px !important; }
+body .video-edit-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; grid-column: 2 !important; grid-row: 1 !important; }
 body .resource-move-dialog { width: min(560px,calc(100vw - 32px)); box-sizing: border-box; max-height: 85vh; overflow-y: auto; }
 body .resource-move-dialog form { display: grid; gap: 12px; }
 body .resource-move-dialog label { display: grid; gap: 6px; }
