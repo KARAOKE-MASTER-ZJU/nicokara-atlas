@@ -11,6 +11,7 @@ test('Bandori cover singers are annotated without relabeling originals or mutati
  assert.equal(ctx.singerDisplay(versions,cover).full,'MyGO!!!!! cover、原唱歌手');
  assert.equal(ctx.singerDisplay(versions,{tagIds:['metadata-project:bang-dream']}).full,'MyGO!!!!!、原唱歌手');
  assert.equal(ctx.singerDisplay([{displayName:'MyGO!!!!! cover'}],cover).full,'MyGO!!!!! cover');
+ assert.equal(ctx.singerDisplay([{displayName:'高松 燈',bandoriCoverSource:{versionId:'alternate'}}],cover).full,'高松 燈 cover');
  assert.equal(ctx.singerDisplay([{displayName:'ハロー、ハッピーワールド！'}],cover).full,'ハロー、ハッピーワールド！ cover');
  assert.equal(ctx.singerDisplay([{displayName:'Roselia × 原唱歌手',tagIds:['performer-band','performer-original']}],cover).full,'Roselia cover、原唱歌手');
  assert.equal(JSON.stringify(versions),before);

@@ -304,6 +304,7 @@ function singerDisplay(songVersions, track) {
  const bandoriBand=/^(?:Poppin['’]Party|Afterglow|Pastel[＊*✽]Palettes|Roselia|ハロー、ハッピーワールド[！!]|RAISE A SUILEN|Morfonica|MyGO!!!!!|Ave Mujica)(?=$|\s*[×·]|\s+cover$)/;
  const annotate=name=>bandoriCover&&bandoriBand.test(name)&&! /\bcover$/i.test(name)?`${name} cover`:name;
  const names=[...new Set(songVersions.flatMap(version=>{
+  if(version.bandoriCoverSource)return [(version.displayName||'').replace(/\s+cover$/i,'')+' cover'];
   const creditNames=(version.tagIds||[]).filter(id=>id.startsWith('performer-')).map(id=>tag(id)?.name).filter(Boolean);
   const display=version.displayName||'';
   if(creditNames.length&&['、',' × ',' · '].some(separator=>creditNames.join(separator)===display))return creditNames.map(annotate);
