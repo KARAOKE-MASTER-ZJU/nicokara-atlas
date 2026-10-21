@@ -15,6 +15,7 @@ test('Bandori cover singers are annotated without relabeling originals or mutati
  assert.equal(ctx.singerDisplay([{displayName:'ハロー、ハッピーワールド！'}],cover).full,'ハロー、ハッピーワールド！ cover');
  assert.equal(ctx.singerDisplay([{displayName:'Roselia × 原唱歌手',tagIds:['performer-band','performer-original']}],cover).full,'原唱歌手　　Roselia cover');
  assert.equal(ctx.singerDisplay([{displayName:'初音ミク、 一二三'},{displayName:'MyGO!!!!!',bandoriCoverSource:{versionId:'source'}}],cover).short,'初音ミク、一二三　　MyGO!!!!! cover');
+ assert.equal(ctx.singerDisplay([{displayName:'初音ミク、一二三',tagIds:[],bandoriCoverCredits:[{performerNames:['MyGO!!!!!']}]}],cover).full,'初音ミク、一二三　　MyGO!!!!! cover');
  assert.equal(JSON.stringify(versions),before);
 });
 function setup(){const ctx=vm.createContext({currentUser:'',versions:[],AtlasKtv:{button:()=>''},esc:String,tag:id=>({name:labels[id]||id}),editMode:false,selected:[]});vm.runInContext(fs.readFileSync('src/app/core/view.js','utf8'),ctx);return ctx;}

@@ -303,13 +303,13 @@ function singerDisplay(songVersions, track) {
  const bandoriCover=(track?.tagIds||[]).some(id=>id==='bandori-cover'||tag(id)?.name==='邦多利翻唱');
  const bandoriBand=/^(?:Poppin['’]Party|Afterglow|Pastel[＊*✽]Palettes|Roselia|ハロー、ハッピーワールド[！!]|RAISE A SUILEN|Morfonica|MyGO!!!!!|Ave Mujica)(?=$|\s*[×·]|\s+cover$)/;
  const annotate=name=>bandoriCover&&bandoriBand.test(name)&&! /\bcover$/i.test(name)?`${name} cover`:name;
- const names=[...new Set(songVersions.flatMap(version=>{
+ const names=[...new Set([...songVersions.flatMap(version=>{
   if(version.bandoriCoverSource)return [(version.displayName||'').replace(/\s+cover$/i,'')+' cover'];
   const creditNames=(version.tagIds||[]).filter(id=>id.startsWith('performer-')).map(id=>tag(id)?.name).filter(Boolean);
   const display=version.displayName||'';
   if(creditNames.length&&['、',' × ',' · '].some(separator=>creditNames.join(separator)===display))return creditNames.map(annotate);
   return (bandoriBand.test(display)?[display]:display.split('、')).map(name=>name.trim()).filter(Boolean).map(annotate);
- }))];
+ }),...songVersions.flatMap(version=>(version.bandoriCoverCredits||[]).map(credit=>credit.performerNames.join('、')+' cover'))])];
  const originals=names.filter(name=>! /\scover$/i.test(name)),covers=names.filter(name=>/\scover$/i.test(name));
  const joinGroups=(original,cover)=>[original.join('、'),cover.join('　　')].filter(Boolean).join('　　');
  const shorten=group=>group.slice(0,3).map((name,index)=>name+(index===2&&group.length>3?'等':''));

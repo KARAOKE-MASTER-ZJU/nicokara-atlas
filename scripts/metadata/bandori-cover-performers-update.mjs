@@ -17,7 +17,9 @@ try{
   if(!current)throw Error('Missing main library');
   const data=structuredClone(current.data),report=applyBandoriCoverPerformers(data,full);
   validateLibrary(data);
-  if(JSON.stringify(data.tracks)!==JSON.stringify(current.data.tracks)||JSON.stringify(data.videos)!==JSON.stringify(current.data.videos))throw Error('Cover performer update changed songs or resources');
+  if(JSON.stringify(data.tracks)!==JSON.stringify(current.data.tracks)||data.videos.length!==current.data.videos.length)throw Error('Cover performer update changed songs or removed resources');
+  const oldVideos=new Map(current.data.videos.map(v=>[v.id,v]));
+  for(const video of data.videos){const old=oldVideos.get(video.id);if(!old||JSON.stringify({...old,songVersionId:video.songVersionId})!==JSON.stringify(video))throw Error('Cover performer update changed resource contents');}
   const changed=JSON.stringify(data)!==JSON.stringify(current.data);
   let backup;
   if(changed&&apply){
