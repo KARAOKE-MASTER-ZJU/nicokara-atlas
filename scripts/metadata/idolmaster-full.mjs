@@ -139,5 +139,5 @@ stats.unresolvedSongs=catalog.tracks.length-stats.coveredSongs;
 await atomicJson(join(out,'catalog.json'),catalog);
 await atomicJson(join(out,'failures.json'),state.failures);
 await save();
-await writeFile(join(out,'SOURCE.md'),'来源：アイマス楽曲DB ふじわらはじめ https://fujiwarahaji.me/\nAPI v4 https://api.fujiwarahaji.me/doc/v4\nCC BY-NC 4.0 https://creativecommons.org/licenses/by-nc/4.0/\n数据经结构化整理。/music.member 多人名单仅作待核对关联，不当作一个演唱版本。单一歌手的歌曲级证据、明确 solo 标记、逐轨唱片名单和现场名单分别保留证据类型。\n');
+await writeFile(join(out,'SOURCE.md'),'来源：アイマス楽曲DB ふじわらはじめ https://fujiwarahaji.me/\nAPI v4 https://api.fujiwarahaji.me/doc/v4\nCC BY-NC 4.0 https://creativecommons.org/licenses/by-nc/4.0/\n数据经结构化整理。/music.member 多人名单仅作待核对关联，不当作一个原唱。单一歌手的歌曲级证据、明确 solo 标记、逐轨唱片名单和现场名单分别保留证据类型。\n');
 console.log(JSON.stringify(stats,null,2));

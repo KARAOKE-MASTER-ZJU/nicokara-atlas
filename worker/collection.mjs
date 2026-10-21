@@ -18,7 +18,7 @@ export async function readCollection(request, fetcher = fetchUpstream, {policy=s
   const data=result.data;
   if(!data?.pages?.length||!data.pages.every((p,i)=>Number(p.page)===i+1)||(Number(data.videos)>0&&Number(data.videos)!==data.pages.length))throw Object.assign(Error('视频分P目录不完整，请稍后重试'),{code:'VIDEO_METADATA_INCOMPLETE',stage:'视频分P目录',retryable:true});
   if(!/^BV[0-9A-Za-z]{10}$/.test(data.bvid||'')||(key==='bvid'&&data.bvid.toLowerCase()!==id.toLowerCase())||(key==='aid'&&String(data.aid)!==params.aid)||typeof data.title!=='string'||!data.title.trim())throw Object.assign(Error('视频详情标识或标题不完整，请稍后重试'),{code:'VIDEO_METADATA_INCOMPLETE',stage:'视频详情',retryable:true});
-  const tags=bulk?(await get('https://api.bilibili.com/x/tag/archive/tags?bvid='+encodeURIComponent(data.bvid),'视频标签')).data:[];
+  const tags=bulk&&new URL(request.url).searchParams.get('manual')!=='1'?(await get('https://api.bilibili.com/x/tag/archive/tags?bvid='+encodeURIComponent(data.bvid),'视频标签')).data:[];
   if(!Array.isArray(tags)||tags.some(tag=>typeof tag?.tag_name!=='string'))throw Object.assign(Error('视频标签列表不完整，请稍后重试'),{code:'VIDEO_METADATA_INCOMPLETE',stage:'视频标签',retryable:true});
   const play=Number(data.stat?.view)||0,favorites=Number(data.stat?.favorite)||0,publishedDate=Number(data.pubdate)||null;
   return response({item:applyVideoWeight({bvid:data.bvid,title:data.title,metadataComplete:true,tags:tags.map(tag=>tag.tag_name),author:data.owner?.name||'',uploaderId:String(data.owner?.mid||''),play,favorites,publishedDate,parts:data.pages.map(page=>({page:page.page,part:page.part,duration:page.duration}))})});

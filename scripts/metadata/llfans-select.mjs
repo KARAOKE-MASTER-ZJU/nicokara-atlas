@@ -9,7 +9,7 @@ export function selectLlFans(songs,dictionary,collectedAt) {
   const versions=song.versions.filter(v=>!v.instrumental&&v.performer?.name);
   versions.sort((a,b)=>BigInt(a.version_id)<BigInt(b.version_id)?-1:BigInt(a.version_id)>BigInt(b.version_id)?1:0);
   if(!versions.length){reviews.push({song_id:song.song_id,title:song.title,reasons:['no_named_vocal_version']});continue;}
-  selected.push({...versions[0],selection_basis:{rule:'user_requested_smallest_version_id',description:'按用户指定，选具名非伴奏演唱版本中最小版本ID对应的演唱者作为原唱；未核验cover'}});
+  selected.push({...versions[0],selection_basis:{rule:'user_requested_smallest_version_id',description:'按用户指定，选具名非伴奏原唱中最小版本ID对应的演唱者作为原唱；未核验cover'}});
  }
  const catalog=toCatalog(selected,reviews,collectedAt);
  // User's original-singer convention does not assert factual composition/cover status.

@@ -44,7 +44,7 @@ const observedResourceJobIds=new Set();
 let dismissedResourceJobId='';
 try{dismissedResourceJobId=localStorage.getItem('atlas-dismissed-resource-job-v2')||'';}catch{}
 function resourceJobLabel(job){
- const names={video:'视频导入',uploader:'UP 主视频导入',season:'合集导入',series:'视频列表导入',favorite:'收藏夹导入'};
+ const names={manual:'手动添加资源',video:'视频导入',uploader:'UP 主视频导入',season:'合集导入',series:'视频列表导入',favorite:'收藏夹导入'};
  return job.job_type==='import'?(names[job.source?.kind]||'资源导入'):'查找资源';
 }
 function displayResourceSearchProgress() {

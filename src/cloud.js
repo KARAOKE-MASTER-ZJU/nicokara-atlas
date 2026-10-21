@@ -78,6 +78,7 @@
       getVocalJobs: () => ecsRequest('/vocal-jobs'),
       pauseVocalJob: (id,paused,token) => ecsRequest('/vocal-jobs',{method:'POST',body:JSON.stringify({action:paused?'pause':'resume',id})},token),
       cancelVocalJob: (id,token) => ecsRequest('/vocal-jobs',{method:'POST',body:JSON.stringify({action:'cancel',id})},token),
+      startManualResourceImport: (manualImport,token) => ecsRequest('/resource-jobs',{method:'POST',body:JSON.stringify({manualImport})},token),
       startResourceImport: (source,token) => ecsRequest('/resource-jobs',{method:'POST',body:JSON.stringify({source})},token),
       getImportReviews: page => ecsRequest('/import-reviews?page='+encodeURIComponent(page||1)),
       resolveImportReview: (input,token) => ecsRequest('/import-reviews',{method:'POST',body:JSON.stringify(input)},token),

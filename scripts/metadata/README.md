@@ -13,7 +13,7 @@ npm run metadata:llfans:test
 
 核对只读取文件，不连接数据库；基线与来源字段获取方式见 automatic-updates.md。报告区分来源新曲、曲名/歌手/选定版本/系列变化、当前库缺失及完全同名/相近标题候选。来源已有而库中缺失的歌曲可能曾被人工删除，不自动恢复；相同标题不自动合并。完整名单保存为 `audit.json` 和 `AUDIT.md`，不要提交线上曲库副本或来源导出文件。
 
-用户确认的 LL 策略（2026-10-12）：来源ID249《As Time Goes By》不自动恢复，来源ID625广播体操不进入常规曲库，917首原始目录中实际选入915首。只对已核对的联动曲（LL ID594、ふじわらはじめ ID5841）合并歌曲与演唱版本；保留来源ID为 additionalIds、原记录归档、别名、备注及两侧企划标签，七人阵容采用官方发行名单。资源保留原ID和内容，仅在需要时迁移版本关联；线上执行时在同一事务中迁移收藏与元数据映射。其他同名曲不自动合并。LL及偶像大师两种更新均执行策略，后续同步不会重建联动重复项或缩减七人阵容。广播体操已有资源时拒绝自动删除，需先确认资源去向。
+用户确认的 LL 策略（2026-10-12）：来源ID249《As Time Goes By》不自动恢复，来源ID625广播体操不进入常规曲库，917首原始目录中实际选入915首。只对已核对的联动曲（LL ID594、ふじわらはじめ ID5841）合并歌曲与原唱；保留来源ID为 additionalIds、原记录归档、别名、备注及两侧企划标签，七人阵容采用官方发行名单。资源保留原ID和内容，仅在需要时迁移版本关联；线上执行时在同一事务中迁移收藏与元数据映射。其他同名曲不自动合并。LL及偶像大师两种更新均执行策略，后续同步不会重建联动重复项或缩减七人阵容。广播体操已有资源时拒绝自动删除，需先确认资源去向。
 
 偶像大师严格原唱导入使用 `node scripts/metadata/idolmaster-originals.mjs`（或 `npm run metadata:idolmaster-originals`），说明见 [fuji-import.md](fuji-import.md)。已支持缓存续传、唱片批量、实际成员计数、最大原唱版本筛选及待核验输出。旧 `idolmaster-full.mjs` 是历史采集工具，含现场证据，不能作为本次严格入库来源。
 
@@ -21,7 +21,7 @@ LL 在线更新已改为用户指定的最小版本 ID 规则，不再用 cover 
 
 LL-Fans：`npm run metadata:llfans`（或依次运行 `llfans-download.mjs`、`llfans-clean.mjs`）。2026-10-07 实测下载 seriesIds 1—8，917 首 / 3,329 版本，分页总数核对通过。原始数据、完整版本成员/CV 关联与待核验清单在 `outputs/llfans/`，详细结果见 `outputs/llfans/REPORT.md`。现站字段不能认证 cover，当前 917 首均待核验，最终入库 JSON 为空；不要把 isOriginal 当原创/翻唱开关。严格筛选和项目导入适配器已实现，只接受针对版本的具名证据。运行 `node --test scripts/metadata/llfans.check.mjs` 验证关键规则和真实下载。
 
-偶像大师全目录处理：`node scripts/metadata/idolmaster-full.mjs`。结果保存于 `outputs/idolmaster-full/`，覆盖完整目录、所有关联唱片，以及可补充尚未有唱片级歌手证据歌曲的现场场次。以 3 个在途请求配合全局每秒最多启动 1 个请求限速，断点保存原始元数据响应与成功记录，重复运行先复用已保存结果。最终 `catalog.json` 与 `songs-summary.json` 区分逐轨唱片、明确独唱标记、现场名单及单一歌曲级歌手证据；多人歌曲级 member 只作为未分版关联，不混成一个演唱版本。`progress.json` 和 `failures.json` 记录实际处理范围与失败。
+偶像大师全目录处理：`node scripts/metadata/idolmaster-full.mjs`。结果保存于 `outputs/idolmaster-full/`，覆盖完整目录、所有关联唱片，以及可补充尚未有唱片级歌手证据歌曲的现场场次。以 3 个在途请求配合全局每秒最多启动 1 个请求限速，断点保存原始元数据响应与成功记录，重复运行先复用已保存结果。最终 `catalog.json` 与 `songs-summary.json` 区分逐轨唱片、明确独唱标记、现场名单及单一歌曲级歌手证据；多人歌曲级 member 只作为未分版关联，不混成一个原唱。`progress.json` 和 `failures.json` 记录实际处理范围与失败。
 
 沿用项目 Node.js ES modules、TypeScript、pg/PostgreSQL，以及现有 Track → SongVersion → performer Tag 关联。采集结果独立保存为附加元数据，不直接发布或覆盖人工曲库。BanG Dream! 只有一个 project；按用户后续要求以 Bestdori、Moenotes 两个来源采集，不按 GBP、Our Notes 拆库。
 
@@ -52,13 +52,13 @@ node scripts/metadata/import.mjs
 
 数量是实际记录数量，不是完整率。`failed` 的 0 条不表示无曲目。`partial` 表示详情队列仍有待处理；`directory_processed` 仅表示已处理该 API 目录，不宣称覆盖所有数字发行、游戏或现场版本。来源移除的项目不自动删除，避免误删。
 
-## 演唱版本
+## 原唱
 
-fujiwarahaji v4 `/music.member` 是跨 CD、游戏的历史参与者汇总，绝不用于建立演唱版本。读取其 `disc` 引用，访问 `/tax`；仅 `setlist=true` 的收录行具有足够明确的版本级证据。`setlist=false`、文字补充名单、缺失演唱者均进入 reviews。`flag=offvocal` 排除；gamever 和 orig 不额外拆版本。其他未解释 flag 保留为版本区分信息。
+fujiwarahaji v4 `/music.member` 是跨 CD、游戏的历史参与者汇总，绝不用于建立原唱。读取其 `disc` 引用，访问 `/tax`；仅 `setlist=true` 的收录行具有足够明确的版本级证据。`setlist=false`、文字补充名单、缺失演唱者均进入 reviews。`flag=offvocal` 排除；gamever 和 orig 不额外拆版本。其他未解释 flag 保留为版本区分信息。
 
 版本 ID 基于来源 Track ID、排序后的实际人物/组合 ID 及额外版本标记。同歌同演唱者跨唱片/游戏短版合并并保留多个收录来源；不同演唱者分别记录，不展开组合的历史成员。源头对同一收录行改动演唱名单时保留已有版本并标记冲突，不悄悄改名册。相同标题不同 Track ID 不自动合并；人工确认前保留来源边界。不能取得录音级证据的数字发行/游戏版本保持待核对，不按历史名单推导。
 
-LLWiki、Bandori 实测 API 不可读，因此目前只实现访问验证、分类发现及候选目录分页读取，**尚未交付经真实样本验证的 Wiki 演唱版本提取器**。解除来源访问限制后输出 categories/candidates，仍标记 `requires_schema_review`；分类项可能是歌曲、索引或相关条目，不能当作已确认歌曲入库。没有读取页面全文，避免获取歌词。没有替换指定资料库。
+LLWiki、Bandori 实测 API 不可读，因此目前只实现访问验证、分类发现及候选目录分页读取，**尚未交付经真实样本验证的 Wiki 原唱提取器**。解除来源访问限制后输出 categories/candidates，仍标记 `requires_schema_review`；分类项可能是歌曲、索引或相关条目，不能当作已确认歌曲入库。没有读取页面全文，避免获取歌词。没有替换指定资料库。
 
 ## 数据库
 

@@ -151,7 +151,7 @@ test('full JSON backups round-trip metadata, favorites and preferences and rejec
     assert.deepEqual(clone(api.parse(clone(backup)).library), source);
     assert.equal(backup.favoritesOwner, 'User');
     const bad = clone(backup); bad.library.videos[0].songVersionId = 'missing';
-    assert.throws(() => api.parse(bad), /演唱版本/);
+    assert.throws(() => api.parse(bad), /原唱/);
     bad.library.videos[0].songVersionId = 'version'; bad.library.videos[0].url = 'javascript:alert(1)';
     assert.throws(() => api.parse(bad), /HTTP/);
     const duplicate = clone(backup); duplicate.library.tracks.push(clone(duplicate.library.tracks[0]));

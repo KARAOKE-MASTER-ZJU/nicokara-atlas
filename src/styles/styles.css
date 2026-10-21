@@ -60,10 +60,10 @@
   body .resource-search-page .resource-selection-bar { padding: 16px !important; gap: 14px !important; background: #f8f9fb !important; border-top: 1px solid var(--task-line) !important; border-radius: 0 0 10px 10px !important; align-items: flex-start !important; }
   body .resource-search-page .resource-selection-bar > div:first-child { flex: 1 1 100%; }
   body .resource-search-page .resource-selection-bar small { color: var(--ui-muted) !important; font-size: 12px !important; }
-  body .resource-search-page .task-action-buttons { width: 100%; display: grid !important; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px !important; }
+  body .resource-search-page .task-action-buttons { width: 100%; display: grid !important; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px !important; }
   body .resource-search-page button { border: 1px solid var(--task-line) !important; border-radius: 8px !important; background: #fff !important; min-height: 40px !important; padding: 8px 12px !important; font-size: 13px !important; font-weight: 500 !important; box-shadow: none !important; line-height: 1.5 !important; }
   body .resource-search-page button:hover:not(:disabled) { background: var(--atlas-soft) !important; border-color: var(--atlas-accent) !important; }
-  body .resource-search-page :is([data-resource-start],[data-task-check],[data-task-vocal],#sourceImportStart,#bilibiliSearchButton,#batchCsvImport,[data-schedule-form] button[type=submit]) { background: var(--atlas-selected) !important; border-color: var(--atlas-accent) !important; font-weight: 600 !important; }
+  body .resource-search-page :is([data-task-manual-add],[data-resource-start],[data-task-check],[data-task-vocal],#sourceImportStart,#bilibiliSearchButton,#batchCsvImport,[data-schedule-form] button[type=submit]) { background: var(--atlas-selected) !important; border-color: var(--atlas-accent) !important; font-weight: 600 !important; }
   body .resource-search-page button:disabled { opacity: .5 !important; cursor: not-allowed !important; }
   body .resource-search-page :is(input:not([type=checkbox]):not([type=file]),select,textarea) { min-height: 42px !important; border: 1px solid var(--task-line) !important; background: #fff !important; border-radius: 8px !important; font-size: 14px !important; padding: 9px 12px !important; box-shadow: none !important; }
   body .resource-search-page :is(.search-box,.tag-search) { border: 0 !important; background: transparent !important; padding: 0 !important; }
@@ -5048,3 +5048,8 @@ body {
   align-items: center;
   gap: 6px;
 }
+
+body .manual-resource-form { padding: 20px; border-top: 1px solid var(--task-line); display: grid; gap: 12px; }
+body .manual-resource-form label { display: grid; gap: 6px; }
+body .manual-resource-form textarea { width: 100%; resize: vertical; min-height: 120px; box-sizing: border-box; }
+body .manual-resource-form .task-action-buttons { grid-template-columns: repeat(2,minmax(0,1fr)) !important; }

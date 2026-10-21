@@ -22,6 +22,7 @@
   "src/app/tasks/resource-check.js",
   "src/app/tasks/schedules.js",
   "src/app/tasks/tools.js",
+  "src/app/tasks/manual-resource-import.js",
   "src/app/tasks/resource-search.js",
   "src/app/library/backup-ui.js",
   "src/app/sync/sync-ui.js",

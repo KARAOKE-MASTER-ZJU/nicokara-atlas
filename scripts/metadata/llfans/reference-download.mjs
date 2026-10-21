@@ -2,7 +2,7 @@
 /**
  * LL-Fans 元数据下载器（不下载音频）。仅使用 Node.js 内置模块。
  * 查询结构依据已公开的实际客户端代码；2026-10-12 已验证当前同源接口。
- * 本脚本不自动判定 cover，也不把多个演唱版本的成员合并为一个版本。
+ * 本脚本不自动判定 cover，也不把多个原唱的成员合并为一个版本。
  * 来源：
  * https://github.com/ouuan/ll-predict/blob/master/workers/src/index.ts
  * 其中 SongListPage、ArtistVariantListContextQuery 查询。

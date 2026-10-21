@@ -274,7 +274,7 @@ function bindAutoAdmin() {
             searchResults.querySelectorAll('[data-auto-import]').forEach(button => button.onclick = () => {
                 const item = items[Number(button.dataset.autoImport)], result = autoImportBilibili(keyword, item);
                 if (!result.added.length) {
-                    saved.textContent = result.accepted?'该视频已经存在，没有重复录入':'无法唯一确定歌曲归属或演唱版本，未自动录入';
+                    saved.textContent = result.accepted?'该视频已经存在，没有重复录入':'无法唯一确定歌曲归属或原唱，未自动录入';
                     saved.hidden = false;
                     return;
                 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createImportJob,runImportJob,listImportReviews,resolveImportReview,readImportRequest,importItem,appendImportPart} from './import-jobs.mjs';
+import {createImportJob,runImportJob,listImportReviews,resolveImportReview,readImportRequest,importItem,appendImportPart,createManualImportJob,importManualItem} from './import-jobs.mjs';
 import {createResourceJob,startResourceJobRunner,appendSearchResources} from './resource-jobs.mjs';
 import {createApi} from '../http/api.mjs';
 import worker from '../../worker/index.js';
@@ -329,4 +329,38 @@ test('reopened review rolls back with the reimport checkpoint on a failed commit
  const original=pool.query;pool.query=async(sql,values)=>{if(sql.includes('completed=completed+1'))throw Error('commit failed');return original(sql,values);};pool.connect=async()=>({query:pool.query,release(){}});
  await runImportJob(pool,clone(store.jobs.get(created.id)),{read:async()=>({item:video('BV1gDpu6zEDg')}),now:()=>1000});
  assert.equal(store.jobs.get(created.id).status,'paused');assert.equal(store.jobs.get(created.id).completed,0);assert.equal(store.reviews.get(id).status,'resolved');assert.equal(store.reviews.get(id).job_id,'original');assert.deepEqual(store.reviews.get(id).payload,{old:true});
+});
+
+test('manual imports validate saved targets, canonicalize links and preserve explicit parts',async()=>{
+ const {pool,store}=fixture(),input={trackId:'a',urls:['https://www.bilibili.com/video/BV1fpv6BaEHD/?p=2&share_source=copy','https://www.bilibili.com/video/BV1fpv6BaEHD/?p=2']};
+ const job=await createManualImportJob(pool,input);assert.equal(job.source.versionId,'v');assert.deepEqual(job.source.urls,['https://www.bilibili.com/video/BV1fpv6BaEHD/?p=2']);assert.equal(job.total,1);
+ assert.equal((await createManualImportJob(pool,input)).id,job.id);
+ for(const bad of [{...input,trackId:'missing'},{...input,versionId:'wrong'},{...input,urls:['https://evil.test/video/BV1fpv6BaEHD/']},{...input,urls:['https://www.bilibili.com/video/BV1fpv6BaEHD/?p=0']}])await assert.rejects(createManualImportJob(pool,bad));
+ store.library.versions.push({id:'v2',trackId:'a',displayName:'Other',tagIds:[]});await assert.rejects(createManualImportJob(pool,input),/原唱/);
+ assert.equal((await createManualImportJob(pool,{...input,versionId:'v2'})).source.versionId,'v2');
+});
+
+test('manual batch adds ordinary titles and short parts directly, bypasses reviews and detects only vocal tags',async()=>{
+ const {pool,store}=fixture(),created=await createManualImportJob(pool,{trackId:'a',urls:['https://www.bilibili.com/video/BV1fpv6BaEHD/','https://www.bilibili.com/video/BV1qs411Z7KX/?p=2']});
+ store.jobs.get(created.id).status='running';
+ store.reviews.set('BV1fpv6BaEHD#1',{status:'ignored'});
+ await runImportJob(pool,clone(store.jobs.get(created.id)),{read:async path=>{
+  const url=new URL('http://test'+path);assert.equal(url.searchParams.get('manual'),'1');
+  return {item:{bvid:url.searchParams.get('url').includes('BV1fpv')?'BV1fpv6BaEHD':'BV1qs411Z7KX',title:'普通视频，没有歌曲关键词',parts:[{page:1,part:'On Vocal',duration:5},{page:2,part:'Off Vocal',duration:5}]}};
+ }});
+ const job=store.jobs.get(created.id);assert.equal(job.status,'completed');assert.equal(job.added,3);assert.equal(job.pending,0);assert.equal(job.filtered,0);
+ assert.equal(store.reviews.size,1);assert.equal(store.reviews.get('BV1fpv6BaEHD#1').status,'ignored');assert(store.library.videos.every(v=>v.songVersionId==='v'));
+ assert(store.library.videos[0].tagIds.includes('on'));assert(store.library.videos[1].tagIds.includes('off'));assert(store.library.videos.every(v=>!v.tagIds.includes('pending-review')&&!v.tagIds.includes('custom-time-anomaly')));
+ const row={data:store.library,version:store.version};assert.equal((await importManualItem(pool,row,{bvid:'BV1fpv6BaEHD',title:'Any',parts:[{page:1,part:'On Vocal',duration:1}]},created,created.source.urls[0])).added,0);
+});
+
+test('manual imports do not redirect deleted songs or stale versions and retain checkpoints on failure',async()=>{
+ const {pool,store}=fixture(),created=await createManualImportJob(pool,{trackId:'a',urls:['https://www.bilibili.com/video/BV1fpv6BaEHD/']});store.jobs.get(created.id).status='running';store.library.versions=[];
+ await runImportJob(pool,clone(store.jobs.get(created.id)),{read:async()=>({item:video('BV1fpv6BaEHD')})});
+ const job=store.jobs.get(created.id);assert.equal(job.status,'paused');assert.equal(job.completed,0);assert.equal(job.cursor.position,0);assert.equal(job.retry_not_before,null);assert.equal(store.library.videos.length,0);
+});
+
+test('manual import submission requires account authorization',async()=>{
+ const {pool}=fixture(),api=createApi(pool,{allowPublicEdit:false});
+ const response=await api(new Request('http://localhost/api/resource-jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({manualImport:{trackId:'a',urls:['https://www.bilibili.com/video/BV1fpv6BaEHD/']}})}));assert.equal(response.status,401);
 });

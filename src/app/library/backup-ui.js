@@ -51,7 +51,7 @@ function showBackupDialog() {
             if (currentSelection !== selection) return;
             candidate = parsed;
             const canRestoreFavorites = !currentUser || candidate.favoritesOwner === currentUser;
-            preview.textContent = `${candidate.library.tracks.length} 首歌曲、${candidate.library.versions.length} 个演唱版本、${candidate.library.videos.length} 个视频、${candidate.library.tags.length} 个标签、${candidate.favorites.length} 项收藏。恢复将替换当前曲库，并尝试同步云端。${canRestoreFavorites ? '收藏恢复到本机，不自动写入云端收藏。' : '收藏属于其他用户，将保留当前收藏。'}`;
+            preview.textContent = `${candidate.library.tracks.length} 首歌曲、${candidate.library.versions.length} 个原唱、${candidate.library.videos.length} 个视频、${candidate.library.tags.length} 个标签、${candidate.favorites.length} 项收藏。恢复将替换当前曲库，并尝试同步云端。${canRestoreFavorites ? '收藏恢复到本机，不自动写入云端收藏。' : '收藏属于其他用户，将保留当前收藏。'}`;
             preview.dataset.state = 'ready';
             restore.disabled = false;
         } catch (error) {

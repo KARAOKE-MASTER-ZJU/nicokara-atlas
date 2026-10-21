@@ -21,10 +21,10 @@
       if (typeof track.title !== 'string' || !Array.isArray(track.aliases) || track.aliases.some(alias => typeof alias !== 'string')) throw new Error('歌曲名称或别名格式不正确');
     }
     for (const version of library.versions) {
-      if (!ids.tracks.has(version.trackId) || typeof version.displayName !== 'string') throw new Error('演唱版本指向不存在的歌曲或名称无效');
+      if (!ids.tracks.has(version.trackId) || typeof version.displayName !== 'string') throw new Error('原唱指向不存在的歌曲或名称无效');
     }
     for (const video of library.videos) {
-      if (!ids.versions.has(video.songVersionId) || typeof video.title !== 'string' || typeof video.url !== 'string') throw new Error('视频信息无效或指向不存在的演唱版本');
+      if (!ids.versions.has(video.songVersionId) || typeof video.title !== 'string' || typeof video.url !== 'string') throw new Error('视频信息无效或指向不存在的原唱');
       if (video.url) {
         if (/["'<>]/u.test(video.url) || hasControlCharacters(video.url)) throw new Error('视频链接包含无效字符');
         let parsed;

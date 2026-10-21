@@ -51,7 +51,7 @@ async function showSyncConflict() {
         const issues = await librarySync.inspectConflicts(remote);
         const fields = overlay.querySelector('[data-conflict-fields]');
         if (issues.length) {
-            const labels = {tracks:'歌曲', versions:'演唱版本', videos:'资源', tags:'标签', title:'标题', note:'备注', aliases:'别名', tagIds:'标签', displayName:'歌手', url:'链接', name:'名称'};
+            const labels = {tracks:'歌曲', versions:'原唱', videos:'资源', tags:'标签', title:'标题', note:'备注', aliases:'别名', tagIds:'标签', displayName:'歌手', url:'链接', name:'名称'};
             const describe = value => Object.prototype.hasOwnProperty.call(value, 'value') ? (typeof value.value === 'string' ? value.value : JSON.stringify(value.value)) : '已移除';
             fields.hidden = false;
             fields.innerHTML = `<h3>逐项处理冲突 <small>${issues.length} 项</small></h3><p>互不影响的修改会自动合并。请选择每个冲突字段保留哪一边。</p>${issues.map((issue, index) => {

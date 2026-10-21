@@ -15,7 +15,7 @@
 | Bestdori | 歌曲 `tag=normal`，来源 UI 映射为 Original | `anime`（Cover）、`tie_up`（Extra）、未知 tag |
 | Moenotes | `MasterLiveMusic.musicCategories` 经 `MasterLiveMusicCategory.textKey`、`MasterText` 解析后明确出现 Original／オリジナル | 仅有 Virtual、J-POP、Anime、Game 等体裁，不能确认原创 |
 
-按两个来源的并集取原创：任一来源明确标注原创，且相同演唱版本没有相反的明确类型证据，即可纳入。原创与翻唱冲突进入待核对。非原创、未知类型留在来源审计数据中，不进入正式原创目录。仅按数据库标注收录，不按曲名、作曲者、乐队身份推断原创。歌手未知的原创曲保留曲目和 null 歌手，列入待核对；不造演唱版本。
+按两个来源的并集取原创：任一来源明确标注原创，且相同原唱没有相反的明确类型证据，即可纳入。原创与翻唱冲突进入待核对。非原创、未知类型留在来源审计数据中，不进入正式原创目录。仅按数据库标注收录，不按曲名、作曲者、乐队身份推断原创。歌手未知的原创曲保留曲目和 null 歌手，列入待核对；不造原唱。
 
 ## 每次任务
 
@@ -39,7 +39,7 @@ node scripts/metadata/import.mjs --catalog=outputs/bang-dream-originals/catalog.
 
 `outputs/bang-dream-originals/catalog.json` 是最近完整成功的原创目录；`songs-summary.csv` 是企划、歌曲名称、歌手／组合、原创类型、来源 URL 汇总；`candidate.json` 保留当次候选；`latest-run.json` 记录当次状态；`runs/` 保存历史报告和成功目录快照。运行时间以 ISO UTC 存储，调度和用户日期按 Asia/Shanghai 解读。
 
-目前日服基线来自 2026-10-07 已采集快照：排除前 469 条原创曲记录，因原始曲名命中标签排除 33 条（含单独排除的 Mystic Light Quest），正式目录与表格保留 436 条、436 个明确演唱版本。原先歌手未知的 `[原曲] final phase` 也因命中标签而排除。这是两库数据整理数量，不是邦多利全部原创作品的完整率。已根据用户明确要求进行收录范围重建，使用 `--accept-scope-change`；日常调度不使用该参数。
+目前日服基线来自 2026-10-07 已采集快照：排除前 469 条原创曲记录，因原始曲名命中标签排除 33 条（含单独排除的 Mystic Light Quest），正式目录与表格保留 436 条、436 个明确原唱。原先歌手未知的 `[原曲] final phase` 也因命中标签而排除。这是两库数据整理数量，不是邦多利全部原创作品的完整率。已根据用户明确要求进行收录范围重建，使用 `--accept-scope-change`；日常调度不使用该参数。
 
 数据库沿用 metadata 附加表与事务 upsert；来源字段和人工字段分开。当前未配置数据库，日常入口只更新结构化文件，不自动发布网站。接入数据库后在来源全量验证成功、没有阻断核对项时调用既有 `importMetadata(pool,catalog)`，不直接修改人工 library_state。新增确认与每日检查成功时间须分开记录。
 
@@ -59,6 +59,6 @@ node scripts/metadata/import.mjs --catalog=outputs/bang-dream-originals/catalog.
 
 2026-10-09 扩展每周任务：原创成功入库后，同次 JP 完整来源目录继续交给 `importBandoriCoversLibrary`。收录 Bestdori 明确 cover 与用户要求的 Our Notes 非原创体裁分类，共验证 378 首；翻唱不导入实际歌手，使用「歌手/乐队 → 未添加」占位（performer-unadded）。歌曲关联「特殊 → 邦多利翻唱」标签。同来源 ID 不重复，单凭同名不合并；后续人工填写歌手保留。原「未导入歌手」标签自动迁移到歌手占位。原创筛选、来源失败保护和特殊版本排除继续适用；新旧原创目录均先应用相同排除规则，避免已要求排除的歌曲被误判为来源消失。
 
-采集完整成功且元数据入库完成后，bandori-server-update.mjs 调用 importMetadataLibrary，将歌曲和演唱版本追加到网站读取的 library_state。事务内 SELECT FOR UPDATE 锁定现有曲库，保存 library_history 并更换版本号，保留人工条目及字段。同 ID 重跑不重复新增；与人工曲目重名的候选进入 metadata_reviews，等待核对。歌手仅显示组合名，个人 vocal 证据保留在元数据附加表；联合组合按 × 拆分为标签关联。已验证首次新增 436 条歌曲及 436 个版本，重复导入新增零条。
+采集完整成功且元数据入库完成后，bandori-server-update.mjs 调用 importMetadataLibrary，将歌曲和原唱追加到网站读取的 library_state。事务内 SELECT FOR UPDATE 锁定现有曲库，保存 library_history 并更换版本号，保留人工条目及字段。同 ID 重跑不重复新增；与人工曲目重名的候选进入 metadata_reviews，等待核对。歌手仅显示组合名，个人 vocal 证据保留在元数据附加表；联合组合按 × 拆分为标签关联。已验证首次新增 436 条歌曲及 436 个版本，重复导入新增零条。
 
 另按用户要求，每次扫描精确排除『合縁事変 - ラプラス・ダークネス』，匹配曲名和歌手后移除来源歌曲及关联版本，保留其他歌手的同名歌曲。已有正式目录也应用相同排除规则，避免预期清理触发来源消失审查。2026-10-07 已使用现有来源快照重建目录、CSV 和入库候选，正式目录为 435 首。

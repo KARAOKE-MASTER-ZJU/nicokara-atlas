@@ -21,6 +21,7 @@ test('collection import appears under resource search',()=>{
  const context=vm.createContext({vocalProgressPanel:()=>'',resourceCheckProgressPanel:()=>'',importReviewPanel:()=>'',scheduledTasksPanel:()=>'',tracks:[],versionsByTrack:new Map(),resourceSearchJob:null,resourceSearchSubmitting:false,tags:[],norm:String,esc:String,searchTerms:()=>[],sortSongSearchResults:rows=>rows});
  vm.runInContext(fs.readFileSync('src/app/imports/collection-import.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/imports/source-import.js','utf8'),context);
+ vm.runInContext(fs.readFileSync('src/app/tasks/manual-resource-import.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/tasks/resource-search.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/core/view.js','utf8'),context);
  const markup=context.resourceSearchPage();
@@ -195,4 +196,9 @@ test('signed video details never import incomplete or mismatched metadata and ta
  }
  const controller=new AbortController();
  await assert.rejects(readCollection(new Request('http://localhost/api/bilibili-collection?url=https://www.bilibili.com/video/BV1gDpu6zEDg/',{signal:controller.signal}),async()=>{controller.abort();throw Error('cancelled');}),{name:'AbortError'});
+});
+
+test('manual video reading bypasses tag discovery while keeping complete part metadata',async()=>{
+ const calls=[];const response=await readCollection(new Request('http://localhost/api/bilibili-collection?bulk=1&manual=1&url=https://www.bilibili.com/video/BV1gDpu6zEDg/'),async url=>{calls.push(url);return Response.json({code:0,data:{bvid:'BV1gDpu6zEDg',title:'普通视频',videos:2,pages:[{page:1,part:'On Vocal',duration:5},{page:2,part:'Off Vocal',duration:5}]}});},{policy:{run:operation=>operation()}});
+ assert.equal(response.status,200);const {item}=await response.json();assert.equal(calls.length,1);assert.equal(item.parts.length,2);assert.deepEqual(item.tags,[]);assert.equal(item.metadataComplete,true);
 });

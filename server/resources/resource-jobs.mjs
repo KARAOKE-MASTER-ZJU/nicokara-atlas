@@ -29,7 +29,7 @@ export const resourceJobSchema=`CREATE TABLE IF NOT EXISTS resource_search_jobs 
 export function appendSearchResources(library,trackId,items,{reviewedIds=new Set()}={}) {
  const data=structuredClone(library),track=data.tracks.find(t=>t.id===trackId);
  if(!track)throw new Error('歌曲已删除，跳过');
- if(!data.versions.some(v=>v.trackId===trackId))throw new Error('没有明确演唱版本，跳过');
+ if(!data.versions.some(v=>v.trackId===trackId))throw new Error('没有明确原唱，跳过');
  let count=0;
  const reviews=[],counts={added:0,duplicate:0,noName:0,ambiguous:0,metadataFailure:0,unrelated:0};
  const trackVersionIds=new Set(data.versions.filter(v=>v.trackId===trackId).map(v=>v.id));

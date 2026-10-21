@@ -7,7 +7,7 @@ import {setFavoritesBatch} from '../accounts/favorites.mjs';
 import {readLibrary, readLibraryUpdate, readLibraryVersion, saveLibrary, saveLibraryChanges} from '../library/library.mjs';
 import {loginAdmin, isAdmin} from '../accounts/auth.mjs';
 import {createResourceJob,latestResourceJob,cancelResourceJob,setResourceJobPaused} from '../resources/resource-jobs.mjs';
-import {createImportJob,listImportReviews,resolveImportReview} from '../resources/import-jobs.mjs';
+import {createImportJob,createManualImportJob,listImportReviews,resolveImportReview} from '../resources/import-jobs.mjs';
 import {createKtvClient} from '../ktv/ktv.mjs';
 import {createKtvBatch,readKtvBatch} from '../ktv/ktv-batches.mjs';
 import {createVocalJob,listVocalJobs,cancelVocalJob,setVocalJobPaused} from '../vocal/vocal-jobs.mjs';
@@ -101,6 +101,7 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], ktv = cr
           if(input.action==='dismiss')return json(await deleteFinishedTasks(pool,'resource',input.ids||[input.id]));
           if(input.action==='cancel')return json(await cancelResourceJob(pool,input.id));
           if(input.action==='pause'||input.action==='resume')return json(await setResourceJobPaused(pool,input.id,input.action==='pause'));
+          if(input.manualImport)return json(await createManualImportJob(pool,input.manualImport,actor),202);
           if(input.source)return json(await createImportJob(pool,input.source,actor),202);
           return json(await createResourceJob(pool,input.trackIds,actor),202);
         }

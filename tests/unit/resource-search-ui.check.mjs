@@ -8,6 +8,7 @@ test('search module selects filtered songs without entering edit mode',()=>{
  const context=vm.createContext({tracks:[{id:'one',title:'Song',aliases:[]},{id:'two',title:'Other',aliases:[]}],versionsByTrack:new Map(),norm:s=>s.toLowerCase(),esc:s=>String(s),resourceSearchJob:null,tags:[],vocalProgressPanel:()=>'',resourceCheckProgressPanel:()=>'',importReviewPanel:()=>'',scheduledTasksPanel:()=>'',admin:()=>'',sourceImportPanel:()=>''});
  vm.runInContext(searchHelpers,context);
  vm.runInContext('var resourceSearchSubmitting=false;function singerDisplay(){return {full:"",short:""};}function collectionImportPanel(){return "";}',context);
+ vm.runInContext(fs.readFileSync('src/app/tasks/manual-resource-import.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/tasks/resource-search.js','utf8'),context);
  assert.ok(vm.runInContext('resourceSearchPage()',context).includes('data-resource-start disabled'));
  vm.runInContext("resourceSearchQuery='Song';resourceSearchMatches().forEach(t=>resourceSearchSelection.add(t.id));",context);
