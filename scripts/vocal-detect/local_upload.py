@@ -241,6 +241,15 @@ def run_download(args, log, stop=None):
         process.wait()
 
 
+def download_error(log_path):
+    lines = log_path.read_text(encoding='utf-8', errors='replace').splitlines()
+    errors = [line.strip() for line in lines if line.strip().startswith('ERROR:') and line.strip() != 'ERROR:']
+    if not errors:
+        errors = [line.strip() for line in lines if 'Got error:' in line]
+    message = errors[-1] if errors else '下载器未返回可用音频，详见 download.log'
+    return message.split('; please report this issue')[0][-500:]
+
+
 def download(video, directory, cookies=None, stop=None):
     directory.mkdir(parents=True, exist_ok=True)
     source_pointer = directory / 'download-path.txt'
@@ -257,18 +266,40 @@ def download(video, directory, cookies=None, stop=None):
         with log_path.open('w', encoding='utf-8') as log:
             run_download(args + ['--', canonical_url(video['url'])], log, stop)
     except subprocess.CalledProcessError:
-        if 'HTTP Error 412' not in log_path.read_text(encoding='utf-8', errors='replace'):
-            raise
-        # Same public-metadata fallback as the server worker; never bypass a
-        # private/paid video's access checks or fetch a non-Bilibili media URL.
+        text = log_path.read_text(encoding='utf-8', errors='replace')
+        if not any(reason in text for reason in ('HTTP Error 412', 'No video formats found', 'Requested format is not available')):
+            raise RuntimeError(download_error(log_path)) from None
+        # The extractor can return no formats while the public play API still
+        # provides audio. This path retains part selection and uses only the
+        # same public, domain-validated Bilibili media as the server fallback.
+        if stop is not None and stop.is_set():
+            raise RuntimeError('任务已停止，保留音频以便重试')
         info_path = directory / 'public-audio.json'
-        atomic(info_path, public_audio(video['url']))
-        with log_path.open('a', encoding='utf-8') as log:
-            run_download(args + ['--load-info-json', str(info_path)], log, stop)
+        try:
+            atomic(info_path, public_audio(video['url']))
+            with log_path.open('a', encoding='utf-8') as log:
+                log.write('\nLOCAL FALLBACK: public Bilibili audio metadata\n')
+                log.flush()
+                run_download(args + ['--load-info-json', str(info_path)], log, stop)
+        except subprocess.CalledProcessError:
+            raise RuntimeError('公开音频回退下载失败：' + download_error(log_path)) from None
+        except (OSError, ValueError, RuntimeError) as error:
+            raise RuntimeError('公开音频回退失败：' + str(error)) from None
     source = Path(source_pointer.read_text(encoding='utf-8').strip().splitlines()[-1]).resolve()
     if source.parent != directory.resolve() or not source.is_file():
         raise ValueError('下载路径异常')
     info = json.loads((directory / 'source.info.json').read_text(encoding='utf-8'))
+    if info.get('format_id') == 'public-mp4':
+        import imageio_ffmpeg
+        extracted = directory / 'source.m4a'
+        try:
+            with log_path.open('a', encoding='utf-8') as log:
+                run_download([imageio_ffmpeg.get_ffmpeg_exe(), '-nostdin', '-v', 'error', '-y',
+                              '-i', str(source), '-map', '0:a:0', '-vn', '-c:a', 'copy', str(extracted)], log, stop)
+        except subprocess.CalledProcessError:
+            raise RuntimeError('普通 MP4 未能提取音轨（可能没有音轨），已保留源文件，详见 download.log') from None
+        source = extracted.resolve()
+        source_pointer.write_text(str(source), encoding='utf-8')
     return source, info
 
 
@@ -288,20 +319,33 @@ def public_audio(url):
         return body['data']
 
     video = read('/x/web-interface/view', {'bvid': bvid})
-    part = next((p for p in video.get('pages', []) if p['page'] == page), None)
+    part = next((p for p in (video.get('pages') or []) if p['page'] == page), None)
     if not part:
         raise ValueError('视频分 P 不存在')
     play = read('/x/player/playurl', {'bvid': bvid, 'cid': part['cid'], 'fnval': '16', 'fnver': '0'})
     formats = []
-    for audio in play.get('dash', {}).get('audio', []):
-        media = audio.get('baseUrl') or audio.get('base_url') or ''
+    def public_media(media):
         source = urllib.parse.urlsplit(media)
-        if source.scheme != 'https' or not any(source.hostname == d or (source.hostname or '').endswith('.' + d) for d in ('bilivideo.com', 'bilivideo.cn')):
+        return source.scheme == 'https' and any(source.hostname == d or (source.hostname or '').endswith('.' + d) for d in ('bilivideo.com', 'bilivideo.cn'))
+
+    for audio in (play.get('dash') or {}).get('audio') or []:
+        media = audio.get('baseUrl') or audio.get('base_url') or ''
+        if not public_media(media):
             continue
         formats.append({'format_id': str(audio['id']), 'url': media, 'ext': 'm4a', 'vcodec': 'none',
                         'acodec': audio.get('codecs', 'mp4a.40.2'), 'abr': audio.get('bandwidth', 0) / 1000})
     if not formats:
-        raise RuntimeError('未取得公开音频')
+        # Older uploads may expose only a muxed MP4 instead of DASH audio.
+        # download() verifies and copies the audio track without re-encoding;
+        # inference keeps the identical resampling/channel settings.
+        muxed = read('/x/player/playurl', {'bvid': bvid, 'cid': part['cid'], 'fnval': '0', 'fnver': '0', 'qn': '16'})
+        segments = muxed.get('durl') or []
+        if len(segments) != 1 or muxed.get('format') != 'mp4':
+            raise RuntimeError('未取得公开音频或完整的普通 MP4')
+        media = segments[0].get('url') or ''
+        if not public_media(media):
+            raise RuntimeError('普通 MP4 下载域名无效')
+        formats.append({'format_id': 'public-mp4', 'url': media, 'ext': 'mp4'})
     return {'id': bvid + '_' + str(page), 'title': video['title'] + ' / ' + part.get('part', ''),
             'description': video.get('desc', ''), 'duration': part.get('duration'), 'webpage_url': canonical,
             'extractor': 'BilibiliPublicAudio', 'formats': formats, 'http_headers': headers}
