@@ -136,6 +136,7 @@
   "src/app/ktv/ktv-title.js",
   "src/app/library/library-changes.js",
   "worker/collection.mjs",
+  "worker/video-details.mjs",
   "worker/index.js",
   "worker/legacy-redirect.js",
   "worker/search-policy.mjs",

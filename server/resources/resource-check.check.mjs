@@ -163,3 +163,32 @@ test('legacy unchanged titles establish source metadata without resetting manual
  applyResourceInspection(library,target,{available:true,title:'Song',pages:[{page:1,cid:'22',part:'Off Vocal'}]});
  assert(video.tagIds.includes('off'));assert(!video.tagIds.includes('on'));
 });
+
+test('resource inspector recovers 412 through signed visitor details and preserves both part CIDs',async()=>{
+ const calls=[];
+ const fetchImpl=async(raw,options)=>{
+  const url=new URL(raw);calls.push(url.pathname);
+  if(url.pathname==='/x/web-interface/view')return new Response('blocked',{status:412});
+  if(url.hostname==='www.bilibili.com')return new Response('',{headers:{'set-cookie':'buvid3=anonymous; Path=/'}});
+  if(url.pathname==='/x/frontend/finger/spi')return Response.json({code:0,data:{b_4:'four'}});
+  if(url.pathname==='/x/web-interface/nav')return Response.json({code:-101,data:{wbi_img:{img_url:'https://x/'+'a'.repeat(32)+'.png',sub_url:'https://x/'+'b'.repeat(32)+'.png'}}});
+  assert.equal(url.pathname,'/x/web-interface/wbi/view');assert.match(url.searchParams.get('w_rid'),/^[a-f0-9]{32}$/);assert.match(options.headers.Cookie,/buvid4=four/);
+  return Response.json({...upstream,data:{...upstream.data,title:'Song On/Off Vocal',pages:[{page:1,cid:33,part:'Off Vocal'},{page:2,cid:22,part:'On Vocal'}]}});
+ };
+ let active=false,admitted=0;
+ const policy={run:async operation=>{assert.equal(active,false,'must not nest policy admissions');active=true;admitted++;try{return await operation();}finally{active=false;}}};
+ const result=await inspectVideo(item.key,{fetchImpl,policy});assert.equal(result.available,true);assert.equal(result.pages.length,2);assert.equal(result.pages[0].cid,'33');assert.equal(result.pages[1].cid,'22');assert.equal(admitted,calls.length);
+ const library=data();applyResourceInspection(library,item,result);assert(library.videos[0].tagIds.includes('off'));assert(library.videos[1].tagIds.includes('on'));
+});
+
+for(const code of [62012,-404,62002,62004])test('signed fallback preserves real unavailable response '+code,async()=>{
+ const fetchImpl=async raw=>{
+  const url=new URL(raw);
+  if(url.pathname==='/x/web-interface/view')return new Response('',{status:412});
+  if(url.hostname==='www.bilibili.com')return new Response('',{headers:{'set-cookie':'buvid3=three; Path=/'}});
+  if(url.pathname==='/x/frontend/finger/spi')return Response.json({code:0,data:{b_4:'four'}});
+  if(url.pathname==='/x/web-interface/nav')return Response.json({code:0,data:{wbi_img:{img_url:'https://x/'+'a'.repeat(32)+'.png',sub_url:'https://x/'+'b'.repeat(32)+'.png'}}});
+  return Response.json({code});
+ };
+ const result=await inspectVideo(item.key,{fetchImpl});assert.equal(result.available,false);assert.equal(result.code,code);
+});

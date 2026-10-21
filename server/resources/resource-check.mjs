@@ -7,6 +7,7 @@ import {recordActivity} from '../accounts/audit.mjs';
 import {applyVideoWeight} from '../../worker/video-weight.mjs';
 import {searchPolicy} from '../../worker/search-policy.mjs';
 import {inferVideoTags} from '../../shared/rules/tag-rules.mjs';
+import {createVideoReader} from '../../worker/video-details.mjs';
 
 export const unavailableTag='resource-unavailable';
 export const resourceCheckSchema=`CREATE TABLE IF NOT EXISTS resource_check_jobs (
@@ -25,16 +26,10 @@ export function checkIdentity(value){
   return {key:id,page:Number(part)};
  }catch{return null;}
 }
-export async function inspectVideo(key,{fetchImpl=fetch,signal}={}){
+export async function inspectVideo(key,{fetchImpl=fetch,signal,policy,concurrency=1}={}){
  if(!/^(BV[a-zA-Z0-9]{10}|av\d+)$/.test(key))throw Error('视频编号无效');
- const params=new URLSearchParams(key.startsWith('BV')?{bvid:key}:{aid:key.slice(2)});
- const response=await fetchImpl('https://api.bilibili.com/x/web-interface/view?'+params,{
-  redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(10000)]):AbortSignal.timeout(10000),
-  headers:{Referer:'https://www.bilibili.com/','User-Agent':'Mozilla/5.0'}
- });
- if(!response.ok)throw Object.assign(Error('资源检查请求失败：HTTP '+response.status),{searchRejected:[412,429].includes(response.status)});
- const body=await response.json();
- if(!response.ok||[-352,-412,-509].includes(body.code)||body.data?.v_voucher)throw Object.assign(Error('平台暂时拒绝检查，请稍后重试'),{searchRejected:[412,429].includes(response.status)||[-352,-412,-509].includes(body.code)||!!body.data?.v_voucher});
+ const run=operation=>!policy?operation():concurrency>1&&policy.runConcurrent?policy.runConcurrent(operation,signal,{maxConcurrency:concurrency}):policy.run(operation,signal);
+ const body=await createVideoReader({fetcher:fetchImpl,signal,run,timeoutMs:10000}).details(key,{allowUnavailable:true});
  if(body.code===62012)return {available:false,reason:'UP 主设置为仅自己可见',reasonCode:'owner_only',code:body.code};
  if([-404,62002,62004].includes(body.code))return {available:false,reason:'视频已删除或不可访问',code:body.code};
  if(body.code!==0||!body.data)throw Error('无法确认资源状态');
@@ -181,7 +176,9 @@ export async function runResourceCheckWindow(pool,job,{inspect=inspectVideo,poli
    if(item.resources.every(target=>unavailableIds.has(target.videoId))){ready.set(index,{index,key:item.key,result:{skip:true,skipped:item.resources.length}});continue;}
    try{
     const operation=()=>inspect(item.key,{signal:controller.signal});
-    const result=concurrency>1&&policy.runConcurrent?await policy.runConcurrent(operation,controller.signal,{maxConcurrency:concurrency}):await policy.run(operation,controller.signal);
+    // The real inspector admits each upstream request itself, including fallback
+    // preparation. Wrapping it again in the same policy would deadlock.
+    const result=inspect===inspectVideo?await inspect(item.key,{signal:controller.signal,policy,concurrency}):concurrency>1&&policy.runConcurrent?await policy.runConcurrent(operation,controller.signal,{maxConcurrency:concurrency}):await policy.run(operation,controller.signal);
     if(!controller.signal.aborted)ready.set(index,{index,key:item.key,result,checkedAt:new Date().toISOString()});
    }catch(error){if(!controller.signal.aborted)ready.set(index,{index,key:item.key,result:{error:error.message||'检测失败，请稍后重试'}});}
   }
