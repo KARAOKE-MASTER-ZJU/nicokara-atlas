@@ -73,23 +73,24 @@ export async function importItem(client,row,item,jobId,actor){
  const data=structuredClone(row.data),plan=planSourceImport(data.tracks,item,data.versions);let added=0,pending=0;
  for(const entry of plan){
   const id=resourceIdentity(`https://www.bilibili.com/video/${item.bvid}/?p=${entry.part.page||1}`);
-  // Keep a user's earlier review choice, including an explicit ignore.
+  // Pending and ignored choices remain durable. A resolved review only
+  // suppresses reimport while its resource still exists in the library.
   const review=(await client.query('SELECT status FROM resource_import_reviews WHERE id=$1',[id])).rows[0];
-  if(review)continue;
+  if(review&&(review.status!=='resolved'||data.videos.some(video=>resourceIdentity(video.url)===id)))continue;
   if(entry.trackId){added+=appendImportPart(data,item,entry.part,entry.trackId,entry.versionId);continue;}
   if(data.videos.some(video=>resourceIdentity(video.url)===id))continue;
   const candidateIds=[...new Set([...(entry.candidateIds||[]),...sourceImportCandidates(data.tracks,sourceCandidateQuery(item,entry.part),{automatic:true,versions:data.versions}).map(c=>c.track.id)])];
   const needsReview=/(?:分词版|mv\s*&\s*live|live现场|cp联动)/iu.test(item.title);
   if(!candidateIds.length&&!needsReview&&entry.status!=='review'){added+=appendImportPart(data,item,entry.part,unclassifiedTrack(data).id);continue;}
-  pending+=await saveResourceReview(client,jobId,item,{...entry,candidateIds,reason:entry.status==='review'?entry.reason:'fuzzy'});
+  pending+=await saveResourceReview(client,jobId,item,{...entry,candidateIds,reason:entry.status==='review'?entry.reason:'fuzzy'},{reopenResolved:review?.status==='resolved'});
  }
  if(added)await saveImportedLibrary(client,row,data,actor,jobId);
  return {added,pending,filtered:(item.parts||[]).length-plan.length};
 }
-export async function saveResourceReview(client,jobId,item,entry){
+export async function saveResourceReview(client,jobId,item,entry,{reopenResolved=false}={}){
  const id=resourceIdentity(`https://www.bilibili.com/video/${item.bvid}/?p=${entry.part.page||1}`);
  const payload={item:{...item,parts:[entry.part]},partCount:item.parts.length,part:entry.part,candidateIds:entry.candidateIds||[],reason:entry.reason};
- const saved=await client.query("INSERT INTO resource_import_reviews(id,job_id,payload) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id",[id,jobId,JSON.stringify(payload)]);
+ const saved=await client.query("INSERT INTO resource_import_reviews(id,job_id,payload) VALUES($1,$2,$3) ON CONFLICT(id) DO UPDATE SET job_id=excluded.job_id,payload=excluded.payload,status='pending',track_id=NULL,updated_at=now() WHERE $4::boolean AND resource_import_reviews.status='resolved' RETURNING id",[id,jobId,JSON.stringify(payload),reopenResolved]);
  return saved.rows.length;
 }
 export async function listImportReviews(pool,page=1){

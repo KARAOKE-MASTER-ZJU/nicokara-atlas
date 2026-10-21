@@ -125,7 +125,11 @@ function fixture(){
   if(sql.startsWith('SELECT id,payload'))return rows([...store.reviews.values()].filter(r=>r.status==='pending').slice(values[0],values[0]+30));
   if(sql.startsWith('SELECT status FROM resource_import_reviews')||sql.startsWith('SELECT * FROM resource_import_reviews'))return rows(store.reviews.has(values[0])?[store.reviews.get(values[0])]:[]);
   if(sql.startsWith('INSERT INTO resource_import_reviews')){
-   if(store.reviews.has(values[0]))return rows([]);
+   const existing=store.reviews.get(values[0]);
+   if(existing){
+    if(!values[3]||existing.status!=='resolved')return rows([]);
+    Object.assign(existing,{job_id:values[1],payload:JSON.parse(values[2]),status:'pending',track_id:null});return rows([{id:existing.id}]);
+   }
    store.reviews.set(values[0],{id:values[0],job_id:values[1],status:'pending',payload:JSON.parse(values[2]),created_at:++store.clock});return rows([{id:values[0]}]);
   }
   if(sql.startsWith('UPDATE resource_import_reviews')){const review=store.reviews.get(values[0]);review.status=values[1];review.track_id=values[2];return rows([]);}
@@ -292,4 +296,37 @@ test('video import errors persist the actual rejected endpoint and codes without
  const failure={message:'视频标签被 B 站风控拦截：HTTP 412',code:'BILIBILI_REQUEST_REJECTED',stage:'视频标签',httpStatus:412,upstreamCode:-412,retryable:true};
  await runImportJob(pool,clone(job),{now:()=>1000,wait:async()=>{},read:(path,signal,options)=>readImportRequest(path,signal,{...options,fetcher:async()=>Response.json(failure,{status:502})})});
  assert.equal(job.status,'paused');assert.equal(job.completed,0);assert.equal(job.cursor.position,0);assert.deepEqual(job.failures,[{...failure,attempts:3}]);assert.equal(store.library.videos.length,0);
+});
+
+test('deleted resolved resource can be reimported and reviewed again without duplicates',async()=>{
+ const {pool,store}=fixture(),item=video('BV1gDpu6zEDg');
+ const row=()=>({data:store.library,version:store.version});
+ const first=await importItem(pool,row(),item,'original');assert.equal(first.pending,1);
+ const id='BV1gDpu6zEDg#1';await resolveImportReview(pool,{id,action:'match',trackId:'a',versionId:'v'});
+ assert.equal(store.library.videos.length,1);
+ assert.deepEqual(await importItem(pool,row(),item,'repeat'),{added:0,pending:0,filtered:0});
+ store.library.videos=[];
+ const reopened=await importItem(pool,row(),item,'reimport');assert.equal(reopened.pending,1);assert.equal(store.reviews.size,1);
+ const review=store.reviews.get(id);assert.equal(review.status,'pending');assert.equal(review.job_id,'reimport');assert.equal(review.track_id,null);assert.equal(review.payload.item.bvid,item.bvid);
+ assert.equal((await importItem(pool,row(),item,'pending-repeat')).pending,0);
+ await resolveImportReview(pool,{id,action:'match',trackId:'a',versionId:'v'});assert.equal(store.library.videos.length,1);
+ assert.deepEqual(await importItem(pool,row(),item,'final-repeat'),{added:0,pending:0,filtered:0});assert.equal(store.library.videos.length,1);
+});
+
+test('deleted resolved resource uses current unambiguous rules while ignored resources stay ignored',async()=>{
+ for(const status of ['resolved','ignored','pending']){
+  const {pool,store}=fixture(),item={...video('BV1gDpu6zEDg','【ニコカラ】Song Alpha'),parts:[{page:1,part:'Song Alpha',duration:120}]};
+  store.reviews.set('BV1gDpu6zEDg#1',{id:'BV1gDpu6zEDg#1',job_id:'original',status,track_id:'a'});
+  const result=await importItem(pool,{data:store.library,version:store.version},item,'reimport');
+  assert.equal(result.added,status==='resolved'?1:0);assert.equal(result.pending,0);assert.equal(store.reviews.get('BV1gDpu6zEDg#1').status,status);
+ }
+});
+
+test('reopened review rolls back with the reimport checkpoint on a failed commit',async()=>{
+ const {pool,store}=fixture(),created=await createImportJob(pool,{input:'https://www.bilibili.com/video/BV1gDpu6zEDg/'});
+ store.jobs.get(created.id).status='running';
+ const id='BV1gDpu6zEDg#1';store.reviews.set(id,{id,job_id:'original',status:'resolved',track_id:'a',payload:{old:true}});
+ const original=pool.query;pool.query=async(sql,values)=>{if(sql.includes('completed=completed+1'))throw Error('commit failed');return original(sql,values);};pool.connect=async()=>({query:pool.query,release(){}});
+ await runImportJob(pool,clone(store.jobs.get(created.id)),{read:async()=>({item:video('BV1gDpu6zEDg')}),now:()=>1000});
+ assert.equal(store.jobs.get(created.id).status,'paused');assert.equal(store.jobs.get(created.id).completed,0);assert.equal(store.reviews.get(id).status,'resolved');assert.equal(store.reviews.get(id).job_id,'original');assert.deepEqual(store.reviews.get(id).payload,{old:true});
 });

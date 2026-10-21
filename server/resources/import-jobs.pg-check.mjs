@@ -3,7 +3,7 @@ import '../../tests/helpers/test-database-env.mjs';
 import assert from 'node:assert/strict';
 import {createPool} from '../db/database.mjs';
 import {resourceJobSchema,createResourceJob} from './resource-jobs.mjs';
-import {importJobSchema,createImportJob,runImportJob,listImportReviews,resolveImportReview} from './import-jobs.mjs';
+import {importJobSchema,createImportJob,runImportJob,listImportReviews,resolveImportReview,importItem} from './import-jobs.mjs';
 const pool=createPool();const client=await pool.connect();
 try{
  await client.query(resourceJobSchema.split('ALTER TABLE')[0].replace('CREATE TABLE IF NOT EXISTS','CREATE TEMP TABLE'));
@@ -27,5 +27,14 @@ try{
  assert.equal((await resolveImportReview(temporaryPool,{id:reviews.items[0].id,action:'match',trackId:'a'})).added,0);
  assert.equal((await listImportReviews(temporaryPool)).total,0);
  assert.equal((await query("SELECT data FROM library_state WHERE id='main'")).rows[0].data.videos.length,1);
+ const row=(await query("SELECT data,version FROM library_state WHERE id='main'")).rows[0];row.data.videos=[];
+ await query("UPDATE library_state SET data=$1 WHERE id='main'",[row.data]);
+ const item={bvid:'BV1fpv6BaEHD',title:'【ニコカラ】Unknown',author:'UP',parts:[{page:1,part:'Unknown',duration:120}]};
+ assert.equal((await importItem(temporaryPool,row,item,'reimport')).pending,1);
+ const reopened=(await query('SELECT * FROM resource_import_reviews WHERE id=$1',[reviews.items[0].id])).rows[0];
+ assert.equal(reopened.status,'pending');assert.equal(reopened.job_id,'reimport');assert.equal(reopened.track_id,null);
+ assert.equal((await importItem(temporaryPool,row,item,'repeat')).pending,0);
+ await resolveImportReview(temporaryPool,{id:reopened.id,action:'ignore'});
+ assert.equal((await importItem(temporaryPool,row,item,'ignored-repeat')).pending,0);
  console.log('PostgreSQL temporary-table verification passed: queue, checkpoint, persistent review, resolution and idempotency.');
 }finally{client.release();await pool.end();}
