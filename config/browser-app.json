@@ -10,6 +10,7 @@
   "src/app/ktv/ktv.js",
   "src/app/core/view.js",
   "src/app/library/library.js",
+  "src/app/library/resource-move.js",
   "src/app/library/batch-tags.js",
   "src/app/core/interactions.js",
   "src/app/imports/recording.js",
