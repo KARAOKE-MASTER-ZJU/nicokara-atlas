@@ -8,12 +8,13 @@ test('Bandori cover singers are annotated without relabeling originals or mutati
  ctx.tag=id=>({name:({'performer-band':'Roselia','performer-original':'原唱歌手'})[id]||id});
  const versions=[{displayName:'MyGO!!!!!',tagIds:[]},{displayName:'原唱歌手',tagIds:[]}];
  const before=JSON.stringify(versions);
- assert.equal(ctx.singerDisplay(versions,cover).full,'MyGO!!!!! cover、原唱歌手');
+ assert.equal(ctx.singerDisplay(versions,cover).full,'原唱歌手　　MyGO!!!!! cover');
  assert.equal(ctx.singerDisplay(versions,{tagIds:['metadata-project:bang-dream']}).full,'MyGO!!!!!、原唱歌手');
  assert.equal(ctx.singerDisplay([{displayName:'MyGO!!!!! cover'}],cover).full,'MyGO!!!!! cover');
  assert.equal(ctx.singerDisplay([{displayName:'高松 燈',bandoriCoverSource:{versionId:'alternate'}}],cover).full,'高松 燈 cover');
  assert.equal(ctx.singerDisplay([{displayName:'ハロー、ハッピーワールド！'}],cover).full,'ハロー、ハッピーワールド！ cover');
- assert.equal(ctx.singerDisplay([{displayName:'Roselia × 原唱歌手',tagIds:['performer-band','performer-original']}],cover).full,'Roselia cover、原唱歌手');
+ assert.equal(ctx.singerDisplay([{displayName:'Roselia × 原唱歌手',tagIds:['performer-band','performer-original']}],cover).full,'原唱歌手　　Roselia cover');
+ assert.equal(ctx.singerDisplay([{displayName:'初音ミク、 一二三'},{displayName:'MyGO!!!!!',bandoriCoverSource:{versionId:'source'}}],cover).short,'初音ミク、一二三　　MyGO!!!!! cover');
  assert.equal(JSON.stringify(versions),before);
 });
 function setup(){const ctx=vm.createContext({currentUser:'',versions:[],AtlasKtv:{button:()=>''},esc:String,tag:id=>({name:labels[id]||id}),editMode:false,selected:[]});vm.runInContext(fs.readFileSync('src/app/core/view.js','utf8'),ctx);return ctx;}

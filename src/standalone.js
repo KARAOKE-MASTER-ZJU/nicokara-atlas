@@ -1491,7 +1491,10 @@ function singerDisplay(songVersions, track) {
   if(creditNames.length&&['、',' × ',' · '].some(separator=>creditNames.join(separator)===display))return creditNames.map(annotate);
   return (bandoriBand.test(display)?[display]:display.split('、')).map(name=>name.trim()).filter(Boolean).map(annotate);
  }))];
- return {full:names.join('、'),short:names.slice(0,3).join('、')+(names.length>3?'等':'')};
+ const originals=names.filter(name=>! /\scover$/i.test(name)),covers=names.filter(name=>/\scover$/i.test(name));
+ const joinGroups=(original,cover)=>[original.join('、'),cover.join('　　')].filter(Boolean).join('　　');
+ const shorten=group=>group.slice(0,3).map((name,index)=>name+(index===2&&group.length>3?'等':''));
+ return {full:joinGroups(originals,covers),short:joinGroups(shorten(originals),shorten(covers))};
 }
 function relatedTagIds(track) { const vs = versionsByTrack.get(track.id) || []; return [...new Set([...(track.tagIds || []), ...vs.flatMap(v => v.tagIds)])].filter(id => !id.startsWith('performer-') && !id.startsWith('uploader-') && ['track', 'songVersion', 'custom'].includes(tag(id)?.scope)); }
 
