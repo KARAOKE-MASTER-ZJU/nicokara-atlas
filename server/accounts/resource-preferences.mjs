@@ -19,9 +19,9 @@ export async function setResourcePreference(pool, userId, input) {
     // Validate membership and save in one statement against the current shared library.
     const result = await pool.query(`INSERT INTO user_resource_preferences(profile_id,track_id,video_id)
       SELECT $1,$2,$3 FROM library_state l WHERE l.id='main' AND EXISTS (
-        SELECT 1 FROM jsonb_array_elements(l.data->'videos') video
-        JOIN jsonb_array_elements(l.data->'versions') version ON version->>'id'=video->>'songVersionId'
-        WHERE video->>'id'=$3 AND version->>'trackId'=$2)
+        SELECT 1 FROM jsonb_array_elements(l.data->'videos') AS video(value)
+        JOIN jsonb_array_elements(l.data->'versions') AS version(value) ON version.value->>'id'=video.value->>'songVersionId'
+        WHERE video.value->>'id'=$3 AND version.value->>'trackId'=$2)
       ON CONFLICT(profile_id,track_id) DO UPDATE SET video_id=EXCLUDED.video_id RETURNING video_id`, [userId, trackId, videoId]);
     if (!result.rows.length) throw Object.assign(new Error('资源已删除或已移到其他歌曲，请刷新后重试'), {status:409});
   }

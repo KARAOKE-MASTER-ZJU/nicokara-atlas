@@ -10,7 +10,7 @@ test('resource preferences are scoped to the authenticated account, with safe pa
   assert.deepEqual(calls[0].args,['owner']);
   await setResourcePreference(pool,'owner',{trackId:'song',videoId:'video',userId:'attacker'});
   assert.deepEqual(calls[1].args,['owner','song','video']);
-  assert.match(calls[1].sql,/version->>'trackId'=\$2/);
+  assert.match(calls[1].sql,/version\.value->>'trackId'=\$2/);
   await setResourcePreference(pool,'owner',{trackId:'song',videoId:null});
   assert.match(calls[2].sql,/DELETE/);assert.deepEqual(calls[2].args,['owner','song']);
 });
