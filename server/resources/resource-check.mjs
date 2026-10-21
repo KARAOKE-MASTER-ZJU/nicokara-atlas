@@ -49,9 +49,12 @@ export async function inspectVideo(key,{fetchImpl=fetch,signal}={}){
 const vocalTags=['on','off','vocal-unmarked','vocal-pending-confirmation'];
 function refreshResourceTitle(data,video,result,page,target){
  if(!result.title||typeof page.part!=='string')return;
- const changed=video.sourceTitle!==result.title||video.sourcePartTitle!==page.part||target.page!==page.page||(video.resourceCheck?.cid&&String(video.resourceCheck.cid)!==String(page.cid));
- if(!changed)return;
+ const split=String(video.title||'').lastIndexOf(' / ');
+ const previousTitle=video.sourceTitle??(split<0?video.title:video.title.slice(0,split));
+ const previousPart=video.sourcePartTitle??(split<0?undefined:video.title.slice(split+3));
+ const changed=previousTitle!==result.title||(previousPart!==undefined&&previousPart!==page.part)||target.page!==page.page||(video.resourceCheck?.cid&&String(video.resourceCheck.cid)!==String(page.cid));
  video.sourceTitle=result.title;video.sourcePartTitle=page.part;
+ if(!changed)return;
  video.title=result.title+(result.pages.length>1?` / ${page.part||'P'+page.page}`:'');
  const version=data.versions.find(v=>v.id===video.songVersionId),track=data.tracks.find(t=>t.id===version?.trackId);
  const labels=inferVideoTags(result.title,page.part,video.url,track?[track.title,...track.aliases||[]]:[]);

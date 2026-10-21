@@ -154,3 +154,12 @@ test('missing archive title or part title does not erase saved titles or vocal l
   applyResourceInspection(library,{...item,resources:[item.resources[0]]},result);assert.equal(video.title,'Saved');assert(video.tagIds.includes('on'));
  }
 });
+
+test('legacy unchanged titles establish source metadata without resetting manual vocal labels',()=>{
+ const library=data(),video=library.videos[0];Object.assign(video,{title:'Song',tagIds:['on','custom']});
+ const target={...item,resources:[item.resources[0]]};
+ applyResourceInspection(library,target,{available:true,title:'Song',pages:[{page:1,cid:'22',part:'Original'}]});
+ assert.deepEqual(video.tagIds,['on','custom']);assert.equal(video.sourceTitle,'Song');assert.equal(video.sourcePartTitle,'Original');
+ applyResourceInspection(library,target,{available:true,title:'Song',pages:[{page:1,cid:'22',part:'Off Vocal'}]});
+ assert(video.tagIds.includes('off'));assert(!video.tagIds.includes('on'));
+});
