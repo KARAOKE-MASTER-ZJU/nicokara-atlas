@@ -8,7 +8,7 @@ import {vocalEligible} from '../vocal/vocal-jobs.mjs';
 const checked='2026-10-11T08:00:00.000Z';
 
 test('browser and server allow private rechecks without treating private resources as playable',()=>{
- const ctx=vm.createContext({});vm.runInContext(readFileSync('src/app/core/view.js','utf8'),ctx);
+ const ctx=vm.createContext({currentUser:'',versions:[],});vm.runInContext(readFileSync('src/app/core/view.js','utf8'),ctx);
  const cases=[
   [undefined,false],[null,false],[{tagIds:[]},true],
   [{available:false},false],[{tagIds:['resource-unavailable']},false],[{resourceCheck:{status:'unavailable'}},false],
@@ -37,7 +37,7 @@ test('owner-only resources retain their reason and show the specific status in b
  const data={tags:[],videos:[{id:'v',title:'Private video',url:'https://example.com',available:false,tagIds:['on'],resourceCheck:{checkedAt:checked,reasonCode:'owner_only',upstreamCode:62012,reason:'UP 主设置为仅自己可见'}}]};
  enforceResourceStatus(data);
  assert.equal(data.videos[0].resourceCheck.reasonCode,'owner_only');assert.equal(data.videos[0].resourceCheck.upstreamCode,62012);
- const ctx=vm.createContext({AtlasKtv:{button:()=>''},esc:String,tag:id=>({name:id}),editMode:false,selected:[],video:data.videos[0]});
+ const ctx=vm.createContext({currentUser:'',versions:[],AtlasKtv:{button:()=>''},esc:String,tag:id=>({name:id}),editMode:false,selected:[],video:data.videos[0]});
  vm.runInContext(readFileSync('src/app/core/view.js','utf8'),ctx);
  for(const edit of [false,true]){
   ctx.editMode=edit;const html=vm.runInContext('videoRow(video)',ctx);
@@ -47,7 +47,7 @@ test('owner-only resources retain their reason and show the specific status in b
  }
 });
 test('unavailable UI replaces vocal with independent status, keeps detection time and noninteractive tags',()=>{
- const ctx=vm.createContext({AtlasKtv:{button:()=>''},esc:String,tag:id=>({name:({on:'On Vocal',off:'Off Vocal'})[id]||id}),editMode:false,selected:[]});
+ const ctx=vm.createContext({currentUser:'',versions:[],AtlasKtv:{button:()=>''},esc:String,tag:id=>({name:({on:'On Vocal',off:'Off Vocal'})[id]||id}),editMode:false,selected:[]});
  vm.runInContext(readFileSync('src/app/core/view.js','utf8'),ctx);ctx.video={id:'v',title:'Video',url:'https://example.com',available:false,tagIds:['on','off','resource-unavailable'],resourceCheck:{checkedAt:checked}};
  for(const edit of [false,true]){ctx.editMode=edit;const html=vm.runInContext('videoRow(video)',ctx);assert.ok(html.includes('video-resource-status'));assert.ok(html.includes('失效检测'));assert.ok(!html.includes('On Vocal'));assert.ok(!html.includes('Off Vocal'));assert.ok(!html.includes('data-filter-tag'));assert.equal((html.match(/>资源不可用</g)||[]).length,1);}
  assert.equal(vm.runInContext("selectPreferredResource([video,{id:'usable',tagIds:['off']}]).id",ctx),'usable');

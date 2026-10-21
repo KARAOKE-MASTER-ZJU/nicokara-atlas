@@ -23,7 +23,7 @@ export async function runScheduledTask(pool,task,{runMetadata=executeMetadata,re
  if(!ids.length)return {status:'completed',summary:'曲库中暂无可检查的 Bilibili 资源。'};
  const jobIds=[];
  for(let start=0;start<ids.length;start+=20000){const job=await createResourceCheck(pool,ids.slice(start,start+20000),actor);jobIds.push(job.id);}
- return {status:'submitted',summary:`已提交 ${ids.length} 个资源到检查队列，检测可用性并更新权重。`,jobIds:[...new Set(jobIds)],queue:'check'};
+ return {status:'submitted',summary:`已提交 ${ids.length} 个资源到检查队列，检测可用性、同步标题及分 P 顺序，标题变动时重新识别 Vocal 并更新权重。`,jobIds:[...new Set(jobIds)],queue:'check'};
 }
 export function executeMetadata(source){
  const script=metadataScripts[source];if(!script)throw Error('未知元数据来源');
@@ -43,7 +43,7 @@ export function metadataUpdateResult(output){
  if(!reports.length)throw Error('数据库更新未返回导入统计，请检查运行报告。');
  const sum=key=>reports.reduce((total,report)=>total+((key==='updatedTracks'||key==='updatedVersions')&&report.changed===false?0:Number(report[key])||0),0);
  const stats={addedTracks:sum('addedTracks'),updatedTracks:sum('updatedTracks'),addedVersions:sum('addedVersions'),updatedVersions:sum('updatedVersions'),pendingReviews:sum('pendingReviews'),searchSongs:reports.reduce((n,r)=>n+(r.resourceSearch?.songs||0),0)};
- return {summary:`新增 ${stats.addedTracks} 首歌曲，更新 ${stats.updatedTracks} 首；新增 ${stats.addedVersions} 个演唱版本，更新 ${stats.updatedVersions} 个。${stats.pendingReviews?'待核对 '+stats.pendingReviews+' 项。':''}${stats.searchSongs?'已自动将 '+stats.searchSongs+' 首新歌加入资源搜索队列。':'本次没有新歌，无需搜索资源。'}`,stats};
+ return {summary:`新增 ${stats.addedTracks} 首歌曲，更新 ${stats.updatedTracks} 首；新增 ${stats.addedVersions} 个原唱，更新 ${stats.updatedVersions} 个。${stats.pendingReviews?'待核对 '+stats.pendingReviews+' 项。':''}${stats.searchSongs?'已自动将 '+stats.searchSongs+' 首新歌加入资源搜索队列。':'本次没有新歌，无需搜索资源。'}`,stats};
 }
 export async function refreshSubmittedSchedules(pool){
  const pending=(await pool.query("SELECT * FROM scheduled_tasks WHERE last_status='submitted'")).rows;

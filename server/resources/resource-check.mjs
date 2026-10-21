@@ -6,6 +6,8 @@ import {validateLibrary} from '../library/library.mjs';
 import {recordActivity} from '../accounts/audit.mjs';
 import {applyVideoWeight} from '../../worker/video-weight.mjs';
 import {searchPolicy} from '../../worker/search-policy.mjs';
+import {inferVideoTags} from '../../shared/rules/tag-rules.mjs';
+import {createVideoReader} from '../../worker/video-details.mjs';
 
 export const unavailableTag='resource-unavailable';
 export const resourceCheckSchema=`CREATE TABLE IF NOT EXISTS resource_check_jobs (
@@ -24,16 +26,10 @@ export function checkIdentity(value){
   return {key:id,page:Number(part)};
  }catch{return null;}
 }
-export async function inspectVideo(key,{fetchImpl=fetch,signal}={}){
+export async function inspectVideo(key,{fetchImpl=fetch,signal,policy,concurrency=1}={}){
  if(!/^(BV[a-zA-Z0-9]{10}|av\d+)$/.test(key))throw Error('视频编号无效');
- const params=new URLSearchParams(key.startsWith('BV')?{bvid:key}:{aid:key.slice(2)});
- const response=await fetchImpl('https://api.bilibili.com/x/web-interface/view?'+params,{
-  redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(10000)]):AbortSignal.timeout(10000),
-  headers:{Referer:'https://www.bilibili.com/','User-Agent':'Mozilla/5.0'}
- });
- if(!response.ok)throw Object.assign(Error('资源检查请求失败：HTTP '+response.status),{searchRejected:[412,429].includes(response.status)});
- const body=await response.json();
- if(!response.ok||[-352,-412,-509].includes(body.code)||body.data?.v_voucher)throw Object.assign(Error('平台暂时拒绝检查，请稍后重试'),{searchRejected:[412,429].includes(response.status)||[-352,-412,-509].includes(body.code)||!!body.data?.v_voucher});
+ const run=operation=>!policy?operation():concurrency>1&&policy.runConcurrent?policy.runConcurrent(operation,signal,{maxConcurrency:concurrency}):policy.run(operation,signal);
+ const body=await createVideoReader({fetcher:fetchImpl,signal,run,timeoutMs:10000}).details(key,{allowUnavailable:true});
  if(body.code===62012)return {available:false,reason:'UP 主设置为仅自己可见',reasonCode:'owner_only',code:body.code};
  if([-404,62002,62004].includes(body.code))return {available:false,reason:'视频已删除或不可访问',code:body.code};
  if(body.code!==0||!body.data)throw Error('无法确认资源状态');
@@ -43,17 +39,40 @@ export async function inspectVideo(key,{fetchImpl=fetch,signal}={}){
  const favorites=Number(data.stat?.favorite),publishedDate=Number(data.pubdate);
  if(data.stat?.favorite==null||!Number.isFinite(favorites)||favorites<0||!Number.isFinite(publishedDate)||publishedDate<=0)throw Error('视频评分数据不完整，请稍后重试');
  const weighted=applyVideoWeight({favorites,publishedDate,play:Number(data.stat?.view)||0,parts:data.pages});
- return {available:true,pages:data.pages.map(p=>({page:p.page,cid:String(p.cid)})),weighted};
+ return {available:true,title:typeof data.title==='string'&&data.title.trim()?data.title:undefined,pages:data.pages.map(p=>({page:p.page,cid:String(p.cid),part:typeof p.part==='string'?p.part:undefined,duration:p.duration})),weighted};
+}
+const vocalTags=['on','off','vocal-unmarked','vocal-pending-confirmation'];
+function refreshResourceTitle(data,video,result,page,target){
+ if(!result.title||typeof page.part!=='string')return;
+ const split=String(video.title||'').lastIndexOf(' / ');
+ const previousTitle=video.sourceTitle??(split<0?video.title:video.title.slice(0,split));
+ const previousPart=video.sourcePartTitle??(split<0?undefined:video.title.slice(split+3));
+ const changed=previousTitle!==result.title||(previousPart!==undefined&&previousPart!==page.part)||target.page!==page.page||(video.resourceCheck?.cid&&String(video.resourceCheck.cid)!==String(page.cid));
+ video.sourceTitle=result.title;video.sourcePartTitle=page.part;
+ if(!changed)return;
+ video.title=result.title+(result.pages.length>1?` / ${page.part||'P'+page.page}`:'');
+ const version=data.versions.find(v=>v.id===video.songVersionId),track=data.tracks.find(t=>t.id===version?.trackId);
+ const labels=inferVideoTags(result.title,page.part,video.url,track?[track.title,...track.aliases||[]]:[]);
+ video.tagIds=video.tagIds.filter(id=>!vocalTags.includes(id));
+ video.tagIds.push(...(labels.length?labels:['vocal-unmarked']));
+ for(const id of video.tagIds.filter(id=>vocalTags.includes(id)))if(!data.tags.some(tag=>tag.id===id))data.tags.push({id,name:({on:'On Vocal',off:'Off Vocal','vocal-unmarked':'未标注Vocal'})[id],scope:'video',category:'人声'});
 }
 export function applyResourceInspection(data,item,result,checkedAt=new Date().toISOString(),{byId=new Map(data.videos.map(v=>[v.id,v])),enforce=true}={}){
  let checked=0,unavailable=0,skipped=0;
  for(const target of item.resources){
   const video=byId.get(target.videoId);
   if(!video||video.url!==target.url){skipped++;continue;}
-  const page=result.available&&result.pages.find(p=>p.page===target.page);
+  // CID follows the same audio when an uploader reorders On/Off Vocal pages.
+  // If that CID was replaced, inspect the current page and discard old labels.
+  const oldCid=video.resourceCheck?.cid;
+  const page=result.available&&(oldCid&&result.pages.find(p=>String(p.cid)===String(oldCid))||result.pages.find(p=>p.page===target.page));
   const available=!!page;
   const unavailableAt=video.resourceCheck?.unavailableAt|| (video.resourceCheck?.status==='unavailable'?video.resourceCheck.checkedAt:null);
   video.tagIds=video.tagIds.filter(id=>id!==unavailableTag);
+  if(available){
+   refreshResourceTitle(data,video,result,page,target);
+   if(page.page!==target.page){const url=new URL(video.url);url.searchParams.set('p',String(page.page));video.url=url.href;}
+  }
   video.available=available;
   video.resourceCheck={checkedAt,status:available?'available':'unavailable',reason:available?'':result.available?'所选分 P 不存在':result.reason};
   if(!result.available){
@@ -157,7 +176,9 @@ export async function runResourceCheckWindow(pool,job,{inspect=inspectVideo,poli
    if(item.resources.every(target=>unavailableIds.has(target.videoId))){ready.set(index,{index,key:item.key,result:{skip:true,skipped:item.resources.length}});continue;}
    try{
     const operation=()=>inspect(item.key,{signal:controller.signal});
-    const result=concurrency>1&&policy.runConcurrent?await policy.runConcurrent(operation,controller.signal,{maxConcurrency:concurrency}):await policy.run(operation,controller.signal);
+    // The real inspector admits each upstream request itself, including fallback
+    // preparation. Wrapping it again in the same policy would deadlock.
+    const result=inspect===inspectVideo?await inspect(item.key,{signal:controller.signal,policy,concurrency}):concurrency>1&&policy.runConcurrent?await policy.runConcurrent(operation,controller.signal,{maxConcurrency:concurrency}):await policy.run(operation,controller.signal);
     if(!controller.signal.aborted)ready.set(index,{index,key:item.key,result,checkedAt:new Date().toISOString()});
    }catch(error){if(!controller.signal.aborted)ready.set(index,{index,key:item.key,result:{error:error.message||'检测失败，请稍后重试'}});}
   }

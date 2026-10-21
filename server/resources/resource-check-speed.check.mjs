@@ -133,3 +133,18 @@ test('ETA reflects measured sub-two-second throughput',()=>{
 test('non-JSON HTTP rejection still triggers the shared limiter downgrade',async()=>{
  await assert.rejects(inspectVideo('BV0000000000',{fetchImpl:async()=>({ok:false,status:412,json:async()=>{throw Error('HTML captcha');}})}),error=>error.searchRejected===true);
 });
+
+test('default scan inspector admits fallback requests individually without nested limiter deadlock',async()=>{
+ const f=fixture(1),original=globalThis.fetch;f.data().videos[0].sourceTitle='old title';let inAdmission=false,requests=0;
+ const policy={run:async operation=>{assert.equal(inAdmission,false);inAdmission=true;try{return await operation();}finally{inAdmission=false;}}};
+ globalThis.fetch=async raw=>{
+  assert.equal(inAdmission,true);requests++;const url=new URL(raw);
+  if(url.pathname==='/x/web-interface/view')return new Response('blocked',{status:412});
+  if(url.hostname==='www.bilibili.com')return new Response('',{headers:{'set-cookie':'buvid3=three; Path=/'}});
+  if(url.pathname==='/x/frontend/finger/spi')return Response.json({code:0,data:{b_4:'four'}});
+  if(url.pathname==='/x/web-interface/nav')return Response.json({code:0,data:{wbi_img:{img_url:'https://x/'+'a'.repeat(32)+'.png',sub_url:'https://x/'+'b'.repeat(32)+'.png'}}});
+  return Response.json({code:0,data:{title:'test',state:0,stat:{favorite:1},pubdate:1700000000,pages:[{page:1,cid:123,part:'On Vocal'}]}});
+ };
+ try{await runResourceCheckWindow(f.pool,structuredClone(f.job),{policy,controlIntervalMs:1});assert.equal(f.job.status,'completed');assert.equal(f.job.checked,1);assert.equal(requests,5);assert(f.data().videos[0].tagIds.includes('on'));}
+ finally{globalThis.fetch=original;}
+});

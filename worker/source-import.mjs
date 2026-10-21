@@ -95,13 +95,22 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy=searc
     let oid=after||'',page=after?pn:1;
     for(;page<=pn;page++){
      data=await get('/x/v2/medialist/resource/list',{type:1,biz_id:source.mid,otype:2,ps:30,direction:false,desc:true,sort_field:1,tid:0,with_current:false,...(oid?{oid}:{})});
-     rows=data.media_list;total=data.total_count;
-     // has_more can stay true on the last page. Validate against total_count
-     // instead, so neither an empty/partial page nor a foreign UP can finish.
-     if(!Number.isInteger(total)||total<0||!Array.isArray(rows)||rows.length!==Math.min(30,Math.max(0,total-(page-1)*30))||rows.some(row=>String(row.upper?.mid)!==source.mid||!/^BV[0-9A-Za-z]{10}$/.test(row.bv_id||'')||!/^\d+$/.test(String(row.id))))throw Error('UP 主备用视频列表分页不完整，请稍后继续');
+     // Counts include inaccessible uploads and can change between requests.
+     // A short page is not terminal: follow its cursor until has_more=false.
+     rows=data.media_list===null&&data.has_more===false?[]:data.media_list;
+     if(typeof data.has_more!=='boolean'||!Array.isArray(rows)||rows.length>30||(!rows.length&&data.has_more)||rows.some(row=>!/^BV[0-9A-Za-z]{10}$/.test(row.bv_id||'')||! /^[1-9]\d*$/.test(String(row.id))||! /^[1-9]\d*$/.test(String(row.upper?.mid))))throw Error('UP 主备用视频列表分页不完整，请稍后继续');
+     if(new Set(rows.map(row=>row.bv_id)).size!==rows.length)throw Error('UP 主备用视频列表包含重复视频，请稍后继续');
+     for(const row of rows){
+      if(String(row.upper.mid)===source.mid)continue;
+      // Collaborations appear in a participant's space under the lead UP's ID.
+      const view=await get('/x/web-interface/view',{bvid:row.bv_id});
+      if(!view.staff?.some(member=>String(member.mid)===source.mid))throw Error('UP 主备用视频列表包含非本人或联合投稿的视频，请稍后继续');
+     }
+     hasMore=data.has_more;total=page===1&&!hasMore?rows.length:null;
      const next=String(rows.at(-1)?.id||'');
      if(rows.length&&next===oid)throw Error('UP 主备用视频列表游标未推进，请稍后继续');
      oid=next;
+     if(!hasMore&&page<pn)throw Error('UP 主备用视频列表游标已超出公开范围，请重新导入');
     }
     nextSourceCursor=oid;
     rows=rows.map(row=>({bvid:row.bv_id,title:row.title,mid:row.upper.mid,author:row.upper.name,length:uploaderLength(row.duration),created:row.pubtime}));

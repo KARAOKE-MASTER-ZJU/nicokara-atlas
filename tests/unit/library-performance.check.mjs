@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const state=fs.readFileSync('src/app/core/state.js','utf8');
 const view=fs.readFileSync('src/app/core/view.js','utf8');
 function setup(){
- const c=vm.createContext({window:{},tags:[{id:'metadata-project:idolmaster',name:'偶像大师',scope:'track'},{id:'singer',name:'歌手',scope:'songVersion'},{id:'on',name:'On Vocal',scope:'video'},{id:'custom-a',name:'Custom',scope:'custom'}],tracks:[{id:'a',title:'Song A',aliases:[],tagIds:['metadata-project:idolmaster']},{id:'b',title:'Song B',tagIds:[]}],versions:[{id:'av',trackId:'a',displayName:'Singer',tagIds:['singer']},{id:'bv',trackId:'b',displayName:'Singer',tagIds:[]}],videos:[{id:'one',songVersionId:'av',title:'First',url:'https://example.com/1',tagIds:['on','custom-a']},{id:'two',songVersionId:'av',title:'Second',tagIds:['on']}],selected:[],query:'',page:'library',favorites:[],countCache:{},norm:s=>s.normalize('NFKC').toLowerCase(),tag:id=>c.tags.find(t=>t.id===id),esc:String});
+ const c=vm.createContext({currentUser:'',window:{},tags:[{id:'metadata-project:idolmaster',name:'偶像大师',scope:'track'},{id:'singer',name:'歌手',scope:'songVersion'},{id:'on',name:'On Vocal',scope:'video'},{id:'custom-a',name:'Custom',scope:'custom'}],tracks:[{id:'a',title:'Song A',aliases:[],tagIds:['metadata-project:idolmaster']},{id:'b',title:'Song B',tagIds:[]}],versions:[{id:'av',trackId:'a',displayName:'Singer',tagIds:['singer']},{id:'bv',trackId:'b',displayName:'Singer',tagIds:[]}],videos:[{id:'one',songVersionId:'av',title:'First',url:'https://example.com/1',tagIds:['on','custom-a']},{id:'two',songVersionId:'av',title:'Second',tagIds:['on']}],selected:[],query:'',page:'library',favorites:[],countCache:{},norm:s=>s.normalize('NFKC').toLowerCase(),tag:id=>c.tags.find(t=>t.id===id),esc:String});
  vm.runInContext(fs.readFileSync('src/app/library/library.js','utf8').slice(fs.readFileSync('src/app/library/library.js','utf8').indexOf('function resolveMergedTagReferences')),c);
  vm.runInContext(state.slice(state.indexOf('let versionsByTrack'),state.indexOf('function cleanupUnusedTags')),c);
  vm.runInContext('rebuildIndexes()',c);vm.runInContext(view,c);return c;
@@ -36,7 +36,7 @@ test('project labels retain IDs and clear removed aliases',()=>{
 test('IME debounce waits for composition, coalesces input and ignores detached nodes',()=>{
  const handlers={},timers=new Map(),commits=[];let next=0;
  const input={value:'',id:'search',isConnected:true,addEventListener:(name,fn)=>handlers[name]=fn};
- const c=vm.createContext({setTimeout:fn=>{timers.set(++next,fn);return next;},clearTimeout:id=>timers.delete(id),songPage:4});
+ const c=vm.createContext({currentUser:'',versions:[],setTimeout:fn=>{timers.set(++next,fn);return next;},clearTimeout:id=>timers.delete(id),songPage:4});
  const source=fs.readFileSync('src/app/core/interactions.js','utf8');vm.runInContext(source.slice(source.indexOf('function bindImeSearch'),source.indexOf('function exitBatchSelection')),c);
  c.bindImeSearch(input,v=>commits.push(v));handlers.compositionstart();input.value='偶';handlers.input({isComposing:true});assert.equal(timers.size,0);
  input.value='偶像';handlers.compositionend();input.value='偶像大师';handlers.input({isComposing:false});assert.equal(timers.size,1);
@@ -54,7 +54,7 @@ test('normal card and resource backgrounds do not forward clicks to links',()=>{
  const source=fs.readFileSync('src/app/core/interactions.js','utf8');
  const card={onclick:null,querySelector(){throw Error('Background must not navigate');},classList:{add(){throw Error('Background must not be clickable');}}};
  const row={onclick:null,querySelector:card.querySelector};
- const c=vm.createContext({editMode:false,batchMode:false,document:{querySelectorAll:s=>s==='[data-filter-tag]'?[]:s==='.track-card'?[card]:[row]}});
+ const c=vm.createContext({currentUser:'',versions:[],editMode:false,batchMode:false,document:{querySelectorAll:s=>s==='[data-filter-tag]'?[]:s==='.track-card'?[card]:[row]}});
  vm.runInContext(source.slice(source.indexOf('function bindCardClickSelection()'),source.indexOf('function bind()')),c);
  c.bindCardClickSelection();assert.equal(card.onclick,null);assert.equal(row.onclick,null);
  c.editMode=true;c.bindCardClickSelection();assert.equal(row.onclick,null);

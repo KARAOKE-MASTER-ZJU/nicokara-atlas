@@ -23,10 +23,10 @@
       if (typeof track.title !== 'string' || !Array.isArray(track.aliases) || track.aliases.some(alias => typeof alias !== 'string')) throw new Error('歌曲名称或别名格式不正确');
     }
     for (const version of library.versions) {
-      if (!ids.tracks.has(version.trackId) || typeof version.displayName !== 'string') throw new Error('演唱版本指向不存在的歌曲或名称无效');
+      if (!ids.tracks.has(version.trackId) || typeof version.displayName !== 'string') throw new Error('原唱指向不存在的歌曲或名称无效');
     }
     for (const video of library.videos) {
-      if (!ids.versions.has(video.songVersionId) || typeof video.title !== 'string' || typeof video.url !== 'string') throw new Error('视频信息无效或指向不存在的演唱版本');
+      if (!ids.versions.has(video.songVersionId) || typeof video.title !== 'string' || typeof video.url !== 'string') throw new Error('视频信息无效或指向不存在的原唱');
       if (video.url) {
         if (/["'<>]/u.test(video.url) || hasControlCharacters(video.url)) throw new Error('视频链接包含无效字符');
         let parsed;
@@ -968,13 +968,13 @@ const AtlasKtv = (() => {
     function eligible(video) {
         try { const link = new URL(video?.url); return !resourceUnavailable(video) && link.protocol === 'https:' && ['www.bilibili.com','bilibili.com'].includes(link.hostname) && /^\/video\/(BV[a-zA-Z0-9]{10}|av\d+)\/?$/.test(link.pathname); } catch { return false; }
     }
-    function button(video, card = false) {
+    function button(video, card = false, trackId = '') {
         if (editMode || resourceUnavailable(video)) return '';
         if (!room || !room.username?.trim()) {
             return card ? `<button type="button" class="song-action-icon song-copy-button" data-copy-resource="${esc(video.url)}" title="复制优先资源链接" aria-label="复制优先资源链接">⧉</button>` : `<button type="button" class="video-copy" data-copy-video="${esc(video.url)}" data-copy-title="${esc(video.title)}" title="复制完整分享文本" aria-label="复制视频完整分享文本">⧉</button>`;
         }
         if (batchMode || !eligible(video)) return '';
-        return `<button type="button" class="${card ? 'song-action-icon' : 'video-copy'} ktv-song-button" data-ktv-video="${esc(video.id)}" title="点歌" aria-label="点歌：${esc(video.title)}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>`;
+        return `<button type="button" class="${card ? 'song-action-icon' : 'video-copy'} ktv-song-button" data-ktv-video="${esc(video.id)}" ${trackId?`data-ktv-track="${esc(trackId)}"`:''} title="点歌" aria-label="点歌：${esc(video.title)}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button>`;
     }
     function controls() { return `<button type="button" data-ktv-room title="连接或切换 ktv.starfreedomx.top 房间">${room ? '已连接' : '连接'}</button>`; }
     function status() { return `<div class="ktv-status" role="status" aria-live="polite" ${message ? '' : 'hidden'}>${esc(message)}</div>`; }
@@ -1052,7 +1052,7 @@ const AtlasKtv = (() => {
         savePending();
         return input;
     }
-    async function add(videoId, quiet = false) {
+    async function add(videoId, quiet = false, allowFallback = false) {
         const video = videos.find(item => item.id === videoId);
         if (!eligible(video)) { update('请选择有效的 B 站视频资源'); return; }
         if (!room || !room.username?.trim()) { connect(videoId); return; }
@@ -1072,11 +1072,27 @@ const AtlasKtv = (() => {
         } catch (error) {
             update(error.message);
             if (error.code === 'KTV_ROOM_CHANGED' && room?.uuid === connected.uuid) { room = null; save(roomKey,null); render(); }
-            return false;
+            return allowFallback&&error.code==='KTV_RESOURCE_INVALID'?'invalid':false;
         } finally {
             active.delete(key);
             root.querySelectorAll('[data-ktv-video]').forEach(button => { if (button.dataset.ktvVideo === videoId) button.disabled = false; });
         }
+    }
+    const activeSongs=new Set();
+    async function addSong(trackId) {
+        if(activeSongs.has(trackId))return;
+        if(!room||!room.username?.trim()){connect(()=>addSong(trackId));return;}
+        activeSongs.add(trackId);
+        let changed=false;
+        try {
+            for(;;){
+                const video=selectPreferredResource(songResources(trackId).filter(eligible),trackId);
+                if(!video){update('没有其他可用资源，请检查资源状态');return false;}
+                const result=await add(video.id,false,true);
+                if(result!=='invalid')return result;
+                rejectedSongResources.add(video.id);changed=true;
+            }
+        }finally{activeSongs.delete(trackId);if(changed)render();}
     }
     const batchKey = 'nicokara-ktv-batch';
     let batch = read(batchKey);
@@ -1133,7 +1149,7 @@ const AtlasKtv = (() => {
         };
         for (const result of results) {
             const resources = result.versions.flatMap(item => item.videos).filter(eligible).sort((a,b) => resourcePriority(b)-resourcePriority(a));
-            if (batchSelectedTrackIds.has(result.track.id)) include(selectPreferredResource(resources),result.track.id);
+            if (batchSelectedTrackIds.has(result.track.id)) include(selectPreferredResource(resources,result.track.id),result.track.id);
             for (const video of resources) if (batchSelectedVideoIds.has(video.id)) include(video);
         }
         return [...chosen.values()];
@@ -1156,7 +1172,7 @@ const AtlasKtv = (() => {
             const button = event.target.closest('[data-ktv-video], [data-ktv-room]');
             if (!button || !root.contains(button)) return;
             event.preventDefault(); event.stopPropagation();
-            if (button.hasAttribute('data-ktv-room')) connect(); else void add(button.dataset.ktvVideo);
+            if (button.hasAttribute('data-ktv-room')) connect(); else if(button.dataset.ktvTrack)void addSong(button.dataset.ktvTrack);else void add(button.dataset.ktvVideo);
         });
     }
     return {button, controls, status, bind, parseRoom, batchAdd, batchChoices, isBatchRunning:()=>batchRunning};
@@ -1169,9 +1185,52 @@ function resourceUnavailable(video) {
 function resourceCheckEligible(video) {
     return !!video && (!resourceUnavailable(video) || video.resourceCheck?.reasonCode === 'owner_only');
 }
-function selectPreferredResource(resources) {
+const resourcePreferences = {owner:'', values:{}, busy:false, loading:false};
+const rejectedSongResources = new Set();
+async function loadResourcePreferences() {
+    const owner=currentUser;
+    resourcePreferences.owner='';resourcePreferences.values={};
+    if(!owner||!cloud.getResourcePreferences)return;
+    resourcePreferences.loading=true;
+    try {
+        const values=await cloud.getResourcePreferences();
+        if(currentUser!==owner)return;
+        resourcePreferences.owner=owner;resourcePreferences.values=values||{};
+    } catch(error) { if(currentUser===owner)showEditNotice('偏好资源同步失败：'+error.message); }
+    finally { resourcePreferences.loading=false; }
+}
+function preferredResourceId(trackId) {
+    return currentUser&&resourcePreferences.owner===currentUser&&Object.hasOwn(resourcePreferences.values,trackId)?resourcePreferences.values[trackId]:undefined;
+}
+function songResources(trackId) {
+    return (versionsByTrack.get(trackId)||[]).flatMap(version=>videosByVersion.get(version.id)||[]).sort((a,b)=>resourcePriority(b)-resourcePriority(a));
+}
+function resourcePreferenceButton(video) {
+    const trackId=versions.find(version=>version.id===video.songVersionId)?.trackId;
+    if(!trackId||editMode)return '';
+    const chosen=preferredResourceId(trackId)===video.id;
+    return `<button type="button" class="resource-preference" data-prefer-resource="${esc(video.id)}" data-prefer-track="${esc(trackId)}" aria-pressed="${chosen}" aria-label="${chosen?'取消偏好资源':'设为偏好资源'}" ${resourcePreferences.busy||resourcePreferences.loading||(!chosen&&resourceUnavailable(video))?'disabled':''} title="${chosen?'取消偏好资源':'设为偏好资源'}"><svg width="18" height="18" viewBox="0 0 24 24" fill="${chosen?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.78 5.63L21 9.54l-4.5 4.39 1.06 6.2L12 17.2l-5.56 2.93 1.06-6.2L3 9.54l6.22-.91Z"/></svg></button>`;
+}
+function bindResourcePreferences() {
+    document.querySelectorAll('[data-prefer-resource]').forEach(button=>button.onclick=async()=>{
+        if(resourcePreferences.busy||resourcePreferences.loading||!requireUserLogin())return;
+        const owner=currentUser,trackId=button.dataset.preferTrack,videoId=preferredResourceId(trackId)===button.dataset.preferResource?null:button.dataset.preferResource;
+        resourcePreferences.busy=true;render();
+        try {
+            if(!cloud.setResourcePreference)throw new Error('当前服务不支持保存偏好资源');
+            await cloud.setResourcePreference(trackId,videoId);
+            if(currentUser!==owner)return;
+            if(resourcePreferences.owner!==owner){resourcePreferences.owner=owner;resourcePreferences.values={};}
+            if(videoId===null)delete resourcePreferences.values[trackId];else resourcePreferences.values[trackId]=videoId;
+            showEditNotice(videoId?'已设置偏好资源':'已取消偏好资源');
+        }catch(error){showEditNotice('偏好资源保存失败：'+error.message);}
+        finally{resourcePreferences.busy=false;render();}
+    });
+}
+function selectPreferredResource(resources,trackId) {
     const usable = resources.filter(video => !resourceUnavailable(video));
-    return usable.find(video => (video.tagIds || []).includes('on')) || usable[0];
+    const candidates=usable.filter(video=>!rejectedSongResources.has(video.id));
+    return candidates.find(video=>video.id===preferredResourceId(trackId)) || candidates.find(video => (video.tagIds || []).includes('on')) || candidates[0];
 }
 // Browser application: view. See src/app/README.md.
 function searchTerms(value) {
@@ -1356,6 +1415,7 @@ function refreshResourceCards(ids) {
     root.querySelectorAll('[data-copy-video]').forEach(button => button.onclick = event => { event.preventDefault(); copyVideoLink(button.dataset.copyTitle, button.dataset.copyVideo); });
     bindPaging();
     bindCardClickSelection();
+    bindResourcePreferences();
     if (focusedResource) [...root.querySelectorAll('[data-toggle-resources]')].find(button => button.dataset.toggleResources === focusedResource)?.focus({preventScroll:true});
 }
 function render() {
@@ -1441,10 +1501,11 @@ function videoRow(v) {
     const unavailableLabel=v.resourceCheck?.reasonCode==='owner_only'?'仅 UP 主自己可见':'资源不可用';
     const failedAt=v.resourceCheck?.unavailableAt||v.resourceCheck?.checkedAt;
     const statusLabel=unavailable?'<span class="video-resource-status"><span class="mini-tag dark"'+(failedAt?' title="失效检测时间：'+esc(new Date(failedAt).toLocaleString('zh-CN'))+'"':'')+'>'+unavailableLabel+'</span></span>':'';
+    const vocalLabels='<span class="video-vocal-tags">'+sortedTagIds.filter(id=>['on','off','vocal-pending-confirmation'].includes(id)).map(id=>'<span class="mini-tag dark">'+esc(tag(id).name)+'</span>').join('')+'</span>';
     const labels = editMode
         ? sortedTagIds.filter(id=>!id.startsWith('uploader-')&&id!=='resource-unavailable').map(id=>'<span class="mini-tag dark">'+esc(tag(id).name)+'<button type="button" data-remove-video-tag="'+esc(id)+'" data-video-id="'+esc(v.id)+'" aria-label="删除标签">×</button></span>').join('') || '<small>拖动标签到此视频</small>'
-        : sortedTagIds.filter(id=>['audit-pending-delete','audit-pending-recheck'].includes(id)).map(filterTag).join('')+'<span class="video-vocal-tags">'+sortedTagIds.filter(id=>['on','off','vocal-pending-confirmation'].includes(id)).map(id=>'<span class="mini-tag dark">'+esc(tag(id).name)+'</span>').join('')+'</span>';
-    return '<div class="video-row'+(editMode?' video-edit-row':'')+(resourceUnavailable(v)?' resource-unavailable':'')+'" data-resource-id="'+esc(v.id)+'"'+(editMode?' data-drop-video="'+esc(v.id)+'"':'')+'><div class="video-info"><a '+(resourceUnavailable(v)?'aria-disabled="true" data-resource-disabled="true" title="'+unavailableLabel+'"':'href="'+esc(v.url)+'" target="_blank" rel="noreferrer"')+' class="video-edit-link"><strong>'+esc(v.title)+'</strong></a><div class="video-meta">'+(meta?'<span class="resource-meta-text">'+meta+'</span>':'')+'<span class="video-tags'+(editMode?' edit-video-tags':'')+'">'+labels+statusLabel+'</span></div></div>'+(editMode?'<button type="button" class="video-delete" data-delete-video="'+esc(v.id)+'" title="删除视频" aria-label="删除视频">×</button>':AtlasKtv.button(v))+'</div>';
+        : sortedTagIds.filter(id=>['audit-pending-delete','audit-pending-recheck'].includes(id)).map(filterTag).join('');
+    return '<div class="video-row'+(editMode?' video-edit-row':' video-browse-row')+(resourceUnavailable(v)?' resource-unavailable':'')+'" data-resource-id="'+esc(v.id)+'"'+(editMode?' data-drop-video="'+esc(v.id)+'"':'')+'><div class="video-info"><a '+(resourceUnavailable(v)?'aria-disabled="true" data-resource-disabled="true" title="'+unavailableLabel+'"':'href="'+esc(v.url)+'" target="_blank" rel="noreferrer"')+' class="video-edit-link"><strong>'+esc(v.title)+'</strong></a><div class="video-meta">'+(meta?'<span class="resource-meta-text">'+meta+'</span>':'')+'<span class="video-tags'+(editMode?' edit-video-tags':'')+'">'+labels+statusLabel+'</span></div></div>'+(editMode?'<div class="video-edit-actions"><button type="button" class="video-move" data-move-video="'+esc(v.id)+'" aria-label="移动资源到其他歌曲">移动</button><button type="button" class="video-delete" data-delete-video="'+esc(v.id)+'" title="删除视频" aria-label="删除视频">×</button></div>':'<div class="video-resource-actions">'+vocalLabels+resourcePreferenceButton(v)+AtlasKtv.button(v)+'</div>')+'</div>';
 }
 
 function bindPaging() { const pagination = document.querySelector('.song-pagination'); if (pagination && !pagination.querySelector('.page-jump')) {
@@ -1466,7 +1527,7 @@ function resourcePriority(video) {
  const age=Math.max(0,(Date.now()/1000-published)/86400),songs=Math.max(1,Number(metadata.songCount)||1);
  return Math.round(Math.max(0,favorites)*(0.5+0.5*2**(-age/365))*(1+Math.max(songs-4,0)/4)**(-0.75)*100)/100;
 }
-function card({ track, versions: vs }) { const resources = vs.flatMap(({ videos }) => videos), seen = new Set(), unique = resources.filter(v => !seen.has(v.id) && seen.add(v.id)).sort((a,b) => resourcePriority(b) - resourcePriority(a)), assigned = relatedTagIds(track), performers = singerDisplay(vs.map(({ version }) => version)), isExpanded = expandedVideos.includes(track.id), preferred = selectPreferredResource(unique), isFavorite = favorites.includes(track.id); return `<article data-track-id="${esc(track.id)}" class="track-card ${editMode ? 'editing-card' : ''}" ${editMode ? `data-drop-track="${esc(track.id)}"` : ''}><header class="track-head"><div>${!editMode && preferred ? `<h2><a class="song-play-link" href="${esc(preferred.url)}" target="_blank" rel="noopener noreferrer" title="播放优先资源">${esc(track.title)}</a>${performers.full ? `<span class="track-performers-inline" title="${esc(performers.full)}">${esc(performers.short)}</span>` : ''}</h2>` : `<h2>${esc(track.title)}${performers.full ? `<span class="track-performers-inline" title="${esc(performers.full)}">${esc(performers.short)}</span>` : ''}</h2>`}${!editMode ? selectedSongTags(track, vs) : ''}${editMode ? `<div class="song-edit-tags">${assigned.map(id => `<span class="song-edit-tag">${esc(tag(id).name)}<button type="button" data-remove-song-tag="${esc(id)}" data-track-id="${esc(track.id)}" aria-label="删除标签">×</button></span>`).join('') || '<small>拖动左侧标签到这里</small>'}</div>` : ''}</div><div class="track-actions"><span class="resource-count">${unique.filter(video=>!resourceUnavailable(video)).length}个资源</span>${preferred ? AtlasKtv.button(preferred, true) : ''}${editMode ? `<button type="button" class="song-action-icon resource-toggle ${isExpanded ? 'expanded' : ''}" data-toggle-resources="${esc(track.id)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起资源' : '展开资源'}" aria-label="${isExpanded ? '收起资源' : '展开资源'}">⌄</button>` : ''}${editMode ? `<button type="button" class="song-action-icon" data-edit-song-name="${esc(track.id)}" title="修改歌曲与歌手名称" aria-label="修改歌曲与歌手名称">✎</button><button type="button" class="song-action-icon song-delete" data-delete-track="${esc(track.id)}" title="删除歌曲" aria-label="删除歌曲"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : `<button type="button" class="song-action-icon icon-button ${isFavorite ? 'liked' : ''}" data-fav="${track.id}" title="${isFavorite ? '取消收藏' : '收藏'}" aria-label="${isFavorite ? '取消收藏' : '收藏'}">♥</button><button type="button" class="song-action-icon resource-toggle ${isExpanded ? 'expanded' : ''}" data-toggle-resources="${esc(track.id)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起资源' : '展开资源'}" aria-label="${isExpanded ? '收起资源' : '展开资源'}">⌄</button>`}</div></header>${isExpanded ? `<div class="video-list direct">${unique.map(videoRow).join('')}</div>` : ''}</article>`; }
+function card({ track, versions: vs }) { const resources = vs.flatMap(({ videos }) => videos), seen = new Set(), unique = resources.filter(v => !seen.has(v.id) && seen.add(v.id)).sort((a,b) => resourcePriority(b) - resourcePriority(a)), assigned = relatedTagIds(track), performers = singerDisplay(vs.map(({ version }) => version)), isExpanded = expandedVideos.includes(track.id), preferred = selectPreferredResource(unique,track.id), isFavorite = favorites.includes(track.id); return `<article data-track-id="${esc(track.id)}" class="track-card ${editMode ? 'editing-card' : ''}" ${editMode ? `data-drop-track="${esc(track.id)}"` : ''}><header class="track-head"><div>${!editMode && preferred ? `<h2><a class="song-play-link" href="${esc(preferred.url)}" target="_blank" rel="noopener noreferrer" title="播放优先资源">${esc(track.title)}</a>${performers.full ? `<span class="track-performers-inline" title="${esc(performers.full)}">${esc(performers.short)}</span>` : ''}</h2>` : `<h2>${esc(track.title)}${performers.full ? `<span class="track-performers-inline" title="${esc(performers.full)}">${esc(performers.short)}</span>` : ''}</h2>`}${!editMode ? selectedSongTags(track, vs) : ''}${editMode ? `<div class="song-edit-tags">${assigned.map(id => `<span class="song-edit-tag">${esc(tag(id).name)}<button type="button" data-remove-song-tag="${esc(id)}" data-track-id="${esc(track.id)}" aria-label="删除标签">×</button></span>`).join('') || '<small>拖动左侧标签到这里</small>'}</div>` : ''}</div><div class="track-actions"><span class="resource-count">${unique.filter(video=>!resourceUnavailable(video)).length}个资源</span>${preferred ? AtlasKtv.button(preferred, true,track.id) : ''}${editMode ? `<button type="button" class="song-action-icon resource-toggle ${isExpanded ? 'expanded' : ''}" data-toggle-resources="${esc(track.id)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起资源' : '展开资源'}" aria-label="${isExpanded ? '收起资源' : '展开资源'}">⌄</button>` : ''}${editMode ? `<button type="button" class="song-action-icon" data-edit-song-name="${esc(track.id)}" title="修改歌曲与歌手名称" aria-label="修改歌曲与歌手名称">✎</button><button type="button" class="song-action-icon song-delete" data-delete-track="${esc(track.id)}" title="删除歌曲" aria-label="删除歌曲"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : `<button type="button" class="song-action-icon icon-button ${isFavorite ? 'liked' : ''}" data-fav="${track.id}" title="${isFavorite ? '取消收藏' : '收藏'}" aria-label="${isFavorite ? '取消收藏' : '收藏'}">♥</button><button type="button" class="song-action-icon resource-toggle ${isExpanded ? 'expanded' : ''}" data-toggle-resources="${esc(track.id)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起资源' : '展开资源'}" aria-label="${isExpanded ? '收起资源' : '展开资源'}">⌄</button>`}</div></header>${isExpanded ? `<div class="video-list direct">${unique.map(videoRow).join('')}</div>` : ''}</article>`; }
 
 function adminTags(ids, group, multi = false) { return `<div class="admin-tags">${ids.map(id => `<button type="button" class="tag" data-admin-tag="${id}" data-group="${group}" ${multi ? 'data-multi="true"' : ''}>${tag(id).name}</button>`).join('')}</div>`; }
 
@@ -1685,6 +1746,64 @@ function resolveMergedTagReferences(){
 }
 
 
+// ---- resource-move ----
+function moveResourceInEdit(videoId,targetTrackId,targetVersionId=''){
+ if(!editMode)throw Error('请先进入编辑模式');
+ const video=videos.find(v=>v.id===videoId),target=tracks.find(t=>t.id===targetTrackId);
+ const source=video&&versions.find(v=>v.id===video.songVersionId);
+ if(!video||!source)throw Error('资源或原唱已不存在，请刷新后重试');
+ if(!target)throw Error('目标歌曲已不存在，请重新选择');
+ if(source.trackId===target.id)throw Error('请选择其他歌曲条目');
+ const choices=versions.filter(v=>v.trackId===target.id);
+ let version=choices.find(v=>v.id===targetVersionId);
+ if(choices.length&&!version)throw Error('请选择目标歌曲的原唱');
+ if(!choices.length&&targetVersionId)throw Error('目标原唱已不存在，请重新选择');
+ const identity=value=>{try{const url=new URL(value);if(url.hostname==='bilibili.com'||url.hostname.endsWith('.bilibili.com'))return window.NicokaraSearchRules.resourceIdentity(value);url.hash='';return url.href;}catch{return String(value);}},resourceKey=identity(video.url);
+ const targetIds=new Set(choices.map(v=>v.id));
+ if(videos.some(v=>v.id!==video.id&&targetIds.has(v.songVersionId)&&identity(v.url)===resourceKey))throw Error('目标歌曲已包含同一资源，未移动或删除任何资源');
+ if(target.id==='unclassified-resources'||target.title==='未归类'){
+  const classifiedIds=new Set(versions.filter(v=>{const track=tracks.find(t=>t.id===v.trackId);return track&&track.id!=='unclassified-resources'&&track.title!=='未归类';}).map(v=>v.id));
+  if(videos.some(v=>v.id!==video.id&&classifiedIds.has(v.songVersionId)&&identity(v.url)===resourceKey))throw Error('该资源还在其他歌曲中，请选择具体歌曲，避免移入未归类后被自动合并');
+ }
+ recordEditUndo();
+ if(!version){version={id:'version-moved-'+crypto.randomUUID(),trackId:target.id,displayName:source.displayName||'待确认原唱',tagIds:[...(source.tagIds||[])],note:source.note||''};versions.push(version);}
+ video.songVersionId=version.id;
+ rebuildIndexes();render();
+ return {track:target,version};
+}
+function showMoveResource(videoId){
+ if(!editMode)return;
+ const video=videos.find(v=>v.id===videoId),source=video&&versions.find(v=>v.id===video.songVersionId);
+ if(!video||!source){showEditNotice('资源已不存在，请刷新后重试');return;}
+ const originalsByTrack=new Map();
+ for(const original of versions){if(!originalsByTrack.has(original.trackId))originalsByTrack.set(original.trackId,[]);originalsByTrack.get(original.trackId).push(original);}
+ document.querySelector('[data-resource-move-dialog]')?.remove();
+ const dialog=document.createElement('dialog');dialog.className='edit-exit-dialog resource-move-dialog';dialog.setAttribute('data-resource-move-dialog','');dialog.setAttribute('aria-labelledby','resource-move-heading');
+ dialog.innerHTML=`<form data-resource-move-form><h2 id="resource-move-heading">移动资源到其他歌曲</h2><p class="resource-move-caption">${esc(video.title)}</p><label for="resource-move-search">搜索目标歌曲<input id="resource-move-search" type="search" placeholder="输入歌名、别名或原唱" autocomplete="off"></label><label for="resource-move-track">目标歌曲<select id="resource-move-track" required></select></label><small data-resource-move-count></small><label for="resource-move-version">目标原唱<select id="resource-move-version" required disabled><option value="">请先选择歌曲</option></select></label><p>保留资源链接、标签、备注和收藏。移动先保存在编辑草稿中，可撤回；点击“保存编辑”后生效。</p><p data-resource-move-error role="status"></p><div class="edit-exit-actions"><button type="button" data-resource-move-cancel>取消</button><button type="submit" class="save-edit-button">移动到目标歌曲</button></div></form>`;
+ const previous=document.activeElement;
+ const close=()=>{dialog.close();dialog.remove();previous?.isConnected&&previous.focus();};
+ dialog.querySelector('[data-resource-move-cancel]').onclick=close;
+ dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+ dialog.addEventListener('close',()=>{dialog.remove();});
+ const search=dialog.querySelector('input'),select=dialog.querySelector('#resource-move-track'),versionSelect=dialog.querySelector('#resource-move-version'),error=dialog.querySelector('[data-resource-move-error]');
+ const fillVersions=()=>{
+  error.textContent='';const target=tracks.find(t=>t.id===select.value),choices=versions.filter(v=>v.trackId===target?.id);
+  versionSelect.disabled=!target;
+  versionSelect.innerHTML=!target?'<option value="">请先选择歌曲</option>':!choices.length?`<option value="">沿用当前原唱：${esc(source.displayName||'待确认原唱')}</option>`:(choices.length>1?'<option value="">请选择目标原唱</option>':'')+choices.map(v=>`<option value="${esc(v.id)}">${esc(v.displayName)}</option>`).join('');
+  versionSelect.required=choices.length>0;
+ };
+ const fillTracks=()=>{
+  const terms=search.value.trim().normalize('NFKC').toLowerCase().split(/\s+/u).filter(Boolean);
+  const candidates=tracks.filter(t=>t.id!==source.trackId&&terms.every(term=>[t.title,...t.aliases||[],...(originalsByTrack.get(t.id)||[]).map(v=>v.displayName)].join(' ').normalize('NFKC').toLowerCase().includes(term)));
+  select.innerHTML='<option value="">请选择目标歌曲</option>'+candidates.slice(0,50).map(t=>`<option value="${esc(t.id)}">${esc(t.title)} · ${esc((originalsByTrack.get(t.id)||[]).map(v=>v.displayName).join('、')||'尚未设置原唱')}</option>`).join('');
+  dialog.querySelector('[data-resource-move-count]').textContent=candidates.length>50?`共 ${candidates.length} 首，显示前 50 首，请搜索缩小范围。`:`${candidates.length} 首可选歌曲`;
+  fillVersions();
+ };
+ search.oninput=fillTracks;select.onchange=fillVersions;fillTracks();
+ dialog.querySelector('form').onsubmit=event=>{event.preventDefault();try{const moved=moveResourceInEdit(videoId,select.value,versionSelect.value);close();showEditNotice(`已移动到「${moved.track.title}」· ${moved.version.displayName}，请保存编辑。`);}catch(failure){error.textContent=failure.message;}};
+ document.body.appendChild(dialog);dialog.showModal();search.focus();
+}
+
 // ---- batch-tags ----
 function batchTagTargets() {
     const relatedVersions=versions.filter(v=>batchSelectedTrackIds.has(v.trackId));
@@ -1885,7 +2004,7 @@ function bindEditModeDnD() {
             clearDropHints(); draggedTagId = '';
             if (id && tag(id)) applyDroppedTag(el.dataset.dropVideo || el.dataset.dropTrack, id, el.hasAttribute('data-drop-video') ? 'video' : 'track');
         });
-    }); document.querySelectorAll('[data-delete-track]').forEach(el => el.onclick = () => deleteTrack(el.dataset.deleteTrack)); document.querySelectorAll('[data-remove-song-tag]').forEach(el => el.onclick = event => { event.stopPropagation(); removeSongTag(el.dataset.trackId, el.dataset.removeSongTag); }); document.querySelectorAll('[data-delete-video]').forEach(el => el.onclick = event => { event.stopPropagation(); deleteVideo(el.dataset.deleteVideo); }); document.querySelectorAll('[data-remove-video-tag]').forEach(el => el.onclick = event => { event.stopPropagation(); removeVideoTag(el.dataset.videoId, el.dataset.removeVideoTag); }); }
+    }); document.querySelectorAll('[data-delete-track]').forEach(el => el.onclick = () => deleteTrack(el.dataset.deleteTrack)); document.querySelectorAll('[data-remove-song-tag]').forEach(el => el.onclick = event => { event.stopPropagation(); removeSongTag(el.dataset.trackId, el.dataset.removeSongTag); }); document.querySelectorAll('[data-move-video]').forEach(el=>el.onclick=event=>{event.preventDefault();event.stopPropagation();showMoveResource(el.dataset.moveVideo);}); document.querySelectorAll('[data-delete-video]').forEach(el => el.onclick = event => { event.stopPropagation(); deleteVideo(el.dataset.deleteVideo); }); document.querySelectorAll('[data-remove-video-tag]').forEach(el => el.onclick = event => { event.stopPropagation(); removeVideoTag(el.dataset.videoId, el.dataset.removeVideoTag); }); }
 
 function bindEditor() { document.querySelectorAll('[data-edit]').forEach(x => x.onclick = () => { editTrackId = x.dataset.edit; render(); }); document.querySelectorAll('[data-edit-close]').forEach(x => x.onclick = () => { editTrackId = ''; render(); }); document.querySelectorAll('[data-edit-add]').forEach(x => x.onclick = () => { const id = document.getElementById(`editAdd-${x.dataset.editAdd}`).value; if (id) {
     applyTag(x.dataset.editAdd, id);
@@ -1945,6 +2064,7 @@ function bindCardClickSelection() {
 function bind() {
  document.querySelectorAll('[data-tag-group-page]').forEach(button=>button.onclick=()=>{const name=button.dataset.tagGroupPage,position=window.scrollY;tagGroupPages.set(name,Number(button.dataset.targetPage));render();revealTagGroup(name,'.filter-panel',position);});
 
+    bindResourcePreferences();
     bindFilterPanel();
     bindCardClickSelection();
     document.querySelector('.topbar')?.addEventListener('click', event => {
@@ -2355,7 +2475,7 @@ function bindAutoAdmin() {
             searchResults.querySelectorAll('[data-auto-import]').forEach(button => button.onclick = () => {
                 const item = items[Number(button.dataset.autoImport)], result = autoImportBilibili(keyword, item);
                 if (!result.added.length) {
-                    saved.textContent = result.accepted?'该视频已经存在，没有重复录入':'无法唯一确定歌曲归属或演唱版本，未自动录入';
+                    saved.textContent = result.accepted?'该视频已经存在，没有重复录入':'无法唯一确定歌曲归属或原唱，未自动录入';
                     saved.hidden = false;
                     return;
                 }
@@ -3043,7 +3163,7 @@ function showImportReviews(){
   return [t.tagIds.map(id=>tag(id)).filter(t=>t?.category==='企划').map(t=>t.name).join(' / '),singerDisplay(vs).full||'演唱者未添加',`${videos.filter(v=>ids.has(v.songVersionId)).length} 个资源`].filter(Boolean).join(' · ');
  };
  const overlay=document.createElement('div');overlay.className='history-overlay import-review-overlay';
- overlay.innerHTML=`<section class="history-dialog" role="dialog" aria-modal="true" aria-label="同名歌曲核对"><header class="history-head"><strong>同名歌曲核对</strong><button type="button" data-review-close aria-label="关闭">×</button></header><div class="history-list"><p>核对作品信息后选择合并或独立保留。合并会保留演唱版本与资源；未处理条目会继续提示。</p>${pending.length?pending.map(t=>`<article class="import-review-item"><h3>${esc(t.title)}</h3><p>新导入：${esc(describe(t))}</p>${window.NicokaraImportReview.candidates(data,t).map(c=>`<div><strong>${esc(c.title)}</strong><p>${esc(describe(c))}</p><button type="button" data-review-source="${esc(t.id)}" data-review-target="${esc(c.id)}"${c.importReview?.status==='pending'?' disabled':''}>${c.importReview?.status==='pending'?'候选也待核对，请先独立保留':'合并到这首'}</button></div>`).join('')}<button type="button" data-review-source="${esc(t.id)}">保留为不同歌曲</button><hr></article>`).join(''):'<p>全部同名歌曲已处理。</p>'}<p role="status" data-review-status></p></div></section>`;
+ overlay.innerHTML=`<section class="history-dialog" role="dialog" aria-modal="true" aria-label="同名歌曲核对"><header class="history-head"><strong>同名歌曲核对</strong><button type="button" data-review-close aria-label="关闭">×</button></header><div class="history-list"><p>核对作品信息后选择合并或独立保留。合并会保留原唱与资源；未处理条目会继续提示。</p>${pending.length?pending.map(t=>`<article class="import-review-item"><h3>${esc(t.title)}</h3><p>新导入：${esc(describe(t))}</p>${window.NicokaraImportReview.candidates(data,t).map(c=>`<div><strong>${esc(c.title)}</strong><p>${esc(describe(c))}</p><button type="button" data-review-source="${esc(t.id)}" data-review-target="${esc(c.id)}"${c.importReview?.status==='pending'?' disabled':''}>${c.importReview?.status==='pending'?'候选也待核对，请先独立保留':'合并到这首'}</button></div>`).join('')}<button type="button" data-review-source="${esc(t.id)}">保留为不同歌曲</button><hr></article>`).join(''):'<p>全部同名歌曲已处理。</p>'}<p role="status" data-review-status></p></div></section>`;
  document.body.append(overlay);overlay.querySelector('[data-review-close]').onclick=()=>{overlay.remove();render();};
  overlay.querySelectorAll('[data-review-source]').forEach(button=>button.onclick=async()=>{
   const status=overlay.querySelector('[data-review-status]');
@@ -3281,7 +3401,7 @@ async function refreshImportReviews(force=false){
   results.dataset.loaded='true';
   const fresh=reconcileImportReviewCards(results,state.items,(row,index)=>{
    const {item,part,reason}=row.payload;
-   const reasonLabel=({'conflicting-song':'标题与分P不一致','ambiguous-song':'歌曲不唯一','ambiguous-version':'演唱版本不唯一','identity-conflict':'歌名或歌手待确认','uncertain-part-credit':'分P歌手待确认','placeholder':'可能是预告或占位视频',fuzzy:'仅有模糊候选'})[reason]||'归属待核对';
+   const reasonLabel=({'conflicting-song':'标题与分P不一致','ambiguous-song':'歌曲不唯一','ambiguous-version':'原唱不唯一','identity-conflict':'歌名或歌手待确认','uncertain-part-credit':'分P歌手待确认','placeholder':'可能是预告或占位视频',fuzzy:'仅有模糊候选'})[reason]||'归属待核对';
    const candidates=importReviewCandidateOptions(row.payload).map(candidate=>candidate.track);
    return `<article class="bilibili-search-item source-review-item" data-import-review="${esc(row.id)}"><div><strong>${esc(item.title)} / P${Number(part.page)||1} · ${esc(part.part||'')}</strong><small>${esc(reasonLabel)} · ${esc(item.author||'未知UP主')} · ${esc(typeof part.duration==='string'&&part.duration.includes(':')?part.duration:formatDuration(part.duration))} · ${candidates.length?'可能是：'+esc(candidates.map(t=>t.title).join(' / ')):'请选择对应歌曲'}</small><a href="https://www.bilibili.com/video/${esc(item.bvid)}/?p=${Number(part.page)||1}" target="_blank" rel="noopener noreferrer">查看视频</a><label>选择歌曲<input data-review-query="${index}" placeholder="输入歌名搜索"></label><div class="collection-song-candidates" data-review-candidates="${index}"></div><div class="resource-job-actions"><button type="button" data-review-unclassified="${index}">暂存未归类</button><button type="button" data-review-ignore="${index}">忽略</button></div></div></article>`;
   });
@@ -3303,7 +3423,7 @@ async function refreshImportReviews(force=false){
    const options=importReviewCandidateOptions(payload,query);
    holder.innerHTML=options.map(({track,kind})=>{
     const vs=versionsByTrack.get(track.id)||[];
-    return `<div class="source-review-choice"><strong><label class="review-select-label"><input type="checkbox" data-review-select="${esc(track.id)}">${esc(track.title)}</label></strong><small>${esc(kind)}</small><select data-review-version="${esc(track.id)}" aria-label="选择演唱版本">${importReviewVersionOptions(vs)}</select><button type="button" data-review-match="${esc(track.id)}">加入这首歌</button></div>`;
+    return `<div class="source-review-choice"><strong><label class="review-select-label"><input type="checkbox" data-review-select="${esc(track.id)}">${esc(track.title)}</label></strong><small>${esc(kind)}</small><select data-review-version="${esc(track.id)}" aria-label="选择原唱">${importReviewVersionOptions(vs)}</select><button type="button" data-review-match="${esc(track.id)}">加入这首歌</button></div>`;
    }).join('')||'<small>没有候选，可换一个关键词搜索，或暂存未归类。</small>';
    if(options.length){const confirm=document.createElement('button');confirm.type='button';confirm.textContent='加入所选歌曲';confirm.disabled=true;holder.append(confirm);const selected=()=>[...holder.querySelectorAll('[data-review-select]:checked')];holder.querySelectorAll('[data-review-select]').forEach(check=>check.onchange=()=>{confirm.disabled=!selected().length;});confirm.onclick=()=>void resolve(index,'match',undefined,undefined,selected().map(check=>({trackId:check.dataset.reviewSelect,versionId:check.closest('.source-review-choice').querySelector('select').value||undefined})));}
    holder.querySelectorAll('[data-review-match]').forEach(button=>button.onclick=()=>{const select=button.parentElement.querySelector('select');void resolve(index,'match',button.dataset.reviewMatch,select.value||undefined);});
@@ -3435,6 +3555,7 @@ function modal(html) {
 async function finishUserLogin(profile, overlay) {
     currentUser = profile.username;
     if(typeof refreshTaskProgress==='function')void refreshTaskProgress();
+    await loadResourcePreferences();
     favorites = await cloud.getFavorites(currentUser);
     localStorage.setItem('nicokara-favorites', JSON.stringify(favorites));
     overlay.remove(); render(); showEditNotice('已登录：' + currentUser);
@@ -3550,6 +3671,7 @@ async function initializeCloud() {
       if(cloud.configured&&currentUser){
         if(typeof refreshTaskProgress==='function')void refreshTaskProgress();
         const owner=currentUser;
+        await loadResourcePreferences();
         try{const saved=await cloud.getFavorites(owner);if(currentUser!==owner)return;favorites=saved;localStorage.setItem('nicokara-favorites',JSON.stringify(favorites));}
         catch(error){showEditNotice('收藏连接失败：'+error.message);}
         refreshStartupView();
@@ -3651,13 +3773,19 @@ async function startSelectedVocalJob(selectedIds=[...batchSelectedVideoIds],rela
 // ---- resource-check ----
 let resourceCheckJobs=[],resourceCheckSubmitting=false,resourceCheckPolling=false;
 function resourceCheckProgressPanel(){return '<section class="entry-task-section" data-resource-check-host aria-label="资源检查进度"></section>';}
+function resourceCheckResultMessage(job){
+ const saved=Number(job.checked||0)+Number(job.unavailable||0);
+ if(job.status==='cancelled')return saved?'检查已停止，已确认的结果已保存，其余资源未更新。':'检查已停止，资源未更新。';
+ if(job.failed)return saved?`已保存 ${saved} 个资源的检查结果；${job.failed} 个检查失败的资源未更新，请稍后重试。`:'本次未能确认资源状态，资源状态、标题和 Vocal 标签均未更新，请稍后重试。';
+ return saved?'已确认的检查结果已保存，刷新页面查看。':'所有资源均已跳过，资源未更新。';
+}
 function displayResourceChecks(){
  const host=document.querySelector('[data-resource-check-host]');if(!host)return;
  const active=resourceCheckJobs.filter(j=>['queued','running','paused'].includes(j.status)),shown=active.length?active:resourceCheckJobs.filter(job=>!dismissedTaskIds('check').includes(job.id)).slice(0,1);
  if(!shown.length){host.innerHTML='';host.taskStructure=null;return;}
  const markup=shown.map(job=>{
   const done=['completed','cancelled'].includes(job.status),completed=job.checked+job.unavailable+job.failed+job.skipped;
-  return `${done?`<button type="button" class="task-close" data-close-resource-check="${esc(job.id)}" aria-label="关闭已完成任务" title="关闭已完成任务">×</button>`:''}<article class="resource-progress-card"><div class="vocal-progress-heading"><strong>${job.status==='completed'?'资源检查完成':job.status==='cancelled'?'资源检查已停止':job.status==='paused'?'资源检查已暂停':job.status==='queued'?'资源检查 · 排队中':'正在检查资源'}</strong><span>${completed} / ${job.total} 个资源${done?'':' · '+(job.status==='queued'?'预计执行约 ':'预计剩余约 ')+vocalTime(job.estimated_seconds)+(job.estimate_provisional?' · 预估':'')}</span></div><div class="job-metrics"><span><b>${job.checked}</b><small>可用</small></span><span><b>${job.unavailable}</b><small>不可用</small></span><span><b>${job.failed}</b><small>待确认</small></span><span><b>${job.skipped}</b><small>已跳过</small></span></div><progress max="${Math.max(1,job.total)}" value="${completed}" aria-label="资源检查进度"></progress><p class="job-current" role="status">${esc(job.current_title|| (done?'结果已保存，刷新页面查看。':'关闭网页后仍会继续。'))}${job.last_error?' · '+esc(job.last_error):''}</p>${!done?`<div class="resource-job-actions"><button type="button" data-pause-resource-check="${esc(job.id)}">${job.status==='paused'?'继续':'暂停'}</button><button type="button" data-cancel-resource-check="${esc(job.id)}">停止</button></div>`:''}</article>`;
+  return `${done?`<button type="button" class="task-close" data-close-resource-check="${esc(job.id)}" aria-label="关闭已完成任务" title="关闭已完成任务">×</button>`:''}<article class="resource-progress-card"><div class="vocal-progress-heading"><strong>${job.status==='completed'?(job.failed?(job.checked+job.unavailable?'资源检查部分完成':'资源检查未成功'):'资源检查完成'):job.status==='cancelled'?'资源检查已停止':job.status==='paused'?'资源检查已暂停':job.status==='queued'?'资源检查 · 排队中':'正在检查资源'}</strong><span>${completed} / ${job.total} 个资源${done?'':' · '+(job.status==='queued'?'预计执行约 ':'预计剩余约 ')+vocalTime(job.estimated_seconds)+(job.estimate_provisional?' · 预估':'')}</span></div><div class="job-metrics"><span><b>${job.checked}</b><small>可用</small></span><span><b>${job.unavailable}</b><small>不可用</small></span><span><b>${job.failed}</b><small>检查失败</small></span><span><b>${job.skipped}</b><small>已跳过</small></span></div><progress max="${Math.max(1,job.total)}" value="${completed}" aria-label="资源检查进度"></progress><p class="job-current" role="status">${esc(done?resourceCheckResultMessage(job):(job.current_title||'关闭网页后仍会继续。'))}${job.last_error?' · '+esc(job.last_error):''}</p>${!done?`<div class="resource-job-actions"><button type="button" data-pause-resource-check="${esc(job.id)}">${job.status==='paused'?'继续':'暂停'}</button><button type="button" data-cancel-resource-check="${esc(job.id)}">停止</button></div>`:''}</article>`;
  }).join('');
  updateTaskProgress(host,JSON.stringify(shown.map(job=>[job.id,job.status])),markup);
  host.querySelectorAll('[data-close-resource-check]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{const id=button.dataset.closeResourceCheck;await dismissFinishedTask('check',id);resourceCheckJobs=resourceCheckJobs.filter(job=>job.id!==id);displayResourceChecks();}catch(error){showEditNotice(error.message);}finally{button.disabled=false;}});
@@ -3830,7 +3958,7 @@ const observedResourceJobIds=new Set();
 let dismissedResourceJobId='';
 try{dismissedResourceJobId=localStorage.getItem('atlas-dismissed-resource-job-v2')||'';}catch{}
 function resourceJobLabel(job){
- const names={video:'视频导入',uploader:'UP 主视频导入',season:'合集导入',series:'视频列表导入',favorite:'收藏夹导入'};
+ const names={manual:'手动添加资源',video:'视频导入',uploader:'UP 主视频导入',season:'合集导入',series:'视频列表导入',favorite:'收藏夹导入'};
  return job.job_type==='import'?(names[job.source?.kind]||'资源导入'):'查找资源';
 }
 function displayResourceSearchProgress() {
@@ -4044,6 +4172,49 @@ async function syncDismissedTasks(kind){
  serverDismissedTaskIds.set(kind,synced);
 }
 
+// ---- manual-resource-import ----
+let manualResourceTarget=null,manualResourceDraft='',manualResourceVersion='',manualResourceSubmitting=false,manualResourceStatus='';
+function canManuallyAddResources(){return resourceSearchSelection.size===1&&taskSelectedTrackIds().length===1;}
+function manualResourceForm(){
+ if(!manualResourceTarget)return '';
+ const track=tracks.find(t=>t.id===manualResourceTarget);if(!track)return '';
+ const choices=versionsByTrack.get(track.id)||[];
+ return `<form class="manual-resource-form" data-manual-resource-form><h3>为「${esc(track.title)}」添加资源</h3><label for="manual-resource-version">原唱<select id="manual-resource-version" ${manualResourceSubmitting?'disabled':''} ${choices.length>1?'required':''}>${choices.length>1?'<option value="">请选择原唱</option>':choices.length===0?'<option value="">待确认原唱（自动创建）</option>':''}${choices.map(v=>`<option value="${esc(v.id)}" ${v.id===manualResourceVersion?'selected':''}>${esc(v.displayName)}</option>`).join('')}</select></label><label for="manual-resource-links">Bilibili 视频链接<textarea id="manual-resource-links" rows="5" required ${manualResourceSubmitting?'disabled':''} placeholder="每行一个视频链接，最多 50 个" aria-describedby="manual-resource-help">${esc(manualResourceDraft)}</textarea></label><p id="manual-resource-help" class="field-help">直接添加到所选歌曲，不做内容筛选或歌曲匹配，只识别 On/Off Vocal。未指定分 P 时添加全部分 P；链接带 ?p= 时只添加该分 P。已有资源不会重复添加；无法判断人声时保留资源，标为未标注 Vocal。</p><div class="task-action-buttons"><button type="submit" ${manualResourceSubmitting?'disabled':''}>${manualResourceSubmitting?'正在提交…':'添加到这首歌'}</button><button type="button" data-manual-resource-close ${manualResourceSubmitting?'disabled':''}>关闭</button></div><p role="status" data-manual-resource-status>${esc(manualResourceStatus)}</p></form>`;
+}
+function openManualResourceImport(){
+ if(!canManuallyAddResources())return;
+ if(!requireUserLogin())return;
+ if(hasUnsavedEditChanges()){showEditNotice('请先保存编辑内容，再添加资源。');return;}
+ manualResourceTarget=[...resourceSearchSelection][0];manualResourceDraft='';manualResourceStatus='';
+ const choices=versionsByTrack.get(manualResourceTarget)||[];manualResourceVersion=choices.length===1?choices[0].id:'';
+ refreshResourceSongList();document.getElementById('manual-resource-links')?.focus();
+}
+function bindManualResourceImport(){
+ const button=document.querySelector('[data-task-manual-add]');if(button)button.onclick=openManualResourceImport;
+ const form=document.querySelector('[data-manual-resource-form]');if(!form)return;
+ const links=form.querySelector('textarea'),version=form.querySelector('select'),status=form.querySelector('[data-manual-resource-status]');
+ links.oninput=()=>{manualResourceDraft=links.value;};version.onchange=()=>{manualResourceVersion=version.value;};
+ form.querySelector('[data-manual-resource-close]').onclick=()=>{if(manualResourceSubmitting)return;manualResourceTarget=null;refreshResourceSongList();document.querySelector('[data-task-manual-add]')?.focus();};
+ form.onsubmit=async event=>{
+  event.preventDefault();if(manualResourceSubmitting)return;
+  if(!canManuallyAddResources()||[...resourceSearchSelection][0]!==manualResourceTarget){status.textContent='请只选中当前目标歌曲后再提交。';return;}
+  if(hasUnsavedEditChanges()){status.textContent='请先保存编辑内容，再添加资源。';return;}
+  const urls=links.value.trim().split(/\s+/u).filter(Boolean),trackId=manualResourceTarget,versionId=version.value;
+  if(!urls.length||urls.length>50){status.textContent='请输入 1 至 50 个视频链接，每行一个。';return;}
+  if((versionsByTrack.get(trackId)||[]).length>1&&!versionId){status.textContent='请选择原唱。';return;}
+  manualResourceDraft=links.value;manualResourceVersion=versionId;manualResourceSubmitting=true;
+  form.querySelectorAll('button,textarea,select').forEach(el=>el.disabled=true);status.textContent='正在提交…';
+  try{
+   const job=await cloud.startManualResourceImport({trackId,versionId:versionId||null,urls},adminSession?.access_token);
+   if(typeof observedResourceJobIds!=='undefined')observedResourceJobIds.add(job.id);
+   manualResourceStatus=`已提交 ${urls.length} 个链接，资源将在后台直接添加到所选歌曲，关闭网页后仍会继续。`;
+   manualResourceDraft='';
+  }catch(error){manualResourceStatus=error.message||'提交失败，请重试。';}
+  finally{manualResourceSubmitting=false;refreshResourceSongList();}
+  void pollResourceSearch();
+ };
+}
+
 // ---- resource-search ----
 const resourceSearchSelection=new Set(),resourceTaskVideoSelection=new Set(),resourceTaskExpanded=new Set(),resourceSearchTags=new Set(),resourceFilterPages=new Map();
 let resourceSearchQuery='',resourceSearchPageNumber=1,resourceSearchOnlySelected=false,resourceTagQuery='',resourceFiltersCollapsed=!!globalThis.matchMedia?.('(max-width: 700px)').matches;
@@ -4117,7 +4288,7 @@ function resourceSearchFilters(){
 function resourceSearchPage(){
  const matches=resourceSearchMatches(),pages=Math.max(1,Math.ceil(matches.length/30));resourceSearchPageNumber=Math.min(resourceSearchPageNumber,pages);
  const shown=matches.slice((resourceSearchPageNumber-1)*30,resourceSearchPageNumber*30),active=resourceSearchJob&&['queued','running','paused'].includes(resourceSearchJob.status);
- return `<main class="resource-search-page"><header class="resource-page-heading"><div><h1>任务</h1><p>查找资源、整理曲库，或设置自动更新。</p></div><span class="entry-library-total">曲库共 ${tracks.length.toLocaleString()} 首</span></header><nav class="task-page-nav" aria-label="任务分区"><a href="#task-resources">资源操作</a><a href="#task-add-song">添加歌曲</a><a href="#task-import">链接导入</a><a href="#task-schedules">定时任务</a></nav><div class="task-progress-area" aria-label="任务进度"><section class="entry-task-section" data-resource-job-host></section>${vocalProgressPanel()}${resourceCheckProgressPanel()}</div><section class="task-section" id="task-resources"><section class="resource-finder-heading"><div><h2>资源操作</h2><p>选择歌曲或资源，查找、检查或标注人声。</p></div></section><div class="resource-workspace ${resourceFiltersCollapsed?'filters-collapsed':''}"><div class="filter-sidebar"><button type="button" class="filter-toggle" data-resource-filter-toggle aria-expanded="${!resourceFiltersCollapsed}" aria-controls="resource-filter-panel">${resourceFiltersCollapsed?'展开筛选':'收起筛选'}</button><aside id="resource-filter-panel" class="filter-panel" ${resourceFiltersCollapsed?'hidden':''}><div class="panel-title"><span>歌曲标签</span><button type="button" data-resource-reset-filters>清空</button></div><p class="tag-scope-description">选择标签，缩小歌曲范围。</p>${resourceSearchTags.size?`<div class="selected-box"><div>${[...resourceSearchTags].map(id=>resourceSongTags().find(t=>t.id===id)).filter(Boolean).map(t=>resourceTagChip(t,true)).join('')}</div></div>`:''}<div class="tag-search"><input data-resource-tag-query autocomplete="off" value="${esc(resourceTagQuery)}" placeholder="搜索标签" aria-label="搜索标签"></div><div class="tag-groups">${resourceSearchFilters()}</div></aside></div><section class="resource-song-panel"><div class="resource-toolbar"><div class="search-box"><input data-resource-search-query autocomplete="off" aria-label="搜索歌名或资源标题" placeholder="搜索歌名或资源标题" value="${esc(resourceSearchQuery)}"></div><label class="resource-selected-toggle"><input type="checkbox" data-resource-only-selected ${resourceSearchOnlySelected?'checked':''}>只看已选</label></div><div class="resource-list-heading"><h2>歌曲 <span>${matches.length}</span></h2><button type="button" data-resource-select-all>全选结果</button><button type="button" data-resource-clear>清空选择</button></div><div class="resource-song-list">${shown.map(taskSongMarkup).join('')||'<div class="resource-empty"><strong>没有匹配的歌曲</strong><p>尝试调整搜索内容或标签筛选。</p></div>'}</div><div class="resource-pagination" ${pages>1?'':'hidden'}><span>${resourceSearchPageNumber} / ${pages} 页</span><button type="button" data-resource-page="${resourceSearchPageNumber-1}" ${resourceSearchPageNumber===1?'disabled':''}>上一页</button><button type="button" data-resource-page="${resourceSearchPageNumber+1}" ${resourceSearchPageNumber===pages?'disabled':''}>下一页</button></div><footer class="resource-selection-bar"><div><strong>${taskSelectionSummary()}</strong><small>选中歌曲包含全部资源，选择跨页保留。</small></div><div class="task-action-buttons"><button type="button" class="resource-start-button" data-resource-start ${resourceSearchSubmitting||!taskSelectedTrackIds().length?'disabled':''}>${resourceSearchSubmitting?'正在提交…':active?'加入队列':'查找资源'}</button><button type="button" class="resource-start-button" data-task-check ${!taskSelectedVideoIds().length||(typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting)?'disabled':''}>${typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting?'正在提交…':'检查资源'}</button><button type="button" class="resource-start-button" data-task-vocal ${!taskSelectedVideoIds().length||(typeof vocalSubmitting!=='undefined'&&vocalSubmitting)?'disabled':''}>${typeof vocalSubmitting!=='undefined'&&vocalSubmitting?'正在提交…':'标注 Vocal'}</button></div></footer></section></div></section><div class="entry-methods">${admin()}${sourceImportPanel()}</div>${importReviewPanel()}${scheduledTasksPanel()}</main>`;
+ return `<main class="resource-search-page"><header class="resource-page-heading"><div><h1>任务</h1><p>查找资源、整理曲库，或设置自动更新。</p></div><span class="entry-library-total">曲库共 ${tracks.length.toLocaleString()} 首</span></header><nav class="task-page-nav" aria-label="任务分区"><a href="#task-resources">资源操作</a><a href="#task-add-song">添加歌曲</a><a href="#task-import">链接导入</a><a href="#task-schedules">定时任务</a></nav><div class="task-progress-area" aria-label="任务进度"><section class="entry-task-section" data-resource-job-host></section>${vocalProgressPanel()}${resourceCheckProgressPanel()}</div><section class="task-section" id="task-resources"><section class="resource-finder-heading"><div><h2>资源操作</h2><p>选择歌曲或资源，查找、检查或标注人声。</p></div></section><div class="resource-workspace ${resourceFiltersCollapsed?'filters-collapsed':''}"><div class="filter-sidebar"><button type="button" class="filter-toggle" data-resource-filter-toggle aria-expanded="${!resourceFiltersCollapsed}" aria-controls="resource-filter-panel">${resourceFiltersCollapsed?'展开筛选':'收起筛选'}</button><aside id="resource-filter-panel" class="filter-panel" ${resourceFiltersCollapsed?'hidden':''}><div class="panel-title"><span>歌曲标签</span><button type="button" data-resource-reset-filters>清空</button></div><p class="tag-scope-description">选择标签，缩小歌曲范围。</p>${resourceSearchTags.size?`<div class="selected-box"><div>${[...resourceSearchTags].map(id=>resourceSongTags().find(t=>t.id===id)).filter(Boolean).map(t=>resourceTagChip(t,true)).join('')}</div></div>`:''}<div class="tag-search"><input data-resource-tag-query autocomplete="off" value="${esc(resourceTagQuery)}" placeholder="搜索标签" aria-label="搜索标签"></div><div class="tag-groups">${resourceSearchFilters()}</div></aside></div><section class="resource-song-panel"><div class="resource-toolbar"><div class="search-box"><input data-resource-search-query autocomplete="off" aria-label="搜索歌名或资源标题" placeholder="搜索歌名或资源标题" value="${esc(resourceSearchQuery)}"></div><label class="resource-selected-toggle"><input type="checkbox" data-resource-only-selected ${resourceSearchOnlySelected?'checked':''}>只看已选</label></div><div class="resource-list-heading"><h2>歌曲 <span>${matches.length}</span></h2><button type="button" data-resource-select-all>全选结果</button><button type="button" data-resource-clear>清空选择</button></div><div class="resource-song-list">${shown.map(taskSongMarkup).join('')||'<div class="resource-empty"><strong>没有匹配的歌曲</strong><p>尝试调整搜索内容或标签筛选。</p></div>'}</div><div class="resource-pagination" ${pages>1?'':'hidden'}><span>${resourceSearchPageNumber} / ${pages} 页</span><button type="button" data-resource-page="${resourceSearchPageNumber-1}" ${resourceSearchPageNumber===1?'disabled':''}>上一页</button><button type="button" data-resource-page="${resourceSearchPageNumber+1}" ${resourceSearchPageNumber===pages?'disabled':''}>下一页</button></div><footer class="resource-selection-bar"><div><strong>${taskSelectionSummary()}</strong><small>选中歌曲包含全部资源，选择跨页保留。</small></div><div class="task-action-buttons"><button type="button" class="resource-start-button" data-task-manual-add ${canManuallyAddResources()&&!manualResourceSubmitting?'':'disabled'} title="只选中一首歌曲时可手动添加">手动添加资源</button><button type="button" class="resource-start-button" data-resource-start ${resourceSearchSubmitting||!taskSelectedTrackIds().length?'disabled':''}>${resourceSearchSubmitting?'正在提交…':active?'加入队列':'查找资源'}</button><button type="button" class="resource-start-button" data-task-check ${!taskSelectedVideoIds().length||(typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting)?'disabled':''}>${typeof resourceCheckSubmitting!=='undefined'&&resourceCheckSubmitting?'正在提交…':'检查资源'}</button><button type="button" class="resource-start-button" data-task-vocal ${!taskSelectedVideoIds().length||(typeof vocalSubmitting!=='undefined'&&vocalSubmitting)?'disabled':''}>${typeof vocalSubmitting!=='undefined'&&vocalSubmitting?'正在提交…':'标注 Vocal'}</button></div></footer>${manualResourceForm()}</section></div></section><div class="entry-methods">${admin()}${sourceImportPanel()}</div>${importReviewPanel()}${scheduledTasksPanel()}</main>`;
 }
 function bindResourceSearch(){
  if(page!=='resource-search'&&page!=='admin')return;
@@ -4133,6 +4304,7 @@ function bindResourceSearch(){
  document.querySelectorAll('[data-resource-filter]').forEach(el=>el.onclick=()=>{const id=el.dataset.resourceFilter;resourceSearchTags.has(id)?resourceSearchTags.delete(id):resourceSearchTags.add(id);resourceSearchPageNumber=1;refreshResourceSongList({resetListScroll:true});});
  document.querySelectorAll('[data-resource-page]').forEach(el=>el.onclick=()=>{resourceSearchPageNumber=Number(el.dataset.resourcePage);refreshResourceSongList({resetListScroll:true});});
  document.querySelectorAll('[data-resource-track]').forEach(el=>el.onchange=()=>{el.checked?resourceSearchSelection.add(el.dataset.resourceTrack):resourceSearchSelection.delete(el.dataset.resourceTrack);refreshResourceSelection();});
+ bindManualResourceImport();
  document.querySelector('[data-resource-start]').onclick=()=>researchSelectedTracks(taskSelectedTrackIds());
  document.querySelector('[data-task-check]').onclick=()=>startSelectedResourceCheck(taskSelectedVideoIds());
  document.querySelector('[data-task-vocal]').onclick=()=>startSelectedVocalJob(taskSelectedVideoIds());
@@ -4150,6 +4322,7 @@ function refreshResourceSelection({selectionChanged=true}={}) {
  if(count)count.textContent=taskSelectionSummary();
  const start=document.querySelector('[data-resource-start]');
  if(start){start.disabled=resourceSearchSubmitting||!taskSelectedTrackIds().length;start.textContent=resourceSearchSubmitting?'正在提交…':typeof resourceSearchJob!=='undefined'&&resourceSearchJob&&['queued','running','paused'].includes(resourceSearchJob.status)?'加入队列':'查找资源';}
+ const manual=document.querySelector('[data-task-manual-add]');if(manual)manual.disabled=!canManuallyAddResources()||manualResourceSubmitting;
  const selectedVideos=new Set(taskSelectedVideoIds());
  document.querySelectorAll('[data-task-video]').forEach(input=>input.checked=selectedVideos.has(input.dataset.taskVideo));
  const check=document.querySelector('[data-task-check]'),vocal=document.querySelector('[data-task-vocal]');
@@ -4227,7 +4400,7 @@ function showBackupDialog() {
             if (currentSelection !== selection) return;
             candidate = parsed;
             const canRestoreFavorites = !currentUser || candidate.favoritesOwner === currentUser;
-            preview.textContent = `${candidate.library.tracks.length} 首歌曲、${candidate.library.versions.length} 个演唱版本、${candidate.library.videos.length} 个视频、${candidate.library.tags.length} 个标签、${candidate.favorites.length} 项收藏。恢复将替换当前曲库，并尝试同步云端。${canRestoreFavorites ? '收藏恢复到本机，不自动写入云端收藏。' : '收藏属于其他用户，将保留当前收藏。'}`;
+            preview.textContent = `${candidate.library.tracks.length} 首歌曲、${candidate.library.versions.length} 个原唱、${candidate.library.videos.length} 个视频、${candidate.library.tags.length} 个标签、${candidate.favorites.length} 项收藏。恢复将替换当前曲库，并尝试同步云端。${canRestoreFavorites ? '收藏恢复到本机，不自动写入云端收藏。' : '收藏属于其他用户，将保留当前收藏。'}`;
             preview.dataset.state = 'ready';
             restore.disabled = false;
         } catch (error) {
@@ -4317,7 +4490,7 @@ async function showSyncConflict() {
         const issues = await librarySync.inspectConflicts(remote);
         const fields = overlay.querySelector('[data-conflict-fields]');
         if (issues.length) {
-            const labels = {tracks:'歌曲', versions:'演唱版本', videos:'资源', tags:'标签', title:'标题', note:'备注', aliases:'别名', tagIds:'标签', displayName:'歌手', url:'链接', name:'名称'};
+            const labels = {tracks:'歌曲', versions:'原唱', videos:'资源', tags:'标签', title:'标题', note:'备注', aliases:'别名', tagIds:'标签', displayName:'歌手', url:'链接', name:'名称'};
             const describe = value => Object.prototype.hasOwnProperty.call(value, 'value') ? (typeof value.value === 'string' ? value.value : JSON.stringify(value.value)) : '已移除';
             fields.hidden = false;
             fields.innerHTML = `<h3>逐项处理冲突 <small>${issues.length} 项</small></h3><p>互不影响的修改会自动合并。请选择每个冲突字段保留哪一边。</p>${issues.map((issue, index) => {

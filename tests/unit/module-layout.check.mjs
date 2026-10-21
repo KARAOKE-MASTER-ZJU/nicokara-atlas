@@ -13,7 +13,7 @@ function discover(directory) {
 }
 
 test('browser manifest includes every fragment exactly once in the established execution order', () => {
-  const names = ['backup-data', 'library-changes', 'library-storage', 'library-history', 'sync-controller', 'import-review', 'state', 'ktv-title', 'ktv', 'view', 'library', 'batch-tags', 'interactions', 'recording', 'import-review-ui', 'collection-import', 'source-import', 'accounts', 'task-progress', 'vocal-jobs', 'resource-check', 'schedules', 'tools', 'resource-search', 'backup-ui', 'sync-ui', 'video-navigation', 'task-poller', 'bootstrap'];
+  const names = ['backup-data', 'library-changes', 'library-storage', 'library-history', 'sync-controller', 'import-review', 'state', 'ktv-title', 'ktv', 'view', 'library', 'resource-move', 'batch-tags', 'interactions', 'recording', 'import-review-ui', 'collection-import', 'source-import', 'accounts', 'task-progress', 'vocal-jobs', 'resource-check', 'schedules', 'tools', 'manual-resource-import', 'resource-search', 'backup-ui', 'sync-ui', 'video-navigation', 'task-poller', 'bootstrap'];
   assert.deepEqual(parts.map(file => path.posix.basename(file, '.js')), names);
   assert.equal(new Set(parts).size, parts.length);
   assert.deepEqual([...parts].sort(), discover('src/app').filter(file => file.endsWith('.js')).sort());

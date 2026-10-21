@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 test('audit resource tags are visible as passive badges in browsing view without changing resource data',()=>{
  const labels={'audit-pending-delete':'待删除','audit-pending-recheck':'待复核',on:'On Vocal','uploader-12':'Uploader','custom-other':'Other'};
- const ctx=vm.createContext({AtlasKtv:{button:()=>''},esc:String,tag:id=>({name:labels[id]}),editMode:false,selected:[]});
+ const ctx=vm.createContext({currentUser:'',versions:[],AtlasKtv:{button:()=>''},esc:String,tag:id=>({name:labels[id]}),editMode:false,selected:[]});
  vm.runInContext(fs.readFileSync('src/app/core/view.js','utf8'),ctx);
  for(const id of ['audit-pending-delete','audit-pending-recheck']){
   ctx.video={id:'v',title:'Video',url:'https://example.com',platform:'Bilibili',tagIds:[id,'on','uploader-12','custom-other']};

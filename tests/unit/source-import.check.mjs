@@ -183,7 +183,8 @@ test('blocked UP listing uses public playback pagination and survives a new read
   if(path==='/x/space/wbi/arc/search')return new Response('blocked',{status:412});
   assert.equal(path,'/x/v2/medialist/resource/list');
   const next=new URL(url).searchParams.get('oid');
-  return Response.json({code:0,data:{media_list:Array.from({length:next?1:30},(_,i)=>({bv_id:bvid,title:'video '+i,id:next?31:i+1,upper:{mid:123,name:'UP'},duration:120,pubtime:100})),total_count:31,has_more:true}});
+  if(next==='31')return Response.json({code:0,data:{media_list:null,total_count:99,has_more:false}});
+  return Response.json({code:0,data:{media_list:Array.from({length:next?1:30},(_,i)=>({bv_id:'BV'+String(next?31:i+1).padStart(10,'0'),title:'video '+i,id:next?31:i+1,upper:{mid:123,name:'UP'},duration:120,pubtime:100})),total_count:31,has_more:true}});
  };
  const read=async(page,after,reader=fetcher)=>{
   const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?'+new URLSearchParams({kind:'uploader',input:'123',page,...(after?{after}:{})})),{policy,fetcher:reader});
@@ -191,19 +192,21 @@ test('blocked UP listing uses public playback pagination and survives a new read
  };
  const first=await read(1);assert.equal(first.finished,false);assert.equal(first.nextSourceCursor,'30');assert.equal(first.items.length,30);
  const second=await read(2,first.nextSourceCursor,url=>fetcher(url,{headers:{}}));
- assert.equal(second.finished,true);assert.equal(second.total,31);assert.equal(second.items.length,1);assert.deepEqual(JSON.parse(second.items[0].sourceSignature),['video 0','02:00',null,null,100]);
+ assert.equal(second.finished,false);assert.equal(second.total,null);assert.equal(second.items.length,1);assert.deepEqual(JSON.parse(second.items[0].sourceSignature),['video 0','02:00',null,null,100]);
  assert.equal(calls.filter(c=>c.url.includes('/wbi/')).length,1);
- const cached=await read(2,'30');assert.equal(cached.finished,true);assert.equal(calls.filter(c=>c.url.includes('/wbi/')).length,1);
+ const final=await read(3,'31');assert.equal(final.finished,true);assert.equal(final.items.length,0);
+ const cached=await read(2,'30');assert.equal(cached.finished,false);assert.equal(calls.filter(c=>c.url.includes('/wbi/')).length,1);
  assert.match(calls[0].headers.Referer,/space.bilibili.com\/123/);
  // An old job on page 2 without a saved cursor replays page 1, not page 1 as page 2.
  const legacy=await read(2);assert.equal(legacy.items.length,1);assert.equal(calls.at(-1).url.includes('oid=30'),true);
 });
 
-for(const failure of ['owner','partial','total','repeated','rejected'])test('UP fallback rejects '+failure+' instead of silently finishing',async()=>{
+for(const failure of ['owner','malformed','duplicate','repeated','rejected'])test('UP fallback rejects '+failure+' instead of silently finishing',async()=>{
  const fetcher=async url=>{
   if(new URL(url).pathname==='/x/web-interface/nav')return Response.json({code:-352,message:'verification'});
   if(failure==='rejected')return new Response('blocked',{status:412});
-  return Response.json({code:0,data:{media_list:[{bv_id:bvid,id:30,upper:{mid:failure==='owner'?456:123},duration:120}],total_count:failure==='partial'?61:failure==='total'?null:31,has_more:true}});
+  const row={bv_id:bvid,id:failure==='repeated'?30:31,upper:{mid:failure==='owner'?456:123},duration:120};
+  return Response.json({code:0,data:{media_list:failure==='malformed'?null:failure==='duplicate'?[row,row]:[row],total_count:31,has_more:true}});
  };
  const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123&page=2&after=30'),{policy,fetcher});
  assert.equal(response.status,502);const body=await response.json();assert.equal(body.retryable,true);assert(!body.items);
@@ -218,4 +221,29 @@ test('UP ordinary upstream errors and cancellation do not trigger alternate requ
  for(const query of ['page=1&after=30','page=2&after=bad','page=2&after=0']){
   const invalid=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123&'+query),{policy,fetcher:()=>{throw Error('invalid cursor must not fetch');}});assert.equal(invalid.status,400);
  }
+});
+
+test('UP short public pages include verified collaborations and stop only at explicit end',async()=>{
+ const calls=[];
+ const fetcher=async url=>{
+  const u=new URL(url);calls.push(u);
+  if(u.pathname==='/x/web-interface/nav')return Response.json({code:-352});
+  if(u.pathname==='/x/web-interface/view')return Response.json({code:0,data:{staff:[{mid:123}]}});
+  const after=u.searchParams.get('oid');
+  const ids=after==='8'?[9,10]:after==='10'?[]:[1,2,3,4,5,6,7,8];
+  return Response.json({code:0,data:{media_list:ids.length?ids.map(id=>({bv_id:'BV'+String(id).padStart(10,'0'),id,upper:{mid:id===1?456:123},title:'Video',duration:120,pubtime:100})):null,total_count:after?35:38,has_more:ids.length>0}});
+ };
+ for(const [page,after,count,finished] of [[1,null,8,false],[2,'8',2,false],[3,'10',0,true]]){
+  const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?'+new URLSearchParams({kind:'uploader',input:'123',page,...(after?{after}:{})})),{policy,fetcher});
+  assert.equal(response.status,200);const body=await response.json();assert.equal(body.items.length,count);assert.equal(body.finished,finished);assert.equal(body.total,null);
+ }
+ assert.equal(calls.filter(u=>u.pathname==='/x/web-interface/view').length,1);
+});
+
+test('UP empty end is explicit; missing lists and verification failures remain errors',async()=>{
+ for(const data of [{has_more:false},{media_list:null,has_more:true},{media_list:[],has_more:true}]){
+  const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123&page=2&after=8'),{policy,fetcher:async()=>Response.json({code:0,data})});assert.equal(response.status,502);
+ }
+ const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123'),{policy,fetcher:async url=>Response.json(new URL(url).pathname==='/x/web-interface/nav'?{code:-352}:{code:0,data:{media_list:null,has_more:false,total_count:38}})});
+ assert.equal(response.status,200);const body=await response.json();assert.equal(body.total,0);assert.equal(body.finished,true);
 });

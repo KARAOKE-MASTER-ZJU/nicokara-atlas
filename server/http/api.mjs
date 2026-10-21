@@ -4,10 +4,11 @@ import {deleteFinishedTasks} from '../tasks/task-history.mjs';
 import {registerUser,loginUser,userSession,changePassword} from '../accounts/users.mjs';
 import {tokenHash} from '../accounts/auth.mjs';
 import {setFavoritesBatch} from '../accounts/favorites.mjs';
+import {listResourcePreferences,setResourcePreference} from '../accounts/resource-preferences.mjs';
 import {readLibrary, readLibraryUpdate, readLibraryVersion, saveLibrary, saveLibraryChanges} from '../library/library.mjs';
 import {loginAdmin, isAdmin} from '../accounts/auth.mjs';
 import {createResourceJob,latestResourceJob,cancelResourceJob,setResourceJobPaused} from '../resources/resource-jobs.mjs';
-import {createImportJob,listImportReviews,resolveImportReview} from '../resources/import-jobs.mjs';
+import {createImportJob,createManualImportJob,listImportReviews,resolveImportReview} from '../resources/import-jobs.mjs';
 import {createKtvClient} from '../ktv/ktv.mjs';
 import {createKtvBatch,readKtvBatch} from '../ktv/ktv-batches.mjs';
 import {createVocalJob,listVocalJobs,cancelVocalJob,setVocalJobPaused} from '../vocal/vocal-jobs.mjs';
@@ -51,7 +52,7 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], ktv = cr
     };
     const sessionCookie = value => '__Host-atlas_session=' + value + '; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=' + (value ? 2592000 : 0);
     const sessionResponse = (session, status = 200) => json(session,status,{'Set-Cookie':sessionCookie(session.access_token)});
-    if (!['/api/schedules','/api/resource-checks','/api/vocal-jobs','/api/ktv/room','/api/ktv/song','/api/ktv/batches','/api/import-reviews','/api/resource-jobs','/api/health','/api/library','/api/users/login','/api/users/register','/api/users/password','/api/users/session','/api/users/logout','/api/favorites','/api/favorites/batch','/api/admin/login','/api/admin/session'].includes(route)) return null;
+    if (!['/api/schedules','/api/resource-checks','/api/vocal-jobs','/api/ktv/room','/api/ktv/song','/api/ktv/batches','/api/import-reviews','/api/resource-jobs','/api/health','/api/library','/api/users/login','/api/users/register','/api/users/password','/api/users/session','/api/users/logout','/api/favorites','/api/favorites/batch','/api/resource-preferences','/api/admin/login','/api/admin/session'].includes(route)) return null;
     try {
       if (request.method === 'OPTIONS') return json({message:'不支持跨站请求'},403);
       if (!['GET','HEAD'].includes(request.method)) {
@@ -101,6 +102,7 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], ktv = cr
           if(input.action==='dismiss')return json(await deleteFinishedTasks(pool,'resource',input.ids||[input.id]));
           if(input.action==='cancel')return json(await cancelResourceJob(pool,input.id));
           if(input.action==='pause'||input.action==='resume')return json(await setResourceJobPaused(pool,input.id,input.action==='pause'));
+          if(input.manualImport)return json(await createManualImportJob(pool,input.manualImport,actor),202);
           if(input.source)return json(await createImportJob(pool,input.source,actor),202);
           return json(await createResourceJob(pool,input.trackIds,actor),202);
         }
@@ -140,6 +142,11 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], ktv = cr
       if(route === '/api/users/session' && request.method==='GET') {const user=await userSession(pool,token,false);return json({username:user.username,must_change_password:user.must_change_password});}
       if(route === '/api/users/password' && request.method==='POST') {const input=await body(request);return sessionResponse(await changePassword(pool,token,input.oldPassword,input.newPassword));}
       if(route === '/api/users/logout' && request.method==='POST') {await pool.query('DELETE FROM user_sessions WHERE token_hash=$1',[tokenHash(token)]);return json({success:true},200,{'Set-Cookie':sessionCookie('')});}
+      if(route === '/api/resource-preferences') {
+        const user=await account();
+        if(request.method==='GET')return json(await listResourcePreferences(pool,user.id));
+        if(request.method==='POST')return json(await setResourcePreference(pool,user.id,await body(request)));
+      }
       if(route === '/api/favorites/batch' && request.method==='POST') {
         const user=await userSession(pool,token),input=await body(request);
         return json(await setFavoritesBatch(pool,user.id,input.itemIds,input.enabled));

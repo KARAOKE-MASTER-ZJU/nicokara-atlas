@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createKtvClient as realKtvClient} from './ktv.mjs';
 import {createKtvResourceVerifier} from './ktv-resource.mjs';
+test('risk-control responses never trigger invalid-resource fallback',async()=>{
+  for(const status of [412,429,503])await assert.rejects(createKtvResourceVerifier(async()=>Response.json({code:-404},{status}))('https://www.bilibili.com/video/BV1fpv6BaEHD/'),error=>error.code==='KTV_RESOURCE_UNVERIFIED');
+});
 const createKtvClient=fetcher=>realKtvClient(fetcher,async()=>{});
 import {createApi} from '../http/api.mjs';
 const uuid = 'd100892b-055b-469a-b370-10e14e514fde';

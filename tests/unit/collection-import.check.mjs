@@ -21,6 +21,7 @@ test('collection import appears under resource search',()=>{
  const context=vm.createContext({vocalProgressPanel:()=>'',resourceCheckProgressPanel:()=>'',importReviewPanel:()=>'',scheduledTasksPanel:()=>'',tracks:[],versionsByTrack:new Map(),resourceSearchJob:null,resourceSearchSubmitting:false,tags:[],norm:String,esc:String,searchTerms:()=>[],sortSongSearchResults:rows=>rows});
  vm.runInContext(fs.readFileSync('src/app/imports/collection-import.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/imports/source-import.js','utf8'),context);
+ vm.runInContext(fs.readFileSync('src/app/tasks/manual-resource-import.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/tasks/resource-search.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/core/view.js','utf8'),context);
  const markup=context.resourceSearchPage();
@@ -147,4 +148,57 @@ test('zero favorites are a completed calculation and do not trigger repeated bac
 test('single-character songs require the complete title rather than substring matches',()=>{
  const context=vm.createContext({tracks:[{id:'one',title:'唱'},{id:'long',title:'唱歌'}]});vm.runInContext(fs.readFileSync('src/app/imports/collection-import.js','utf8'),context);
  assert.ok(!context.collectionSearchCandidates('演唱歌曲').some(x=>x.track.id==='one'));assert.equal(context.collectionSearchCandidates('唱')[0].track.id,'one');assert.ok(!context.collectionCandidateAllowed('演唱歌曲',{title:'唱'}));
+});
+
+test('blocked video details use a signed anonymous session and preserve all pages and tags',async()=>{
+ const calls=[];const id='BV1gDpu6zEDg';
+ const fetcher=async(url,options)=>{
+  const u=new URL(url);calls.push(u);
+  if(u.pathname==='/x/web-interface/view')return new Response('blocked',{status:412});
+  if(u.hostname==='www.bilibili.com')return new Response('',{headers:{'set-cookie':'buvid3=anonymous; Path=/'}});
+  if(u.pathname==='/x/frontend/finger/spi')return Response.json({code:0,data:{b_4:'four'}});
+  if(u.pathname==='/x/web-interface/nav')return Response.json({code:-101,data:{wbi_img:{img_url:'https://x/'+'a'.repeat(32)+'.png',sub_url:'https://x/'+'b'.repeat(32)+'.png'}}});
+  if(u.pathname==='/x/tag/archive/tags')return Response.json({code:0,data:[{tag_name:'ニコカラ'}]});
+  assert.equal(u.pathname,'/x/web-interface/wbi/view');assert.match(u.searchParams.get('w_rid'),/^[a-f0-9]{32}$/);assert.match(options.headers.Cookie,/buvid3=anonymous/);assert.match(options.headers.Cookie,/buvid4=four/);
+  return Response.json({code:0,data:{bvid:id,title:'Song',videos:2,owner:{name:'UP',mid:123},stat:{view:100,favorite:10},pubdate:100,pages:[{page:1,part:'On Vocal',duration:120},{page:2,part:'Off Vocal',duration:121}]}});
+ };
+ let admissions=0;
+ const policy={run:async operation=>{admissions++;return operation();}};
+ const request=()=>new Request('http://localhost/api/bilibili-collection?bulk=1&url=https://www.bilibili.com/video/'+id+'/');
+ for(let i=0;i<2;i++){
+  const response=await readCollection(request(),fetcher,{policy});assert.equal(response.status,200);const {item}=await response.json();assert.equal(item.metadataComplete,true);assert.equal(item.parts.length,2);assert.equal(item.uploaderId,'123');assert.deepEqual(item.tags,['ニコカラ']);assert.equal(item.favorites,10);
+ }
+ assert.equal(calls.filter(u=>u.pathname==='/x/web-interface/nav').length,1);assert.equal(admissions,calls.length);
+});
+
+for(const [reply,expected] of [
+ [()=>new Response('blocked',{status:412}),{httpStatus:412,code:'BILIBILI_REQUEST_REJECTED'}],
+ [()=>Response.json({code:-352,message:'风控校验失败'}),{upstreamCode:-352,code:'BILIBILI_REQUEST_REJECTED'}],
+ [()=>Response.json({code:0,data:{v_voucher:'challenge'}}),{code:'BILIBILI_REQUEST_REJECTED'}],
+ [()=>Response.json({code:-404,message:'视频不存在'}),{upstreamCode:-404,code:'BILIBILI_UPSTREAM_ERROR'}],
+ [()=>new Response('unavailable',{status:503}),{httpStatus:503,code:'BILIBILI_UPSTREAM_ERROR'}]
+])test('collection errors retain HTTP/API codes and the failing stage '+JSON.stringify(expected),async()=>{
+ const result=await readCollection(new Request('http://localhost/api/bilibili-collection?bulk=1&url=https://www.bilibili.com/video/BV1gDpu6zEDg/'),async url=>new URL(url).hostname==='www.bilibili.com'?new Response('blocked',{status:412}):reply(),{policy:{run:operation=>operation()}});
+ assert.equal(result.status,502);const body=await result.json();assert.match(body.message,/HTTP|code|验证/);assert.equal(body.retryable,true);
+ if(expected.code==='BILIBILI_REQUEST_REJECTED')assert.match(body.message,/风控拦截/);
+ else {for(const [key,value] of Object.entries(expected))assert.equal(body[key],value);assert.equal(body.stage,'视频详情');}
+});
+
+test('signed video details never import incomplete or mismatched metadata and tag failures stay distinct',async()=>{
+ for(const mode of ['pages','identity','tags']){
+  const fetcher=async url=>{
+   const u=new URL(url);
+   if(u.pathname==='/x/tag/archive/tags')return new Response('blocked',{status:412});
+   return Response.json({code:0,data:{bvid:mode==='identity'?'BV1qs411Z7KX':'BV1gDpu6zEDg',title:'Song',videos:mode==='pages'?2:1,pages:[{page:1,part:'Song',duration:120}]}});
+  };
+  const result=await readCollection(new Request('http://localhost/api/bilibili-collection?bulk=1&url=https://www.bilibili.com/video/BV1gDpu6zEDg/'),fetcher,{policy:{run:operation=>operation()}});
+  assert.equal(result.status,502);const body=await result.json();assert(!body.item);assert.equal(body.code,mode==='tags'?'BILIBILI_REQUEST_REJECTED':'VIDEO_METADATA_INCOMPLETE');if(mode==='tags')assert.equal(body.stage,'视频标签');
+ }
+ const controller=new AbortController();
+ await assert.rejects(readCollection(new Request('http://localhost/api/bilibili-collection?url=https://www.bilibili.com/video/BV1gDpu6zEDg/',{signal:controller.signal}),async()=>{controller.abort();throw Error('cancelled');}),{name:'AbortError'});
+});
+
+test('manual video reading bypasses tag discovery while keeping complete part metadata',async()=>{
+ const calls=[];const response=await readCollection(new Request('http://localhost/api/bilibili-collection?bulk=1&manual=1&url=https://www.bilibili.com/video/BV1gDpu6zEDg/'),async url=>{calls.push(url);return Response.json({code:0,data:{bvid:'BV1gDpu6zEDg',title:'普通视频',videos:2,pages:[{page:1,part:'On Vocal',duration:5},{page:2,part:'Off Vocal',duration:5}]}});},{policy:{run:operation=>operation()}});
+ assert.equal(response.status,200);const {item}=await response.json();assert.equal(calls.length,1);assert.equal(item.parts.length,2);assert.deepEqual(item.tags,[]);assert.equal(item.metadataComplete,true);
 });

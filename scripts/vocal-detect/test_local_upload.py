@@ -4,6 +4,7 @@ import contextlib
 import gzip
 import io
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 import threading
@@ -12,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from local_upload import Api, ApiError, METHOD, Model, atomic, audio_directory, build_upload, canonical_url, detect, eligible, infer_with_guard, near_boundary, public_audio, read_rows, resolve_threads, resolve_workers, run_download, run_lock, upload, valid_result
+from local_upload import Api, ApiError, METHOD, Model, atomic, audio_directory, build_upload, canonical_url, detect, download, eligible, infer_with_guard, near_boundary, public_audio, read_rows, resolve_threads, resolve_workers, run_download, run_lock, upload, valid_result
 from panns_policy import predict
 
 
@@ -405,6 +406,110 @@ class LocalTests(unittest.TestCase):
             Api('http://nicokara-atlas.com')
         with self.assertRaises(ValueError):
             Api('https://user:pass@example.com')
+
+    def test_download_extractor_failures_use_public_audio(self):
+        for reason in ('HTTP Error 412', 'No video formats found', 'Requested format is not available'):
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as folder:
+                directory = Path(folder)
+                def run(args, log, stop):
+                    if '--load-info-json' not in args:
+                        log.write('ERROR: ' + reason)
+                        raise subprocess.CalledProcessError(1, args)
+                    source = directory / 'source.m4a'
+                    source.write_bytes(b'audio')
+                    (directory / 'download-path.txt').write_text(str(source), encoding='utf-8')
+                    atomic(directory / 'source.info.json', {'duration': 30})
+                url = 'https://www.bilibili.com/video/BV123/?p=2'
+                with patch('local_upload.run_download', side_effect=run) as runner, patch('local_upload.public_audio', return_value={'formats': []}) as public:
+                    source, info = download({'url': url}, directory)
+                self.assertTrue(source.exists())
+                self.assertEqual(info['duration'], 30)
+                self.assertEqual(runner.call_count, 2)
+                public.assert_called_once_with(url)
+
+    def test_muxed_download_requires_audio_and_copies_without_encoding(self):
+        for has_audio in (True, False):
+            with self.subTest(has_audio=has_audio), tempfile.TemporaryDirectory() as folder:
+                directory = Path(folder)
+                def run(args, log, stop):
+                    if '--load-info-json' in args:
+                        source = directory / 'source.mp4'
+                        source.write_bytes(b'video')
+                        (directory / 'download-path.txt').write_text(str(source), encoding='utf-8')
+                        atomic(directory / 'source.info.json', {'format_id': 'public-mp4', 'duration': 30})
+                    elif '-map' in args:
+                        self.assertIn('0:a:0', args)
+                        self.assertEqual(args[args.index('-c:a') + 1], 'copy')
+                        if not has_audio:
+                            raise subprocess.CalledProcessError(1, args)
+                        Path(args[-1]).write_bytes(b'audio')
+                    else:
+                        log.write('ERROR: No video formats found')
+                        raise subprocess.CalledProcessError(1, args)
+                with patch('local_upload.run_download', side_effect=run), patch('local_upload.public_audio', return_value={}):
+                    if has_audio:
+                        source, _ = download({'url': 'https://www.bilibili.com/video/BV123/'}, directory)
+                        self.assertEqual(source.name, 'source.m4a')
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'MP4'):
+                            download({'url': 'https://www.bilibili.com/video/BV123/'}, directory)
+                    self.assertTrue((directory / 'source.mp4').exists())
+
+    def test_download_other_failures_keep_specific_reason(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def run(args, log, stop):
+                log.write('ERROR: video unavailable')
+                raise subprocess.CalledProcessError(1, args)
+            with patch('local_upload.run_download', side_effect=run), patch('local_upload.public_audio') as public:
+                with self.assertRaisesRegex(RuntimeError, 'ERROR: video unavailable'):
+                    download({'url': 'https://www.bilibili.com/video/BV123/'}, Path(folder))
+                public.assert_not_called()
+
+    def test_download_failure_does_not_stop_next_song(self):
+        state, _ = fixture()
+        state['data']['videos'].append({**state['data']['videos'][0], 'id': 'v2'})
+        api = SimpleNamespace(site='https://fixture.example', library=lambda: copy.deepcopy(state))
+        args = SimpleNamespace(ids=None, command='detect', limit=0, device='cpu', threads=1, retry_errors=True, cookies=None, downloads=1)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            with patch('local_upload.download', side_effect=[RuntimeError('未取得公开音频'), (out / 'source.m4a', {'duration': 5})]), patch('local_upload.Model') as model:
+                detect(api, out, args)
+                model.assert_not_called()
+            rows = {r['videoId']: r for r in read_rows(out, api.site)}
+            self.assertEqual(rows['v1']['status'], 'error')
+            self.assertEqual(rows['v2']['status'], 'done')
+
+    def test_public_audio_null_formats_are_a_recoverable_failure(self):
+        video = {'code': 0, 'data': {'pages': [{'page': 1, 'cid': 7}]}}
+        for dash in (None, {'audio': None}, {'audio': []}):
+            with self.subTest(dash=dash):
+                play = {'code': 0, 'data': {'dash': dash, 'timelength': 30000}}
+                responses = [io.BytesIO(json.dumps(v).encode()) for v in (video, play, {'code': 0, 'data': {'format': 'mp4', 'durl': []}})]
+                with patch('local_upload.urllib.request.urlopen', side_effect=responses):
+                    with self.assertRaisesRegex(RuntimeError, '未取得公开音频'):
+                        public_audio('https://www.bilibili.com/video/BV123/')
+
+    def test_public_audio_muxed_mp4_fallback_keeps_cid(self):
+        video = {'code': 0, 'data': {'title': 'test', 'pages': [{'page': 4, 'cid': 77, 'duration': 213}]}}
+        dash = {'code': 0, 'data': {'dash': {'audio': None}}}
+        for media, count, format_name, succeeds in [
+            ('https://cdn.bilivideo.com/video.mp4', 1, 'mp4', True),
+            ('https://evil.test/video.mp4', 1, 'mp4', False),
+            ('https://cdn.bilivideo.com/video.mp4', 2, 'mp4', False),
+            ('https://cdn.bilivideo.com/video.flv', 1, 'flv', False),
+        ]:
+            muxed = {'code': 0, 'data': {'format': format_name, 'durl': [{'url': media}] * count}}
+            responses = [io.BytesIO(json.dumps(v).encode()) for v in (video, dash, muxed)]
+            with self.subTest(media=media, count=count, format=format_name), patch('local_upload.urllib.request.urlopen', side_effect=responses) as fetch:
+                if succeeds:
+                    result = public_audio('https://www.bilibili.com/video/BV123/?p=4')
+                    self.assertEqual(result['formats'][0]['ext'], 'mp4')
+                    self.assertEqual(result['duration'], 213)
+                    self.assertIn('cid=77', fetch.call_args[0][0].full_url)
+                    self.assertIn('fnval=0', fetch.call_args[0][0].full_url)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        public_audio('https://www.bilibili.com/video/BV123/?p=4')
 
     def test_public_audio_fallback_keeps_part_and_filters_hosts(self):
         video = {'code': 0, 'data': {'bvid': 'BV123', 'title': 'title', 'pages': [{'page': 2, 'cid': 7, 'duration': 30}]}}

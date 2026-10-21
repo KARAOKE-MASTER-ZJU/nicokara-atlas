@@ -127,7 +127,7 @@ function bindEditModeDnD() {
             clearDropHints(); draggedTagId = '';
             if (id && tag(id)) applyDroppedTag(el.dataset.dropVideo || el.dataset.dropTrack, id, el.hasAttribute('data-drop-video') ? 'video' : 'track');
         });
-    }); document.querySelectorAll('[data-delete-track]').forEach(el => el.onclick = () => deleteTrack(el.dataset.deleteTrack)); document.querySelectorAll('[data-remove-song-tag]').forEach(el => el.onclick = event => { event.stopPropagation(); removeSongTag(el.dataset.trackId, el.dataset.removeSongTag); }); document.querySelectorAll('[data-delete-video]').forEach(el => el.onclick = event => { event.stopPropagation(); deleteVideo(el.dataset.deleteVideo); }); document.querySelectorAll('[data-remove-video-tag]').forEach(el => el.onclick = event => { event.stopPropagation(); removeVideoTag(el.dataset.videoId, el.dataset.removeVideoTag); }); }
+    }); document.querySelectorAll('[data-delete-track]').forEach(el => el.onclick = () => deleteTrack(el.dataset.deleteTrack)); document.querySelectorAll('[data-remove-song-tag]').forEach(el => el.onclick = event => { event.stopPropagation(); removeSongTag(el.dataset.trackId, el.dataset.removeSongTag); }); document.querySelectorAll('[data-move-video]').forEach(el=>el.onclick=event=>{event.preventDefault();event.stopPropagation();showMoveResource(el.dataset.moveVideo);}); document.querySelectorAll('[data-delete-video]').forEach(el => el.onclick = event => { event.stopPropagation(); deleteVideo(el.dataset.deleteVideo); }); document.querySelectorAll('[data-remove-video-tag]').forEach(el => el.onclick = event => { event.stopPropagation(); removeVideoTag(el.dataset.videoId, el.dataset.removeVideoTag); }); }
 
 function bindEditor() { document.querySelectorAll('[data-edit]').forEach(x => x.onclick = () => { editTrackId = x.dataset.edit; render(); }); document.querySelectorAll('[data-edit-close]').forEach(x => x.onclick = () => { editTrackId = ''; render(); }); document.querySelectorAll('[data-edit-add]').forEach(x => x.onclick = () => { const id = document.getElementById(`editAdd-${x.dataset.editAdd}`).value; if (id) {
     applyTag(x.dataset.editAdd, id);
@@ -187,6 +187,7 @@ function bindCardClickSelection() {
 function bind() {
  document.querySelectorAll('[data-tag-group-page]').forEach(button=>button.onclick=()=>{const name=button.dataset.tagGroupPage,position=window.scrollY;tagGroupPages.set(name,Number(button.dataset.targetPage));render();revealTagGroup(name,'.filter-panel',position);});
 
+    bindResourcePreferences();
     bindFilterPanel();
     bindCardClickSelection();
     document.querySelector('.topbar')?.addEventListener('click', event => {
