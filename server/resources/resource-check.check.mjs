@@ -113,3 +113,44 @@ test('manual submission includes private parts while still excluding other unava
 });
 test('overlapping submissions reuse one running task and merge same archive pages',async()=>{const library=data();let job={id:'existing',status:'running',items:[{...item,resources:[item.resources[0]]}],completed:0,checked:0,unavailable:0,failed:0,skipped:0};let writes=0;const client={query:async(sql,args)=>{if(sql.startsWith('SELECT data'))return{rows:[{data:library}]};if(sql.startsWith('SELECT * FROM resource_check_jobs'))return{rows:[structuredClone(job)]};if(sql.startsWith('UPDATE resource_check_jobs SET items')){job.items=JSON.parse(args[1]);writes++;}if(sql.startsWith('INSERT INTO resource_check_jobs'))throw Error('must merge');return{rows:[]};},release(){}};const pool={connect:async()=>client};const merged=await createResourceCheck(pool,['a','b','b'],null);assert.equal(merged.id,'existing');assert.equal(merged.total,2);assert.equal(merged.groups,1);assert.equal(writes,1);const duplicate=await createResourceCheck(pool,['a','b'],null);assert.equal(duplicate.id,'existing');assert.equal(writes,1);});
 test('resource check ETA uses measured archive speed and resets on completed jobs',async()=>{const {publicResourceCheck}=await import('./resource-check.mjs');const row={id:'j',status:'running',items:[item,item,item],completed:1,elapsed_seconds:8};assert.equal(publicResourceCheck(row).estimated_seconds,16);assert.equal(publicResourceCheck(row).estimate_provisional,false);assert.equal(publicResourceCheck({...row,items:[...row.items,item]}).estimated_seconds,24);assert.equal(publicResourceCheck({...row,completed:0,elapsed_seconds:0}).estimate_provisional,true);assert.equal(publicResourceCheck({...row,status:'completed'}).estimated_seconds,0);});
+
+test('daily inspection reads current archive and part titles without extra requests',async()=>{
+ const result=await inspectVideo(item.key,{fetchImpl:fetchResult({...upstream,data:{...upstream.data,title:'Song On/Off Vocal',pages:[{page:1,cid:22,part:'Off Vocal',duration:120}]}})});
+ assert.equal(result.title,'Song On/Off Vocal');assert.equal(result.pages[0].part,'Off Vocal');assert.equal(result.pages[0].cid,'22');
+});
+
+test('reordered On/Off pages follow stable CID and refresh URLs and labels atomically',()=>{
+ const library=data();
+ Object.assign(library.videos[0],{title:'Song / On Vocal',sourceTitle:'Song',sourcePartTitle:'On Vocal',tagIds:['on','pending-review','custom'],resourceCheck:{cid:'22'}});
+ Object.assign(library.videos[1],{title:'Song / Off Vocal',sourceTitle:'Song',sourcePartTitle:'Off Vocal',tagIds:['off'],resourceCheck:{cid:'33'}});
+ const result={available:true,title:'Song On/Off Vocal',pages:[{page:1,cid:'33',part:'Off Vocal'},{page:2,cid:'22',part:'On Vocal'}]};
+ assert.equal(applyResourceInspection(library,item,result).checked,2);
+ const [on,off]=library.videos;
+ assert.equal(new URL(on.url).searchParams.get('p'),'2');assert.equal(new URL(off.url).searchParams.get('p'),'1');
+ assert.equal(on.resourceCheck.cid,'22');assert.equal(off.resourceCheck.cid,'33');assert.equal(on.sourcePartTitle,'On Vocal');assert.equal(off.sourcePartTitle,'Off Vocal');
+ assert(on.tagIds.includes('on'));assert(!on.tagIds.includes('off'));assert(off.tagIds.includes('off'));assert(!off.tagIds.includes('on'));assert(on.tagIds.includes('custom'));assert(on.tagIds.includes('pending-review'));
+});
+
+test('changed part labels without prior CID and replaced CID reidentify vocal at the current page',()=>{
+ for(const oldCid of [undefined,'999']){
+  const library=data();Object.assign(library.videos[0],{sourceTitle:'Song On/Off Vocal',sourcePartTitle:'On Vocal',tagIds:['on','vocal-pending-confirmation','custom'],resourceCheck:oldCid?{cid:oldCid}:undefined});
+  applyResourceInspection(library,{...item,resources:[item.resources[0]]},{available:true,title:'Song On/Off Vocal',pages:[{page:1,cid:'22',part:'Off Vocal'},{page:2,cid:'33',part:'On Vocal'}]});
+  const video=library.videos[0];assert.equal(video.sourcePartTitle,'Off Vocal');assert(video.tagIds.includes('off'));assert(!video.tagIds.includes('on'));assert(!video.tagIds.includes('vocal-pending-confirmation'));assert(video.tagIds.includes('custom'));
+ }
+});
+
+test('title changes clear obsolete vocal evidence, while unchanged titles preserve manual labels',()=>{
+ const library=data(),target={...item,resources:[item.resources[0]]},video=library.videos[0];
+ Object.assign(video,{sourceTitle:'Song Off Vocal',sourcePartTitle:'Song',title:'Custom caption',tagIds:['off','pending-review']});
+ const result={available:true,title:'Song Off Vocal',pages:[{page:1,cid:'22',part:'Song'}]};
+ applyResourceInspection(library,target,result);assert.equal(video.title,'Custom caption');assert(video.tagIds.includes('off'));
+ result.title='Song';applyResourceInspection(library,target,result);assert.equal(video.title,'Song');assert(video.tagIds.includes('vocal-unmarked'));assert(!video.tagIds.includes('off'));assert(video.tagIds.includes('pending-review'));
+ result.title='Song On Vocal';applyResourceInspection(library,target,result);assert(video.tagIds.includes('on'));assert(!video.tagIds.includes('vocal-unmarked'));
+});
+
+test('missing archive title or part title does not erase saved titles or vocal labels',()=>{
+ for(const result of [{available:true,pages:[{page:1,cid:'22',part:'Off Vocal'}]},{available:true,title:'Song',pages:[{page:1,cid:'22'}]}]){
+  const library=data(),video=library.videos[0];Object.assign(video,{title:'Saved',sourceTitle:'Saved',sourcePartTitle:'On Vocal',tagIds:['on']});
+  applyResourceInspection(library,{...item,resources:[item.resources[0]]},result);assert.equal(video.title,'Saved');assert(video.tagIds.includes('on'));
+ }
+});
