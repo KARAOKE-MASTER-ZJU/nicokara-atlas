@@ -285,3 +285,11 @@ test('UP playback cursor is durable across a page failure and a fresh runner',as
  }});
  assert.equal(job.status,'completed');assert.equal(job.completed,2);
 });
+
+test('video import errors persist the actual rejected endpoint and codes without advancing',async()=>{
+ const {pool,store}=fixture(),created=await createImportJob(pool,{input:'https://www.bilibili.com/video/BV1gDpu6zEDg/'});
+ const job=store.jobs.get(created.id);job.status='running';
+ const failure={message:'视频标签被 B 站风控拦截：HTTP 412',code:'BILIBILI_REQUEST_REJECTED',stage:'视频标签',httpStatus:412,upstreamCode:-412,retryable:true};
+ await runImportJob(pool,clone(job),{now:()=>1000,wait:async()=>{},read:(path,signal,options)=>readImportRequest(path,signal,{...options,fetcher:async()=>Response.json(failure,{status:502})})});
+ assert.equal(job.status,'paused');assert.equal(job.completed,0);assert.equal(job.cursor.position,0);assert.deepEqual(job.failures,[{...failure,attempts:3}]);assert.equal(store.library.videos.length,0);
+});
