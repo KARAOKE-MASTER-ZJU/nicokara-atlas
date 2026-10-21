@@ -36,6 +36,15 @@ try{
  await page.locator('[data-prefer-resource="off"]').click();await page.waitForFunction(()=>preferredResourceId('a')==='off');
  assert.equal(preferences.a,'off');assert((await page.locator('[data-copy-resource]').getAttribute('data-copy-resource')).includes('BV1qs411Z7KX'));
  assert.equal(await page.locator('[data-prefer-resource="off"]').getAttribute('aria-pressed'),'true');
+ for(const skin of ['pink','blue'])for(const width of [1440,701,390,320]){
+  await page.setViewportSize({width,height:900});await page.evaluate(skin=>window.NicokaraSkin.set(skin),skin);
+  const row=page.locator('[data-resource-id="off"]'),vocal=await row.locator('.video-vocal-tags').boundingBox(),star=await row.locator('.resource-preference').boundingBox(),copy=await row.locator('.video-copy').boundingBox();
+  assert(star.x>=vocal.x+vocal.width+6);assert(copy.x>=star.x+star.width+6);
+  assert(Math.abs(star.y+star.height/2-copy.y-copy.height/2)<2);
+  assert.equal(await row.locator('.resource-preference').innerText(),'');assert.equal(await row.locator('.resource-preference svg').count(),1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.screenshot({path:`outputs/resource-star-${skin}-${width}.png`,fullPage:true});
+ }
  await page.screenshot({path:'outputs/resource-preference-mobile.png',fullPage:true});
  await page.evaluate(async()=>{resourcePreferences.values={};await loadResourcePreferences();render();});
  assert((await page.locator('[data-copy-resource]').getAttribute('data-copy-resource')).includes('BV1qs411Z7KX'));

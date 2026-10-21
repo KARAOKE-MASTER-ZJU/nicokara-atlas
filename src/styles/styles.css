@@ -5070,6 +5070,17 @@ body .resource-move-dialog label { display: grid; gap: 6px; }
 body .resource-move-dialog :is(input,select) { width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px; border: 1px solid var(--task-line,#dbe3ec); border-radius: 8px; }
 body .resource-move-dialog p { margin: 0; overflow-wrap: anywhere; }
 body .resource-move-dialog [data-resource-move-error] { color: #b42318; }
-body .video-info > .resource-preference { grid-column: 1 / -1; justify-self: start; align-self: flex-start; width: auto; min-height: 28px; margin-top: 4px; padding: 3px 8px; border: 1px solid var(--task-line,#dbe3ec); border-radius: 6px; background: transparent; color: inherit; font-size: 11px; cursor: pointer; }
-body .resource-preference[aria-pressed=true] { background: var(--atlas-soft,#eef5fb); font-weight: 600; }
+@layer theme-polish {
+body .video-list.direct .video-row.video-browse-row { grid-template-columns: minmax(0,1fr) auto !important; column-gap: 12px !important; }
+body .video-browse-row .video-resource-actions { grid-column: 2; grid-row: 1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+body .video-resource-actions .video-vocal-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0; margin: 0; }
+body .video-resource-actions > :is(.resource-preference,.video-copy) { flex: 0 0 32px; width: 32px !important; height: 32px !important; min-width: 32px !important; min-height: 32px !important; margin: 0 !important; padding: 0 !important; display: inline-flex !important; align-items: center; justify-content: center; }
+body .resource-preference { border: 0; border-radius: 6px; background: transparent; color: var(--ui-text); cursor: pointer; }
+body .resource-preference[aria-pressed=true] { color: var(--atlas-accent); }
+body .resource-preference:focus-visible { outline: 2px solid var(--atlas-accent); outline-offset: 2px; }
+@media(max-width:700px) {
+  body .video-list.direct .video-row.video-browse-row { grid-template-columns: minmax(0,1fr) !important; }
+  body .video-browse-row .video-resource-actions { grid-column: 1; grid-row: 2; }
+}
+}
 body .resource-preference:disabled { opacity: .55; cursor: default; }
