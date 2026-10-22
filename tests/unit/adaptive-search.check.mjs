@@ -25,3 +25,26 @@ test('cancelling cooldown sends no request',async()=>{
  const p=new AdaptiveSearchPolicy({state:{cooldownUntil:Date.now()+180000},sleep:async(ms,signal)=>{controller.abort();signal.throwIfAborted();}});
  await assert.rejects(p.run(async()=>{calls++;},controller.signal),{name:'AbortError'});assert.equal(calls,0);
 });
+
+test('fresh successful requests recover one tier at a time despite older persisted failures',async()=>{
+ const p=new AdaptiveSearchPolicy({state:{tier:4,recent:Array(20).fill(false)}});
+ for(let tier=3;tier>=0;tier--){
+  for(let i=0;i<9;i++)await p.record(true);
+  assert.equal(p.snapshot().tier,tier+1);
+  await p.record(true);assert.equal(p.snapshot().tier,tier);
+ }
+});
+
+test('in-flight successes during cooldown cannot lower the throttle tier',async()=>{
+ const p=new AdaptiveSearchPolicy({now:()=>1000,state:{tier:4,cooldownUntil:181000}});
+ for(let i=0;i<20;i++)await p.record(true);
+ assert.equal(p.snapshot().tier,4);assert.equal(p.snapshot().cooldownUntil,181000);
+});
+
+test('a fresh rejection interrupts recovery and raises the tier when rejection rate warrants it',async()=>{
+ const p=new AdaptiveSearchPolicy({state:{tier:2,recent:Array(20).fill(false)}});
+ for(let i=0;i<9;i++)await p.record(true);
+ await p.record(false);assert.equal(p.snapshot().tier,4);assert.equal(p.snapshot().successStreak,0);
+ for(let i=0;i<9;i++)await p.record(true);
+ assert.equal(p.snapshot().tier,4);await p.record(true);assert.equal(p.snapshot().tier,3);
+});

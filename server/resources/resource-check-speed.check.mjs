@@ -112,6 +112,19 @@ test('continuous runner drains multiple windows without idle timer gaps',async()
  const f=fixture(40),started=Date.now();const timer=startResourceCheckRunner(f.pool,{policy:immediate,inspect:async()=>success(),tickIntervalMs:10000,controlIntervalMs:1});
  try{for(let i=0;i<100&&f.job.completed<40;i++)await sleep(2);assert.equal(f.job.completed,40);assert(Date.now()-started<1000);assert.equal(f.writes(),2);}finally{timer.stop();}
 });
+
+test('a restarted runner resumes the committed cursor without rechecking or recounting saved resources',async()=>{
+ const f=fixture(27),items=JSON.stringify(f.job.items);
+ await finishResourceCheckBatch(f.pool,f.job,f.job.items.slice(0,4).map((item,index)=>({index,key:item.key,result:success()})),80);
+ const saved=structuredClone(f.data().videos.slice(0,4)),visited=[];
+ const timer=startResourceCheckRunner(f.pool,{policy:immediate,inspect:async key=>{visited.push(key);return success();},controlIntervalMs:1});
+ try{
+  for(let i=0;i<100&&f.job.status!=='completed';i++)await sleep(2);
+  assert.equal(f.job.completed,27);assert.equal(f.job.checked,27);assert.equal(f.job.failed,0);
+  assert.deepEqual(visited,f.job.items.slice(4).map(item=>item.key));
+  assert.deepEqual(f.data().videos.slice(0,4),saved);assert.equal(JSON.stringify(f.job.items),items);assert(f.job.elapsed_seconds>=80);
+ }finally{timer.stop();}
+});
 test('shared limiter caps overlap, preserves spacing, and serial searches wait for scan requests',async()=>{
  let clock=1000,active=0,peak=0;const starts=[],releases=[];
  const policy=new AdaptiveSearchPolicy({now:()=>clock,random:()=>0,sleep:async ms=>{clock+=ms;}});
