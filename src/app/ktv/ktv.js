@@ -4,6 +4,7 @@ const AtlasKtv = (() => {
     const saved = read(roomKey);
     try { localStorage.removeItem('nicokara-ktv-history'); localStorage.removeItem('nicokara-ktv-owner'); } catch { /* Storage may be unavailable. */ }
     let room = saved && /^[a-zA-Z0-9_-]{1,20}$/.test(saved.roomId) && /^[0-9a-f-]{36}$/i.test(saved.uuid) ? saved : null;
+    let allowUnverified = read('nicokara-ktv-allow-unverified') === true;
     let message = '';
     const storedPending = read(pendingKey);
     const pending = new Map(Array.isArray(storedPending) ? storedPending.filter(item => Array.isArray(item) && item.length === 2).slice(-1000) : []);
@@ -65,7 +66,8 @@ const AtlasKtv = (() => {
         }
     }
     function connect(videoId) {
-        const overlay = modal(`<button class="auth-close" data-auth-close aria-label="关闭">×</button><h2>连接</h2><p>先在 ktv.starfreedomx.top 创建房间，再粘贴房间链接或填写房间号。</p><form><label>房间号或链接<input name="ktvRoom" autocomplete="off" required value="${esc(room?.roomId || '')}"></label><label>点歌用户名<input name="ktvUsername" autocomplete="nickname" required maxlength="20" value="${esc(currentUser || room?.username || '')}" placeholder="填写点歌时显示的用户名"></label><span class="auth-error" role="status"></span><button type="submit">连接${videoId ? '并点歌' : ''}</button></form>${room ? `<a class="ktv-room-link" href="https://ktv.starfreedomx.top/room?roomId=${encodeURIComponent(room.roomId)}" target="_blank" rel="noopener noreferrer">打开当前房间</a><button type="button" class="auth-secondary" data-ktv-disconnect>断开连接</button>` : '<a class="ktv-room-link" href="https://ktv.starfreedomx.top/" target="_blank" rel="noopener noreferrer">打开 ktv.starfreedomx.top</a>'}`);
+        const overlay = modal(`<button class="auth-close" data-auth-close aria-label="关闭">×</button><h2>连接</h2><p>先在 ktv.starfreedomx.top 创建房间，再粘贴房间链接或填写房间号。</p><form><label>房间号或链接<input name="ktvRoom" autocomplete="off" required value="${esc(room?.roomId || '')}"></label><label>点歌用户名<input name="ktvUsername" autocomplete="nickname" required maxlength="20" value="${esc(currentUser || room?.username || '')}" placeholder="填写点歌时显示的用户名"></label><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="allowUnverified" style="width:auto" ${allowUnverified ? 'checked' : ''}>无法确认资源有效性时仍加入点歌</label><span class="auth-error" role="status"></span><button type="submit">连接${videoId ? '并点歌' : ''}</button></form>${room ? `<a class="ktv-room-link" href="https://ktv.starfreedomx.top/room?roomId=${encodeURIComponent(room.roomId)}" target="_blank" rel="noopener noreferrer">打开当前房间</a><button type="button" class="auth-secondary" data-ktv-disconnect>断开连接</button>` : '<a class="ktv-room-link" href="https://ktv.starfreedomx.top/" target="_blank" rel="noopener noreferrer">打开 ktv.starfreedomx.top</a>'}`);
+        overlay.querySelector('[name=allowUnverified]').addEventListener('change', event => { allowUnverified = event.target.checked; save('nicokara-ktv-allow-unverified', allowUnverified); });
         overlay.querySelector('.ktv-room-link')?.addEventListener('click', event => {
             if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
@@ -104,6 +106,7 @@ const AtlasKtv = (() => {
             input = {...connected, requestId:crypto.randomUUID(), song:{id:crypto.randomUUID(), title:songTitle(video), url:video.url, addedBy:connected.username}};
             pending.set(key,input);
         }
+        input.allowUnverified = allowUnverified;
         if (!input.song.addedBy) input.song.addedBy = connected.username;
         savePending();
         return input;
