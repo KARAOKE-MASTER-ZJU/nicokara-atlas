@@ -65,7 +65,10 @@ export class AdaptiveSearchPolicy{
   if(success===false){s.successStreak=0;s.rejectionStreak++;s.tier=Math.max(s.tier,rejectionTier(s.recent));
    if(s.rejectionStreak>=3){s.cooldownUntil=this.now()+180000;s.tier=4;s.rejectionStreak=0;}
   }else if(success===true){s.rejectionStreak=0;s.successStreak++;if(s.cooldownUntil<=this.now())s.cooldownUntil=0;
-   if(s.successStreak>=10&&rejectionTier(s.recent)<s.tier){s.tier--;s.successStreak=0;}
+   // Ten consecutive successes are fresh recovery evidence even if the older
+   // half of the rolling window still contains rejections from a blocked route.
+   // In-flight successes must never accelerate requests during active cooldown.
+   if(s.successStreak>=10&&s.cooldownUntil<=this.now()&&s.tier>0){s.tier--;s.successStreak=0;}
   }else{s.successStreak=0;s.rejectionStreak=0;}
   await this.save(this.snapshot());
   }finally{release();}

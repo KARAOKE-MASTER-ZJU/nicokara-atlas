@@ -85,3 +85,11 @@ test('API exposes room and add without database writes and blocks cross-site mut
   assert.equal((await send('https://atlas.test')).status,200);
   assert.equal(writes,1);
 });
+test('unverified resources require explicit opt-in; invalid resources remain blocked',async()=>{
+ for(const code of ['KTV_RESOURCE_UNVERIFIED','KTV_RESOURCE_INVALID']){
+  const client=realKtvClient(async(url,options)=>options.method==='POST'?Response.json({success:true,song:JSON.parse(options.body).song}):Response.json({list:list()}),async()=>{throw Object.assign(Error('verification failed'),{code});});
+  await assert.rejects(client.add(input()),error=>error.code===code);
+  if(code==='KTV_RESOURCE_UNVERIFIED')assert.equal((await client.add({...input(),allowUnverified:true})).success,true);
+  else await assert.rejects(client.add({...input(),allowUnverified:true}),error=>error.code===code);
+ }
+});

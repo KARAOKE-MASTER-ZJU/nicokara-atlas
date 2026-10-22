@@ -20,7 +20,7 @@ export async function readKtvBatch(pool,id){
 }
 export async function createKtvBatch(pool,input,ktv=createKtvClient()){
  if(!input||!uuidPattern.test(input.id||'')||!Array.isArray(input.items)||!input.items.length||input.items.length>1000)throw fail('请选择 1 到 1000 首歌曲');
- const items=input.items.map(item=>{const prepared=ktv.prepare(item);return {roomId:prepared.roomId,uuid:prepared.uuid,requestId:prepared.requestId,song:prepared.song};});
+ const items=input.items.map(item=>{const prepared=ktv.prepare(item);return {roomId:prepared.roomId,uuid:prepared.uuid,requestId:prepared.requestId,...(prepared.allowUnverified === true ? {allowUnverified:true} : {}),song:prepared.song};});
  if(items.some(item=>item.roomId!==items[0].roomId||item.uuid!==items[0].uuid)||new Set(items.map(item=>item.song.id)).size!==items.length||new Set(items.map(item=>item.requestId)).size!==items.length)throw fail('歌曲必须属于同一房间，且不能包含重复请求');
  return transaction(pool,async client=>{
   await client.query('SELECT pg_advisory_xact_lock(742917)');
