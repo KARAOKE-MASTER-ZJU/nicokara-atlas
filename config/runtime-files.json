@@ -1,5 +1,6 @@
 [
   "scripts/metadata/bandori-cover-label-update.mjs",
+  "scripts/metadata/bandori-cover-performers-update.mjs",
   "scripts/metadata/bandori-full.mjs",
   "scripts/metadata/bandori-moegirl-original-credits.json",
   "scripts/metadata/bandori-original-credits-update.mjs",
@@ -68,6 +69,7 @@
   "server/backup.mjs",
   "server/db/backup-restore.mjs",
   "server/metadata/bandori-covers.mjs",
+  "server/metadata/bandori-cover-performers.mjs",
   "server/metadata/bandori-original-credits.mjs",
   "server/cleanup-search-reviews.mjs",
   "server/cloud-config.ecs.js",
