@@ -54,6 +54,7 @@
   "shared/rules/resource-attribution.mjs",
   "shared/rules/new-resource-rules.mjs",
   "scripts/maintenance/relabel-vocals.mjs",
+  "scripts/maintenance/recover-vocal-labels.mjs",
   "scripts/maintenance/reset-vocal-tags.mjs",
   "shared/rules/search-rules.mjs",
   "shared/rules/tag-rules.mjs",

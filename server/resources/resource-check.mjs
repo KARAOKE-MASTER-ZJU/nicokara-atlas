@@ -46,7 +46,10 @@ function refreshResourceTitle(data,video,result,page,target){
  if(!result.title||typeof page.part!=='string')return;
  const split=String(video.title||'').lastIndexOf(' / ');
  const previousTitle=video.sourceTitle??(split<0?video.title:video.title.slice(0,split));
- const previousPart=video.sourcePartTitle??(split<0?undefined:video.title.slice(split+3));
+ // Empty legacy part metadata is unknown, not an old title. Only a stored
+ // nonempty part (or an actual composite display title) can establish a change.
+ const compositePart=split>=0&&(!video.sourceTitle||video.title.startsWith(video.sourceTitle+' / '))?video.title.slice(split+3):undefined;
+ const previousPart=video.sourcePartTitle?.trim()?video.sourcePartTitle:compositePart?.trim()?compositePart:undefined;
  const changed=previousTitle!==result.title||(previousPart!==undefined&&previousPart!==page.part)||target.page!==page.page||(video.resourceCheck?.cid&&String(video.resourceCheck.cid)!==String(page.cid));
  video.sourceTitle=result.title;video.sourcePartTitle=page.part;
  if(!changed)return;
