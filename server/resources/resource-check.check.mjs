@@ -164,6 +164,39 @@ test('legacy unchanged titles establish source metadata without resetting manual
  assert(video.tagIds.includes('off'));assert(!video.tagIds.includes('on'));
 });
 
+test('blank legacy part metadata is baselined without erasing saved labels',()=>{
+ for(const label of ['on','off','vocal-pending-confirmation'])for(const previousCid of [undefined,'22'])for(const previousPart of ['', '  ', undefined, null]){
+  const library=data(),video=library.videos[0];
+  Object.assign(video,{title:'Song',sourceTitle:'Song',sourcePartTitle:previousPart,tagIds:[label,'custom'],resourceCheck:previousCid?{cid:previousCid}:undefined});
+  const target={...item,resources:[item.resources[0]]};
+  applyResourceInspection(library,target,{available:true,title:'Song',pages:[{page:1,cid:'22',part:'Song'}]});
+  assert.deepEqual(video.tagIds,[label,'custom']);assert.equal(video.sourcePartTitle,'Song');
+  applyResourceInspection(library,target,{available:true,title:'New title',pages:[{page:1,cid:'22',part:'Off Vocal'}]});
+  assert.deepEqual(video.tagIds,['custom','off']);assert.equal(video.title,'New title');
+ }
+});
+
+test('a slash inside a single-part archive title is not legacy part metadata',()=>{
+ const library=data(),video=library.videos[0];
+ Object.assign(video,{title:'Song / Artist',sourceTitle:'Song / Artist',sourcePartTitle:'',tagIds:['on','custom'],resourceCheck:{cid:'22'}});
+ applyResourceInspection(library,{...item,resources:[item.resources[0]]},{available:true,title:'Song / Artist',pages:[{page:1,cid:'22',part:'Original'}]});
+ assert.deepEqual(video.tagIds,['on','custom']);assert.equal(video.sourcePartTitle,'Original');
+});
+
+test('legacy composite titles still detect real part changes even with an empty source part',()=>{
+ const library=data(),video=library.videos[0];
+ Object.assign(video,{title:'Song / On Vocal',sourceTitle:'Song',sourcePartTitle:'',tagIds:['on','custom'],resourceCheck:{cid:'22'}});
+ applyResourceInspection(library,{...item,resources:[item.resources[0]]},{available:true,title:'Song',pages:[{page:1,cid:'22',part:'Off Vocal'}]});
+ assert.deepEqual(video.tagIds,['custom','off']);
+});
+
+test('unmarked audio can still acquire explicit title evidence during checks',()=>{
+ const library=data(),video=library.videos[0];
+ Object.assign(video,{title:'Song',sourceTitle:'Song',sourcePartTitle:'Song',tagIds:['vocal-unmarked','custom'],resourceCheck:{cid:'22'}});
+ applyResourceInspection(library,{...item,resources:[item.resources[0]]},{available:true,title:'Song',pages:[{page:1,cid:'22',part:'Off Vocal'}]});
+ assert.deepEqual(video.tagIds,['custom','off']);
+});
+
 test('resource inspector recovers 412 through signed visitor details and preserves both part CIDs',async()=>{
  const calls=[];
  const fetchImpl=async(raw,options)=>{

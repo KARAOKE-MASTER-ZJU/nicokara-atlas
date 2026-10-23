@@ -26,8 +26,8 @@ try{
  for(let step=0;step<5;step++)await runKtvBatchStep(temporary,{ktv});
  const job=await readKtvBatch(temporary,input.id);
  assert.equal(job.status,'completed');assert.equal(job.completed,3);assert.equal(job.succeeded,2);assert.equal(job.failed,1);
- assert.deepEqual(requests.map(r=>r.song.id),[items[0].song.id,items[1].song.id,items[1].song.id,items[1].song.id,items[2].song.id]);
- assert.equal(new Set(requests.slice(1,4).map(r=>r.requestId)).size,1);
+ assert.deepEqual(requests.map(r=>r.song.id),[items[0].song.id,items[1].song.id,items[2].song.id,items[1].song.id,items[1].song.id]);
+ assert.equal(new Set(requests.filter(r=>r.song.id===items[1].song.id).map(r=>r.requestId)).size,1);
  await runKtvBatchStep(temporary,{ktv});assert.equal(requests.length,5);
  const replay={id:randomUUID(),items:[{...items[0],requestId:randomUUID(),song:{...items[0].song,id:randomUUID()}}]};
  await createKtvBatch(temporary,replay,ktv);
@@ -40,6 +40,6 @@ try{
  const changed={id:randomUUID(),items};await createKtvBatch(temporary,changed,ktv);
  let calls=0;
  await runKtvBatchStep(temporary,{ktv:{add:async()=>{calls++;throw Object.assign(Error('Changed'),{code:'KTV_ROOM_CHANGED'});}}});
- const stopped=await readKtvBatch(temporary,changed.id);assert.equal(stopped.failed,3);assert.equal(stopped.status,'completed');assert.equal(calls,1);
- console.log('KTV durable queue verified: idempotency, sequential execution, uncertain retries, restart replay, room changes and checkpoints.');
+ const stopped=await readKtvBatch(temporary,changed.id);assert.equal(stopped.failed,3);assert.equal(stopped.status,'completed');assert.equal(calls,3);
+ console.log('KTV durable queue verified: idempotency, bounded parallel execution, independent retries, restart replay, room changes and checkpoints.');
 }finally{client.release();await pool.end();}

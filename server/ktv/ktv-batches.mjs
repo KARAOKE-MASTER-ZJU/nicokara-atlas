@@ -3,14 +3,16 @@ import {transaction} from '../db/database.mjs';
 import {isDeepStrictEqual} from 'node:util';
 const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
+export const KTV_BATCH_CONCURRENCY=3;
 export const ktvBatchSchema=`CREATE TABLE IF NOT EXISTS ktv_batches(
  id uuid PRIMARY KEY,items jsonb NOT NULL,status text NOT NULL DEFAULT 'queued',
  completed integer NOT NULL DEFAULT 0,succeeded integer NOT NULL DEFAULT 0,failed integer NOT NULL DEFAULT 0,
  attempts integer NOT NULL DEFAULT 0,results jsonb NOT NULL DEFAULT '[]',
  created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
- CREATE INDEX IF NOT EXISTS ktv_batch_queue ON ktv_batches(created_at) WHERE status IN ('queued','running');`;
+ CREATE INDEX IF NOT EXISTS ktv_batch_queue ON ktv_batches(created_at) WHERE status IN ('queued','running');
+ ALTER TABLE ktv_batches ADD COLUMN IF NOT EXISTS item_attempts jsonb NOT NULL DEFAULT '{}';`;
 export function publicKtvBatch(row){
- return {id:row.id,status:row.status,total:row.items.length,completed:row.completed,succeeded:row.succeeded,failed:row.failed,results:row.results};
+ return {id:row.id,status:row.status,total:row.items.length,completed:row.completed,succeeded:row.succeeded,failed:row.failed,results:[...row.results].sort((a,b)=>a.index-b.index)};
 }
 export async function readKtvBatch(pool,id){
  if(!uuidPattern.test(id||''))throw fail('批量点歌任务编号无效');
@@ -31,26 +33,42 @@ export async function createKtvBatch(pool,input,ktv=createKtvClient()){
   return publicKtvBatch((await client.query('INSERT INTO ktv_batches(id,items) VALUES($1,$2) RETURNING *',[input.id,JSON.stringify(items)])).rows[0]);
  });
 }
-// One durable checkpoint per song. Replaying after restart uses the same song/request IDs.
+// The platform accepts one song per request. Bound parallel requests, checkpoint each
+// result independently, and select unfinished indices (completion can be out of order).
 export async function runKtvBatchStep(pool,{ktv=createKtvClient()}={}){
  const client=await pool.connect();let locked=false;
  try{
   locked=(await client.query('SELECT pg_try_advisory_lock(742918) AS locked')).rows[0]?.locked;if(!locked)return;
   const job=(await client.query("SELECT * FROM ktv_batches WHERE status IN ('queued','running') ORDER BY created_at,id LIMIT 1")).rows[0];if(!job)return;
   if(job.completed>=job.items.length){await client.query("UPDATE ktv_batches SET status='completed',updated_at=now() WHERE id=$1",[job.id]);return;}
-  const item=job.items[job.completed];
-  await client.query("UPDATE ktv_batches SET status='running',attempts=attempts+1,updated_at=now() WHERE id=$1",[job.id]);
-  let result,roomChanged=false;
-  try{const added=await ktv.add(item);if(!added?.success)throw fail('点歌未成功',502);result={index:job.completed,success:true,songId:item.song.id};}
-  catch(error){
-   if(error.code==='KTV_UNCERTAIN'&&job.attempts<2)return;
-   roomChanged=error.code==='KTV_ROOM_CHANGED';
-   result={index:job.completed,success:false,songId:item.song.id,message:String(error.message||'点歌失败').slice(0,300),code:error.code||null};
-  }
-  const results=[result];
-  if(roomChanged)for(let index=job.completed+1;index<job.items.length;index++)results.push({index,success:false,songId:job.items[index].song.id,message:'房间已更换，停止后续点歌',code:'KTV_ROOM_CHANGED'});
-  const succeeded=results.filter(r=>r.success).length;
-  await client.query("UPDATE ktv_batches SET completed=completed+$2,succeeded=succeeded+$3,failed=failed+$4,attempts=0,results=results||$5::jsonb,status=CASE WHEN completed+$2>=jsonb_array_length(items) THEN 'completed' ELSE 'running' END,updated_at=now() WHERE id=$1",[job.id,results.length,succeeded,results.length-succeeded,JSON.stringify(results)]);
+  const finished=new Set(job.results.map(result=>result.index));
+  const indices=job.items.map((_,index)=>index).filter(index=>!finished.has(index));
+  const checkpoint=async results=>{
+   if(!results.length)return;
+   const succeeded=results.filter(result=>result.success).length;
+   await client.query("UPDATE ktv_batches SET completed=completed+$2,succeeded=succeeded+$3,failed=failed+$4,attempts=0,results=results||$5::jsonb,status=CASE WHEN completed+$2>=jsonb_array_length(items) THEN 'completed' ELSE 'running' END,updated_at=now() WHERE id=$1",[job.id,results.length,succeeded,results.length-succeeded,JSON.stringify(results)]);
+   results.forEach(result=>finished.add(result.index));
+  };
+  const stopRemaining=()=>checkpoint(indices.filter(index=>!finished.has(index)).map(index=>({index,success:false,songId:job.items[index].song.id,message:'房间已更换，停止后续点歌',code:'KTV_ROOM_CHANGED'})));
+  // A restart after the room-change checkpoint must not resume the remaining songs.
+  if(job.results.some(result=>result.code==='KTV_ROOM_CHANGED')){await stopRemaining();return;}
+  const selected=indices.slice(0,KTV_BATCH_CONCURRENCY),attempts={...job.item_attempts};
+  for(const index of selected)attempts[index]=(attempts[index]??(index===job.completed?job.attempts:0))+1;
+  await client.query("UPDATE ktv_batches SET status='running',attempts=0,item_attempts=$2::jsonb,updated_at=now() WHERE id=$1",[job.id,JSON.stringify(attempts)]);
+  let roomChanged=false;
+  const settled=await Promise.allSettled(selected.map(async index=>{
+   const item=job.items[index];let result;
+   try{const added=await ktv.add(item);if(!added?.success)throw fail('点歌未成功',502);result={index,success:true,songId:item.song.id};}
+   catch(error){
+    if(error.code==='KTV_UNCERTAIN'&&attempts[index]<3)return;
+    if(error.code==='KTV_ROOM_CHANGED')roomChanged=true;
+    result={index,success:false,songId:item.song.id,message:String(error.message||'点歌失败').slice(0,300),code:error.code||null};
+   }
+   await checkpoint([result]);
+  }));
+  // Do not release the advisory lock while another request/checkpoint is in flight.
+  const rejected=settled.find(result=>result.status==='rejected');if(rejected)throw rejected.reason;
+  if(roomChanged)await stopRemaining();
  }finally{try{if(locked)await client.query('SELECT pg_advisory_unlock(742918)');}finally{client.release();}}
 }
 export function startKtvBatchRunner(pool,{ktv=createKtvClient(),intervalMs=1000}={}){
