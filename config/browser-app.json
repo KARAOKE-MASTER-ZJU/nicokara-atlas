@@ -6,6 +6,7 @@
   "src/app/sync/sync-controller.js",
   "src/app/imports/import-review.js",
   "src/app/core/state.js",
+  "src/app/sync/favorite-collections.js",
   "src/app/ktv/ktv-title.js",
   "src/app/ktv/ktv.js",
   "src/app/core/view.js",

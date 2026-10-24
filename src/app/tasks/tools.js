@@ -1,8 +1,12 @@
 function selectAllBatchResources(results) {
     for (const result of results) for (const version of result.versions) for (const video of version.videos) batchSelectedVideoIds.add(video.id);
 }
+function canSelectBatchTrack(result, editing = false) {
+    return editing || result.versions.some(version => version.videos.some(video => !resourceUnavailable(video)));
+}
 function selectAllBatchResults(results, includeResources) {
     for (const result of results) {
+        if (!canSelectBatchTrack(result, includeResources)) continue;
         batchSelectedTrackIds.add(result.track.id);
         if (includeResources) for (const version of result.versions) for (const video of version.videos) batchSelectedVideoIds.add(video.id);
     }
@@ -153,18 +157,20 @@ function setupLibraryTools(results, pagedResults) {
     const tools = document.querySelector('.library-view-tools');
     if (!tools) return;
     const pageIds = new Set(pagedResults.map(result => result.track.id));
-    const resourceIds = result => [...new Set(result.versions.flatMap(version => version.videos.map(video => video.id)))];
+    const resourceIds = result => [...new Set(result.versions.flatMap(version => version.videos.filter(video => editMode || !resourceUnavailable(video)).map(video => video.id)))];
     const pageResourceIds = new Set(pagedResults.flatMap(resourceIds));
-    for (const id of batchSelectedTrackIds) if (!results.some(result => result.track.id === id)) batchSelectedTrackIds.delete(id);
+    const selectableTrackIds = new Set(results.filter(result => canSelectBatchTrack(result, editMode)).map(result => result.track.id));
+    for (const id of batchSelectedTrackIds) if (!selectableTrackIds.has(id)) batchSelectedTrackIds.delete(id);
     for (const id of batchSelectedVideoIds) if (!results.some(result => resourceIds(result).includes(id))) batchSelectedVideoIds.delete(id);
     const batchButton = document.createElement('button'); batchButton.type = 'button';
     batchButton.className = `batch-mode-button${batchMode ? ' active' : ''}`;
     batchButton.textContent = batchMode ? '退出批量' : '批量选择'; batchButton.disabled = researching;
     batchButton.onclick = () => { batchMode = !batchMode; batchSelectedTrackIds.clear(); batchSelectedVideoIds.clear(); render(); };
     tools.prepend(batchButton);
+    if(typeof setupFavoriteOrderTools==='function')setupFavoriteOrderTools(tools,batchButton);
     if (!batchMode) return;
     const bar = document.createElement('div'); bar.className = 'batch-export-bar';
-    bar.innerHTML = `<div class="batch-export-summary"><strong data-batch-count></strong><button type="button" data-batch-select-all>选择所有歌曲</button>${editMode ? '<button type="button" data-batch-select-all-resources>选择所有资源</button>' : ''}<button type="button" data-batch-all>全选本页歌曲</button>${editMode ? '<button type="button" data-batch-resources>全选本页资源</button>' : ''}<button type="button" data-batch-clear>清空选择</button></div>${editMode ? '<button type="button" class="batch-export-button" data-batch-delete>删除</button><button type="button" class="batch-export-button" data-batch-delete-tags>删除标签</button>' : `<button type="button" data-batch-favorite>${page === 'favorites' ? '取消收藏' : '添加收藏'}</button>`}<div class="batch-research-status" role="status" ${researchStatus && editMode ? '' : 'hidden'}>${esc(researchStatus)}</div>`;
+    bar.innerHTML = `<div class="batch-export-summary"><strong data-batch-count></strong><button type="button" data-batch-select-all>选择所有歌曲</button>${editMode ? '<button type="button" data-batch-select-all-resources>选择所有资源</button>' : ''}<button type="button" data-batch-all>全选本页歌曲</button>${editMode ? '<button type="button" data-batch-resources>全选本页资源</button>' : ''}<button type="button" data-batch-clear>清空选择</button></div>${editMode ? '<button type="button" class="batch-export-button" data-batch-delete>删除</button><button type="button" class="batch-export-button" data-batch-delete-tags>删除标签</button>' : `<button type="button" data-batch-favorite>${page === 'favorites' ? cloud.getFavoriteCollections ? '管理收藏合集' : '取消收藏' : '添加收藏'}</button>`}<div class="batch-research-status" role="status" ${researchStatus && editMode ? '' : 'hidden'}>${esc(researchStatus)}</div>`;
     document.querySelector('.results-toolbar')?.after(bar);
     if (!editMode) {
         const order = document.createElement('button'); order.type = 'button';
@@ -181,10 +187,21 @@ function setupLibraryTools(results, pagedResults) {
         bar.querySelector('[data-batch-research]')?.toggleAttribute('disabled', researching || !batchSelectedTrackIds.size);
         document.querySelectorAll('[data-batch-track]').forEach(input => { input.checked = batchSelectedTrackIds.has(input.dataset.batchTrack); input.closest('.track-card').classList.toggle('batch-selected', input.checked); });
         document.querySelectorAll('[data-batch-video]').forEach(input => { input.checked = batchSelectedVideoIds.has(input.dataset.batchVideo); input.closest('[data-resource-id]').classList.toggle('batch-resource-selected', input.checked); });
+        const orders = new Map();
+        if (!editMode) AtlasKtv.batchChoices(results).forEach((choice,index)=>{
+            choice.trackIds.forEach(id=>orders.set('track:'+id,index+1));
+            choice.videoIds.forEach(id=>orders.set('video:'+id,index+1));
+        });
+        document.querySelectorAll('[data-batch-track], [data-batch-video]').forEach(input=>{
+            const number = orders.get(input.dataset.batchTrack ? 'track:'+input.dataset.batchTrack : 'video:'+input.dataset.batchVideo);
+            input.nextElementSibling.textContent = number || '';
+            input.closest('label').classList.toggle('numbered-selection',!!number);
+            input.setAttribute('aria-description',number ? `第 ${number} 首点歌` : '');
+        });
     };
     bar.querySelector('[data-batch-select-all]').onclick = () => { selectAllBatchResults(results, editMode); refresh(); };
     if (editMode) bar.querySelector('[data-batch-select-all-resources]').onclick = () => { selectAllBatchResources(results); expandedVideos = [...new Set([...expandedVideos, ...results.map(result => result.track.id)])]; render(); };
-    bar.querySelector('[data-batch-all]').onclick = () => { pagedResults.forEach(result => { batchSelectedTrackIds.add(result.track.id); if (editMode) resourceIds(result).forEach(id => batchSelectedVideoIds.add(id)); }); refresh(); };
+    bar.querySelector('[data-batch-all]').onclick = () => { selectAllBatchResults(pagedResults, editMode); refresh(); };
     if (editMode) bar.querySelector('[data-batch-resources]').onclick = () => { pageResourceIds.forEach(id => batchSelectedVideoIds.add(id)); expandedVideos = [...new Set([...expandedVideos, ...pageIds])]; render(); };
     bar.querySelector('[data-batch-clear]').onclick = () => { batchSelectedTrackIds.clear(); batchSelectedVideoIds.clear(); refresh(); };
     if (editMode) {
@@ -197,8 +214,13 @@ function setupLibraryTools(results, pagedResults) {
         const card = cards[index], head = card?.querySelector('.track-head'); if (!head) return;
         const choice = document.createElement('label'); choice.className = 'batch-track-choice';
         choice.innerHTML = `<input type="checkbox" aria-label="选择歌曲 ${esc(result.track.title)}" data-batch-track="${esc(result.track.id)}"><span aria-hidden="true"></span>`;
+        const selectable = selectableTrackIds.has(result.track.id);
+        choice.querySelector('input').disabled = !selectable;
+        choice.classList.toggle('batch-selection-disabled', !selectable);
+        if (!selectable) choice.title = '没有可用资源，无法选择';
         choice.onclick = event => event.stopPropagation();
         const selectTrack = enabled => {
+            if (enabled && !selectable) { refresh(); return; }
             if (enabled) { batchSelectedTrackIds.add(result.track.id); if (editMode) resourceIds(result).forEach(id => batchSelectedVideoIds.add(id)); }
             else { batchSelectedTrackIds.delete(result.track.id); resourceIds(result).forEach(id => batchSelectedVideoIds.delete(id)); }
             refresh();
@@ -206,6 +228,7 @@ function setupLibraryTools(results, pagedResults) {
         choice.querySelector('input').onchange = event => selectTrack(event.target.checked);
         head.append(choice);
         card.classList.add('batch-selectable');
+        card.classList.toggle('batch-unselectable', !selectable);
         card.addEventListener('click', event => {
             if (event.target.closest('button, a, input, label, textarea, select, [contenteditable]')) return;
             selectTrack(!batchSelectedTrackIds.has(result.track.id));
@@ -219,12 +242,17 @@ function setupLibraryTools(results, pagedResults) {
 
             const label = document.createElement('label'); label.className = 'batch-track-choice batch-resource-choice';
             label.innerHTML = `<input type="checkbox" aria-label="选择资源 ${esc(row.querySelector('strong')?.textContent || '')}" data-batch-video="${esc(row.dataset.resourceId)}"><span aria-hidden="true"></span>`;
+            const selectable = resourceIds(result).includes(row.dataset.resourceId);
+            label.querySelector('input').disabled = !selectable;
+            label.classList.toggle('batch-selection-disabled', !selectable);
+            if (!selectable) label.title = '资源不可用，无法选择';
             label.onclick = event => event.stopPropagation();
-            label.querySelector('input').onchange = event => { event.target.checked ? batchSelectedVideoIds.add(row.dataset.resourceId) : batchSelectedVideoIds.delete(row.dataset.resourceId); refresh(); };
+            label.querySelector('input').onchange = event => { event.target.checked && selectable ? batchSelectedVideoIds.add(row.dataset.resourceId) : batchSelectedVideoIds.delete(row.dataset.resourceId); refresh(); };
             row.append(label);
             row.addEventListener('click', event => {
                 event.stopPropagation();
                 if (event.target.closest('button, a, input, label, textarea, select, [contenteditable]')) return;
+                if (!selectable) return;
                 const id = row.dataset.resourceId;
                 batchSelectedVideoIds.has(id) ? batchSelectedVideoIds.delete(id) : batchSelectedVideoIds.add(id);
                 refresh();

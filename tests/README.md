@@ -18,6 +18,7 @@
 
 - `npm run test:browser`、`npm run test:appearance`：浏览器检查；首次运行先按[根说明](<../README.md>) 安装 Chromium。
 - `npm run test:local`：[本地启动检查](<integration/local-start.check.mjs>)。
+- 收藏合集 SQL 与完整交互：[SQL 检查](<../server/accounts/favorite-collections.pg-check.mjs>)、[浏览器检查](<browser/favorite-collections-order.browser.mjs>)。可设置 `ATLAS_PGLITE_MODULE` 为本机 `@electric-sql/pglite` 的 `dist/index.js` 绝对路径，在内存 PostgreSQL 中验证旧收藏迁移、多合集、排序和点歌顺序；不会连接生产数据库。SQL 检查也支持下述独立本机测试库。
 - 真实 PostgreSQL：各领域的 `*.pg-check.mjs`、[跨模块集成检查](<../server/tests/integration.check.mjs>) 和[曲库变更集成检查](<../server/library/library-changes.integration.mjs>)；只接受 `ATLAS_TEST_DATABASE_URL` 指向独立本机测试库，两项集成检查另需唯一 `ATLAS_TEST_SCHEMA=atlas_test_...`。会创建临时表/schema 并写数据，不得使用生产库或生产隧道。
 - [人工验证](<../scripts/verify/>)、[诊断](<../scripts/diagnostics/>) 及依赖历史采集输出的检查不属于默认 CI，先阅读目标地址和前置条件。[恢复演练](<../server/restore-check.mjs>) 属于人工运维，不属于测试集。
 - [备份恢复回归](<../server/db/backup-restore.check.mjs>) 使用合成数据覆盖上传结果到恢复入口；[真实 PostgreSQL 回归](<../server/db/backup-restore.pg-check.mjs>) 另需两个预先创建的空测试库，配置与清理范围见[备份说明](../docs/ecs-backups.md)。

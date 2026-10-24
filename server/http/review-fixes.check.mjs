@@ -31,18 +31,20 @@ test('existing accounts keep their old passwords and can still log in',async()=>
   assert.ok(queries.every(sql=>!/^UPDATE profiles|^DELETE FROM profiles/.test(sql)));
 });
 
-test('batch favorites validate, deduplicate and use one atomic statement per chunk',async()=>{
-  const calls=[],pool={query:async(sql,args)=>{calls.push({sql,args});return {rows:[]};}};
+test('batch favorites validate, deduplicate and update memberships in one transaction per chunk',async()=>{
+  const calls=[],query=async(sql,args)=>{calls.push({sql,args});return {rows:sql.startsWith('SELECT id,name,item_ids')?[{id:'default',name:'默认收藏夹',item_ids:[]}]:[]};},pool={query,connect:async()=>({query,release(){}})};
   await setFavoritesBatch(pool,'owner',['a','a','b'],true);
-  assert.equal(calls.length,1);assert.deepEqual(calls[0].args,['owner',['a','b']]);
+  assert.deepEqual(calls.find(call=>call.sql.startsWith('INSERT INTO user_favorites')).args,['owner',['a','b']]);
+  assert.equal(calls[0].sql,'BEGIN');assert.equal(calls.at(-1).sql,'COMMIT');
   await setFavoritesBatch(pool,'owner',['a'],false);
-  assert.match(calls[1].sql,/profile_id=\$1 AND item_id=ANY/);
+  assert(calls.some(call=>/profile_id=\$1 AND item_id=ANY/.test(call.sql)));
+  const count=calls.length;
   await assert.rejects(setFavoritesBatch(pool,'owner',Array(501).fill('x'),true),error=>error.status===400);
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,count);
 });
 
 test('batch endpoint requires a session, derives its owner and supports credentialed allowed origins',async()=>{
-  const calls=[],pool={query:async(sql,args)=>{calls.push({sql,args});return {rows:sql.includes('JOIN profiles')?[{id:'verified',username:'Alice'}]:[]};}};
+  const calls=[],query=async(sql,args)=>{calls.push({sql,args});return {rows:sql.includes('JOIN profiles')?[{id:'verified',username:'Alice'}]:sql.startsWith('SELECT id,name,item_ids')?[{id:'default',name:'默认收藏夹',item_ids:[]}]:[]};},pool={query,connect:async()=>({query,release(){}})};
   const api=createApi(pool,{allowedOrigins:['http://127.0.0.1:8787']});
   const make=token=>new Request('https://atlas.test/api/favorites/batch',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({itemIds:['a','b'],enabled:true,username:'Other'})});
   assert.equal((await api(make(''))).status,401);assert.equal((await api(make('test'))).status,200);

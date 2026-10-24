@@ -3887,6 +3887,54 @@ body {
   background: #FF88BB;
   box-shadow: inset 0 0 0 4px #fff;
 }
+.batch-track-choice.numbered-selection span {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  width: auto;
+  height: 24px;
+  padding: 0 3px;
+  color: #252731;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: none;
+}
+.batch-track-choice.numbered-selection input:checked+span::after { content: none; display: none; }
+.batch-track-choice:focus-within { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 5px; }
+.batch-track-choice.batch-selection-disabled { opacity: .45; cursor: not-allowed; }
+.track-card.batch-unselectable { cursor: default; }
+.favorite-collections { margin-bottom: 18px; padding: 16px; border: 1px solid #dfe2e9; border-radius: 12px; background: #fff; }
+.favorite-collection-heading { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.favorite-collection-heading label { display: grid; gap: 6px; flex: 1; min-width: 160px; font-weight: 600; }
+.favorite-collection-heading select { width: 100%; min-height: 40px; padding: 8px; border: 1px solid #c7ccda; border-radius: 8px; background: #fff; color: #252731; }
+.favorite-collection-heading button { min-height: 36px; border: 1px solid #c7ccda; border-radius: 8px; background: #fff; color: #343a46; padding: 6px 10px; cursor: pointer; }
+.favorite-order-card { position: relative; }
+.track-card.favorite-order-card>.track-head { padding-left: 112px; min-height: 78px; }
+.favorite-order-card .track-actions { display: none; }
+.favorite-order-controls { position: absolute; z-index: 1; left: 10px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+.favorite-order-handle { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #647080; cursor: grab; touch-action: none; }
+@layer theme-polish {
+  .favorite-order-controls .favorite-order-handle { touch-action: none !important; }
+  .track-card.favorite-order-card>.track-head,.favorite-drag-preview>.track-head { padding-left: 112px !important; }
+  .favorite-drag-preview>.track-head { background-color: var(--atlas-soft,#f8fafc) !important; }
+  .favorite-drag-preview { background-color: var(--atlas-soft,#f8fafc) !important; border-color: var(--atlas-accent,#3388bb) !important; box-shadow: 0 12px 32px #17223230,0 2px 8px #17223218 !important; }
+  .track-card.favorite-drag-source { border-color: var(--atlas-accent,#3388bb) !important; }
+}
+.favorite-order-handle:hover,.favorite-order-handle:focus-visible { color: var(--atlas-accent,#3388bb); background: #3388bb14; }
+.favorite-order-handle:focus-visible,.favorite-order-number:focus-visible { outline: 2px solid var(--atlas-accent,#3388bb); outline-offset: 2px; }
+.favorite-order-number { box-sizing: border-box; width: 42px; height: 38px; padding: 4px; border: 1px solid #c7ccda; border-radius: 7px; background: #fff; color: #252731; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
+.favorite-order-number[aria-invalid=true] { border-color: #bc2546; }
+.favorite-order-error { flex-basis: 100%; color: #bc2546; font-size: 12px; text-align: right; }
+.favorite-order-dragging { user-select: none; }
+.favorite-drag-source { border-style: dashed !important; border-color: var(--atlas-accent,#3388bb) !important; }
+.favorite-drag-source>.track-head,.favorite-drag-source>.favorite-order-controls { opacity: .2; }
+.favorite-drag-preview { position: fixed; z-index: 10000; box-sizing: border-box; margin: 0; overflow: hidden; border: 1px solid var(--atlas-accent,#3388bb); border-radius: 10px; background: var(--atlas-soft,#f8fafc); box-shadow: 0 12px 32px #17223230,0 2px 8px #17223218; pointer-events: none; will-change: transform; }
+.favorite-order-dragging .favorite-order-handle { cursor: grabbing; }
+@media(prefers-reduced-motion:reduce) { .favorite-drag-preview { transition: none; } }
+.favorite-collection-options { display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; margin: 0; border: 1px solid #dfe2e9; border-radius: 8px; padding: 12px; }
+.favorite-collection-options label { display: flex !important; align-items: center; gap: 10px; min-height: 36px; }
+.favorite-collection-options input { width: 18px !important; height: 18px; flex: 0 0 auto; }
+.favorite-collection-options span { overflow-wrap: anywhere; }
 .track-card.batch-selected {
   border-color: #FF88BBF0;
   box-shadow: 0 0 0 2px #FF88BB3E;

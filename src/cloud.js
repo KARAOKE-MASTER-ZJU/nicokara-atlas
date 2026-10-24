@@ -49,6 +49,8 @@
       logout: async () => {try {await ecsRequest('/users/logout',{method:'POST',body:'{}'},userToken);}finally{userToken='';}},
       restoreUserSession: () => ecsRequest('/users/session',{},userToken),
       getFavorites: () => ecsRequest('/favorites',{},userToken),
+      getFavoriteCollections: () => ecsRequest('/favorite-collections',{},userToken),
+      changeFavoriteCollections: input => ecsRequest('/favorite-collections',{method:'POST',body:JSON.stringify(input)},userToken),
       getResourcePreferences: () => ecsRequest('/resource-preferences',{},userToken),
       setResourcePreference: (trackId,videoId) => ecsRequest('/resource-preferences',{method:'POST',body:JSON.stringify({trackId,videoId})},userToken),
       setFavorite: (username,itemId,enabled) => ecsRequest('/favorites',{method:'POST',body:JSON.stringify({itemId,enabled})},userToken),

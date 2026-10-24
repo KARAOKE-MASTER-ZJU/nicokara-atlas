@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createPool} from '../db/database.mjs';
 import {createKtvClient} from './ktv.mjs';
-import {ktvBatchSchema,createKtvBatch,readKtvBatch,runKtvBatchStep} from './ktv-batches.mjs';
+import {ktvBatchSchema,createKtvBatch,readKtvBatch,runKtvBatchStep,resumeKtvBatch} from './ktv-batches.mjs';
 const pool=createPool(),client=await pool.connect();
 try{
  await client.query(ktvBatchSchema.replace('CREATE TABLE IF NOT EXISTS','CREATE TEMP TABLE'));
@@ -24,9 +24,11 @@ try{
  await assert.rejects(createKtvBatch(temporary,{...input,items:[{...items[0],song:{...items[0].song,title:'Different'}}]},ktv),{status:409});
  // Each step can run in a new worker instance, independently of browser lifetime.
  for(let step=0;step<5;step++)await runKtvBatchStep(temporary,{ktv});
+ const paused=await readKtvBatch(temporary,input.id);assert.equal(paused.status,'awaiting_confirmation');assert.equal(paused.resourceError.index,2);
+ await resumeKtvBatch(temporary,{id:input.id,skipResourceCheck:false});
  const job=await readKtvBatch(temporary,input.id);
  assert.equal(job.status,'completed');assert.equal(job.completed,3);assert.equal(job.succeeded,2);assert.equal(job.failed,1);
- assert.deepEqual(requests.map(r=>r.song.id),[items[0].song.id,items[1].song.id,items[2].song.id,items[1].song.id,items[1].song.id]);
+ assert.deepEqual(requests.map(r=>r.song.id),[items[0].song.id,items[1].song.id,items[1].song.id,items[1].song.id,items[2].song.id]);
  assert.equal(new Set(requests.filter(r=>r.song.id===items[1].song.id).map(r=>r.requestId)).size,1);
  await runKtvBatchStep(temporary,{ktv});assert.equal(requests.length,5);
  const replay={id:randomUUID(),items:[{...items[0],requestId:randomUUID(),song:{...items[0].song,id:randomUUID()}}]};
@@ -40,6 +42,6 @@ try{
  const changed={id:randomUUID(),items};await createKtvBatch(temporary,changed,ktv);
  let calls=0;
  await runKtvBatchStep(temporary,{ktv:{add:async()=>{calls++;throw Object.assign(Error('Changed'),{code:'KTV_ROOM_CHANGED'});}}});
- const stopped=await readKtvBatch(temporary,changed.id);assert.equal(stopped.failed,3);assert.equal(stopped.status,'completed');assert.equal(calls,3);
- console.log('KTV durable queue verified: idempotency, bounded parallel execution, independent retries, restart replay, room changes and checkpoints.');
+ const stopped=await readKtvBatch(temporary,changed.id);assert.equal(stopped.failed,3);assert.equal(stopped.status,'completed');assert.equal(calls,1);
+ console.log('KTV durable queue verified: idempotency, sequential execution, independent retries, resource confirmation, restart replay, room changes and checkpoints.');
 }finally{client.release();await pool.end();}

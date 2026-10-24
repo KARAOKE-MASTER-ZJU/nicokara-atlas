@@ -261,8 +261,16 @@ let showUnrecordedOnly = false, batchMode = false;
 
 let researching = false, researchStatus = '';
 
-const batchSelectedTrackIds = new Set();
-const batchSelectedVideoIds = new Set();
+let batchSelectionSequence = 0;
+const batchSelectionOrder = new Map();
+class BatchSelectionSet extends Set {
+    constructor(kind) { super(); this.kind = kind; }
+    add(id) { if (!this.has(id)) batchSelectionOrder.set(this.kind + ':' + id, ++batchSelectionSequence); return super.add(id); }
+    delete(id) { batchSelectionOrder.delete(this.kind + ':' + id); return super.delete(id); }
+    clear() { for (const id of this) batchSelectionOrder.delete(this.kind + ':' + id); super.clear(); }
+}
+const batchSelectedTrackIds = new BatchSelectionSet('track');
+const batchSelectedVideoIds = new BatchSelectionSet('video');
 
 const cloud = window.NikoCloud || { configured: false };
 

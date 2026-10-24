@@ -801,8 +801,16 @@ let showUnrecordedOnly = false, batchMode = false;
 
 let researching = false, researchStatus = '';
 
-const batchSelectedTrackIds = new Set();
-const batchSelectedVideoIds = new Set();
+let batchSelectionSequence = 0;
+const batchSelectionOrder = new Map();
+class BatchSelectionSet extends Set {
+    constructor(kind) { super(); this.kind = kind; }
+    add(id) { if (!this.has(id)) batchSelectionOrder.set(this.kind + ':' + id, ++batchSelectionSequence); return super.add(id); }
+    delete(id) { batchSelectionOrder.delete(this.kind + ':' + id); return super.delete(id); }
+    clear() { for (const id of this) batchSelectionOrder.delete(this.kind + ':' + id); super.clear(); }
+}
+const batchSelectedTrackIds = new BatchSelectionSet('track');
+const batchSelectedVideoIds = new BatchSelectionSet('video');
 
 const cloud = window.NikoCloud || { configured: false };
 
@@ -841,6 +849,253 @@ const norm = s => s.normalize('NFKC').toLowerCase().replace(/[\s·・—_\-/()�
 const tag = id => tagsById.get(id) || tags.find(t => t.id === id);
 
 let filterPanelCollapsed = localStorage.getItem('nicokara-filter-collapsed') === null ? !!globalThis.matchMedia?.('(max-width: 700px)').matches : localStorage.getItem('nicokara-filter-collapsed') === 'true';
+
+// ---- favorite-collections ----
+let favoriteCollections = [], favoriteCollectionOwner = '', activeFavoriteCollectionId = 'default', favoriteCollectionBusy = false;
+let favoriteOrderState = null;
+const favoriteOrderAnimations = new WeakMap();
+function favoriteOrderMotionDuration() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:180; }
+function favoriteOrderActive() { return page==='favorites'&&!editMode&&favoriteOrderState?.owner===currentUser&&favoriteOrderState?.collectionId===currentFavoriteCollection()?.id; }
+function currentFavoriteCollection() {
+    return favoriteCollectionOwner === currentUser ? favoriteCollections.find(collection=>collection.id===activeFavoriteCollectionId) || favoriteCollections[0] : null;
+}
+function activeFavoriteIds() { return currentFavoriteCollection()?.itemIds || favorites; }
+function acceptFavoriteCollections(data,owner) {
+    if(currentUser!==owner)return;
+    if(!Array.isArray(data?.collections)||!Array.isArray(data?.favorites))throw new Error('收藏合集响应不完整，请重试');
+    favoriteCollectionOwner=owner;favoriteCollections=data.collections;favorites=data.favorites;
+    if(!favoriteCollections.some(collection=>collection.id===activeFavoriteCollectionId))activeFavoriteCollectionId='default';
+    localStorage.setItem('nicokara-favorites',JSON.stringify(favorites));
+}
+async function loadFavoriteCollections(owner=currentUser) {
+    if(!owner)return;
+    if(cloud.getFavoriteCollections)acceptFavoriteCollections(await cloud.getFavoriteCollections(),owner);
+    else if(currentUser===owner){favoriteCollectionOwner=owner;favoriteCollections=[{id:'default',name:'默认收藏夹',itemIds:[...favorites]}];}
+}
+function favoriteCollectionToolbar() {
+    if(page!=='favorites')return '';
+    const collections=favoriteCollectionOwner===currentUser?favoriteCollections:[],active=currentFavoriteCollection();
+    return `<section class="favorite-collections" aria-label="收藏合集"><div class="favorite-collection-heading"><label>收藏合集<select data-favorite-collection aria-label="选择收藏合集" ${favoriteOrderActive()?'disabled':''}>${collections.length?collections.map(collection=>`<option value="${esc(collection.id)}" ${active?.id===collection.id?'selected':''}>${esc(collection.name)}（${collection.itemIds.length}）</option>`).join(''):'<option>默认收藏夹</option>'}</select></label><button type="button" data-create-favorite-collection ${favoriteOrderActive()?'disabled':''}>新建合集</button></div></section>`;
+}
+function collectionTrackItems(trackId) {
+    const collection=currentFavoriteCollection();if(!collection)return [];
+    const songVersions=versionsByTrack.get(trackId)||[],versionIds=new Set(songVersions.map(version=>version.id));
+    const resources=new Set(songVersions.flatMap(version=>(videosByVersion.get(version.id)||[]).map(video=>video.id)));
+    return collection.itemIds.filter(id=>id===trackId||versionIds.has(id)||resources.has(id));
+}
+function orderedFavoriteTracks() {
+    const itemTracks=new Map(tracks.map(track=>[track.id,track.id]));
+    versions.forEach(version=>itemTracks.set(version.id,version.trackId));
+    videos.forEach(video=>{const trackId=itemTracks.get(video.songVersionId);if(trackId)itemTracks.set(video.id,trackId);});
+    const groups=new Map();
+    activeFavoriteIds().forEach(id=>{const trackId=itemTracks.get(id);if(!trackId)return;if(!groups.has(trackId))groups.set(trackId,[]);groups.get(trackId).push(id);});
+    return groups;
+}
+function favoriteOrderControls(track) {
+    if(!favoriteOrderActive())return '';
+    const number=favoriteOrderState.numbers.get(track.id)||'';
+    return `<div class="favorite-order-controls"><button type="button" class="favorite-order-handle" data-favorite-drag="${esc(track.id)}" aria-label="拖动调整 ${esc(track.title)} 的顺序" title="拖动排序，也可使用上下方向键" ${favoriteCollectionBusy?'disabled':''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14"/></svg></button><input type="text" inputmode="numeric" autocomplete="off" class="favorite-order-number" data-favorite-order-number="${esc(track.id)}" aria-label="${esc(track.title)} 的排序编号" value="${esc(number)}" ${favoriteCollectionBusy?'disabled':''}></div>`;
+}
+function favoriteViewTrackOrder() { return favoriteOrderActive()?favoriteOrderState.order:[...orderedFavoriteTracks().keys()]; }
+function planFavoriteManualOrder(original,numbers) {
+    const assigned=[],known=new Set(original),used=new Set();
+    for(const [id,raw] of numbers){
+        if(!known.has(id))continue;
+        if(!/^[1-9]\d*$/.test(String(raw))||Number(raw)>original.length)throw Error(`编号应为 1 到 ${original.length} 的整数`);
+        if(used.has(Number(raw)))throw Error(`编号 ${Number(raw)} 重复，请使用不同编号`);
+        used.add(Number(raw));
+        assigned.push({id,number:Number(raw)});
+    }
+    assigned.sort((a,b)=>a.number-b.number);
+    const selected=new Set(assigned.map(item=>item.id));
+    return [...assigned.map(item=>item.id),...original.filter(id=>!selected.has(id))];
+}
+function moveFavoriteOrder(order,id,target,after=false) {
+    if(id===target||!order.includes(id)||!order.includes(target))return [...order];
+    const next=order.filter(item=>item!==id),index=next.indexOf(target)+(after?1:0);next.splice(index,0,id);return next;
+}
+function syncFavoriteOrderUi() {
+    if(!favoriteOrderActive())return;
+    const state=favoriteOrderState,ranks=new Map(state.order.map((id,index)=>[id,index]));
+    const list=root.querySelector('.results-list'),cards=[...list.querySelectorAll(':scope > .track-card')].sort((a,b)=>ranks.get(a.dataset.trackId)-ranks.get(b.dataset.trackId));
+    const changed=cards.some((card,index)=>list.children[index]!==card),duration=favoriteOrderMotionDuration();
+    const before=changed?new Map(cards.map(card=>[card,card.getBoundingClientRect()])):null;
+    if(changed)cards.forEach(card=>favoriteOrderAnimations.get(card)?.cancel());
+    const focused=document.activeElement,start=focused?.selectionStart,end=focused?.selectionEnd;
+    cards.forEach((card,index)=>{const before=list.children[index];if(before!==card){if(list.moveBefore)list.moveBefore(card,before||null);else list.insertBefore(card,before||null);}});
+    if(changed&&duration)cards.forEach(card=>{
+        if(card.classList.contains('favorite-drag-source'))return;
+        const offset=before.get(card).top-card.getBoundingClientRect().top;
+        if(Math.abs(offset)>.5)favoriteOrderAnimations.set(card,card.animate([{transform:`translateY(${offset}px)`},{transform:'translateY(0)'}],{duration,easing:'cubic-bezier(.2,.8,.2,1)'}));
+    });
+    if(focused?.isConnected&&document.activeElement!==focused){focused.focus({preventScroll:true});if(start!=null)focused.setSelectionRange(start,end);}
+    root.querySelectorAll('[data-favorite-order-number]').forEach(input=>{
+        input.value=state.numbers.get(input.dataset.favoriteOrderNumber)||'';
+        input.setAttribute('aria-invalid',String(!!state.error&&!!input.value));
+    });
+    const status=root.querySelector('[data-favorite-order-status]');
+    if(status){status.textContent=state.error||state.saveError||'';status.hidden=!status.textContent;}
+    const save=root.querySelector('[data-favorite-order-toggle]');if(save)save.disabled=favoriteCollectionBusy||!!state.error;
+}
+function setupFavoriteOrderTools(tools,batchButton) {
+    if(page!=='favorites'||editMode||!currentFavoriteCollection())return;
+    const active=favoriteOrderActive(),button=document.createElement('button');button.type='button';button.dataset.favoriteOrderToggle='';button.className=active?'favorite-order-save':'';
+    button.textContent=active?'保存顺序':'调整顺序';button.setAttribute('aria-pressed',String(active));button.disabled=favoriteCollectionBusy||(!active&&orderedFavoriteTracks().size<2);
+    tools.insertBefore(button,batchButton);
+    button.onclick=async()=>{
+        if(!favoriteOrderActive()){
+            const groups=orderedFavoriteTracks(),order=[...groups.keys()];
+            favoriteOrderState={owner:currentUser,collectionId:currentFavoriteCollection().id,baseItemIds:[...currentFavoriteCollection().itemIds],groups,baseOrder:order,order:[...order],numbers:new Map(),error:'',expanded:[...expandedVideos]};
+            exitBatchSelection();expandedVideos=[];render();root.querySelector('[data-favorite-order-toggle]')?.focus({preventScroll:true});return;
+        }
+        const state=favoriteOrderState;if(state.error||favoriteCollectionBusy)return;
+        const known=state.order.flatMap(id=>state.groups.get(id)||[]),included=new Set(known),itemIds=[...known,...state.baseItemIds.filter(id=>!included.has(id))];
+        button.disabled=true;root.querySelectorAll('[data-favorite-drag],[data-favorite-order-number],[data-favorite-order-cancel]').forEach(control=>control.disabled=true);
+        try{
+            if(await mutateFavoriteCollection({action:'reorder',collectionId:state.collectionId,baseItemIds:state.baseItemIds,itemIds})){
+                favoriteOrderState=null;expandedVideos=state.expanded;songPage=1;render();showEditNotice('合集顺序已保存');
+            }
+        }catch(error){state.saveError=error.message;render();}
+    };
+    if(!active)return;
+    batchButton.disabled=true;
+    tools.querySelector('[data-expand-all]')?.setAttribute('disabled','');
+    const cancel=document.createElement('button');cancel.type='button';cancel.dataset.favoriteOrderCancel='';cancel.textContent='取消';cancel.disabled=favoriteCollectionBusy;
+    cancel.onclick=()=>{expandedVideos=favoriteOrderState.expanded;favoriteOrderState=null;render();};tools.insertBefore(cancel,batchButton);
+    const status=document.createElement('span');status.className='favorite-order-error';status.dataset.favoriteOrderStatus='';status.setAttribute('role','alert');status.hidden=true;tools.append(status);
+}
+function bindFavoriteOrderControls() {
+    if(!favoriteOrderActive())return;
+    root.querySelectorAll('[data-favorite-order-number]').forEach(input=>input.oninput=()=>{
+        const state=favoriteOrderState,id=input.dataset.favoriteOrderNumber;
+        state.saveError='';
+        if(input.value.trim())state.numbers.set(id,input.value.trim());else state.numbers.delete(id);
+        try{state.order=planFavoriteManualOrder(state.baseOrder,state.numbers);state.error='';}catch(error){state.error=error.message;}
+        syncFavoriteOrderUi();
+    });
+    root.querySelectorAll('[data-favorite-drag]').forEach(handle=>{
+        const id=handle.dataset.favoriteDrag;
+        const move=(target,after)=>{
+            const state=favoriteOrderState,next=moveFavoriteOrder(state.order,id,target,after);
+            if(next.every((item,index)=>item===state.order[index]))return;
+            state.numbers.clear();state.error='';state.saveError='';state.order=next;state.baseOrder=[...state.order];syncFavoriteOrderUi();
+        };
+        handle.onkeydown=event=>{
+            if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+            event.preventDefault();const order=favoriteOrderState.order,index=order.indexOf(id),up=event.key==='ArrowUp'||event.key==='Home',target=event.key==='Home'?order[0]:event.key==='End'?order.at(-1):order[index+(up?-1:1)];
+            if(target)move(target,!up);
+        };
+        let drag=null,frame=null;
+        const lift=()=>{
+            const card=handle.closest('.track-card'),rect=card.getBoundingClientRect(),preview=card.cloneNode(true);
+            preview.className='favorite-drag-preview favorite-order-card';preview.setAttribute('aria-hidden','true');preview.inert=true;
+            for(const element of [preview,...preview.querySelectorAll('*')])for(const name of element.getAttributeNames())if(name==='id'||name.startsWith('data-'))element.removeAttribute(name);
+            Object.assign(preview.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px'});
+            drag.rect=rect;drag.preview=preview;drag.card=card;
+            card.classList.add('favorite-drag-source');document.body.classList.add('favorite-order-dragging');document.body.append(preview);
+            if(favoriteOrderMotionDuration())preview.animate([{opacity:.65},{opacity:1}],{duration:120,easing:'ease-out'});
+        };
+        const hit=()=>{
+            if(!drag?.started)return;
+            if(!favoriteOrderActive()||!handle.isConnected){finish();return;}
+            const scale=favoriteOrderMotionDuration()?1.015:1;
+            drag.preview.style.transform=`translate3d(${Math.max(-12,Math.min(12,drag.x-drag.startX))}px,${drag.y-drag.startY}px,0) scale(${scale})`;
+            for(const card of root.querySelectorAll('.results-list > .track-card')){
+                if(card===drag.card)continue;
+                const rect=card.getBoundingClientRect(),translation=new DOMMatrixReadOnly(getComputedStyle(card).transform).m42,top=rect.top-translation;
+                if(drag.y>=top&&drag.y<=top+rect.height&&drag.x>=rect.left-24&&drag.x<=rect.right+24){move(card.dataset.trackId,drag.y>top+rect.height/2);break;}
+            }
+            const edge=72,delta=drag.y<edge?-12:drag.y>innerHeight-edge?12:0;
+            if(delta)window.scrollBy(0,delta);
+            frame=requestAnimationFrame(hit);
+        };
+        handle.onpointerdown=event=>{
+            if(event.button!==0||favoriteCollectionBusy)return;
+            event.preventDefault();handle.focus({preventScroll:true});handle.setPointerCapture(event.pointerId);
+            drag={x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY,started:false};
+        };
+        handle.onpointermove=event=>{
+            if(!drag)return;drag.x=event.clientX;drag.y=event.clientY;
+            if(!drag.started&&Math.abs(drag.y-drag.startY)>5){drag.started=true;lift();frame=requestAnimationFrame(hit);}
+        };
+        const finish=()=>{
+            if(frame)cancelAnimationFrame(frame);frame=null;
+            const dropped=drag;drag=null;document.body.classList.remove('favorite-order-dragging');
+            if(!dropped?.preview)return;
+            const cleanup=()=>{dropped.preview.remove();dropped.card.classList.remove('favorite-drag-source');};
+            const duration=favoriteOrderMotionDuration();
+            if(!duration||!dropped.card.isConnected){cleanup();return;}
+            const target=dropped.card.getBoundingClientRect();
+            const animation=dropped.preview.animate([{transform:dropped.preview.style.transform},{transform:`translate3d(${target.left-dropped.rect.left}px,${target.top-dropped.rect.top}px,0) scale(1)`}],{duration,easing:'cubic-bezier(.2,.8,.2,1)',fill:'forwards'});
+            animation.finished.then(cleanup,cleanup);
+        };
+        handle.onpointerup=finish;handle.onpointercancel=finish;handle.onlostpointercapture=finish;
+    });
+    syncFavoriteOrderUi();
+}
+async function mutateFavoriteCollection(input) {
+    if(favoriteCollectionBusy)throw new Error('正在保存收藏合集，请稍候');
+    const owner=currentUser;
+    favoriteWriteRevision++;
+    favoriteCollectionBusy=true;
+    try {
+        if(!cloud.changeFavoriteCollections)throw new Error('收藏合集需要连接云端服务');
+        const data=await cloud.changeFavoriteCollections(input);
+        acceptFavoriteCollections(data,owner);
+        return currentUser===owner;
+    } finally { favoriteCollectionBusy=false; }
+}
+function showCreateFavoriteCollection(onCreated) {
+    if(!requireUserLogin())return;
+    const owner=currentUser,overlay=modal('<button type="button" data-auth-close class="auth-close">×</button><h2>新建收藏合集</h2><form><label>合集名称<input name="collectionName" required maxlength="40" autocomplete="off"></label><span class="auth-error" role="status"></span><button type="submit">创建合集</button></form>');
+    const collectionId=crypto.randomUUID();
+    overlay.querySelector('form').onsubmit=async event=>{
+        event.preventDefault();const submit=event.currentTarget.querySelector('[type=submit]');submit.disabled=true;
+        try {
+            if(currentUser!==owner)return;
+            if(!await mutateFavoriteCollection({action:'create',collectionId,name:event.currentTarget.elements.collectionName.value}))return;
+            activeFavoriteCollectionId=collectionId;overlay.remove();render();onCreated?.(collectionId);
+        }catch(error){if(overlay.isConnected)overlay.querySelector('.auth-error').textContent=error.message;}
+        finally{submit.disabled=false;}
+    };
+    overlay.querySelector('input').focus();
+}
+async function showFavoriteCollectionPicker(itemIds) {
+    if(!requireUserLogin())return;
+    const ids=[...new Set(Array.isArray(itemIds)?itemIds:[itemIds])];
+    if(!ids.length)return;
+    const owner=currentUser;
+    const overlay=modal('<button type="button" data-auth-close class="auth-close">×</button><h2>收藏到合集</h2><p role="status">正在读取收藏合集…</p>');
+    try {
+        await Promise.all([...favoriteWrites.values()].map(entry=>entry.promise));
+        await loadFavoriteCollections(owner);if(!overlay.isConnected||currentUser!==owner)return;
+        const bulk=ids.length>1;
+        const content=document.createElement('form');
+        content.innerHTML=`<p>${bulk?`将所选 ${ids.length} 项添加到一个或多个合集。`:'可选择多个合集；取消全部勾选可取消收藏。'}</p><fieldset class="favorite-collection-options"><legend>选择合集</legend>${favoriteCollections.map(collection=>`<label><input type="checkbox" name="collection" value="${esc(collection.id)}" ${!bulk&&(collection.itemIds.includes(ids[0])||(!favorites.includes(ids[0])&&collection.id==='default'))?'checked':''}><span>${esc(collection.name)}</span></label>`).join('')}</fieldset><span class="auth-error" role="status"></span><button type="submit">保存收藏</button><button type="button" class="auth-secondary" data-picker-create>新建合集</button><button type="button" class="auth-secondary" data-auth-close>取消</button>`;
+        overlay.querySelector('p').replaceWith(content);
+        content.querySelector('[data-picker-create]').onclick=()=>showCreateFavoriteCollection(()=>void showFavoriteCollectionPicker(ids));
+        content.onsubmit=async event=>{
+            event.preventDefault();const submit=content.querySelector('[type=submit]');submit.disabled=true;
+            const collectionIds=[...content.querySelectorAll('[name=collection]:checked')].map(input=>input.value);
+            try {
+                if(currentUser!==owner)return;
+                if(bulk&&!collectionIds.length)throw new Error('请选择至少一个合集');
+                for(let offset=0;offset<ids.length;offset+=500){
+                    if(currentUser!==owner)return;
+                    if(!await mutateFavoriteCollection({action:'membership',itemIds:ids.slice(offset,offset+500),collectionIds,mode:bulk?'add':'replace'}))return;
+                }
+                overlay.remove();render();showEditNotice('收藏合集已保存');
+            }catch(error){if(overlay.isConnected)content.querySelector('.auth-error').textContent=error.message;}
+            finally{submit.disabled=false;}
+        };
+        content.querySelector('input')?.focus();
+    }catch(error){if(overlay.isConnected)overlay.querySelector('p').textContent='读取失败：'+error.message;}
+}
+function bindFavoriteCollections() {
+    root.querySelector('[data-create-favorite-collection]')?.addEventListener('click',()=>showCreateFavoriteCollection());
+    root.querySelector('[data-favorite-collection]')?.addEventListener('change',event=>{activeFavoriteCollectionId=event.target.value;songPage=1;exitBatchSelection();render();});
+    bindFavoriteOrderControls();
+}
 
 // ---- ktv-title ----
 // Title normalization copied from StarFreedomX/ktv-song-web frontend/src/utils.js.
@@ -946,9 +1201,10 @@ const AtlasKtv = (() => {
     const roomKey = 'nicokara-ktv-room', pendingKey = 'nicokara-ktv-pending';
     const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
     const saved = read(roomKey);
-    try { localStorage.removeItem('nicokara-ktv-history'); localStorage.removeItem('nicokara-ktv-owner'); } catch { /* Storage may be unavailable. */ }
+    try { localStorage.removeItem('nicokara-ktv-history'); localStorage.removeItem('nicokara-ktv-owner'); localStorage.removeItem('nicokara-ktv-allow-unverified'); } catch { /* Storage may be unavailable. */ }
     let room = saved && /^[a-zA-Z0-9_-]{1,20}$/.test(saved.roomId) && /^[0-9a-f-]{36}$/i.test(saved.uuid) ? saved : null;
-    let allowUnverified = read('nicokara-ktv-allow-unverified') === true;
+    if (room) { room.connectionId ||= crypto.randomUUID(); save(roomKey, room); }
+    let resourceCheckPrompt = null;
     let message = '';
     const storedPending = read(pendingKey);
     const pending = new Map(Array.isArray(storedPending) ? storedPending.filter(item => Array.isArray(item) && item.length === 2).slice(-1000) : []);
@@ -1010,8 +1266,7 @@ const AtlasKtv = (() => {
         }
     }
     function connect(videoId) {
-        const overlay = modal(`<button class="auth-close" data-auth-close aria-label="关闭">×</button><h2>连接</h2><p>先在 ktv.starfreedomx.top 创建房间，再粘贴房间链接或填写房间号。</p><form><label>房间号或链接<input name="ktvRoom" autocomplete="off" required value="${esc(room?.roomId || '')}"></label><label>点歌用户名<input name="ktvUsername" autocomplete="nickname" required maxlength="20" value="${esc(currentUser || room?.username || '')}" placeholder="填写点歌时显示的用户名"></label><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="allowUnverified" style="width:auto" ${allowUnverified ? 'checked' : ''}>无法确认资源有效性时仍加入点歌</label><span class="auth-error" role="status"></span><button type="submit">连接${videoId ? '并点歌' : ''}</button></form>${room ? `<a class="ktv-room-link" href="https://ktv.starfreedomx.top/room?roomId=${encodeURIComponent(room.roomId)}" target="_blank" rel="noopener noreferrer">打开当前房间</a><button type="button" class="auth-secondary" data-ktv-disconnect>断开连接</button>` : '<a class="ktv-room-link" href="https://ktv.starfreedomx.top/" target="_blank" rel="noopener noreferrer">打开 ktv.starfreedomx.top</a>'}`);
-        overlay.querySelector('[name=allowUnverified]').addEventListener('change', event => { allowUnverified = event.target.checked; save('nicokara-ktv-allow-unverified', allowUnverified); });
+        const overlay = modal(`<button class="auth-close" data-auth-close aria-label="关闭">×</button><h2>连接</h2><p>先在 ktv.starfreedomx.top 创建房间，再粘贴房间链接或填写房间号。</p><form><label>房间号或链接<input name="ktvRoom" autocomplete="off" required value="${esc(room?.roomId || '')}"></label><label>点歌用户名<input name="ktvUsername" autocomplete="nickname" required maxlength="20" value="${esc(currentUser || room?.username || '')}" placeholder="填写点歌时显示的用户名"></label><span class="auth-error" role="status"></span><button type="submit">连接${videoId ? '并点歌' : ''}</button></form>${room ? `<a class="ktv-room-link" href="https://ktv.starfreedomx.top/room?roomId=${encodeURIComponent(room.roomId)}" target="_blank" rel="noopener noreferrer">打开当前房间</a><button type="button" class="auth-secondary" data-ktv-disconnect>断开连接</button>` : '<a class="ktv-room-link" href="https://ktv.starfreedomx.top/" target="_blank" rel="noopener noreferrer">打开 ktv.starfreedomx.top</a>'}`);
         overlay.querySelector('.ktv-room-link')?.addEventListener('click', event => {
             if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
@@ -1034,7 +1289,7 @@ const AtlasKtv = (() => {
                 if (!username || username.length > 20 || /[\u0000-\u001f\u007f]/.test(username)) throw new Error('请设置 1 到 20 个字符的点歌用户名');
                 const connected = await request('/room?roomId=' + encodeURIComponent(parseRoom(form.elements.ktvRoom.value)));
                 if (!overlay.isConnected) return;
-                room = {roomId:connected.roomId, uuid:connected.uuid, username}; save(roomKey,room);
+                room = {roomId:connected.roomId, uuid:connected.uuid, username, connectionId:crypto.randomUUID()}; save(roomKey,room);
                 message = '';
                 overlay.remove(); render();
                 if (typeof videoId === 'function') void videoId();
@@ -1050,12 +1305,58 @@ const AtlasKtv = (() => {
             input = {...connected, requestId:crypto.randomUUID(), song:{id:crypto.randomUUID(), title:songTitle(video), url:video.url, addedBy:connected.username}};
             pending.set(key,input);
         }
-        input.allowUnverified = allowUnverified;
+        delete input.allowUnverified;
+        input.connectionId = connected.connectionId;
+        input.skipResourceCheck = connected.skipResourceCheck === true;
         if (!input.song.addedBy) input.song.addedBy = connected.username;
         savePending();
         return input;
     }
-    async function add(videoId, quiet = false, allowFallback = false) {
+    const resourceCheckFailed = error => ['KTV_RESOURCE_UNVERIFIED','KTV_RESOURCE_INVALID'].includes(error.code);
+    async function confirmSkipResourceCheck(connected, error) {
+        if (!room || room.connectionId !== connected.connectionId) return false;
+        if (room.skipResourceCheck === true) return true;
+        if (resourceCheckPrompt?.connectionId === connected.connectionId) return resourceCheckPrompt.promise;
+        if (room.resourceCheckPrompted) return false;
+        let finish;
+        const promise = new Promise(resolve => { finish = resolve; });
+        const prompt = {connectionId:connected.connectionId,promise};
+        resourceCheckPrompt = prompt;
+        const overlay = modal(`<h2>跳过本次连接的资源检查？</h2><p role="alert">${error.code === 'KTV_RESOURCE_INVALID' ? '本次检查提示资源已失效或不可播放。' : '暂时无法确认资源有效性。'}确认后将继续本次点歌，并在断开或重新连接前跳过所有点歌资源的有效性检查。资源可能无法播放。</p><form><button type="submit" data-ktv-skip-check>确认跳过并继续点歌</button><button type="button" class="auth-secondary" data-ktv-keep-check>取消，保留检查</button></form>`);
+        const remove = overlay.remove.bind(overlay);
+        overlay.remove = () => {
+            if(room?.connectionId===connected.connectionId){room.resourceCheckPrompted=true;save(roomKey,room);}
+            finish(false); remove();
+        };
+        const cancel = overlay.querySelector('[data-ktv-keep-check]');
+        cancel.onclick = () => overlay.remove();cancel.focus();
+        overlay.querySelector('form').onsubmit = event => {
+            event.preventDefault();
+            const accepted = room?.connectionId === connected.connectionId;
+            if (accepted) { room.skipResourceCheck = true; save(roomKey,room); }
+            finish(accepted); overlay.remove();
+        };
+        try { return await promise; }
+        finally { if (resourceCheckPrompt === prompt) resourceCheckPrompt = null; }
+    }
+    let songQueue = Promise.resolve();
+    const batchWaiters = [];
+    const queuedSongs = new Map();
+    function enqueueSong(operation) {
+        const next = songQueue.then(async()=>{
+            if(batchRunning)await new Promise(resolve=>batchWaiters.push(resolve));
+            return operation();
+        });
+        songQueue = next.catch(() => {});
+        return next;
+    }
+    function enqueueUniqueSong(key, operation) {
+        if(queuedSongs.has(key))return queuedSongs.get(key);
+        const next=enqueueSong(operation).finally(()=>queuedSongs.delete(key));
+        queuedSongs.set(key,next);return next;
+    }
+    function add(videoId, quiet = false, allowFallback = false) { return enqueueUniqueSong('video:'+videoId,() => addNow(videoId,quiet,allowFallback)); }
+    async function addNow(videoId, quiet = false, allowFallback = false) {
         const video = videos.find(item => item.id === videoId);
         if (!eligible(video)) { update('请选择有效的 B 站视频资源'); return; }
         if (!room || !room.username?.trim()) { connect(videoId); return; }
@@ -1064,9 +1365,16 @@ const AtlasKtv = (() => {
         const input = pendingInput(video, connected);
         active.add(key);
         root.querySelectorAll('[data-ktv-video]').forEach(button => { if (button.dataset.ktvVideo === videoId) button.disabled = true; });
-        update(`正在检查资源并加入房间 ${connected.roomId}…`);
+        update(`正在${input.skipResourceCheck ? '' : '检查资源并'}加入房间 ${connected.roomId}…`);
         try {
-            const result = await request('/song', {method:'POST', body:JSON.stringify(input)});
+            let result;
+            try { result = await request('/song', {method:'POST', body:JSON.stringify(input)}); }
+            catch (error) {
+                if (!resourceCheckFailed(error) || !await confirmSkipResourceCheck(connected,error)) throw error;
+                input.skipResourceCheck = true; savePending();
+                update(`正在加入房间 ${connected.roomId}…`);
+                result = await request('/song', {method:'POST', body:JSON.stringify(input)});
+            }
             if (!result.success) throw new Error('点歌未成功，请重试');
             pending.delete(key); savePending();
             update('');
@@ -1082,7 +1390,8 @@ const AtlasKtv = (() => {
         }
     }
     const activeSongs=new Set();
-    async function addSong(trackId) {
+    function addSong(trackId) { return enqueueUniqueSong('track:'+trackId,() => addSongNow(trackId)); }
+    async function addSongNow(trackId) {
         if(activeSongs.has(trackId))return;
         if(!room||!room.username?.trim()){connect(()=>addSong(trackId));return;}
         activeSongs.add(trackId);
@@ -1091,7 +1400,7 @@ const AtlasKtv = (() => {
             for(;;){
                 const video=selectPreferredResource(songResources(trackId).filter(eligible),trackId);
                 if(!video){update('没有其他可用资源，请检查资源状态');return false;}
-                const result=await add(video.id,false,true);
+                const result=await addNow(video.id,false,true);
                 if(result!=='invalid')return result;
                 rejectedSongResources.add(video.id);changed=true;
             }
@@ -1115,6 +1424,14 @@ const AtlasKtv = (() => {
                 ? await request('/batches?id=' + encodeURIComponent(batch.id))
                 : await request('/batches', {method:'POST',body:JSON.stringify({id:batch.id,items:batch.items})});
             batch.accepted = true; save(batchKey,batch);
+            if(job.status==='awaiting_confirmation') {
+                update('批量点歌已暂停，正在等待资源检查确认…');
+                const accepted=await confirmSkipResourceCheck(batch.items[job.resourceError.index],job.resourceError);
+                await request('/batches',{method:'POST',body:JSON.stringify({id:batch.id,action:'resume',skipResourceCheck:accepted})});
+                if(accepted)batch.items.forEach(input=>{input.skipResourceCheck=true;});
+                save(batchKey,batch);
+                return;
+            }
             for (const result of job.results || []) if (result.success) {
                 const choice = batch.choices[result.index], input = batch.items[result.index];
                 if (!choice || !input) continue;
@@ -1138,6 +1455,7 @@ const AtlasKtv = (() => {
             } else update(batch.accepted ? '暂时无法获取进度，服务器仍在处理；稍后自动重查' : '提交结果尚未确认，正在重试确认，请暂时保留网页');
         } finally {
             batchPolling = false;
+            if(!batchRunning)batchWaiters.splice(0).forEach(resolve=>resolve());
             if (batch) setTimeout(()=>void pollBatch(),2500);
         }
     }
@@ -1150,14 +1468,18 @@ const AtlasKtv = (() => {
             if (!item) { item = {video,trackIds:[],videoIds:[]}; chosen.set(key,item); }
             if (trackId) item.trackIds.push(trackId); else item.videoIds.push(video.id);
         };
+        const selections = [];
         for (const result of results) {
             const resources = result.versions.flatMap(item => item.videos).filter(eligible).sort((a,b) => resourcePriority(b)-resourcePriority(a));
-            if (batchSelectedTrackIds.has(result.track.id)) include(selectPreferredResource(resources,result.track.id),result.track.id);
-            for (const video of resources) if (batchSelectedVideoIds.has(video.id)) include(video);
+            if (batchSelectedTrackIds.has(result.track.id)) selections.push({kind:'track',id:result.track.id,video:selectPreferredResource(resources,result.track.id)});
+            for (const video of resources) if (batchSelectedVideoIds.has(video.id)) selections.push({kind:'video',id:video.id,video});
         }
+        const order = item => typeof batchSelectionOrder === 'undefined' ? 0 : batchSelectionOrder.get(item.kind + ':' + item.id) || 0;
+        selections.sort((a,b)=>order(a)-order(b)).forEach(item=>include(item.video,item.kind==='track'?item.id:undefined));
         return [...chosen.values()];
     }
-    async function batchAdd(results) {
+    function batchAdd(results) { return enqueueSong(() => batchAddNow(results)); }
+    async function batchAddNow(results) {
         if (batchRunning) return;
         const choices = batchChoices(results);
         if (!choices.length) { update('所选内容没有可点歌的 B 站资源'); return; }
@@ -1297,7 +1619,7 @@ function count(id) {
     let counts = contextualTagCounts.get(countCache);
     if (!counts) {
         counts = {songs:new Map(),resources:new Map()};
-        const favoriteIds = page === 'favorites' ? new Set(favorites) : null;
+        const favoriteIds = page === 'favorites' ? new Set(typeof activeFavoriteIds === 'function' ? activeFavoriteIds() : favorites) : null;
         for (const {track, versions} of filter()) {
             const ids = new Set();
             const add = (labels, scope) => {
@@ -1428,16 +1750,18 @@ function render() {
     document.title = 'NICOKARA ATLAS';
     if (editMode) rebuildIndexes();
     document.body.classList.toggle('edit-mode', editMode);
-    const nextCountContext = JSON.stringify([libraryRevision, query, [...selected].sort(), page, page === 'favorites' ? favorites : []]);
+    const nextCountContext = JSON.stringify([libraryRevision, query, [...selected].sort(), page, page === 'favorites' ? [favorites,typeof activeFavoriteIds === 'function' ? activeFavoriteIds() : favorites] : []]);
     if (countContext !== nextCountContext) { countCache = {}; countContext = nextCountContext; }
     let results = filter();
     if (page === 'favorites') {
-        const favoriteIds = new Set(favorites);
+        const favoriteIds = new Set(typeof activeFavoriteIds === 'function' ? activeFavoriteIds() : favorites);
         results = results.map(r => ({ ...r, versions: r.versions.flatMap(v => {
             if (favoriteIds.has(r.track.id) || favoriteIds.has(v.version.id)) return [v];
             const matched = v.videos.filter(video => favoriteIds.has(video.id));
             return matched.length ? [{...v,videos:matched}] : [];
         }) })).filter(r => r.versions.length);
+        const favoriteRanks = new Map(favoriteViewTrackOrder().map((id,index)=>[id,index]));
+        results.sort((a,b)=>(favoriteRanks.get(a.track.id)??Infinity)-(favoriteRanks.get(b.track.id)??Infinity));
     }
     if (showNewOnly)
         results = results.filter(result => result.versions.some(version => version.videos.some(video => (video.tagIds || []).includes('pending-review'))));
@@ -1449,7 +1773,7 @@ function render() {
     const pagedResults = results.slice((songPage - 1) * pageSize, songPage * pageSize);
     const navigationDisabled = researching ? ' disabled aria-disabled="true" title="请等待当前操作完成"' : '';
     root.innerHTML = `<div class="app"><header class="topbar"><button class="brand" data-page="library"${navigationDisabled}><strong>NICOKARA</strong></button><nav aria-label="主要导航"><button class="${page === 'library' && !editMode ? 'active' : ''}" data-page="library"${navigationDisabled}>曲库</button><button class="${page === 'favorites' ? 'active' : ''}" data-page="favorites"${navigationDisabled}>收藏</button><button class="${page === 'resource-search' || page === 'admin' ? 'active' : ''}" data-admin-page${navigationDisabled}>任务</button><button class="${editMode ? 'active edit-mode-active' : ''}" data-edit-mode${navigationDisabled}>${editMode ? '退出编辑' : '编辑'}</button><button data-backup${navigationDisabled}>备份</button>${AtlasKtv.controls()}<button class="account-button" data-account${navigationDisabled}>${currentUser ? esc(currentUser) : '登录'}</button>${editMode ? '<button type="button" class="cancel-edit-button" data-undo-edit title="撤回上一步编辑操作">撤回上一步</button><button class="cancel-edit-button" data-cancel-edit>取消</button><button class="save-edit-button" data-save-edit>保存</button>' : ''}</nav></header>${AtlasKtv.status()}
-  ${page === 'resource-search' || page === 'admin' ? resourceSearchPage() : `<main class="main-grid${filterPanelCollapsed ? ' filters-collapsed' : ''}"><div class="filter-sidebar"><button type="button" class="filter-toggle" data-filter-toggle aria-expanded="${!filterPanelCollapsed}" aria-controls="filter-panel">${filterPanelCollapsed ? '展开筛选' : '收起筛选'}${selected.length ? `（已选 ${selected.length}）` : ''}</button><aside id="filter-panel" class="filter-panel" ${filterPanelCollapsed ? 'hidden' : ''}><div class="panel-title"><span>筛选</span><button id="clear">清空</button></div>${selected.length ? `<div class="selected-box"><div>${selected.map(x => chip(x, true)).join('')}</div></div>` : ''}<div class="tag-search"><input id="tagQuery" aria-label="搜索标签" autocomplete="off" value="${esc(tagQuery)}" placeholder="搜索标签"></div><div class="tag-groups">${tagGroups()}</div></aside></div><section class="content"><div class="search-box"><input id="search" autocomplete="off" value="${esc(query)}" placeholder="搜索歌曲或资源…" aria-label="搜索歌曲或资源"></div><div class="results-toolbar"><div>${results.length} 首歌曲 · ${total} 个视频</div><div class="library-view-tools"><button type="button" data-expand-all>${pagedResults.length && pagedResults.every(result => expandedVideos.includes(result.track.id)) ? '收起本页全部资源' : '展开本页全部资源'}</button><label>每页 <select data-page-size><option value="20" ${pageSize === 20 ? 'selected' : ''}>20</option><option value="50" ${pageSize === 50 ? 'selected' : ''}>50</option><option value="100" ${pageSize === 100 ? 'selected' : ''}>100</option><option value="500" ${pageSize === 500 ? 'selected' : ''}>500</option><option value="1000" ${pageSize === 1000 ? 'selected' : ''}>1000</option></select> 项</label></div></div><div class="results-list">${results.length ? pagedResults.map(r => card(r)).join('') : `<div class="empty"><h3>无结果</h3><p>请调整搜索或筛选条件</p></div>`}</div>${results.length > pageSize ? `<div class="song-pagination"><button data-song-page="${songPage - 1}" ${songPage === 1 ? 'disabled' : ''}>上一页</button><span>${songPage} / ${songPages}</span><button data-song-page="${songPage + 1}" ${songPage === songPages ? 'disabled' : ''}>下一页</button></div>` : ''}</section></main>`}</div>`;
+  ${page === 'resource-search' || page === 'admin' ? resourceSearchPage() : `<main class="main-grid${filterPanelCollapsed ? ' filters-collapsed' : ''}"><div class="filter-sidebar"><button type="button" class="filter-toggle" data-filter-toggle aria-expanded="${!filterPanelCollapsed}" aria-controls="filter-panel">${filterPanelCollapsed ? '展开筛选' : '收起筛选'}${selected.length ? `（已选 ${selected.length}）` : ''}</button><aside id="filter-panel" class="filter-panel" ${filterPanelCollapsed ? 'hidden' : ''}><div class="panel-title"><span>筛选</span><button id="clear">清空</button></div>${selected.length ? `<div class="selected-box"><div>${selected.map(x => chip(x, true)).join('')}</div></div>` : ''}<div class="tag-search"><input id="tagQuery" aria-label="搜索标签" autocomplete="off" value="${esc(tagQuery)}" placeholder="搜索标签"></div><div class="tag-groups">${tagGroups()}</div></aside></div><section class="content">${favoriteCollectionToolbar()}<div class="search-box"><input id="search" autocomplete="off" value="${esc(query)}" placeholder="搜索歌曲或资源…" aria-label="搜索歌曲或资源"></div><div class="results-toolbar"><div>${results.length} 首歌曲 · ${total} 个视频</div><div class="library-view-tools"><button type="button" data-expand-all>${pagedResults.length && pagedResults.every(result => expandedVideos.includes(result.track.id)) ? '收起本页全部资源' : '展开本页全部资源'}</button><label>每页 <select data-page-size><option value="20" ${pageSize === 20 ? 'selected' : ''}>20</option><option value="50" ${pageSize === 50 ? 'selected' : ''}>50</option><option value="100" ${pageSize === 100 ? 'selected' : ''}>100</option><option value="500" ${pageSize === 500 ? 'selected' : ''}>500</option><option value="1000" ${pageSize === 1000 ? 'selected' : ''}>1000</option></select> 项</label></div></div><div class="results-list">${results.length ? pagedResults.map(r => card(r)).join('') : `<div class="empty"><h3>无结果</h3><p>请调整搜索或筛选条件</p></div>`}</div>${results.length > pageSize ? `<div class="song-pagination"><button data-song-page="${songPage - 1}" ${songPage === 1 ? 'disabled' : ''}>上一页</button><span>${songPage} / ${songPages}</span><button data-song-page="${songPage + 1}" ${songPage === songPages ? 'disabled' : ''}>下一页</button></div>` : ''}</section></main>`}</div>`;
     setupBackupButton();
     updateSyncStatus();
     root.querySelectorAll('[data-save-edit], [data-cancel-edit]').forEach(button => { button.disabled = researching; });
@@ -1481,6 +1805,7 @@ function render() {
     if (page === 'admin')
         bindSongEntry();
     bindImportReviews();
+    bindFavoriteCollections();
 }
 
 function singerDisplay(songVersions, track) {
@@ -1537,7 +1862,7 @@ function resourcePriority(video) {
  const age=Math.max(0,(Date.now()/1000-published)/86400),songs=Math.max(1,Number(metadata.songCount)||1);
  return Math.round(Math.max(0,favorites)*(0.5+0.5*2**(-age/365))*(1+Math.max(songs-4,0)/4)**(-0.75)*100)/100;
 }
-function card({ track, versions: vs }) { const resources = vs.flatMap(({ videos }) => videos), seen = new Set(), unique = resources.filter(v => !seen.has(v.id) && seen.add(v.id)).sort((a,b) => resourcePriority(b) - resourcePriority(a)), assigned = relatedTagIds(track), performers = singerDisplay(vs.map(({ version }) => version), track), isExpanded = expandedVideos.includes(track.id), preferred = selectPreferredResource(unique,track.id), isFavorite = favorites.includes(track.id); return `<article data-track-id="${esc(track.id)}" class="track-card ${editMode ? 'editing-card' : ''}" ${editMode ? `data-drop-track="${esc(track.id)}"` : ''}><header class="track-head"><div>${!editMode && preferred ? `<h2><a class="song-play-link" href="${esc(preferred.url)}" target="_blank" rel="noopener noreferrer" title="播放优先资源">${esc(track.title)}</a>${performers.full ? `<span class="track-performers-inline" title="${esc(performers.full)}">${esc(performers.short)}</span>` : ''}</h2>` : `<h2>${esc(track.title)}${performers.full ? `<span class="track-performers-inline" title="${esc(performers.full)}">${esc(performers.short)}</span>` : ''}</h2>`}${!editMode ? selectedSongTags(track, vs) : ''}${editMode ? `<div class="song-edit-tags">${assigned.map(id => `<span class="song-edit-tag">${esc(tag(id).name)}<button type="button" data-remove-song-tag="${esc(id)}" data-track-id="${esc(track.id)}" aria-label="删除标签">×</button></span>`).join('') || '<small>拖动左侧标签到这里</small>'}</div>` : ''}</div><div class="track-actions"><span class="resource-count">${unique.filter(video=>!resourceUnavailable(video)).length}个资源</span>${preferred ? AtlasKtv.button(preferred, true,track.id) : ''}${editMode ? `<button type="button" class="song-action-icon resource-toggle ${isExpanded ? 'expanded' : ''}" data-toggle-resources="${esc(track.id)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起资源' : '展开资源'}" aria-label="${isExpanded ? '收起资源' : '展开资源'}">⌄</button>` : ''}${editMode ? `<button type="button" class="song-action-icon" data-edit-song-name="${esc(track.id)}" title="修改歌曲与歌手名称" aria-label="修改歌曲与歌手名称">✎</button><button type="button" class="song-action-icon song-delete" data-delete-track="${esc(track.id)}" title="删除歌曲" aria-label="删除歌曲"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : `<button type="button" class="song-action-icon icon-button ${isFavorite ? 'liked' : ''}" data-fav="${track.id}" title="${isFavorite ? '取消收藏' : '收藏'}" aria-label="${isFavorite ? '取消收藏' : '收藏'}">♥</button><button type="button" class="song-action-icon resource-toggle ${isExpanded ? 'expanded' : ''}" data-toggle-resources="${esc(track.id)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起资源' : '展开资源'}" aria-label="${isExpanded ? '收起资源' : '展开资源'}">⌄</button>`}</div></header>${isExpanded ? `<div class="video-list direct">${unique.map(videoRow).join('')}</div>` : ''}</article>`; }
+function card({ track, versions: vs }) { const resources = vs.flatMap(({ videos }) => videos), seen = new Set(), unique = resources.filter(v => !seen.has(v.id) && seen.add(v.id)).sort((a,b) => resourcePriority(b) - resourcePriority(a)), assigned = relatedTagIds(track), performers = singerDisplay(vs.map(({ version }) => version), track), isExpanded = expandedVideos.includes(track.id), preferred = selectPreferredResource(unique,track.id), isFavorite = favorites.includes(track.id); return `<article data-track-id="${esc(track.id)}" class="track-card ${typeof favoriteOrderActive === 'function' && favoriteOrderActive() ? 'favorite-order-card' : ''} ${editMode ? 'editing-card' : ''}" ${editMode ? `data-drop-track="${esc(track.id)}"` : ''}>${typeof favoriteOrderControls === 'function' ? favoriteOrderControls(track) : ''}<header class="track-head"><div>${!editMode && preferred && !(typeof favoriteOrderActive === 'function' && favoriteOrderActive()) ? `<h2><a class="song-play-link" href="${esc(preferred.url)}" target="_blank" rel="noopener noreferrer" title="播放优先资源">${esc(track.title)}</a>${performers.full ? `<span class="track-performers-inline" title="${esc(performers.full)}">${esc(performers.short)}</span>` : ''}</h2>` : `<h2>${esc(track.title)}${performers.full ? `<span class="track-performers-inline" title="${esc(performers.full)}">${esc(performers.short)}</span>` : ''}</h2>`}${!editMode ? selectedSongTags(track, vs) : ''}${editMode ? `<div class="song-edit-tags">${assigned.map(id => `<span class="song-edit-tag">${esc(tag(id).name)}<button type="button" data-remove-song-tag="${esc(id)}" data-track-id="${esc(track.id)}" aria-label="删除标签">×</button></span>`).join('') || '<small>拖动左侧标签到这里</small>'}</div>` : ''}</div><div class="track-actions"><span class="resource-count">${unique.filter(video=>!resourceUnavailable(video)).length}个资源</span>${preferred ? AtlasKtv.button(preferred, true,track.id) : ''}${editMode ? `<button type="button" class="song-action-icon resource-toggle ${isExpanded ? 'expanded' : ''}" data-toggle-resources="${esc(track.id)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起资源' : '展开资源'}" aria-label="${isExpanded ? '收起资源' : '展开资源'}">⌄</button>` : ''}${editMode ? `<button type="button" class="song-action-icon" data-edit-song-name="${esc(track.id)}" title="修改歌曲与歌手名称" aria-label="修改歌曲与歌手名称">✎</button><button type="button" class="song-action-icon song-delete" data-delete-track="${esc(track.id)}" title="删除歌曲" aria-label="删除歌曲"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : `<button type="button" class="song-action-icon icon-button ${isFavorite ? 'liked' : ''}" data-fav="${track.id}" title="${typeof page !== 'undefined' && page === 'favorites' ? '管理收藏合集' : isFavorite ? '取消收藏' : '收藏到默认收藏夹'}" aria-label="${typeof page !== 'undefined' && page === 'favorites' ? '管理收藏合集' : isFavorite ? '取消收藏' : '收藏到默认收藏夹'}">♥</button><button type="button" class="song-action-icon resource-toggle ${isExpanded ? 'expanded' : ''}" data-toggle-resources="${esc(track.id)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起资源' : '展开资源'}" aria-label="${isExpanded ? '收起资源' : '展开资源'}">⌄</button>`}</div></header>${isExpanded ? `<div class="video-list direct">${unique.map(videoRow).join('')}</div>` : ''}</article>`; }
 
 function adminTags(ids, group, multi = false) { return `<div class="admin-tags">${ids.map(id => `<button type="button" class="tag" data-admin-tag="${id}" data-group="${group}" ${multi ? 'data-multi="true"' : ''}>${tag(id).name}</button>`).join('')}</div>`; }
 
@@ -3471,6 +3796,7 @@ function bindSourceImport(){
 // Browser application: accounts. See src/app/README.md.
 function requireUserLogin(){if(currentUser)return true;showUserLogin();return false;}
 const favoriteWrites = new Map();
+let favoriteWriteRevision = 0;
 let favoriteStorageTimer = null, favoriteRenderTimer = null, batchFavoriteBusy = false;
 function saveFavoriteCache() {
     clearTimeout(favoriteStorageTimer);
@@ -3506,6 +3832,8 @@ function refreshFavoriteView(id, button) {
 async function toggleFav(id, button) {
     if (!requireUserLogin()) return;
     if (batchFavoriteBusy) { showEditNotice('正在同步批量收藏，请稍候'); return; }
+    if (page === 'favorites' && cloud.getFavoriteCollections) { await showFavoriteCollectionPicker(id); return; }
+    favoriteWriteRevision++;
     const username = currentUser, before = favorites.includes(id), enabled = !before;
     favorites = enabled ? [...favorites, id] : favorites.filter(value => value !== id);
     refreshFavoriteView(id, button);
@@ -3529,6 +3857,16 @@ async function toggleFav(id, button) {
     const pending = entry.promise;
     await pending;
     if (entry.promise === pending) favoriteWrites.delete(key);
+    if (cloud.getFavoriteCollections && !favoriteWrites.size && currentUser === username) {
+        const revision = favoriteWriteRevision;
+        try {
+            const saved = await cloud.getFavoriteCollections();
+            if (currentUser === username && favoriteWriteRevision === revision && !favoriteWrites.size) {
+                acceptFavoriteCollections(saved,username);
+                if (page === 'favorites') render();
+            }
+        } catch (error) { if (currentUser === username) showEditNotice('收藏夹同步失败：' + error.message); }
+    }
 }
 
 function modal(html) {
@@ -3567,6 +3905,7 @@ async function finishUserLogin(profile, overlay) {
     if(typeof refreshTaskProgress==='function')void refreshTaskProgress();
     await loadResourcePreferences();
     favorites = await cloud.getFavorites(currentUser);
+    await loadFavoriteCollections(currentUser);
     localStorage.setItem('nicokara-favorites', JSON.stringify(favorites));
     overlay.remove(); render(); showEditNotice('已登录：' + currentUser);
 }
@@ -3682,7 +4021,7 @@ async function initializeCloud() {
         if(typeof refreshTaskProgress==='function')void refreshTaskProgress();
         const owner=currentUser;
         await loadResourcePreferences();
-        try{const saved=await cloud.getFavorites(owner);if(currentUser!==owner)return;favorites=saved;localStorage.setItem('nicokara-favorites',JSON.stringify(favorites));}
+        try{const saved=await cloud.getFavorites(owner);if(currentUser!==owner)return;favorites=saved;localStorage.setItem('nicokara-favorites',JSON.stringify(favorites));await loadFavoriteCollections(owner);}
         catch(error){showEditNotice('收藏连接失败：'+error.message);}
         refreshStartupView();
       }
@@ -3693,6 +4032,7 @@ async function initializeCloud() {
 
 async function changeBatchFavorites(enabled) {
     if (batchFavoriteBusy || !requireUserLogin()) return;
+    if(cloud.getFavoriteCollections&&page==='favorites'){await showFavoriteCollectionPicker([...batchSelectedTrackIds,...batchSelectedVideoIds]);return;}
     const ids=[...new Set([...batchSelectedTrackIds,...batchSelectedVideoIds])].filter(id=>favorites.includes(id)!==enabled);
     if(!ids.length){showEditNotice(enabled?'所选内容已在收藏中':'所选内容没有收藏');return;}
     const owner=currentUser;let completed=0;
@@ -3716,6 +4056,7 @@ async function changeBatchFavorites(enabled) {
             favorites=enabled?[...new Set([...favorites,...chunk])]:favorites.filter(id=>!selectedIds.has(id));
             completed+=chunk.length;saveFavoriteCache();showProgress();
         }
+        if(cloud.getFavoriteCollections&&currentUser===owner)await loadFavoriteCollections(owner);
         showEditNotice('已'+(enabled?'添加':'取消')+' '+completed+' 项收藏');
     } catch(error) {
         if(currentUser===owner)showEditNotice('已同步 '+completed+' 项，剩余 '+(ids.length-completed)+' 项可重试：'+error.message);
@@ -3925,8 +4266,12 @@ function bindScheduleForm(){
 function selectAllBatchResources(results) {
     for (const result of results) for (const version of result.versions) for (const video of version.videos) batchSelectedVideoIds.add(video.id);
 }
+function canSelectBatchTrack(result, editing = false) {
+    return editing || result.versions.some(version => version.videos.some(video => !resourceUnavailable(video)));
+}
 function selectAllBatchResults(results, includeResources) {
     for (const result of results) {
+        if (!canSelectBatchTrack(result, includeResources)) continue;
         batchSelectedTrackIds.add(result.track.id);
         if (includeResources) for (const version of result.versions) for (const video of version.videos) batchSelectedVideoIds.add(video.id);
     }
@@ -4077,18 +4422,20 @@ function setupLibraryTools(results, pagedResults) {
     const tools = document.querySelector('.library-view-tools');
     if (!tools) return;
     const pageIds = new Set(pagedResults.map(result => result.track.id));
-    const resourceIds = result => [...new Set(result.versions.flatMap(version => version.videos.map(video => video.id)))];
+    const resourceIds = result => [...new Set(result.versions.flatMap(version => version.videos.filter(video => editMode || !resourceUnavailable(video)).map(video => video.id)))];
     const pageResourceIds = new Set(pagedResults.flatMap(resourceIds));
-    for (const id of batchSelectedTrackIds) if (!results.some(result => result.track.id === id)) batchSelectedTrackIds.delete(id);
+    const selectableTrackIds = new Set(results.filter(result => canSelectBatchTrack(result, editMode)).map(result => result.track.id));
+    for (const id of batchSelectedTrackIds) if (!selectableTrackIds.has(id)) batchSelectedTrackIds.delete(id);
     for (const id of batchSelectedVideoIds) if (!results.some(result => resourceIds(result).includes(id))) batchSelectedVideoIds.delete(id);
     const batchButton = document.createElement('button'); batchButton.type = 'button';
     batchButton.className = `batch-mode-button${batchMode ? ' active' : ''}`;
     batchButton.textContent = batchMode ? '退出批量' : '批量选择'; batchButton.disabled = researching;
     batchButton.onclick = () => { batchMode = !batchMode; batchSelectedTrackIds.clear(); batchSelectedVideoIds.clear(); render(); };
     tools.prepend(batchButton);
+    if(typeof setupFavoriteOrderTools==='function')setupFavoriteOrderTools(tools,batchButton);
     if (!batchMode) return;
     const bar = document.createElement('div'); bar.className = 'batch-export-bar';
-    bar.innerHTML = `<div class="batch-export-summary"><strong data-batch-count></strong><button type="button" data-batch-select-all>选择所有歌曲</button>${editMode ? '<button type="button" data-batch-select-all-resources>选择所有资源</button>' : ''}<button type="button" data-batch-all>全选本页歌曲</button>${editMode ? '<button type="button" data-batch-resources>全选本页资源</button>' : ''}<button type="button" data-batch-clear>清空选择</button></div>${editMode ? '<button type="button" class="batch-export-button" data-batch-delete>删除</button><button type="button" class="batch-export-button" data-batch-delete-tags>删除标签</button>' : `<button type="button" data-batch-favorite>${page === 'favorites' ? '取消收藏' : '添加收藏'}</button>`}<div class="batch-research-status" role="status" ${researchStatus && editMode ? '' : 'hidden'}>${esc(researchStatus)}</div>`;
+    bar.innerHTML = `<div class="batch-export-summary"><strong data-batch-count></strong><button type="button" data-batch-select-all>选择所有歌曲</button>${editMode ? '<button type="button" data-batch-select-all-resources>选择所有资源</button>' : ''}<button type="button" data-batch-all>全选本页歌曲</button>${editMode ? '<button type="button" data-batch-resources>全选本页资源</button>' : ''}<button type="button" data-batch-clear>清空选择</button></div>${editMode ? '<button type="button" class="batch-export-button" data-batch-delete>删除</button><button type="button" class="batch-export-button" data-batch-delete-tags>删除标签</button>' : `<button type="button" data-batch-favorite>${page === 'favorites' ? cloud.getFavoriteCollections ? '管理收藏合集' : '取消收藏' : '添加收藏'}</button>`}<div class="batch-research-status" role="status" ${researchStatus && editMode ? '' : 'hidden'}>${esc(researchStatus)}</div>`;
     document.querySelector('.results-toolbar')?.after(bar);
     if (!editMode) {
         const order = document.createElement('button'); order.type = 'button';
@@ -4105,10 +4452,21 @@ function setupLibraryTools(results, pagedResults) {
         bar.querySelector('[data-batch-research]')?.toggleAttribute('disabled', researching || !batchSelectedTrackIds.size);
         document.querySelectorAll('[data-batch-track]').forEach(input => { input.checked = batchSelectedTrackIds.has(input.dataset.batchTrack); input.closest('.track-card').classList.toggle('batch-selected', input.checked); });
         document.querySelectorAll('[data-batch-video]').forEach(input => { input.checked = batchSelectedVideoIds.has(input.dataset.batchVideo); input.closest('[data-resource-id]').classList.toggle('batch-resource-selected', input.checked); });
+        const orders = new Map();
+        if (!editMode) AtlasKtv.batchChoices(results).forEach((choice,index)=>{
+            choice.trackIds.forEach(id=>orders.set('track:'+id,index+1));
+            choice.videoIds.forEach(id=>orders.set('video:'+id,index+1));
+        });
+        document.querySelectorAll('[data-batch-track], [data-batch-video]').forEach(input=>{
+            const number = orders.get(input.dataset.batchTrack ? 'track:'+input.dataset.batchTrack : 'video:'+input.dataset.batchVideo);
+            input.nextElementSibling.textContent = number || '';
+            input.closest('label').classList.toggle('numbered-selection',!!number);
+            input.setAttribute('aria-description',number ? `第 ${number} 首点歌` : '');
+        });
     };
     bar.querySelector('[data-batch-select-all]').onclick = () => { selectAllBatchResults(results, editMode); refresh(); };
     if (editMode) bar.querySelector('[data-batch-select-all-resources]').onclick = () => { selectAllBatchResources(results); expandedVideos = [...new Set([...expandedVideos, ...results.map(result => result.track.id)])]; render(); };
-    bar.querySelector('[data-batch-all]').onclick = () => { pagedResults.forEach(result => { batchSelectedTrackIds.add(result.track.id); if (editMode) resourceIds(result).forEach(id => batchSelectedVideoIds.add(id)); }); refresh(); };
+    bar.querySelector('[data-batch-all]').onclick = () => { selectAllBatchResults(pagedResults, editMode); refresh(); };
     if (editMode) bar.querySelector('[data-batch-resources]').onclick = () => { pageResourceIds.forEach(id => batchSelectedVideoIds.add(id)); expandedVideos = [...new Set([...expandedVideos, ...pageIds])]; render(); };
     bar.querySelector('[data-batch-clear]').onclick = () => { batchSelectedTrackIds.clear(); batchSelectedVideoIds.clear(); refresh(); };
     if (editMode) {
@@ -4121,8 +4479,13 @@ function setupLibraryTools(results, pagedResults) {
         const card = cards[index], head = card?.querySelector('.track-head'); if (!head) return;
         const choice = document.createElement('label'); choice.className = 'batch-track-choice';
         choice.innerHTML = `<input type="checkbox" aria-label="选择歌曲 ${esc(result.track.title)}" data-batch-track="${esc(result.track.id)}"><span aria-hidden="true"></span>`;
+        const selectable = selectableTrackIds.has(result.track.id);
+        choice.querySelector('input').disabled = !selectable;
+        choice.classList.toggle('batch-selection-disabled', !selectable);
+        if (!selectable) choice.title = '没有可用资源，无法选择';
         choice.onclick = event => event.stopPropagation();
         const selectTrack = enabled => {
+            if (enabled && !selectable) { refresh(); return; }
             if (enabled) { batchSelectedTrackIds.add(result.track.id); if (editMode) resourceIds(result).forEach(id => batchSelectedVideoIds.add(id)); }
             else { batchSelectedTrackIds.delete(result.track.id); resourceIds(result).forEach(id => batchSelectedVideoIds.delete(id)); }
             refresh();
@@ -4130,6 +4493,7 @@ function setupLibraryTools(results, pagedResults) {
         choice.querySelector('input').onchange = event => selectTrack(event.target.checked);
         head.append(choice);
         card.classList.add('batch-selectable');
+        card.classList.toggle('batch-unselectable', !selectable);
         card.addEventListener('click', event => {
             if (event.target.closest('button, a, input, label, textarea, select, [contenteditable]')) return;
             selectTrack(!batchSelectedTrackIds.has(result.track.id));
@@ -4143,12 +4507,17 @@ function setupLibraryTools(results, pagedResults) {
 
             const label = document.createElement('label'); label.className = 'batch-track-choice batch-resource-choice';
             label.innerHTML = `<input type="checkbox" aria-label="选择资源 ${esc(row.querySelector('strong')?.textContent || '')}" data-batch-video="${esc(row.dataset.resourceId)}"><span aria-hidden="true"></span>`;
+            const selectable = resourceIds(result).includes(row.dataset.resourceId);
+            label.querySelector('input').disabled = !selectable;
+            label.classList.toggle('batch-selection-disabled', !selectable);
+            if (!selectable) label.title = '资源不可用，无法选择';
             label.onclick = event => event.stopPropagation();
-            label.querySelector('input').onchange = event => { event.target.checked ? batchSelectedVideoIds.add(row.dataset.resourceId) : batchSelectedVideoIds.delete(row.dataset.resourceId); refresh(); };
+            label.querySelector('input').onchange = event => { event.target.checked && selectable ? batchSelectedVideoIds.add(row.dataset.resourceId) : batchSelectedVideoIds.delete(row.dataset.resourceId); refresh(); };
             row.append(label);
             row.addEventListener('click', event => {
                 event.stopPropagation();
                 if (event.target.closest('button, a, input, label, textarea, select, [contenteditable]')) return;
+                if (!selectable) return;
                 const id = row.dataset.resourceId;
                 batchSelectedVideoIds.has(id) ? batchSelectedVideoIds.delete(id) : batchSelectedVideoIds.add(id);
                 refresh();
