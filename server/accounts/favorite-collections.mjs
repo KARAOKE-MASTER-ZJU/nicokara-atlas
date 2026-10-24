@@ -43,7 +43,13 @@ export async function setDefaultFavorites(pool,owner,itemIds,enabled) {
  });
 }
 export async function changeFavoriteCollections(pool,owner,input) {
- if(!input || !['create','membership','move','remove','rename','delete'].includes(input.action))throw fail('合集操作无效');
+ if(!input || !['create','membership','move','reorder','remove','rename','delete'].includes(input.action))throw fail('合集操作无效');
+ if(input.action==='reorder'){
+  const valid=ids=>Array.isArray(ids)&&ids.length<=50000&&ids.every(id=>typeof id==='string'&&id.length>0&&id.length<=256)&&new Set(ids).size===ids.length;
+  if(!valid(input.itemIds)||!valid(input.baseItemIds))throw fail('合集排序参数无效');
+  const original=new Set(input.baseItemIds);
+  if(input.itemIds.length!==input.baseItemIds.length||input.itemIds.some(id=>!original.has(id)))throw fail('合集排序参数无效');
+ }
  const ids=['membership','move','remove'].includes(input.action)?validItems(input.itemIds):[];
  if(input.action==='membership' && (!Array.isArray(input.collectionIds)||input.collectionIds.length>100||input.collectionIds.some(id=>!collectionId(id))||!['replace','add'].includes(input.mode)))throw fail('请选择有效的收藏合集');
  if(['create','rename'].includes(input.action) && (typeof input.name!=='string'||![...input.name.trim()].length||[...input.name.trim()].length>40||/[\u0000-\u001f\u007f]/.test(input.name)))throw fail('合集名称应为 1 到 40 个字符');
@@ -69,7 +75,11 @@ export async function changeFavoriteCollections(pool,owner,input) {
    if(removed.length)await client.query('DELETE FROM user_favorites WHERE profile_id=$1 AND item_id=ANY($2::text[])',[owner,removed]);
   } else {
    if(!target)throw fail('合集不存在，请刷新重试');
-   if(input.action==='move') {
+   if(input.action==='reorder') {
+    if(JSON.stringify(target.itemIds)===JSON.stringify(input.itemIds))return snapshot(collections);
+    if(JSON.stringify(target.itemIds)!==JSON.stringify(input.baseItemIds))throw Object.assign(Error('合集内容或顺序已变化，请取消调整后重试'),{status:409});
+    await writeItems(client,owner,target,input.itemIds);
+   } else if(input.action==='move') {
     const selected=new Set(ids);
     if(ids.some(id=>!target.itemIds.includes(id))||(input.beforeItemId!==null&&(!target.itemIds.includes(input.beforeItemId)||selected.has(input.beforeItemId))))throw fail('合集内容已变化，请刷新重试');
     const items=target.itemIds.filter(id=>!selected.has(id)),index=input.beforeItemId===null?items.length:items.indexOf(input.beforeItemId);

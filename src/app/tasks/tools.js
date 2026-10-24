@@ -167,6 +167,7 @@ function setupLibraryTools(results, pagedResults) {
     batchButton.textContent = batchMode ? '退出批量' : '批量选择'; batchButton.disabled = researching;
     batchButton.onclick = () => { batchMode = !batchMode; batchSelectedTrackIds.clear(); batchSelectedVideoIds.clear(); render(); };
     tools.prepend(batchButton);
+    if(typeof setupFavoriteOrderTools==='function')setupFavoriteOrderTools(tools,batchButton);
     if (!batchMode) return;
     const bar = document.createElement('div'); bar.className = 'batch-export-bar';
     bar.innerHTML = `<div class="batch-export-summary"><strong data-batch-count></strong><button type="button" data-batch-select-all>选择所有歌曲</button>${editMode ? '<button type="button" data-batch-select-all-resources>选择所有资源</button>' : ''}<button type="button" data-batch-all>全选本页歌曲</button>${editMode ? '<button type="button" data-batch-resources>全选本页资源</button>' : ''}<button type="button" data-batch-clear>清空选择</button></div>${editMode ? '<button type="button" class="batch-export-button" data-batch-delete>删除</button><button type="button" class="batch-export-button" data-batch-delete-tags>删除标签</button>' : `<button type="button" data-batch-favorite>${page === 'favorites' ? cloud.getFavoriteCollections ? '管理收藏合集' : '取消收藏' : '添加收藏'}</button>`}<div class="batch-research-status" role="status" ${researchStatus && editMode ? '' : 'hidden'}>${esc(researchStatus)}</div>`;

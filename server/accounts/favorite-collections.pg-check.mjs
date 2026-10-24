@@ -34,6 +34,15 @@ try{
  state=await listFavoriteCollections(temporary,alice);assert.deepEqual(state.collections.find(collection=>collection.id===a).itemIds,['song-d','old-a','song-c']);
  await changeFavoriteCollections(temporary,alice,{action:'move',collectionId:a,itemIds:['song-d'],beforeItemId:'old-a'});
  assert.deepEqual((await listFavoriteCollections(temporary,alice)).collections,state.collections,'replayed moves are idempotent');
+ const baseItemIds=['song-d','old-a','song-c'],itemIds=['old-a','song-c','song-d'];
+ const reorder={action:'reorder',collectionId:a,baseItemIds,itemIds};
+ await changeFavoriteCollections(temporary,alice,reorder);
+ await changeFavoriteCollections(temporary,alice,reorder);
+ state=await listFavoriteCollections(temporary,alice);
+ assert.deepEqual(state.collections.find(collection=>collection.id===a).itemIds,itemIds);
+ assert.deepEqual(state.collections.find(collection=>collection.id===b).itemIds,['old-a']);
+ await assert.rejects(changeFavoriteCollections(temporary,alice,{...reorder,itemIds:baseItemIds}),error=>error.status===409);
+ await assert.rejects(changeFavoriteCollections(temporary,bob,reorder),/合集不存在/);
  await changeFavoriteCollections(temporary,alice,{action:'remove',collectionId:a,itemIds:['old-a']});
  assert((await listFavoriteCollections(temporary,alice)).favorites.includes('old-a'),'other collection preserves the favorite');
  await setDefaultFavorites(temporary,alice,['legacy-new'],true);

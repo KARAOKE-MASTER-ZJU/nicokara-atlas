@@ -1,4 +1,6 @@
 let favoriteCollections = [], favoriteCollectionOwner = '', activeFavoriteCollectionId = 'default', favoriteCollectionBusy = false;
+let favoriteOrderState = null;
+function favoriteOrderActive() { return page==='favorites'&&!editMode&&favoriteOrderState?.owner===currentUser&&favoriteOrderState?.collectionId===currentFavoriteCollection()?.id; }
 function currentFavoriteCollection() {
     return favoriteCollectionOwner === currentUser ? favoriteCollections.find(collection=>collection.id===activeFavoriteCollectionId) || favoriteCollections[0] : null;
 }
@@ -18,7 +20,7 @@ async function loadFavoriteCollections(owner=currentUser) {
 function favoriteCollectionToolbar() {
     if(page!=='favorites')return '';
     const collections=favoriteCollectionOwner===currentUser?favoriteCollections:[],active=currentFavoriteCollection();
-    return `<section class="favorite-collections" aria-label="收藏合集"><div class="favorite-collection-heading"><label>收藏合集<select data-favorite-collection aria-label="选择收藏合集">${collections.length?collections.map(collection=>`<option value="${esc(collection.id)}" ${active?.id===collection.id?'selected':''}>${esc(collection.name)}（${collection.itemIds.length}）</option>`).join(''):'<option>默认收藏夹</option>'}</select></label><button type="button" data-create-favorite-collection>新建合集</button></div><p>歌曲可收藏到多个合集，点击爱心管理归属；使用前移、后移调整本合集顺序。</p></section>`;
+    return `<section class="favorite-collections" aria-label="收藏合集"><div class="favorite-collection-heading"><label>收藏合集<select data-favorite-collection aria-label="选择收藏合集" ${favoriteOrderActive()?'disabled':''}>${collections.length?collections.map(collection=>`<option value="${esc(collection.id)}" ${active?.id===collection.id?'selected':''}>${esc(collection.name)}（${collection.itemIds.length}）</option>`).join(''):'<option>默认收藏夹</option>'}</select></label><button type="button" data-create-favorite-collection ${favoriteOrderActive()?'disabled':''}>新建合集</button></div><p>歌曲可收藏到多个合集，点击爱心管理归属。</p></section>`;
 }
 function collectionTrackItems(trackId) {
     const collection=currentFavoriteCollection();if(!collection)return [];
@@ -35,8 +37,114 @@ function orderedFavoriteTracks() {
     return groups;
 }
 function favoriteOrderControls(track) {
-    if(page!=='favorites'||editMode||!currentFavoriteCollection())return '';
-    return `<div class="favorite-song-tools"><span>合集顺序</span><button type="button" data-favorite-move="${esc(track.id)}" data-direction="up" aria-label="将 ${esc(track.title)} 前移" ${favoriteCollectionBusy?'disabled':''}>↑ 前移</button><button type="button" data-favorite-move="${esc(track.id)}" data-direction="down" aria-label="将 ${esc(track.title)} 后移" ${favoriteCollectionBusy?'disabled':''}>↓ 后移</button><button type="button" data-favorite-remove="${esc(track.id)}" ${favoriteCollectionBusy?'disabled':''}>移出本合集</button></div>`;
+    if(!favoriteOrderActive())return '';
+    const number=favoriteOrderState.numbers.get(track.id)||'',position=favoriteOrderState.order.indexOf(track.id)+1;
+    return `<div class="favorite-order-controls"><button type="button" class="favorite-order-handle" data-favorite-drag="${esc(track.id)}" aria-label="拖动调整 ${esc(track.title)} 的顺序" title="拖动排序，也可使用上下方向键" ${favoriteCollectionBusy?'disabled':''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14"/></svg></button><input type="text" inputmode="numeric" autocomplete="off" class="favorite-order-number" data-favorite-order-number="${esc(track.id)}" aria-label="${esc(track.title)} 的排序编号" value="${esc(number)}" placeholder="${position}" ${favoriteCollectionBusy?'disabled':''}></div>`;
+}
+function favoriteViewTrackOrder() { return favoriteOrderActive()?favoriteOrderState.order:[...orderedFavoriteTracks().keys()]; }
+function planFavoriteManualOrder(original,numbers) {
+    const assigned=[],known=new Set(original),used=new Set();
+    for(const [id,raw] of numbers){
+        if(!known.has(id))continue;
+        if(!/^[1-9]\d*$/.test(String(raw))||Number(raw)>original.length)throw Error(`编号应为 1 到 ${original.length} 的整数`);
+        if(used.has(Number(raw)))throw Error(`编号 ${Number(raw)} 重复，请使用不同编号`);
+        used.add(Number(raw));
+        assigned.push({id,number:Number(raw)});
+    }
+    assigned.sort((a,b)=>a.number-b.number);
+    const selected=new Set(assigned.map(item=>item.id));
+    return [...assigned.map(item=>item.id),...original.filter(id=>!selected.has(id))];
+}
+function moveFavoriteOrder(order,id,target,after=false) {
+    if(id===target||!order.includes(id)||!order.includes(target))return [...order];
+    const next=order.filter(item=>item!==id),index=next.indexOf(target)+(after?1:0);next.splice(index,0,id);return next;
+}
+function syncFavoriteOrderUi() {
+    if(!favoriteOrderActive())return;
+    const state=favoriteOrderState,ranks=new Map(state.order.map((id,index)=>[id,index]));
+    const list=root.querySelector('.results-list'),cards=[...list.querySelectorAll(':scope > .track-card')].sort((a,b)=>ranks.get(a.dataset.trackId)-ranks.get(b.dataset.trackId));
+    const focused=document.activeElement,start=focused?.selectionStart,end=focused?.selectionEnd;
+    cards.forEach((card,index)=>{const before=list.children[index];if(before!==card){if(list.moveBefore)list.moveBefore(card,before||null);else list.insertBefore(card,before||null);}});
+    if(focused?.isConnected&&document.activeElement!==focused){focused.focus({preventScroll:true});if(start!=null)focused.setSelectionRange(start,end);}
+    root.querySelectorAll('[data-favorite-order-number]').forEach(input=>{
+        input.value=state.numbers.get(input.dataset.favoriteOrderNumber)||'';
+        input.placeholder=String(ranks.get(input.dataset.favoriteOrderNumber)+1);
+        input.setAttribute('aria-invalid',String(!!state.error&&!!input.value));
+    });
+    const status=root.querySelector('[data-favorite-order-status]');
+    if(status){status.textContent=state.error||state.saveError||`已编号 ${state.numbers.size} 首 · 未编号歌曲保留原有顺序`;status.classList.toggle('order-error',!!(state.error||state.saveError));}
+    const save=root.querySelector('[data-favorite-order-toggle]');if(save)save.disabled=favoriteCollectionBusy||!!state.error;
+}
+function setupFavoriteOrderTools(tools,batchButton) {
+    if(page!=='favorites'||editMode||!currentFavoriteCollection())return;
+    const active=favoriteOrderActive(),button=document.createElement('button');button.type='button';button.dataset.favoriteOrderToggle='';button.className=active?'favorite-order-save':'';
+    button.textContent=active?'保存顺序':'调整顺序';button.setAttribute('aria-pressed',String(active));button.disabled=favoriteCollectionBusy||(!active&&orderedFavoriteTracks().size<2);
+    tools.insertBefore(button,batchButton);
+    button.onclick=async()=>{
+        if(!favoriteOrderActive()){
+            const groups=orderedFavoriteTracks(),order=[...groups.keys()];
+            favoriteOrderState={owner:currentUser,collectionId:currentFavoriteCollection().id,baseItemIds:[...currentFavoriteCollection().itemIds],groups,baseOrder:order,order:[...order],numbers:new Map(),error:'',expanded:[...expandedVideos]};
+            exitBatchSelection();expandedVideos=[];render();root.querySelector('[data-favorite-order-toggle]')?.focus({preventScroll:true});return;
+        }
+        const state=favoriteOrderState;if(state.error||favoriteCollectionBusy)return;
+        const known=state.order.flatMap(id=>state.groups.get(id)||[]),included=new Set(known),itemIds=[...known,...state.baseItemIds.filter(id=>!included.has(id))];
+        button.disabled=true;root.querySelectorAll('[data-favorite-drag],[data-favorite-order-number],[data-favorite-order-cancel]').forEach(control=>control.disabled=true);
+        try{
+            if(await mutateFavoriteCollection({action:'reorder',collectionId:state.collectionId,baseItemIds:state.baseItemIds,itemIds})){
+                favoriteOrderState=null;expandedVideos=state.expanded;songPage=1;render();showEditNotice('合集顺序已保存');
+            }
+        }catch(error){state.saveError=error.message;render();}
+    };
+    if(!active)return;
+    batchButton.disabled=true;
+    tools.querySelector('[data-expand-all]')?.setAttribute('disabled','');
+    const cancel=document.createElement('button');cancel.type='button';cancel.dataset.favoriteOrderCancel='';cancel.textContent='取消';cancel.disabled=favoriteCollectionBusy;
+    cancel.onclick=()=>{expandedVideos=favoriteOrderState.expanded;favoriteOrderState=null;render();};tools.insertBefore(cancel,batchButton);
+    const notice=document.createElement('div');notice.className='favorite-order-notice';notice.innerHTML='<p>拖动三横线手柄调整顺序，或填写编号。未编号歌曲按原顺序排在已编号歌曲后面。</p><span data-favorite-order-status role="status" aria-live="polite"></span>';
+    root.querySelector('.results-toolbar')?.after(notice);
+}
+function bindFavoriteOrderControls() {
+    if(!favoriteOrderActive())return;
+    root.querySelectorAll('[data-favorite-order-number]').forEach(input=>input.oninput=()=>{
+        const state=favoriteOrderState,id=input.dataset.favoriteOrderNumber;
+        state.saveError='';
+        if(input.value.trim())state.numbers.set(id,input.value.trim());else state.numbers.delete(id);
+        try{state.order=planFavoriteManualOrder(state.baseOrder,state.numbers);state.error='';}catch(error){state.error=error.message;}
+        syncFavoriteOrderUi();
+    });
+    root.querySelectorAll('[data-favorite-drag]').forEach(handle=>{
+        const id=handle.dataset.favoriteDrag;
+        const move=(target,after)=>{
+            const state=favoriteOrderState;state.numbers.clear();state.error='';state.saveError='';state.order=moveFavoriteOrder(state.order,id,target,after);state.baseOrder=[...state.order];syncFavoriteOrderUi();
+        };
+        handle.onkeydown=event=>{
+            if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+            event.preventDefault();const order=favoriteOrderState.order,index=order.indexOf(id),up=event.key==='ArrowUp'||event.key==='Home',target=event.key==='Home'?order[0]:event.key==='End'?order.at(-1):order[index+(up?-1:1)];
+            if(target)move(target,!up);
+        };
+        let drag=null,frame=null;
+        const hit=()=>{
+            if(!drag?.started)return;
+            if(!favoriteOrderActive()||!handle.isConnected){finish();return;}
+            const target=document.elementFromPoint(drag.x,drag.y)?.closest('.track-card');
+            if(target&&target.dataset.trackId!==id){const rect=target.getBoundingClientRect();move(target.dataset.trackId,drag.y>rect.top+rect.height/2);}
+            const edge=72,delta=drag.y<edge?-12:drag.y>innerHeight-edge?12:0;
+            if(delta)window.scrollBy(0,delta);
+            frame=requestAnimationFrame(hit);
+        };
+        handle.onpointerdown=event=>{
+            if(event.button!==0||favoriteCollectionBusy)return;
+            event.preventDefault();handle.focus({preventScroll:true});handle.setPointerCapture(event.pointerId);
+            drag={x:event.clientX,y:event.clientY,startY:event.clientY,started:false};
+        };
+        handle.onpointermove=event=>{
+            if(!drag)return;drag.x=event.clientX;drag.y=event.clientY;
+            if(!drag.started&&Math.abs(drag.y-drag.startY)>5){drag.started=true;handle.closest('.track-card').classList.add('favorite-dragging');document.body.classList.add('favorite-order-dragging');frame=requestAnimationFrame(hit);}
+        };
+        const finish=()=>{if(frame)cancelAnimationFrame(frame);frame=null;drag=null;handle.closest('.track-card').classList.remove('favorite-dragging');document.body.classList.remove('favorite-order-dragging');};
+        handle.onpointerup=finish;handle.onpointercancel=finish;handle.onlostpointercapture=finish;
+    });
+    syncFavoriteOrderUi();
 }
 async function mutateFavoriteCollection(input) {
     if(favoriteCollectionBusy)throw new Error('正在保存收藏合集，请稍候');
@@ -99,21 +207,5 @@ async function showFavoriteCollectionPicker(itemIds) {
 function bindFavoriteCollections() {
     root.querySelector('[data-create-favorite-collection]')?.addEventListener('click',()=>showCreateFavoriteCollection());
     root.querySelector('[data-favorite-collection]')?.addEventListener('change',event=>{activeFavoriteCollectionId=event.target.value;songPage=1;exitBatchSelection();render();});
-    root.querySelectorAll('[data-favorite-move]').forEach(button=>button.onclick=async()=>{
-        if(favoriteCollectionBusy)return;
-        const id=button.dataset.favoriteMove;
-        const groups=orderedFavoriteTracks(),ordered=[...groups.keys()];
-        const index=ordered.indexOf(id),up=button.dataset.direction==='up';
-        if(index<0||(up?index===0:index===ordered.length-1))return;
-        const before=up?ordered[index-1]:ordered[index+2];
-        button.disabled=true;
-        try {if(await mutateFavoriteCollection({action:'move',collectionId:currentFavoriteCollection().id,itemIds:groups.get(id),beforeItemId:before?groups.get(before)[0]:null})){render();root.querySelector(`[data-favorite-move="${CSS.escape(id)}"][data-direction="${up?'up':'down'}"]`)?.focus({preventScroll:true});}}
-        catch(error){showEditNotice(error.message);button.disabled=false;}
-    });
-    root.querySelectorAll('[data-favorite-remove]').forEach(button=>button.onclick=async()=>{
-        if(favoriteCollectionBusy)return;
-        button.disabled=true;
-        try {if(await mutateFavoriteCollection({action:'remove',collectionId:currentFavoriteCollection().id,itemIds:collectionTrackItems(button.dataset.favoriteRemove)}))render();}
-        catch(error){showEditNotice(error.message);button.disabled=false;}
-    });
+    bindFavoriteOrderControls();
 }
