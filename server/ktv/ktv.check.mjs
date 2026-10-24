@@ -22,6 +22,42 @@ test('video validity requires a successful Bilibili response and the requested P
   await verify(input().song.url);
   await assert.rejects(createKtvResourceVerifier(async()=>{throw Error('timeout');})(input().song.url),error=>error.code==='KTV_RESOURCE_UNVERIFIED');
 });
+function signedVerifierFixture({primaryStatus=412,primaryCode=-352,signedStatus=200,signedCode=0,pages=[{page:3,cid:300}]}={}) {
+ const calls=[];
+ const fetcher=async(raw,options)=>{
+  const url=new URL(raw);calls.push(url.pathname);
+  if(url.pathname==='/x/web-interface/view')return primaryStatus===200?Response.json({code:primaryCode}):new Response('HTML verification page',{status:primaryStatus});
+  if(url.hostname==='www.bilibili.com')return new Response('',{headers:{'set-cookie':'buvid3=visitor; Path=/'}});
+  if(url.pathname==='/x/frontend/finger/spi')return Response.json({code:0,data:{b_4:'visitor-four'}});
+  if(url.pathname==='/x/web-interface/nav')return Response.json({code:-101,data:{wbi_img:{img_url:'https://x/'+ 'a'.repeat(32)+'.png',sub_url:'https://x/'+ 'b'.repeat(32)+'.png'}}});
+  assert.equal(url.pathname,'/x/web-interface/wbi/view');assert.match(url.searchParams.get('w_rid'),/^[0-9a-f]{32}$/);
+  assert.match(options.headers.Cookie,/buvid3=visitor/);assert.match(options.headers.Cookie,/buvid4=visitor-four/);
+  return signedStatus===200?Response.json({code:signedCode,data:{state:0,pages}}):new Response('Blocked',{status:signedStatus});
+ };
+ return {calls,fetcher};
+}
+test('KTV recovers from HTTP 412 and API risk-control codes through signed video details',async()=>{
+ for(const primaryStatus of [412,200]){
+  const fixture=signedVerifierFixture({primaryStatus});
+  await createKtvResourceVerifier(fixture.fetcher)(input().song.url);
+  await createKtvResourceVerifier(fixture.fetcher)(input().song.url);
+  assert.equal(fixture.calls.filter(path=>path==='/x/web-interface/view').length,1);
+  assert.equal(fixture.calls.filter(path=>path==='/x/web-interface/nav').length,1);
+  assert.equal(fixture.calls.filter(path=>path==='/x/web-interface/wbi/view').length,2);
+ }
+});
+test('signed fallback still rejects genuine unavailable videos and missing parts',async()=>{
+ for(const signedCode of [-404,62002,62004,62012]){
+  const fixture=signedVerifierFixture({signedCode});
+  await assert.rejects(createKtvResourceVerifier(fixture.fetcher)(input().song.url),error=>error.code==='KTV_RESOURCE_INVALID');
+ }
+ const fixture=signedVerifierFixture({pages:[{page:1,cid:100}]});
+ await assert.rejects(createKtvResourceVerifier(fixture.fetcher)(input().song.url),error=>error.code==='KTV_RESOURCE_INVALID');
+});
+test('a rejected signed endpoint remains unverified and preserves diagnostic context',async()=>{
+ const fixture=signedVerifierFixture({signedStatus:412});
+ await assert.rejects(createKtvResourceVerifier(fixture.fetcher)(input().song.url),error=>error.code==='KTV_RESOURCE_UNVERIFIED'&&error.httpStatus===412&&error.stage==='签名视频详情');
+});
 test('an invalid resource never reaches addSong',async()=>{
   let writes=0;
   const client=realKtvClient(async(url,options)=>{if(options.method==='POST')writes++;return Response.json({list:list()});},async()=>{throw Object.assign(Error('invalid'),{code:'KTV_RESOURCE_INVALID',status:409});});

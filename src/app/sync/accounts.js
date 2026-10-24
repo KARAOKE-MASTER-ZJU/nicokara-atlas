@@ -1,6 +1,7 @@
 // Browser application: accounts. See src/app/README.md.
 function requireUserLogin(){if(currentUser)return true;showUserLogin();return false;}
 const favoriteWrites = new Map();
+let favoriteWriteRevision = 0;
 let favoriteStorageTimer = null, favoriteRenderTimer = null, batchFavoriteBusy = false;
 function saveFavoriteCache() {
     clearTimeout(favoriteStorageTimer);
@@ -35,8 +36,9 @@ function refreshFavoriteView(id, button) {
 }
 async function toggleFav(id, button) {
     if (!requireUserLogin()) return;
-    if (cloud.getFavoriteCollections) { await showFavoriteCollectionPicker(id); return; }
     if (batchFavoriteBusy) { showEditNotice('正在同步批量收藏，请稍候'); return; }
+    if (page === 'favorites' && cloud.getFavoriteCollections) { await showFavoriteCollectionPicker(id); return; }
+    favoriteWriteRevision++;
     const username = currentUser, before = favorites.includes(id), enabled = !before;
     favorites = enabled ? [...favorites, id] : favorites.filter(value => value !== id);
     refreshFavoriteView(id, button);
@@ -60,6 +62,16 @@ async function toggleFav(id, button) {
     const pending = entry.promise;
     await pending;
     if (entry.promise === pending) favoriteWrites.delete(key);
+    if (cloud.getFavoriteCollections && !favoriteWrites.size && currentUser === username) {
+        const revision = favoriteWriteRevision;
+        try {
+            const saved = await cloud.getFavoriteCollections();
+            if (currentUser === username && favoriteWriteRevision === revision && !favoriteWrites.size) {
+                acceptFavoriteCollections(saved,username);
+                if (page === 'favorites') render();
+            }
+        } catch (error) { if (currentUser === username) showEditNotice('收藏夹同步失败：' + error.message); }
+    }
 }
 
 function modal(html) {
@@ -225,7 +237,7 @@ async function initializeCloud() {
 
 async function changeBatchFavorites(enabled) {
     if (batchFavoriteBusy || !requireUserLogin()) return;
-    if(cloud.getFavoriteCollections){await showFavoriteCollectionPicker([...batchSelectedTrackIds,...batchSelectedVideoIds]);return;}
+    if(cloud.getFavoriteCollections&&page==='favorites'){await showFavoriteCollectionPicker([...batchSelectedTrackIds,...batchSelectedVideoIds]);return;}
     const ids=[...new Set([...batchSelectedTrackIds,...batchSelectedVideoIds])].filter(id=>favorites.includes(id)!==enabled);
     if(!ids.length){showEditNotice(enabled?'所选内容已在收藏中':'所选内容没有收藏');return;}
     const owner=currentUser;let completed=0;
@@ -249,6 +261,7 @@ async function changeBatchFavorites(enabled) {
             favorites=enabled?[...new Set([...favorites,...chunk])]:favorites.filter(id=>!selectedIds.has(id));
             completed+=chunk.length;saveFavoriteCache();showProgress();
         }
+        if(cloud.getFavoriteCollections&&currentUser===owner)await loadFavoriteCollections(owner);
         showEditNotice('已'+(enabled?'添加':'取消')+' '+completed+' 项收藏');
     } catch(error) {
         if(currentUser===owner)showEditNotice('已同步 '+completed+' 项，剩余 '+(ids.length-completed)+' 项可重试：'+error.message);

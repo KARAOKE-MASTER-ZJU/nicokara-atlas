@@ -3901,6 +3901,8 @@ body {
 }
 .batch-track-choice.numbered-selection input:checked+span::after { content: none; display: none; }
 .batch-track-choice:focus-within { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 5px; }
+.batch-track-choice.batch-selection-disabled { opacity: .45; cursor: not-allowed; }
+.track-card.batch-unselectable { cursor: default; }
 .favorite-collections { margin-bottom: 18px; padding: 16px; border: 1px solid #dfe2e9; border-radius: 12px; background: #fff; }
 .favorite-collection-heading { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
 .favorite-collection-heading label { display: grid; gap: 6px; flex: 1; min-width: 160px; font-weight: 600; }

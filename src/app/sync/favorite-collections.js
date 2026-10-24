@@ -41,6 +41,7 @@ function favoriteOrderControls(track) {
 async function mutateFavoriteCollection(input) {
     if(favoriteCollectionBusy)throw new Error('正在保存收藏合集，请稍候');
     const owner=currentUser;
+    favoriteWriteRevision++;
     favoriteCollectionBusy=true;
     try {
         if(!cloud.changeFavoriteCollections)throw new Error('收藏合集需要连接云端服务');
@@ -51,7 +52,7 @@ async function mutateFavoriteCollection(input) {
 }
 function showCreateFavoriteCollection(onCreated) {
     if(!requireUserLogin())return;
-    const owner=currentUser,overlay=modal('<button type="button" data-auth-close class="auth-close">×</button><h2>新建收藏合集</h2><form><label>合集名称<input name="collectionName" required maxlength="40" autocomplete="off" placeholder="例如：练歌清单"></label><span class="auth-error" role="status"></span><button type="submit">创建合集</button></form>');
+    const owner=currentUser,overlay=modal('<button type="button" data-auth-close class="auth-close">×</button><h2>新建收藏合集</h2><form><label>合集名称<input name="collectionName" required maxlength="40" autocomplete="off"></label><span class="auth-error" role="status"></span><button type="submit">创建合集</button></form>');
     const collectionId=crypto.randomUUID();
     overlay.querySelector('form').onsubmit=async event=>{
         event.preventDefault();const submit=event.currentTarget.querySelector('[type=submit]');submit.disabled=true;
@@ -71,6 +72,7 @@ async function showFavoriteCollectionPicker(itemIds) {
     const owner=currentUser;
     const overlay=modal('<button type="button" data-auth-close class="auth-close">×</button><h2>收藏到合集</h2><p role="status">正在读取收藏合集…</p>');
     try {
+        await Promise.all([...favoriteWrites.values()].map(entry=>entry.promise));
         await loadFavoriteCollections(owner);if(!overlay.isConnected||currentUser!==owner)return;
         const bulk=ids.length>1;
         const content=document.createElement('form');

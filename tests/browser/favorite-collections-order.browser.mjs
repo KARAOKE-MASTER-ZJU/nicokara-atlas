@@ -4,7 +4,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {favoriteCollectionSchema,listFavoriteCollections,changeFavoriteCollections} from '../../server/accounts/favorite-collections.mjs';
+import {favoriteCollectionSchema,listFavoriteCollections,changeFavoriteCollections,setDefaultFavorites} from '../../server/accounts/favorite-collections.mjs';
 import {createKtvClient} from '../../server/ktv/ktv.mjs';
 import {ktvBatchSchema,createKtvBatch,readKtvBatch,resumeKtvBatch,runKtvBatchStep} from '../../server/ktv/ktv-batches.mjs';
 
@@ -44,12 +44,14 @@ const server=http.createServer(async(req,res)=>{
   const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
   if(url.pathname==='/api/library')return send({data:library,version:'2026-10-25T00:00:00Z'});
   if(url.pathname==='/api/users/session')return send({username:'Test'});
-  if(url.pathname==='/api/favorites')return send((await query('SELECT item_id FROM user_favorites WHERE profile_id=$1 ORDER BY created_at,item_id',[owner])).rows.map(row=>row.item_id));
+  if(url.pathname==='/api/favorites'&&req.method==='GET')return send((await query('SELECT item_id FROM user_favorites WHERE profile_id=$1 ORDER BY created_at,item_id',[owner])).rows.map(row=>row.item_id));
   if(url.pathname==='/api/resource-preferences')return send({});
   if(['/api/resource-jobs','/api/resource-checks','/api/vocal-jobs'].includes(url.pathname))return send(null);
   if(url.pathname==='/api/ktv/room')return send({roomId:url.searchParams.get('roomId'),uuid});
   let input;
   if(req.method==='POST'){const chunks=[];for await(const chunk of req)chunks.push(chunk);input=JSON.parse(Buffer.concat(chunks));}
+  if(url.pathname==='/api/favorites')return send(await serial(()=>setDefaultFavorites(pool,owner,[input.itemId],input.enabled)));
+  if(url.pathname==='/api/favorites/batch')return send(await serial(()=>setDefaultFavorites(pool,owner,input.itemIds,input.enabled)));
   if(url.pathname==='/api/favorite-collections')return send(await serial(()=>input?changeFavoriteCollections(pool,owner,input):listFavoriteCollections(pool,owner)));
   if(url.pathname==='/api/ktv/song')return send(await ktv.add(input));
   if(url.pathname==='/api/ktv/batches')return send(await serial(()=>input?(input.action==='resume'?resumeKtvBatch(pool,input):createKtvBatch(pool,input,ktv)):readKtvBatch(pool,url.searchParams.get('id'))));
@@ -69,10 +71,14 @@ try{
  await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready();
  await page.locator('[data-page=favorites]').click();assert.deepEqual(await cardIds(),['track-a','track-b']);
  assert.match(await page.locator('[data-favorite-collection]').innerText(),/默认收藏夹/);
- await page.locator('[data-create-favorite-collection]').click();await page.locator('[name=collectionName]').fill('练歌合集');await page.locator('.auth-dialog [type=submit]').click();
+ await page.locator('[data-create-favorite-collection]').click();assert.equal(await page.locator('[name=collectionName]').getAttribute('placeholder'),null);await page.locator('[name=collectionName]').fill('练歌合集');await page.locator('.auth-dialog [type=submit]').click();
  await page.waitForFunction(()=>favoriteCollections.some(collection=>collection.name==='练歌合集'));
  const collectionId=await page.evaluate(()=>favoriteCollections.find(collection=>collection.name==='练歌合集').id);
  await page.locator('[data-page=library]').last().click();
+ await page.locator('[data-fav=track-c]').click();
+ assert.equal(await page.locator('.auth-overlay').count(),0);
+ await page.waitForFunction(()=>favoriteCollections.find(collection=>collection.id==='default').itemIds.includes('track-c'));
+ await page.locator('[data-page=favorites]').click();await page.locator('[data-favorite-collection]').selectOption('default');
  for(const id of ['track-c','track-a']){
   await page.locator(`[data-fav="${id}"]`).click();
   await page.locator(`.auth-dialog [name=collection][value="${collectionId}"]`).check();
@@ -93,6 +99,9 @@ try{
  }
  await page.locator('[data-favorite-remove=track-a]').click();await page.waitForFunction(()=>!currentFavoriteCollection().itemIds.includes('track-a'));
  assert((await listFavoriteCollections(pool,owner)).collections[0].itemIds.includes('track-a'));
+ await page.locator('[data-fav=track-c]').click();await page.locator('.auth-dialog [name=collection][value=default]').uncheck();
+ await page.locator('.auth-dialog [type=submit]').click();await page.locator('.auth-overlay').waitFor({state:'detached'});
+ assert(!(await listFavoriteCollections(pool,owner)).collections[0].itemIds.includes('track-c'));
  await page.locator('[data-page=library]').last().click();
  const connect=async()=>{await page.locator('[data-ktv-room]').click();assert.equal(await page.locator('[name=allowUnverified]').count(),0);await page.locator('[name=ktvRoom]').fill('test');await page.locator('[name=ktvUsername]').fill('Test');await page.locator('.auth-dialog [type=submit]').click();await page.locator('.auth-overlay').waitFor({state:'detached'});};
  await connect();failure='KTV_RESOURCE_UNVERIFIED';
@@ -127,6 +136,33 @@ try{
  await page.locator('[data-ktv-skip-check]').click();
  await page.waitForFunction(()=>document.querySelector('.ktv-status')?.textContent.includes('批量点歌完成'),{},{timeout:20000});
  assert.deepEqual(added.slice(before).map(song=>song.title),['测试歌曲 D','测试歌曲 A','测试歌曲 C','测试歌曲 B']);
- assert.equal(peak,1);assert.deepEqual(errors,[]);
- console.log('Browser: migrated collections, multi-membership, independent ordering/reload, connection-only consent, sequential clicks, numbered mixed selection and paused batch order passed.');
+ assert.equal(peak,1);
+ await page.locator('[data-batch-track=track-d]').locator('..').click();
+ await page.locator('[data-batch-favorite]').click();assert.equal(await page.locator('.auth-overlay').count(),0);
+ await page.waitForFunction(()=>favoriteCollections.find(collection=>collection.id==='default').itemIds.includes('track-d'));
+ await page.evaluate(()=>{
+  tracks.push({id:'empty',title:'没有资源的歌曲',tagIds:[]},{id:'unavailable',title:'只有失效资源的歌曲',tagIds:[]});
+  versions.push({id:'empty-version',trackId:'empty',displayName:'歌手',tagIds:[]},{id:'unavailable-version',trackId:'unavailable',displayName:'歌手',tagIds:[]});
+  videos.push({id:'unavailable-video',songVersionId:'unavailable-version',title:'失效视频',url:'https://www.bilibili.com/video/BV1GyKm6gE5M/?p=5',available:false,tagIds:[]});
+  batchSelectedTrackIds.clear();batchSelectedVideoIds.clear();expandedVideos.push('unavailable');rebuildIndexes();render();
+ });
+ for(const id of ['empty','unavailable']){
+  const checkbox=page.locator(`[data-batch-track="${id}"]`);assert.equal(await checkbox.isDisabled(),true);
+  await checkbox.locator('..').click({force:true});await page.locator(`[data-track-id="${id}"] h2`).click();assert.equal(await checkbox.isChecked(),false);
+ }
+ assert.equal(await page.locator('[data-batch-video=unavailable-video]').isDisabled(),true);
+ await page.locator('[data-batch-video=unavailable-video]').locator('..').click({force:true});assert.equal(await page.locator('[data-batch-video=unavailable-video]').isChecked(),false);
+ for(const selector of ['[data-batch-all]','[data-batch-select-all]']){
+  await page.locator(selector).click();assert.deepEqual(await page.evaluate(()=>[...batchSelectedTrackIds].sort()),['track-a','track-b','track-c','track-d']);
+  await page.locator('[data-batch-clear]').click();
+ }
+ await page.evaluate(()=>{batchSelectedTrackIds.add('empty');batchSelectedTrackIds.add('unavailable');batchSelectedVideoIds.add('unavailable-video');render();});
+ assert.equal(await page.locator('[data-batch-track]:checked,[data-batch-video]:checked').count(),0);
+ assert.equal(await page.locator('[data-ktv-batch]').isDisabled(),true);
+ await page.setViewportSize({width:390,height:900});await page.screenshot({path:'outputs/favorite-order/no-resource-disabled.png',fullPage:true});
+ await page.evaluate(()=>{editMode=true;render();});
+ assert.equal(await page.locator('[data-batch-track=empty]').isDisabled(),false);
+ await page.locator('[data-batch-select-all]').click();assert.equal(await page.locator('[data-batch-track]:checked').count(),6);
+ assert.deepEqual(errors,[]);
+ console.log('Browser: collections, ordering, numbered selections, connection consent, no-resource/invalid selection guards, stale selections and empty-song editing passed.');
 }finally{clearInterval(timer);await browser.close();await new Promise(resolve=>server.close(resolve));await work;await db.close();}
