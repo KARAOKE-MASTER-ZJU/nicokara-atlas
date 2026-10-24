@@ -74,12 +74,26 @@ try{
   const handle=page.locator(`[data-favorite-drag="${id}"]`),destination=page.locator(`[data-track-id="${target}"]`);
   await handle.scrollIntoViewIfNeeded();await destination.scrollIntoViewIfNeeded();
   const from=await handle.boundingBox(),to=await destination.boundingBox(),x=from.x+from.width/2,y=from.y+from.height/2,end=to.y+(after?to.height-8:8);
+  const reduced=await page.evaluate(()=>{
+   window.dragHadSiblingMotion=false;window.dragSampling=true;
+   const sample=()=>{if(!window.dragSampling)return;for(const card of document.querySelectorAll('.results-list > .track-card:not(.favorite-drag-source)'))if(Math.abs(new DOMMatrixReadOnly(getComputedStyle(card).transform).m42)>1)window.dragHadSiblingMotion=true;requestAnimationFrame(sample);};
+   requestAnimationFrame(sample);return matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+  const assertPreview=async()=>{
+   const preview=page.locator('.favorite-drag-preview');assert.equal(await preview.count(),1);assert.equal(await preview.getAttribute('aria-hidden'),'true');
+   assert.equal(await page.locator('.favorite-drag-source').count(),1);
+   assert(Math.abs(await preview.evaluate(element=>new DOMMatrixReadOnly(getComputedStyle(element).transform).m42))>5);
+   assert.notEqual(await preview.evaluate(element=>getComputedStyle(element).boxShadow),'none');
+   await fs.mkdir('outputs/favorite-order',{recursive:true});await page.screenshot({path:`outputs/favorite-order/drag-preview-${touch?'touch':'mouse'}.png`});
+  };
   if(touch){
    const session=await page.context().newCDPSession(page);await session.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
    await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
    for(let step=1;step<=12;step++){await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+(end-y)*step/12}]});await page.waitForTimeout(20);}
-   await page.waitForTimeout(80);await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await session.detach();
-  }else{await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,end,{steps:12});await page.waitForTimeout(100);await page.mouse.up();}
+   await page.waitForTimeout(80);await assertPreview();await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await session.detach();
+  }else{await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,end,{steps:12});await page.waitForTimeout(100);await assertPreview();await page.mouse.up();}
+  await page.locator('.favorite-drag-preview').waitFor({state:'detached',timeout:1500});assert.equal(await page.locator('.favorite-drag-source').count(),0);
+  assert.equal(await page.evaluate(()=>{window.dragSampling=false;return window.dragHadSiblingMotion;}),!reduced);
  };
  const ready=()=>page.waitForFunction(()=>currentUser==='Test'&&favoriteCollectionOwner==='Test'&&tracks.length===4);
  await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready();
@@ -103,6 +117,9 @@ try{
  assert.equal(await page.locator('[data-favorite-move],.favorite-song-tools,[data-favorite-drag]').count(),0);
  assert.equal(await page.locator('.batch-mode-button').evaluate(button=>button.previousElementSibling.hasAttribute('data-favorite-order-toggle')),true);
  await page.locator('[data-favorite-order-toggle]').click();
+ assert.equal(await page.locator('.favorite-order-notice,.favorite-collections p').count(),0);
+ assert.equal(await page.locator('[data-favorite-order-status]').isVisible(),false);
+ assert.equal(await page.locator('[data-favorite-order-number]').evaluateAll(inputs=>inputs.every(input=>input.value===''&&!input.hasAttribute('placeholder'))),true);
  assert.equal(await page.locator('.batch-mode-button').isDisabled(),true);
  await page.locator('[data-favorite-order-number=track-a]').fill('1');
  assert.deepEqual(await cardIds(),['track-a','track-c']);
@@ -125,6 +142,11 @@ try{
  await page.locator('[data-favorite-order-toggle]').click();await dragSong('track-c','track-a',{touch:true});
  assert.deepEqual(await cardIds(),['track-c','track-a','track-b']);
  await page.locator('[data-favorite-order-cancel]').click();assert.deepEqual(await cardIds(),['track-a','track-b','track-c']);
+ await page.emulateMedia({reducedMotion:'reduce'});await page.locator('[data-favorite-order-toggle]').click();
+ assert.equal(await page.locator('[data-favorite-order-number]').evaluateAll(inputs=>inputs.every(input=>input.value===''&&!input.hasAttribute('placeholder'))),true);
+ await dragSong('track-c','track-a');assert.deepEqual(await cardIds(),['track-c','track-a','track-b']);
+ assert.equal(await page.locator('.results-list > .track-card').evaluateAll(cards=>cards.reduce((count,card)=>count+card.getAnimations().length,0)),0);
+ await page.locator('[data-favorite-order-cancel]').click();await page.emulateMedia({reducedMotion:'no-preference'});
  await page.locator('[data-favorite-collection]').selectOption(collectionId);assert.deepEqual(await cardIds(),['track-a','track-c']);
  await page.locator('[data-favorite-order-toggle]').click();await page.locator('[data-favorite-drag=track-a]').focus();await page.keyboard.press('ArrowDown');
  assert.deepEqual(await cardIds(),['track-c','track-a']);await page.locator('[data-favorite-order-cancel]').click();

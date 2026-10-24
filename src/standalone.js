@@ -853,6 +853,8 @@ let filterPanelCollapsed = localStorage.getItem('nicokara-filter-collapsed') ===
 // ---- favorite-collections ----
 let favoriteCollections = [], favoriteCollectionOwner = '', activeFavoriteCollectionId = 'default', favoriteCollectionBusy = false;
 let favoriteOrderState = null;
+const favoriteOrderAnimations = new WeakMap();
+function favoriteOrderMotionDuration() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:180; }
 function favoriteOrderActive() { return page==='favorites'&&!editMode&&favoriteOrderState?.owner===currentUser&&favoriteOrderState?.collectionId===currentFavoriteCollection()?.id; }
 function currentFavoriteCollection() {
     return favoriteCollectionOwner === currentUser ? favoriteCollections.find(collection=>collection.id===activeFavoriteCollectionId) || favoriteCollections[0] : null;
@@ -873,7 +875,7 @@ async function loadFavoriteCollections(owner=currentUser) {
 function favoriteCollectionToolbar() {
     if(page!=='favorites')return '';
     const collections=favoriteCollectionOwner===currentUser?favoriteCollections:[],active=currentFavoriteCollection();
-    return `<section class="favorite-collections" aria-label="收藏合集"><div class="favorite-collection-heading"><label>收藏合集<select data-favorite-collection aria-label="选择收藏合集" ${favoriteOrderActive()?'disabled':''}>${collections.length?collections.map(collection=>`<option value="${esc(collection.id)}" ${active?.id===collection.id?'selected':''}>${esc(collection.name)}（${collection.itemIds.length}）</option>`).join(''):'<option>默认收藏夹</option>'}</select></label><button type="button" data-create-favorite-collection ${favoriteOrderActive()?'disabled':''}>新建合集</button></div><p>歌曲可收藏到多个合集，点击爱心管理归属。</p></section>`;
+    return `<section class="favorite-collections" aria-label="收藏合集"><div class="favorite-collection-heading"><label>收藏合集<select data-favorite-collection aria-label="选择收藏合集" ${favoriteOrderActive()?'disabled':''}>${collections.length?collections.map(collection=>`<option value="${esc(collection.id)}" ${active?.id===collection.id?'selected':''}>${esc(collection.name)}（${collection.itemIds.length}）</option>`).join(''):'<option>默认收藏夹</option>'}</select></label><button type="button" data-create-favorite-collection ${favoriteOrderActive()?'disabled':''}>新建合集</button></div></section>`;
 }
 function collectionTrackItems(trackId) {
     const collection=currentFavoriteCollection();if(!collection)return [];
@@ -891,8 +893,8 @@ function orderedFavoriteTracks() {
 }
 function favoriteOrderControls(track) {
     if(!favoriteOrderActive())return '';
-    const number=favoriteOrderState.numbers.get(track.id)||'',position=favoriteOrderState.order.indexOf(track.id)+1;
-    return `<div class="favorite-order-controls"><button type="button" class="favorite-order-handle" data-favorite-drag="${esc(track.id)}" aria-label="拖动调整 ${esc(track.title)} 的顺序" title="拖动排序，也可使用上下方向键" ${favoriteCollectionBusy?'disabled':''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14"/></svg></button><input type="text" inputmode="numeric" autocomplete="off" class="favorite-order-number" data-favorite-order-number="${esc(track.id)}" aria-label="${esc(track.title)} 的排序编号" value="${esc(number)}" placeholder="${position}" ${favoriteCollectionBusy?'disabled':''}></div>`;
+    const number=favoriteOrderState.numbers.get(track.id)||'';
+    return `<div class="favorite-order-controls"><button type="button" class="favorite-order-handle" data-favorite-drag="${esc(track.id)}" aria-label="拖动调整 ${esc(track.title)} 的顺序" title="拖动排序，也可使用上下方向键" ${favoriteCollectionBusy?'disabled':''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14"/></svg></button><input type="text" inputmode="numeric" autocomplete="off" class="favorite-order-number" data-favorite-order-number="${esc(track.id)}" aria-label="${esc(track.title)} 的排序编号" value="${esc(number)}" ${favoriteCollectionBusy?'disabled':''}></div>`;
 }
 function favoriteViewTrackOrder() { return favoriteOrderActive()?favoriteOrderState.order:[...orderedFavoriteTracks().keys()]; }
 function planFavoriteManualOrder(original,numbers) {
@@ -916,16 +918,23 @@ function syncFavoriteOrderUi() {
     if(!favoriteOrderActive())return;
     const state=favoriteOrderState,ranks=new Map(state.order.map((id,index)=>[id,index]));
     const list=root.querySelector('.results-list'),cards=[...list.querySelectorAll(':scope > .track-card')].sort((a,b)=>ranks.get(a.dataset.trackId)-ranks.get(b.dataset.trackId));
+    const changed=cards.some((card,index)=>list.children[index]!==card),duration=favoriteOrderMotionDuration();
+    const before=changed?new Map(cards.map(card=>[card,card.getBoundingClientRect()])):null;
+    if(changed)cards.forEach(card=>favoriteOrderAnimations.get(card)?.cancel());
     const focused=document.activeElement,start=focused?.selectionStart,end=focused?.selectionEnd;
     cards.forEach((card,index)=>{const before=list.children[index];if(before!==card){if(list.moveBefore)list.moveBefore(card,before||null);else list.insertBefore(card,before||null);}});
+    if(changed&&duration)cards.forEach(card=>{
+        if(card.classList.contains('favorite-drag-source'))return;
+        const offset=before.get(card).top-card.getBoundingClientRect().top;
+        if(Math.abs(offset)>.5)favoriteOrderAnimations.set(card,card.animate([{transform:`translateY(${offset}px)`},{transform:'translateY(0)'}],{duration,easing:'cubic-bezier(.2,.8,.2,1)'}));
+    });
     if(focused?.isConnected&&document.activeElement!==focused){focused.focus({preventScroll:true});if(start!=null)focused.setSelectionRange(start,end);}
     root.querySelectorAll('[data-favorite-order-number]').forEach(input=>{
         input.value=state.numbers.get(input.dataset.favoriteOrderNumber)||'';
-        input.placeholder=String(ranks.get(input.dataset.favoriteOrderNumber)+1);
         input.setAttribute('aria-invalid',String(!!state.error&&!!input.value));
     });
     const status=root.querySelector('[data-favorite-order-status]');
-    if(status){status.textContent=state.error||state.saveError||`已编号 ${state.numbers.size} 首 · 未编号歌曲保留原有顺序`;status.classList.toggle('order-error',!!(state.error||state.saveError));}
+    if(status){status.textContent=state.error||state.saveError||'';status.hidden=!status.textContent;}
     const save=root.querySelector('[data-favorite-order-toggle]');if(save)save.disabled=favoriteCollectionBusy||!!state.error;
 }
 function setupFavoriteOrderTools(tools,batchButton) {
@@ -953,8 +962,7 @@ function setupFavoriteOrderTools(tools,batchButton) {
     tools.querySelector('[data-expand-all]')?.setAttribute('disabled','');
     const cancel=document.createElement('button');cancel.type='button';cancel.dataset.favoriteOrderCancel='';cancel.textContent='取消';cancel.disabled=favoriteCollectionBusy;
     cancel.onclick=()=>{expandedVideos=favoriteOrderState.expanded;favoriteOrderState=null;render();};tools.insertBefore(cancel,batchButton);
-    const notice=document.createElement('div');notice.className='favorite-order-notice';notice.innerHTML='<p>拖动三横线手柄调整顺序，或填写编号。未编号歌曲按原顺序排在已编号歌曲后面。</p><span data-favorite-order-status role="status" aria-live="polite"></span>';
-    root.querySelector('.results-toolbar')?.after(notice);
+    const status=document.createElement('span');status.className='favorite-order-error';status.dataset.favoriteOrderStatus='';status.setAttribute('role','alert');status.hidden=true;tools.append(status);
 }
 function bindFavoriteOrderControls() {
     if(!favoriteOrderActive())return;
@@ -968,7 +976,9 @@ function bindFavoriteOrderControls() {
     root.querySelectorAll('[data-favorite-drag]').forEach(handle=>{
         const id=handle.dataset.favoriteDrag;
         const move=(target,after)=>{
-            const state=favoriteOrderState;state.numbers.clear();state.error='';state.saveError='';state.order=moveFavoriteOrder(state.order,id,target,after);state.baseOrder=[...state.order];syncFavoriteOrderUi();
+            const state=favoriteOrderState,next=moveFavoriteOrder(state.order,id,target,after);
+            if(next.every((item,index)=>item===state.order[index]))return;
+            state.numbers.clear();state.error='';state.saveError='';state.order=next;state.baseOrder=[...state.order];syncFavoriteOrderUi();
         };
         handle.onkeydown=event=>{
             if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
@@ -976,11 +986,25 @@ function bindFavoriteOrderControls() {
             if(target)move(target,!up);
         };
         let drag=null,frame=null;
+        const lift=()=>{
+            const card=handle.closest('.track-card'),rect=card.getBoundingClientRect(),preview=card.cloneNode(true);
+            preview.className='favorite-drag-preview favorite-order-card';preview.setAttribute('aria-hidden','true');preview.inert=true;
+            for(const element of [preview,...preview.querySelectorAll('*')])for(const name of element.getAttributeNames())if(name==='id'||name.startsWith('data-'))element.removeAttribute(name);
+            Object.assign(preview.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px'});
+            drag.rect=rect;drag.preview=preview;drag.card=card;
+            card.classList.add('favorite-drag-source');document.body.classList.add('favorite-order-dragging');document.body.append(preview);
+            if(favoriteOrderMotionDuration())preview.animate([{opacity:.65},{opacity:1}],{duration:120,easing:'ease-out'});
+        };
         const hit=()=>{
             if(!drag?.started)return;
             if(!favoriteOrderActive()||!handle.isConnected){finish();return;}
-            const target=document.elementFromPoint(drag.x,drag.y)?.closest('.track-card');
-            if(target&&target.dataset.trackId!==id){const rect=target.getBoundingClientRect();move(target.dataset.trackId,drag.y>rect.top+rect.height/2);}
+            const scale=favoriteOrderMotionDuration()?1.015:1;
+            drag.preview.style.transform=`translate3d(${Math.max(-12,Math.min(12,drag.x-drag.startX))}px,${drag.y-drag.startY}px,0) scale(${scale})`;
+            for(const card of root.querySelectorAll('.results-list > .track-card')){
+                if(card===drag.card)continue;
+                const rect=card.getBoundingClientRect(),translation=new DOMMatrixReadOnly(getComputedStyle(card).transform).m42,top=rect.top-translation;
+                if(drag.y>=top&&drag.y<=top+rect.height&&drag.x>=rect.left-24&&drag.x<=rect.right+24){move(card.dataset.trackId,drag.y>top+rect.height/2);break;}
+            }
             const edge=72,delta=drag.y<edge?-12:drag.y>innerHeight-edge?12:0;
             if(delta)window.scrollBy(0,delta);
             frame=requestAnimationFrame(hit);
@@ -988,13 +1012,23 @@ function bindFavoriteOrderControls() {
         handle.onpointerdown=event=>{
             if(event.button!==0||favoriteCollectionBusy)return;
             event.preventDefault();handle.focus({preventScroll:true});handle.setPointerCapture(event.pointerId);
-            drag={x:event.clientX,y:event.clientY,startY:event.clientY,started:false};
+            drag={x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY,started:false};
         };
         handle.onpointermove=event=>{
             if(!drag)return;drag.x=event.clientX;drag.y=event.clientY;
-            if(!drag.started&&Math.abs(drag.y-drag.startY)>5){drag.started=true;handle.closest('.track-card').classList.add('favorite-dragging');document.body.classList.add('favorite-order-dragging');frame=requestAnimationFrame(hit);}
+            if(!drag.started&&Math.abs(drag.y-drag.startY)>5){drag.started=true;lift();frame=requestAnimationFrame(hit);}
         };
-        const finish=()=>{if(frame)cancelAnimationFrame(frame);frame=null;drag=null;handle.closest('.track-card').classList.remove('favorite-dragging');document.body.classList.remove('favorite-order-dragging');};
+        const finish=()=>{
+            if(frame)cancelAnimationFrame(frame);frame=null;
+            const dropped=drag;drag=null;document.body.classList.remove('favorite-order-dragging');
+            if(!dropped?.preview)return;
+            const cleanup=()=>{dropped.preview.remove();dropped.card.classList.remove('favorite-drag-source');};
+            const duration=favoriteOrderMotionDuration();
+            if(!duration||!dropped.card.isConnected){cleanup();return;}
+            const target=dropped.card.getBoundingClientRect();
+            const animation=dropped.preview.animate([{transform:dropped.preview.style.transform},{transform:`translate3d(${target.left-dropped.rect.left}px,${target.top-dropped.rect.top}px,0) scale(1)`}],{duration,easing:'cubic-bezier(.2,.8,.2,1)',fill:'forwards'});
+            animation.finished.then(cleanup,cleanup);
+        };
         handle.onpointerup=finish;handle.onpointercancel=finish;handle.onlostpointercapture=finish;
     });
     syncFavoriteOrderUi();
