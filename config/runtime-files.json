@@ -81,6 +81,7 @@
   "server/domain-top-http.conf",
   "server/domain-top-https.conf",
   "server/accounts/favorites.mjs",
+  "server/accounts/favorite-collections.mjs",
   "server/accounts/resource-preferences.mjs",
   "server/finalize-import.mjs",
   "server/metadata/fuji-library-policy.mjs",

@@ -22,6 +22,14 @@ create table if not exists user_favorites (
   created_at timestamptz not null default now(),
   primary key(profile_id, item_id)
 );
+create table if not exists user_favorite_collections (
+  profile_id uuid not null references profiles(id) on delete cascade,
+  id text not null,
+  name text not null,
+  item_ids jsonb not null default '[]',
+  created_at timestamptz not null default now(),
+  primary key(profile_id,id)
+);
 create table if not exists admins (
   id uuid primary key,
   email text not null,

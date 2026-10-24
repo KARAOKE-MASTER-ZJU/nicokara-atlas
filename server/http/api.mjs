@@ -4,13 +4,14 @@ import {deleteFinishedTasks} from '../tasks/task-history.mjs';
 import {registerUser,loginUser,userSession,changePassword} from '../accounts/users.mjs';
 import {tokenHash} from '../accounts/auth.mjs';
 import {setFavoritesBatch} from '../accounts/favorites.mjs';
+import {listFavoriteCollections,changeFavoriteCollections} from '../accounts/favorite-collections.mjs';
 import {listResourcePreferences,setResourcePreference} from '../accounts/resource-preferences.mjs';
 import {readLibrary, readLibraryUpdate, readLibraryVersion, saveLibrary, saveLibraryChanges} from '../library/library.mjs';
 import {loginAdmin, isAdmin} from '../accounts/auth.mjs';
 import {createResourceJob,latestResourceJob,cancelResourceJob,setResourceJobPaused} from '../resources/resource-jobs.mjs';
 import {createImportJob,createManualImportJob,listImportReviews,resolveImportReview} from '../resources/import-jobs.mjs';
 import {createKtvClient} from '../ktv/ktv.mjs';
-import {createKtvBatch,readKtvBatch} from '../ktv/ktv-batches.mjs';
+import {createKtvBatch,readKtvBatch,resumeKtvBatch} from '../ktv/ktv-batches.mjs';
 import {createVocalJob,listVocalJobs,cancelVocalJob,setVocalJobPaused} from '../vocal/vocal-jobs.mjs';
 
 export const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {status, headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers}});
@@ -52,7 +53,7 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], ktv = cr
     };
     const sessionCookie = value => '__Host-atlas_session=' + value + '; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=' + (value ? 2592000 : 0);
     const sessionResponse = (session, status = 200) => json(session,status,{'Set-Cookie':sessionCookie(session.access_token)});
-    if (!['/api/schedules','/api/resource-checks','/api/vocal-jobs','/api/ktv/room','/api/ktv/song','/api/ktv/batches','/api/import-reviews','/api/resource-jobs','/api/health','/api/library','/api/users/login','/api/users/register','/api/users/password','/api/users/session','/api/users/logout','/api/favorites','/api/favorites/batch','/api/resource-preferences','/api/admin/login','/api/admin/session'].includes(route)) return null;
+    if (!['/api/schedules','/api/resource-checks','/api/vocal-jobs','/api/ktv/room','/api/ktv/song','/api/ktv/batches','/api/import-reviews','/api/resource-jobs','/api/health','/api/library','/api/users/login','/api/users/register','/api/users/password','/api/users/session','/api/users/logout','/api/favorites','/api/favorites/batch','/api/favorite-collections','/api/resource-preferences','/api/admin/login','/api/admin/session'].includes(route)) return null;
     try {
       if (request.method === 'OPTIONS') return json({message:'不支持跨站请求'},403);
       if (!['GET','HEAD'].includes(request.method)) {
@@ -82,7 +83,7 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], ktv = cr
       }
       if (route === '/api/ktv/song' && request.method === 'POST') return json(await ktv.add(await body(request)));
       if(route==='/api/ktv/batches'){
-        if(request.method==='POST')return json(await createKtvBatch(pool,await body(request),ktv),202);
+        if(request.method==='POST'){const input=await body(request);return json(input.action==='resume'?await resumeKtvBatch(pool,input):await createKtvBatch(pool,input,ktv),202);}
         if(request.method==='GET'){rateLimit(request,route,120);return json(await readKtvBatch(pool,url.searchParams.get('id')));}
       }
       if (route === '/api/library') {
@@ -151,14 +152,18 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], ktv = cr
         const user=await userSession(pool,token),input=await body(request);
         return json(await setFavoritesBatch(pool,user.id,input.itemIds,input.enabled));
       }
+      if(route === '/api/favorite-collections') {
+        const user=await userSession(pool,token);
+        if(request.method==='GET')return json(await listFavoriteCollections(pool,user.id));
+        if(request.method==='POST')return json(await changeFavoriteCollections(pool,user.id,await body(request)));
+      }
       if(route === '/api/favorites') {
         const user=await userSession(pool,token);
         if(request.method==='GET') {const result=await pool.query('SELECT item_id FROM user_favorites WHERE profile_id=$1 ORDER BY created_at',[user.id]);return json(result.rows.map(row=>row.item_id));}
         if(request.method==='POST') {
           const input=await body(request);
           if(typeof input.itemId!=='string'||!input.itemId||input.itemId.length>256||typeof input.enabled!=='boolean')throw badRequest('收藏参数格式不正确');
-          if(input.enabled)await pool.query('INSERT INTO user_favorites(profile_id,item_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',[user.id,input.itemId]);
-          else await pool.query('DELETE FROM user_favorites WHERE profile_id=$1 AND item_id=$2',[user.id,input.itemId]);
+          await setFavoritesBatch(pool,user.id,[input.itemId],input.enabled);
           return json({success:true});
         }
       }

@@ -1,0 +1,132 @@
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {favoriteCollectionSchema,listFavoriteCollections,changeFavoriteCollections} from '../../server/accounts/favorite-collections.mjs';
+import {createKtvClient} from '../../server/ktv/ktv.mjs';
+import {ktvBatchSchema,createKtvBatch,readKtvBatch,resumeKtvBatch,runKtvBatchStep} from '../../server/ktv/ktv-batches.mjs';
+
+// Explicit in-memory PostgreSQL module; this scenario never connects to a real DB.
+assert(process.env.ATLAS_PGLITE_MODULE,'Set ATLAS_PGLITE_MODULE to a locally installed PGlite entry point');
+const {PGlite}=await import(pathToFileURL(process.env.ATLAS_PGLITE_MODULE).href),db=new PGlite();
+const query=(sql,args)=>args?db.query(sql,args):db.exec(sql).then(results=>results[0]||{rows:[]});
+const pool={query,connect:async()=>({query,release(){}})},owner='11111111-1111-4111-8111-111111111111',uuid='22222222-2222-4222-8222-222222222222';
+await db.exec('CREATE TABLE profiles(id uuid PRIMARY KEY);CREATE TABLE user_favorites(profile_id uuid,item_id text,created_at timestamptz DEFAULT now(),PRIMARY KEY(profile_id,item_id));');
+await db.exec(favoriteCollectionSchema);await db.exec(ktvBatchSchema);
+await query('INSERT INTO profiles VALUES($1)',[owner]);
+await query("INSERT INTO user_favorites(profile_id,item_id,created_at) VALUES($1,'track-a','2020-01-01'),($1,'track-b','2020-01-02')",[owner]);
+const library={tags:[{id:'on',name:'On Vocal',scope:'video'}],tracks:[],versions:[],videos:[]};
+for(const [index,id] of ['a','b','c','d'].entries()){
+ library.tracks.push({id:'track-'+id,title:'测试歌曲 '+id.toUpperCase(),tagIds:[],aliases:[]});
+ library.versions.push({id:'version-'+id,trackId:'track-'+id,displayName:'歌手',tagIds:[]});
+ library.videos.push({id:'video-'+id,songVersionId:'version-'+id,title:'测试歌曲 '+id.toUpperCase(),url:'https://www.bilibili.com/video/BV1GyKm6gE5M/?p='+(index+1),platform:'Bilibili',tagIds:['on'],available:true});
+}
+let failure=null,inFlight=0,peak=0;
+const attempts=[],added=[];
+const ktv={...createKtvClient(),add:async input=>{
+ attempts.push(structuredClone(input));inFlight++;peak=Math.max(peak,inFlight);
+ try{
+  await new Promise(resolve=>setTimeout(resolve,input.song.url.includes('p=4')?100:5));
+  if(failure&&input.skipResourceCheck!==true)throw Object.assign(Error('无法确认资源有效性'),{code:failure,status:409});
+  if(!added.some(song=>song.id===input.song.id))added.push(input.song);
+  return {success:true,song:input.song};
+ }finally{inFlight--;}
+}};
+let work=Promise.resolve();
+const serial=operation=>{const next=work.then(operation);work=next.catch(()=>{});return next;};
+let tickBusy=false;
+const timer=setInterval(()=>{if(tickBusy)return;tickBusy=true;void serial(()=>runKtvBatchStep(pool,{ktv})).finally(()=>{tickBusy=false;});},100);
+const server=http.createServer(async(req,res)=>{
+ try{
+  const url=new URL(req.url,'http://localhost');
+  const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
+  if(url.pathname==='/api/library')return send({data:library,version:'2026-10-25T00:00:00Z'});
+  if(url.pathname==='/api/users/session')return send({username:'Test'});
+  if(url.pathname==='/api/favorites')return send((await query('SELECT item_id FROM user_favorites WHERE profile_id=$1 ORDER BY created_at,item_id',[owner])).rows.map(row=>row.item_id));
+  if(url.pathname==='/api/resource-preferences')return send({});
+  if(['/api/resource-jobs','/api/resource-checks','/api/vocal-jobs'].includes(url.pathname))return send(null);
+  if(url.pathname==='/api/ktv/room')return send({roomId:url.searchParams.get('roomId'),uuid});
+  let input;
+  if(req.method==='POST'){const chunks=[];for await(const chunk of req)chunks.push(chunk);input=JSON.parse(Buffer.concat(chunks));}
+  if(url.pathname==='/api/favorite-collections')return send(await serial(()=>input?changeFavoriteCollections(pool,owner,input):listFavoriteCollections(pool,owner)));
+  if(url.pathname==='/api/ktv/song')return send(await ktv.add(input));
+  if(url.pathname==='/api/ktv/batches')return send(await serial(()=>input?(input.action==='resume'?resumeKtvBatch(pool,input):createKtvBatch(pool,input,ktv)):readKtvBatch(pool,url.searchParams.get('id'))));
+  if(url.pathname==='/src/cloud-config.js'){res.setHeader('Content-Type','application/javascript');return res.end("window.NICOKARA_CLOUD_CONFIG={provider:'ecs'};");}
+  if(url.pathname.startsWith('/api/'))return send(null);
+  const root=path.resolve('dist'),file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':url.pathname));
+  if(!file.startsWith(root+path.sep)){res.writeHead(403);return res.end();}
+  res.setHeader('Content-Type',({'.html':'text/html','.js':'application/javascript','.css':'text/css'})[path.extname(file)]||'application/octet-stream');res.end(await fs.readFile(file));
+ }catch(error){res.writeHead(error.status||500,{'Content-Type':'application/json'});res.end(JSON.stringify({message:error.message,code:error.code}));}
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const browser=await chromium.launch({headless:true,channel:process.env.NICOKARA_BROWSER_CHANNEL||'msedge'});
+try{
+ const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];page.on('pageerror',error=>errors.push(error.message));
+ const cardIds=()=>page.locator('.track-card').evaluateAll(cards=>cards.map(card=>card.dataset.trackId));
+ const ready=()=>page.waitForFunction(()=>currentUser==='Test'&&favoriteCollectionOwner==='Test'&&tracks.length===4);
+ await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready();
+ await page.locator('[data-page=favorites]').click();assert.deepEqual(await cardIds(),['track-a','track-b']);
+ assert.match(await page.locator('[data-favorite-collection]').innerText(),/默认收藏夹/);
+ await page.locator('[data-create-favorite-collection]').click();await page.locator('[name=collectionName]').fill('练歌合集');await page.locator('.auth-dialog [type=submit]').click();
+ await page.waitForFunction(()=>favoriteCollections.some(collection=>collection.name==='练歌合集'));
+ const collectionId=await page.evaluate(()=>favoriteCollections.find(collection=>collection.name==='练歌合集').id);
+ await page.locator('[data-page=library]').last().click();
+ for(const id of ['track-c','track-a']){
+  await page.locator(`[data-fav="${id}"]`).click();
+  await page.locator(`.auth-dialog [name=collection][value="${collectionId}"]`).check();
+  await page.locator('.auth-dialog [type=submit]').click();await page.locator('.auth-overlay').waitFor({state:'detached'});
+ }
+ await page.locator('[data-page=favorites]').click();await page.locator('[data-favorite-collection]').selectOption(collectionId);
+ assert.deepEqual(await cardIds(),['track-c','track-a']);
+ await page.locator('[data-favorite-move=track-a][data-direction=up]').click();await page.waitForFunction(()=>document.querySelector('.track-card')?.dataset.trackId==='track-a');
+ assert.deepEqual(await cardIds(),['track-a','track-c']);
+ await page.reload();await ready();await page.locator('[data-page=favorites]').click();
+ assert.deepEqual(await cardIds(),['track-a','track-b','track-c']);
+ await page.locator('[data-favorite-collection]').selectOption(collectionId);assert.deepEqual(await cardIds(),['track-a','track-c']);
+ await page.locator('[data-favorite-move=track-a][data-direction=down]').click();await page.waitForFunction(()=>document.querySelector('.track-card')?.dataset.trackId==='track-c');
+ await fs.mkdir('outputs/favorite-order',{recursive:true});
+ for(const width of [320,390,1440]){
+  await page.setViewportSize({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.screenshot({path:`outputs/favorite-order/collections-${width}.png`,fullPage:true});
+ }
+ await page.locator('[data-favorite-remove=track-a]').click();await page.waitForFunction(()=>!currentFavoriteCollection().itemIds.includes('track-a'));
+ assert((await listFavoriteCollections(pool,owner)).collections[0].itemIds.includes('track-a'));
+ await page.locator('[data-page=library]').last().click();
+ const connect=async()=>{await page.locator('[data-ktv-room]').click();assert.equal(await page.locator('[name=allowUnverified]').count(),0);await page.locator('[name=ktvRoom]').fill('test');await page.locator('[name=ktvUsername]').fill('Test');await page.locator('.auth-dialog [type=submit]').click();await page.locator('.auth-overlay').waitFor({state:'detached'});};
+ await connect();failure='KTV_RESOURCE_UNVERIFIED';
+ await page.evaluate(()=>{document.querySelector('[data-ktv-track="track-d"]').click();document.querySelector('[data-ktv-track="track-b"]').click();document.querySelector('[data-ktv-track="track-b"]').click();});
+ await page.locator('[data-ktv-skip-check]').waitFor();assert.equal(attempts.length,1);
+ await page.screenshot({path:'outputs/favorite-order/resource-confirmation.png'});
+ await page.locator('[data-ktv-skip-check]').click();await page.waitForFunction(()=>!document.querySelector('.ktv-status')?.textContent);
+ await page.waitForTimeout(180);assert.equal(added.length,2);assert.equal(peak,1);
+ assert.deepEqual(added.map(song=>song.title),['测试歌曲 D','测试歌曲 B']);
+ assert.equal(attempts[0].song.id,attempts[1].song.id);assert(attempts.slice(1).every(input=>input.skipResourceCheck===true));
+ await page.reload();await ready();await page.locator('[data-ktv-track=track-c]').click();await page.waitForTimeout(120);assert.equal(attempts.at(-1).skipResourceCheck,true);
+ await page.locator('[data-ktv-room]').click();await page.locator('[data-ktv-disconnect]').click();await connect();failure='KTV_RESOURCE_INVALID';
+ await page.locator('[data-toggle-resources=track-d]').click();await page.locator('.video-row [data-ktv-video=video-d]').click();await page.locator('[data-ktv-skip-check]').waitFor();
+ assert.equal(attempts.at(-1).skipResourceCheck,false);await page.getByRole('button',{name:'取消，保留检查'}).click();
+ await page.locator('[data-ktv-room]').click();await page.locator('[data-ktv-disconnect]').click();await connect();
+ await page.locator('.batch-mode-button').click();
+ for(const id of ['track-d','track-b','track-a','track-c'])await page.locator(`[data-batch-track="${id}"]`).locator('..').click();
+ const numbers=()=>page.locator('[data-batch-track]').evaluateAll(inputs=>Object.fromEntries(inputs.map(input=>[input.dataset.batchTrack,input.nextElementSibling.textContent])));
+ assert.deepEqual(await numbers(),{'track-a':'3','track-b':'2','track-c':'4','track-d':'1'});
+ await page.locator('[data-batch-track=track-b]').locator('..').click();await page.locator('[data-batch-track=track-b]').locator('..').click();
+ assert.deepEqual(await numbers(),{'track-a':'2','track-b':'4','track-c':'3','track-d':'1'});
+ await page.locator('[data-batch-video=video-d]').locator('..').click();assert.equal((await numbers())['track-d'],'1');
+ for(const skin of ['pink','blue'])for(const width of [320,390,1440]){
+  await page.evaluate(value=>window.NicokaraSkin.set(value),skin);await page.setViewportSize({width,height:900});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  assert.equal(await page.locator('.numbered-selection span').first().evaluate(span=>getComputedStyle(span,'::after').content),'none');
+  await page.screenshot({path:`outputs/favorite-order/selection-${skin}-${width}.png`,fullPage:true});
+ }
+ const before=added.length,start=attempts.length;
+ await page.locator('[data-ktv-batch]').click();await page.locator('[data-ktv-skip-check]').waitFor();
+ assert.equal(attempts.length-start,1);assert.equal(added.length,before);
+ await page.locator('[data-ktv-skip-check]').click();
+ await page.waitForFunction(()=>document.querySelector('.ktv-status')?.textContent.includes('批量点歌完成'),{},{timeout:20000});
+ assert.deepEqual(added.slice(before).map(song=>song.title),['测试歌曲 D','测试歌曲 A','测试歌曲 C','测试歌曲 B']);
+ assert.equal(peak,1);assert.deepEqual(errors,[]);
+ console.log('Browser: migrated collections, multi-membership, independent ordering/reload, connection-only consent, sequential clicks, numbered mixed selection and paused batch order passed.');
+}finally{clearInterval(timer);await browser.close();await new Promise(resolve=>server.close(resolve));await work;await db.close();}

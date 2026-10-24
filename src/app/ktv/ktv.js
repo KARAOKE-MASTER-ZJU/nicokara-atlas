@@ -2,9 +2,10 @@ const AtlasKtv = (() => {
     const roomKey = 'nicokara-ktv-room', pendingKey = 'nicokara-ktv-pending';
     const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
     const saved = read(roomKey);
-    try { localStorage.removeItem('nicokara-ktv-history'); localStorage.removeItem('nicokara-ktv-owner'); } catch { /* Storage may be unavailable. */ }
+    try { localStorage.removeItem('nicokara-ktv-history'); localStorage.removeItem('nicokara-ktv-owner'); localStorage.removeItem('nicokara-ktv-allow-unverified'); } catch { /* Storage may be unavailable. */ }
     let room = saved && /^[a-zA-Z0-9_-]{1,20}$/.test(saved.roomId) && /^[0-9a-f-]{36}$/i.test(saved.uuid) ? saved : null;
-    let allowUnverified = read('nicokara-ktv-allow-unverified') === true;
+    if (room) { room.connectionId ||= crypto.randomUUID(); save(roomKey, room); }
+    let resourceCheckPrompt = null;
     let message = '';
     const storedPending = read(pendingKey);
     const pending = new Map(Array.isArray(storedPending) ? storedPending.filter(item => Array.isArray(item) && item.length === 2).slice(-1000) : []);
@@ -66,8 +67,7 @@ const AtlasKtv = (() => {
         }
     }
     function connect(videoId) {
-        const overlay = modal(`<button class="auth-close" data-auth-close aria-label="关闭">×</button><h2>连接</h2><p>先在 ktv.starfreedomx.top 创建房间，再粘贴房间链接或填写房间号。</p><form><label>房间号或链接<input name="ktvRoom" autocomplete="off" required value="${esc(room?.roomId || '')}"></label><label>点歌用户名<input name="ktvUsername" autocomplete="nickname" required maxlength="20" value="${esc(currentUser || room?.username || '')}" placeholder="填写点歌时显示的用户名"></label><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="allowUnverified" style="width:auto" ${allowUnverified ? 'checked' : ''}>无法确认资源有效性时仍加入点歌</label><span class="auth-error" role="status"></span><button type="submit">连接${videoId ? '并点歌' : ''}</button></form>${room ? `<a class="ktv-room-link" href="https://ktv.starfreedomx.top/room?roomId=${encodeURIComponent(room.roomId)}" target="_blank" rel="noopener noreferrer">打开当前房间</a><button type="button" class="auth-secondary" data-ktv-disconnect>断开连接</button>` : '<a class="ktv-room-link" href="https://ktv.starfreedomx.top/" target="_blank" rel="noopener noreferrer">打开 ktv.starfreedomx.top</a>'}`);
-        overlay.querySelector('[name=allowUnverified]').addEventListener('change', event => { allowUnverified = event.target.checked; save('nicokara-ktv-allow-unverified', allowUnverified); });
+        const overlay = modal(`<button class="auth-close" data-auth-close aria-label="关闭">×</button><h2>连接</h2><p>先在 ktv.starfreedomx.top 创建房间，再粘贴房间链接或填写房间号。</p><form><label>房间号或链接<input name="ktvRoom" autocomplete="off" required value="${esc(room?.roomId || '')}"></label><label>点歌用户名<input name="ktvUsername" autocomplete="nickname" required maxlength="20" value="${esc(currentUser || room?.username || '')}" placeholder="填写点歌时显示的用户名"></label><span class="auth-error" role="status"></span><button type="submit">连接${videoId ? '并点歌' : ''}</button></form>${room ? `<a class="ktv-room-link" href="https://ktv.starfreedomx.top/room?roomId=${encodeURIComponent(room.roomId)}" target="_blank" rel="noopener noreferrer">打开当前房间</a><button type="button" class="auth-secondary" data-ktv-disconnect>断开连接</button>` : '<a class="ktv-room-link" href="https://ktv.starfreedomx.top/" target="_blank" rel="noopener noreferrer">打开 ktv.starfreedomx.top</a>'}`);
         overlay.querySelector('.ktv-room-link')?.addEventListener('click', event => {
             if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
@@ -90,7 +90,7 @@ const AtlasKtv = (() => {
                 if (!username || username.length > 20 || /[\u0000-\u001f\u007f]/.test(username)) throw new Error('请设置 1 到 20 个字符的点歌用户名');
                 const connected = await request('/room?roomId=' + encodeURIComponent(parseRoom(form.elements.ktvRoom.value)));
                 if (!overlay.isConnected) return;
-                room = {roomId:connected.roomId, uuid:connected.uuid, username}; save(roomKey,room);
+                room = {roomId:connected.roomId, uuid:connected.uuid, username, connectionId:crypto.randomUUID()}; save(roomKey,room);
                 message = '';
                 overlay.remove(); render();
                 if (typeof videoId === 'function') void videoId();
@@ -106,12 +106,58 @@ const AtlasKtv = (() => {
             input = {...connected, requestId:crypto.randomUUID(), song:{id:crypto.randomUUID(), title:songTitle(video), url:video.url, addedBy:connected.username}};
             pending.set(key,input);
         }
-        input.allowUnverified = allowUnverified;
+        delete input.allowUnverified;
+        input.connectionId = connected.connectionId;
+        input.skipResourceCheck = connected.skipResourceCheck === true;
         if (!input.song.addedBy) input.song.addedBy = connected.username;
         savePending();
         return input;
     }
-    async function add(videoId, quiet = false, allowFallback = false) {
+    const resourceCheckFailed = error => ['KTV_RESOURCE_UNVERIFIED','KTV_RESOURCE_INVALID'].includes(error.code);
+    async function confirmSkipResourceCheck(connected, error) {
+        if (!room || room.connectionId !== connected.connectionId) return false;
+        if (room.skipResourceCheck === true) return true;
+        if (resourceCheckPrompt?.connectionId === connected.connectionId) return resourceCheckPrompt.promise;
+        if (room.resourceCheckPrompted) return false;
+        let finish;
+        const promise = new Promise(resolve => { finish = resolve; });
+        const prompt = {connectionId:connected.connectionId,promise};
+        resourceCheckPrompt = prompt;
+        const overlay = modal(`<h2>跳过本次连接的资源检查？</h2><p role="alert">${error.code === 'KTV_RESOURCE_INVALID' ? '本次检查提示资源已失效或不可播放。' : '暂时无法确认资源有效性。'}确认后将继续本次点歌，并在断开或重新连接前跳过所有点歌资源的有效性检查。资源可能无法播放。</p><form><button type="submit" data-ktv-skip-check>确认跳过并继续点歌</button><button type="button" class="auth-secondary" data-ktv-keep-check>取消，保留检查</button></form>`);
+        const remove = overlay.remove.bind(overlay);
+        overlay.remove = () => {
+            if(room?.connectionId===connected.connectionId){room.resourceCheckPrompted=true;save(roomKey,room);}
+            finish(false); remove();
+        };
+        const cancel = overlay.querySelector('[data-ktv-keep-check]');
+        cancel.onclick = () => overlay.remove();cancel.focus();
+        overlay.querySelector('form').onsubmit = event => {
+            event.preventDefault();
+            const accepted = room?.connectionId === connected.connectionId;
+            if (accepted) { room.skipResourceCheck = true; save(roomKey,room); }
+            finish(accepted); overlay.remove();
+        };
+        try { return await promise; }
+        finally { if (resourceCheckPrompt === prompt) resourceCheckPrompt = null; }
+    }
+    let songQueue = Promise.resolve();
+    const batchWaiters = [];
+    const queuedSongs = new Map();
+    function enqueueSong(operation) {
+        const next = songQueue.then(async()=>{
+            if(batchRunning)await new Promise(resolve=>batchWaiters.push(resolve));
+            return operation();
+        });
+        songQueue = next.catch(() => {});
+        return next;
+    }
+    function enqueueUniqueSong(key, operation) {
+        if(queuedSongs.has(key))return queuedSongs.get(key);
+        const next=enqueueSong(operation).finally(()=>queuedSongs.delete(key));
+        queuedSongs.set(key,next);return next;
+    }
+    function add(videoId, quiet = false, allowFallback = false) { return enqueueUniqueSong('video:'+videoId,() => addNow(videoId,quiet,allowFallback)); }
+    async function addNow(videoId, quiet = false, allowFallback = false) {
         const video = videos.find(item => item.id === videoId);
         if (!eligible(video)) { update('请选择有效的 B 站视频资源'); return; }
         if (!room || !room.username?.trim()) { connect(videoId); return; }
@@ -120,9 +166,16 @@ const AtlasKtv = (() => {
         const input = pendingInput(video, connected);
         active.add(key);
         root.querySelectorAll('[data-ktv-video]').forEach(button => { if (button.dataset.ktvVideo === videoId) button.disabled = true; });
-        update(`正在检查资源并加入房间 ${connected.roomId}…`);
+        update(`正在${input.skipResourceCheck ? '' : '检查资源并'}加入房间 ${connected.roomId}…`);
         try {
-            const result = await request('/song', {method:'POST', body:JSON.stringify(input)});
+            let result;
+            try { result = await request('/song', {method:'POST', body:JSON.stringify(input)}); }
+            catch (error) {
+                if (!resourceCheckFailed(error) || !await confirmSkipResourceCheck(connected,error)) throw error;
+                input.skipResourceCheck = true; savePending();
+                update(`正在加入房间 ${connected.roomId}…`);
+                result = await request('/song', {method:'POST', body:JSON.stringify(input)});
+            }
             if (!result.success) throw new Error('点歌未成功，请重试');
             pending.delete(key); savePending();
             update('');
@@ -138,7 +191,8 @@ const AtlasKtv = (() => {
         }
     }
     const activeSongs=new Set();
-    async function addSong(trackId) {
+    function addSong(trackId) { return enqueueUniqueSong('track:'+trackId,() => addSongNow(trackId)); }
+    async function addSongNow(trackId) {
         if(activeSongs.has(trackId))return;
         if(!room||!room.username?.trim()){connect(()=>addSong(trackId));return;}
         activeSongs.add(trackId);
@@ -147,7 +201,7 @@ const AtlasKtv = (() => {
             for(;;){
                 const video=selectPreferredResource(songResources(trackId).filter(eligible),trackId);
                 if(!video){update('没有其他可用资源，请检查资源状态');return false;}
-                const result=await add(video.id,false,true);
+                const result=await addNow(video.id,false,true);
                 if(result!=='invalid')return result;
                 rejectedSongResources.add(video.id);changed=true;
             }
@@ -171,6 +225,14 @@ const AtlasKtv = (() => {
                 ? await request('/batches?id=' + encodeURIComponent(batch.id))
                 : await request('/batches', {method:'POST',body:JSON.stringify({id:batch.id,items:batch.items})});
             batch.accepted = true; save(batchKey,batch);
+            if(job.status==='awaiting_confirmation') {
+                update('批量点歌已暂停，正在等待资源检查确认…');
+                const accepted=await confirmSkipResourceCheck(batch.items[job.resourceError.index],job.resourceError);
+                await request('/batches',{method:'POST',body:JSON.stringify({id:batch.id,action:'resume',skipResourceCheck:accepted})});
+                if(accepted)batch.items.forEach(input=>{input.skipResourceCheck=true;});
+                save(batchKey,batch);
+                return;
+            }
             for (const result of job.results || []) if (result.success) {
                 const choice = batch.choices[result.index], input = batch.items[result.index];
                 if (!choice || !input) continue;
@@ -194,6 +256,7 @@ const AtlasKtv = (() => {
             } else update(batch.accepted ? '暂时无法获取进度，服务器仍在处理；稍后自动重查' : '提交结果尚未确认，正在重试确认，请暂时保留网页');
         } finally {
             batchPolling = false;
+            if(!batchRunning)batchWaiters.splice(0).forEach(resolve=>resolve());
             if (batch) setTimeout(()=>void pollBatch(),2500);
         }
     }
@@ -206,14 +269,18 @@ const AtlasKtv = (() => {
             if (!item) { item = {video,trackIds:[],videoIds:[]}; chosen.set(key,item); }
             if (trackId) item.trackIds.push(trackId); else item.videoIds.push(video.id);
         };
+        const selections = [];
         for (const result of results) {
             const resources = result.versions.flatMap(item => item.videos).filter(eligible).sort((a,b) => resourcePriority(b)-resourcePriority(a));
-            if (batchSelectedTrackIds.has(result.track.id)) include(selectPreferredResource(resources,result.track.id),result.track.id);
-            for (const video of resources) if (batchSelectedVideoIds.has(video.id)) include(video);
+            if (batchSelectedTrackIds.has(result.track.id)) selections.push({kind:'track',id:result.track.id,video:selectPreferredResource(resources,result.track.id)});
+            for (const video of resources) if (batchSelectedVideoIds.has(video.id)) selections.push({kind:'video',id:video.id,video});
         }
+        const order = item => typeof batchSelectionOrder === 'undefined' ? 0 : batchSelectionOrder.get(item.kind + ':' + item.id) || 0;
+        selections.sort((a,b)=>order(a)-order(b)).forEach(item=>include(item.video,item.kind==='track'?item.id:undefined));
         return [...chosen.values()];
     }
-    async function batchAdd(results) {
+    function batchAdd(results) { return enqueueSong(() => batchAddNow(results)); }
+    async function batchAddNow(results) {
         if (batchRunning) return;
         const choices = batchChoices(results);
         if (!choices.length) { update('所选内容没有可点歌的 B 站资源'); return; }

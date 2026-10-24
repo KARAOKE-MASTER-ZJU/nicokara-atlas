@@ -164,7 +164,7 @@ function setupLibraryTools(results, pagedResults) {
     tools.prepend(batchButton);
     if (!batchMode) return;
     const bar = document.createElement('div'); bar.className = 'batch-export-bar';
-    bar.innerHTML = `<div class="batch-export-summary"><strong data-batch-count></strong><button type="button" data-batch-select-all>选择所有歌曲</button>${editMode ? '<button type="button" data-batch-select-all-resources>选择所有资源</button>' : ''}<button type="button" data-batch-all>全选本页歌曲</button>${editMode ? '<button type="button" data-batch-resources>全选本页资源</button>' : ''}<button type="button" data-batch-clear>清空选择</button></div>${editMode ? '<button type="button" class="batch-export-button" data-batch-delete>删除</button><button type="button" class="batch-export-button" data-batch-delete-tags>删除标签</button>' : `<button type="button" data-batch-favorite>${page === 'favorites' ? '取消收藏' : '添加收藏'}</button>`}<div class="batch-research-status" role="status" ${researchStatus && editMode ? '' : 'hidden'}>${esc(researchStatus)}</div>`;
+    bar.innerHTML = `<div class="batch-export-summary"><strong data-batch-count></strong><button type="button" data-batch-select-all>选择所有歌曲</button>${editMode ? '<button type="button" data-batch-select-all-resources>选择所有资源</button>' : ''}<button type="button" data-batch-all>全选本页歌曲</button>${editMode ? '<button type="button" data-batch-resources>全选本页资源</button>' : ''}<button type="button" data-batch-clear>清空选择</button></div>${editMode ? '<button type="button" class="batch-export-button" data-batch-delete>删除</button><button type="button" class="batch-export-button" data-batch-delete-tags>删除标签</button>' : `<button type="button" data-batch-favorite>${cloud.getFavoriteCollections ? '收藏到合集' : page === 'favorites' ? '取消收藏' : '添加收藏'}</button>`}<div class="batch-research-status" role="status" ${researchStatus && editMode ? '' : 'hidden'}>${esc(researchStatus)}</div>`;
     document.querySelector('.results-toolbar')?.after(bar);
     if (!editMode) {
         const order = document.createElement('button'); order.type = 'button';
@@ -181,6 +181,17 @@ function setupLibraryTools(results, pagedResults) {
         bar.querySelector('[data-batch-research]')?.toggleAttribute('disabled', researching || !batchSelectedTrackIds.size);
         document.querySelectorAll('[data-batch-track]').forEach(input => { input.checked = batchSelectedTrackIds.has(input.dataset.batchTrack); input.closest('.track-card').classList.toggle('batch-selected', input.checked); });
         document.querySelectorAll('[data-batch-video]').forEach(input => { input.checked = batchSelectedVideoIds.has(input.dataset.batchVideo); input.closest('[data-resource-id]').classList.toggle('batch-resource-selected', input.checked); });
+        const orders = new Map();
+        if (!editMode) AtlasKtv.batchChoices(results).forEach((choice,index)=>{
+            choice.trackIds.forEach(id=>orders.set('track:'+id,index+1));
+            choice.videoIds.forEach(id=>orders.set('video:'+id,index+1));
+        });
+        document.querySelectorAll('[data-batch-track], [data-batch-video]').forEach(input=>{
+            const number = orders.get(input.dataset.batchTrack ? 'track:'+input.dataset.batchTrack : 'video:'+input.dataset.batchVideo);
+            input.nextElementSibling.textContent = number || '';
+            input.closest('label').classList.toggle('numbered-selection',!!number);
+            input.setAttribute('aria-description',number ? `第 ${number} 首点歌` : '');
+        });
     };
     bar.querySelector('[data-batch-select-all]').onclick = () => { selectAllBatchResults(results, editMode); refresh(); };
     if (editMode) bar.querySelector('[data-batch-select-all-resources]').onclick = () => { selectAllBatchResources(results); expandedVideos = [...new Set([...expandedVideos, ...results.map(result => result.track.id)])]; render(); };

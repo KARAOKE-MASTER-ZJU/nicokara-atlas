@@ -3887,6 +3887,34 @@ body {
   background: #FF88BB;
   box-shadow: inset 0 0 0 4px #fff;
 }
+.batch-track-choice.numbered-selection span {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  width: auto;
+  height: 24px;
+  padding: 0 3px;
+  color: #252731;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: none;
+}
+.batch-track-choice.numbered-selection input:checked+span::after { content: none; display: none; }
+.batch-track-choice:focus-within { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 5px; }
+.favorite-collections { margin-bottom: 18px; padding: 16px; border: 1px solid #dfe2e9; border-radius: 12px; background: #fff; }
+.favorite-collection-heading { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.favorite-collection-heading label { display: grid; gap: 6px; flex: 1; min-width: 160px; font-weight: 600; }
+.favorite-collection-heading select { width: 100%; min-height: 40px; padding: 8px; border: 1px solid #c7ccda; border-radius: 8px; background: #fff; color: #252731; }
+.favorite-collections p { margin: 12px 0 0; font-size: 13px; line-height: 1.6; color: #575e6b; }
+.favorite-collection-heading button,.favorite-song-tools button { min-height: 36px; border: 1px solid #c7ccda; border-radius: 8px; background: #fff; color: #343a46; padding: 6px 10px; cursor: pointer; }
+.favorite-song-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px; }
+.favorite-song-tools>span { color: #575e6b; font-size: 12px; }
+.favorite-song-tools button { font-size: 12px; }
+.favorite-song-tools button:disabled { opacity: .5; cursor: wait; }
+.favorite-collection-options { display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; margin: 0; border: 1px solid #dfe2e9; border-radius: 8px; padding: 12px; }
+.favorite-collection-options label { display: flex !important; align-items: center; gap: 10px; min-height: 36px; }
+.favorite-collection-options input { width: 18px !important; height: 18px; flex: 0 0 auto; }
+.favorite-collection-options span { overflow-wrap: anywhere; }
 .track-card.batch-selected {
   border-color: #FF88BBF0;
   box-shadow: 0 0 0 2px #FF88BB3E;

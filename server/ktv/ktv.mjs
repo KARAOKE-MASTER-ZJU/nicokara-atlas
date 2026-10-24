@@ -59,8 +59,10 @@ export function createKtvClient(fetcher = fetch, verifyResource = createKtvResou
     const find = list => [...list.queued, ...list.sung, list.singing].find(item => item?.id === song.id);
     const existing = find(room.list);
     if (existing) return {success:true, song:existing, roomId:room.roomId};
-    try { await verifyResource(normalized.href); }
-    catch (error) { if (input.allowUnverified !== true || error.code !== 'KTV_RESOURCE_UNVERIFIED') throw error; }
+    if (input.skipResourceCheck !== true) {
+      try { await verifyResource(normalized.href); }
+      catch (error) { if (input.allowUnverified !== true || error.code !== 'KTV_RESOURCE_UNVERIFIED') throw error; }
+    }
     await readRoom(input.roomId, input.uuid);
     try {
       const result = await upstream('/api/addSong?roomId=' + encodeURIComponent(input.roomId), {method:'POST', headers:{'Content-Type':'application/json','request-id':input.requestId}, body:JSON.stringify({song:submitted})});

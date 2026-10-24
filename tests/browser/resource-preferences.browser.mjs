@@ -60,7 +60,7 @@ try{
  await page.evaluate(async data=>{currentUser='Test';for(const [key,target] of [['tracks',tracks],['versions',versions],['videos',videos],['tags',tags]])target.splice(0,target.length,...data[key]);page='library';expandedVideos=['a'];rebuildIndexes();await loadResourcePreferences();render();},setup);
  failure='KTV_UNCERTAIN';await page.locator('[data-ktv-track="a"]').click();await page.waitForFunction(()=>document.querySelector('.ktv-status')?.textContent==='KTV_UNCERTAIN');
  assert.equal(submissions.length,1);const requestId=submissions[0].requestId;
- failure='KTV_RESOURCE_INVALID';await page.locator('[data-ktv-track="a"]').click();await page.waitForFunction(()=>rejectedSongResources.has('off'));await page.waitForTimeout(150);
+ failure='KTV_RESOURCE_INVALID';await page.locator('[data-ktv-track="a"]').click();await page.locator('[data-ktv-skip-check]').waitFor();await page.getByRole('button',{name:'取消，保留检查'}).click();await page.waitForFunction(()=>rejectedSongResources.has('off'));await page.waitForTimeout(150);
  assert.equal(submissions.length,3);assert.equal(submissions[1].requestId,requestId);assert(submissions[2].song.url.includes('BV1fpv6BaEHD'));
  assert.equal(await page.evaluate(()=>preferredResourceId('a')),'off');assert.equal(setup.tracks.length,1);
  console.log('Resource preferences: account persistence/isolation, unavailable fallback, uncertain retry identity and definitive-invalid fallback passed.');

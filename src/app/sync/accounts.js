@@ -35,6 +35,7 @@ function refreshFavoriteView(id, button) {
 }
 async function toggleFav(id, button) {
     if (!requireUserLogin()) return;
+    if (cloud.getFavoriteCollections) { await showFavoriteCollectionPicker(id); return; }
     if (batchFavoriteBusy) { showEditNotice('正在同步批量收藏，请稍候'); return; }
     const username = currentUser, before = favorites.includes(id), enabled = !before;
     favorites = enabled ? [...favorites, id] : favorites.filter(value => value !== id);
@@ -97,6 +98,7 @@ async function finishUserLogin(profile, overlay) {
     if(typeof refreshTaskProgress==='function')void refreshTaskProgress();
     await loadResourcePreferences();
     favorites = await cloud.getFavorites(currentUser);
+    await loadFavoriteCollections(currentUser);
     localStorage.setItem('nicokara-favorites', JSON.stringify(favorites));
     overlay.remove(); render(); showEditNotice('已登录：' + currentUser);
 }
@@ -212,7 +214,7 @@ async function initializeCloud() {
         if(typeof refreshTaskProgress==='function')void refreshTaskProgress();
         const owner=currentUser;
         await loadResourcePreferences();
-        try{const saved=await cloud.getFavorites(owner);if(currentUser!==owner)return;favorites=saved;localStorage.setItem('nicokara-favorites',JSON.stringify(favorites));}
+        try{const saved=await cloud.getFavorites(owner);if(currentUser!==owner)return;favorites=saved;localStorage.setItem('nicokara-favorites',JSON.stringify(favorites));await loadFavoriteCollections(owner);}
         catch(error){showEditNotice('收藏连接失败：'+error.message);}
         refreshStartupView();
       }
@@ -223,6 +225,7 @@ async function initializeCloud() {
 
 async function changeBatchFavorites(enabled) {
     if (batchFavoriteBusy || !requireUserLogin()) return;
+    if(cloud.getFavoriteCollections){await showFavoriteCollectionPicker([...batchSelectedTrackIds,...batchSelectedVideoIds]);return;}
     const ids=[...new Set([...batchSelectedTrackIds,...batchSelectedVideoIds])].filter(id=>favorites.includes(id)!==enabled);
     if(!ids.length){showEditNotice(enabled?'所选内容已在收藏中':'所选内容没有收藏');return;}
     const owner=currentUser;let completed=0;

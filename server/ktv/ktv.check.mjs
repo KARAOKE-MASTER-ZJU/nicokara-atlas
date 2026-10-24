@@ -93,3 +93,15 @@ test('unverified resources require explicit opt-in; invalid resources remain blo
   else await assert.rejects(client.add({...input(),allowUnverified:true}),error=>error.code===code);
  }
 });
+test('connection opt-in skips verification entirely while room and URL checks remain enforced',async()=>{
+ let checks=0,writes=0;
+ const client=realKtvClient(async(_url,options)=>{
+  if(options.method==='POST'){writes++;return Response.json({success:true,song:JSON.parse(options.body).song});}
+  return Response.json({list:list()});
+ },async()=>{checks++;throw Object.assign(Error('Cannot verify'),{code:'KTV_RESOURCE_UNVERIFIED'});});
+ await assert.rejects(client.add({...input(),skipResourceCheck:'true'}),error=>error.code==='KTV_RESOURCE_UNVERIFIED');
+ assert.equal(checks,1);
+ assert.equal((await client.add({...input(),skipResourceCheck:true})).success,true);
+ assert.equal(checks,1);assert.equal(writes,1);
+ await assert.rejects(client.add({...input(),skipResourceCheck:true,song:{...input().song,url:'https://evil.test/video/BV1GyKm6gE5M/'}}),/仅支持/);
+});
