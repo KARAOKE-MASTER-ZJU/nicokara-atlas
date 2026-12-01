@@ -49,13 +49,26 @@ export const useCatalogStore = defineStore('catalog', () => {
     catch { state.value = 'error' }
   }
 
+  async function persistLocal(document: CatalogSnapshot, favorites?: OwnedFavorites) {
+    if (!readable) throw new Error(storageError.value || '本机曲库存储尚未就绪')
+    if (state.value === 'loading') throw new Error('请等待曲库载入完成')
+    install(await saveCachedCatalog({document, previous: saved.value, expected: cache.value, favorites}))
+    localRevision.value++
+  }
+
   function saveLocal(document: CatalogSnapshot, favorites?: OwnedFavorites, expectedDocument?: CatalogSnapshot) {
     return queue(async () => {
-      if (!readable) throw new Error(storageError.value || '本机曲库存储尚未就绪')
-      if (state.value === 'loading') throw new Error('请等待曲库载入完成')
       if (expectedDocument && saved.value !== expectedDocument) throw new Error('曲库已有更新，请重新核对后重试')
-      install(await saveCachedCatalog({document, previous: saved.value, expected: cache.value, favorites}))
-      localRevision.value++
+      await persistLocal(document, favorites)
+    })
+  }
+
+  function updateLocal<T>(transform: (current: CatalogSnapshot) => {document: CatalogSnapshot; result: T}) {
+    return queue(async () => {
+      const current = saved.value
+      const {document, result} = transform(current)
+      if (document !== current) await persistLocal(document)
+      return result
     })
   }
 
@@ -73,6 +86,6 @@ export const useCatalogStore = defineStore('catalog', () => {
 
   return {
     saved, snapshot, index, pendingReviews, state, storageError, localRevision,
-    initialize, saveLocal, readCommitted, applySync, whenStable: () => pending,
+    initialize, saveLocal, updateLocal, readCommitted, applySync, whenStable: () => pending,
   }
 })

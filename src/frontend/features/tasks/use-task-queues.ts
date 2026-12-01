@@ -1,7 +1,7 @@
 import {computed, onBeforeUnmount, onMounted, shallowRef, watch} from 'vue'
 import {activeTask, blankQueues} from '../../domain/tasks/model.ts'
 import type {CheckJob, ResourceJob, TaskControl, TaskJob, TaskLane, TaskQueues, VocalJob} from '../../domain/tasks/model.ts'
-import {controlTask, readTaskQueues, startCheckTask, startManualTask, startSearchTask, startVocalTask} from '../../services/api/tasks-client.ts'
+import {controlTask, readTaskQueues, startCheckTask, startManualTask, startSearchTask, startSourceTask, startVocalTask} from '../../services/api/tasks-client.ts'
 import type {ManualIntent} from '../../services/api/tasks-client.ts'
 import {readPreference, writePreference} from '../../services/storage/preferences.ts'
 import {createTaskRequestIds} from '../../services/tasks/request-ids.ts'
@@ -105,6 +105,14 @@ export function useTaskQueues(visible: () => boolean) {
   function search(ids: readonly string[]) {
     return submit('resource', ids, id => startSearchTask(ids, id), resourceResponse)
   }
+  async function startSource(input: string) {
+    if (!signedIn()) throw new Error('请先登录后提交任务')
+    const owner = account.epoch
+    const job = await startSourceTask(input)
+    if (owner === account.epoch) { revision++; resourceResponse(job); void poller.refresh() }
+    return job.id
+  }
+
   function manual(intent: ManualIntent) {
     return submit('manual', intent, id => startManualTask(intent, id), resourceResponse)
   }
@@ -168,5 +176,5 @@ export function useTaskQueues(visible: () => boolean) {
   const vocalJobs = computed(() => visibleLane('vocal', snapshot.value.vocal))
   const searchQueued = computed(() => activeTask(snapshot.value.resource))
 
-  return {resource, checkJobs, vocalJobs, searchQueued, running, search, manual, check, vocal, control}
+  return {resource, checkJobs, vocalJobs, searchQueued, running, search, startSource, manual, check, vocal, control}
 }

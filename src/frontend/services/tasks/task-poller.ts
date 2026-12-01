@@ -1,4 +1,4 @@
-interface TaskPollerOptions<S> {
+export interface TaskPollerOptions<S> {
   read: () => Promise<S>
   display: (snapshot: S) => void
   live: () => boolean

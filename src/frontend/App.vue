@@ -110,7 +110,8 @@ onMounted(async () => {
   </div>
   <CatalogView ref="catalogView" :active="view !== 'tasks'" :view="catalogTab" :loading="catalog.state === 'loading' && !catalog.snapshot.tracks.length"
     @require-account="showAccount" @connect-ktv="after => ktvDialogs?.showRoom(after)" />
-  <TasksView v-if="visitedTasks" v-show="view === 'tasks'" :key="account.epoch" :active="view === 'tasks'" />
+  <TasksView v-if="visitedTasks" v-show="view === 'tasks'" :key="account.epoch" :active="view === 'tasks'"
+    @review="review?.show()" @library-changed="sync.retry()" />
   <AccountDialogs ref="accountDialogs" :skin="skin" @set-skin="setSkin" @signed-out="view = 'library'" />
   <KtvDialogs ref="ktvDialogs" />
   <EditDialogs />

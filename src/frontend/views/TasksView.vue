@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import {nextTick, ref, useTemplateRef} from 'vue'
+import SongEntryPanel from '../features/entry/SongEntryPanel.vue'
+import SourceImportPanel from '../features/imports/SourceImportPanel.vue'
+import ResourceReviewPanel from '../features/imports/ResourceReviewPanel.vue'
+import {useResourceReviews} from '../features/imports/use-resource-reviews.ts'
+import SchedulesPanel from '../features/schedules/SchedulesPanel.vue'
+import {useTaskQueues} from '../features/tasks/use-task-queues.ts'
 import {useCatalogStore} from '../features/catalog/catalog-store.ts'
 import ResourceWorkspace from '../features/tasks/ResourceWorkspace.vue'
 
-defineProps<{active: boolean}>()
+const props = defineProps<{active: boolean}>()
+const emit = defineEmits<{review: []; libraryChanged: []}>()
 const catalog = useCatalogStore()
 const sections = [
   {id: 'resources', label: '资源操作'}, {id: 'add', label: '添加歌曲'},
@@ -12,6 +19,9 @@ const sections = [
 type Section = typeof sections[number]['id']
 const current = ref<Section>('resources')
 const tabs = useTemplateRef('tabs')
+const queues = useTaskQueues(() => props.active && current.value === 'resources')
+const reviews = useResourceReviews(() => props.active,() => current.value === 'import',() => emit('libraryChanged'))
+const {state: reviewState} = reviews
 
 function select(section: Section, focus = false) {
   current.value = section
@@ -43,17 +53,22 @@ function onKey(event: KeyboardEvent) {
     </header>
     <div ref="tabs" class="task-page-nav" role="tablist" aria-label="任务分区" @keydown="onKey">
       <button v-for="section in sections" :id="'task-tab-' + section.id" :key="section.id" :data-task-tab="section.id" type="button" role="tab"
-        :aria-selected="current === section.id" :tabindex="current === section.id ? 0 : -1" @click="select(section.id, true)">{{ section.label }}</button>
+        :aria-selected="current === section.id" :aria-controls="'task-section-' + section.id"
+        :tabindex="current === section.id ? 0 : -1" @click="select(section.id, true)">{{ section.label }}<span
+          v-if="section.id === 'import' && reviewState.total" id="task-review-count" class="task-review-count" aria-hidden="true">({{ reviewState.total }})</span></button>
     </div>
-    <section id="task-resources" class="task-tab-panel" role="tabpanel" aria-labelledby="task-tab-resources" :hidden="current !== 'resources'">
-      <ResourceWorkspace :active="active && current === 'resources'" />
+    <section id="task-section-resources" class="task-tab-panel" role="tabpanel" aria-labelledby="task-tab-resources" :hidden="current !== 'resources'">
+      <ResourceWorkspace :active="active && current === 'resources'" :queues="queues" />
     </section>
-    <section v-for="section in sections.slice(1)" :key="section.id" class="task-tab-panel" role="tabpanel"
-      :aria-labelledby="'task-tab-' + section.id" :hidden="current !== section.id" :tabindex="current === section.id ? 0 : undefined">
-      <div class="task-preview-panel">
-        <h2>{{ section.label }}</h2>
-        <p>此分区暂未接入 Vue 预览，仍可在旧版使用。</p>
-      </div>
+    <section id="task-section-add" class="task-tab-panel" role="tabpanel" aria-labelledby="task-tab-add" :hidden="current !== 'add'">
+      <SongEntryPanel :active="active" :visible="active && current === 'add'" @review="emit('review')" />
+    </section>
+    <section id="task-section-import" class="task-tab-panel" role="tabpanel" aria-labelledby="task-tab-import" :hidden="current !== 'import'">
+      <SourceImportPanel :start="queues.startSource" />
+      <ResourceReviewPanel :reviews="reviews" />
+    </section>
+    <section id="task-section-schedules" class="task-tab-panel" role="tabpanel" aria-labelledby="task-tab-schedules" :hidden="current !== 'schedules'">
+      <SchedulesPanel :active="active && current === 'schedules'" />
     </section>
   </main>
 </template>
@@ -76,8 +91,8 @@ function onKey(event: KeyboardEvent) {
   .task-page-nav button[aria-selected="true"] { color: var(--accent); font-weight: 600; }
   .task-page-nav button[aria-selected="true"]::after { content: ""; position: absolute; inset: auto 12px 0; border-block-end: 2px solid currentColor; }
   .task-tab-panel { margin-block-start: 20px; min-inline-size: 0; }
-  .task-preview-panel { padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-  .task-preview-panel p { color: var(--muted); margin-block-start: 6px; }
+  .task-review-count { margin-inline-start: 6px; color: var(--muted); font-size: var(--text-small); }
+  [aria-selected="true"] > .task-review-count { color: var(--accent); }
   @media (max-width: 960px) { .resource-search-page { padding-block: 12px 44px; } }
 }
 </style>

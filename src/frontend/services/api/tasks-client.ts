@@ -78,6 +78,8 @@ export async function readTaskQueues(): Promise<Partial<TaskQueues>> {
 export type ManualIntent = {readonly trackId: string; readonly versionId: string | null; readonly urls: readonly string[]}
 export const startSearchTask = async (trackIds: readonly string[], requestId: string) =>
   resource(await apiRequest(routes.resource, {body: {trackIds, requestId}}))
+export const startSourceTask = async (input: string) =>
+  resource(await apiRequest(routes.resource, {body: {source: {input}}}))
 export const startManualTask = async (manualImport: ManualIntent, requestId: string) =>
   resource(await apiRequest(routes.resource, {body: {manualImport, requestId}}))
 export const startCheckTask = async (videoIds: readonly string[], requestId: string) =>

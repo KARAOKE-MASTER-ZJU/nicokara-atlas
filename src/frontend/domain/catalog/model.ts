@@ -6,6 +6,7 @@ export interface Tag {
   readonly name: string
   readonly scope: TagScope
   readonly category?: string
+  readonly status?: string
   readonly aliases?: readonly string[]
   readonly sidebarScope?: SidebarScope
   readonly sidebarGroup?: string

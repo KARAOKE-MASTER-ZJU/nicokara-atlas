@@ -15,16 +15,16 @@ import ManualResourceForm from './ManualResourceForm.vue'
 import TaskProgressArea from './TaskProgressArea.vue'
 import TaskSongRow from './TaskSongRow.vue'
 import {useResourceWorkspace} from './use-resource-workspace.ts'
-import {useTaskQueues} from './use-task-queues.ts'
+import type {useTaskQueues} from './use-task-queues.ts'
 
-const props = defineProps<{active: boolean}>()
+const props = defineProps<{active: boolean; queues: ReturnType<typeof useTaskQueues>}>()
 const notify = useNotice(), catalog = useCatalogStore()
 const list = useTemplateRef('list'), drawer = useTemplateRef('drawer'), manualButton = useTemplateRef('manualButton')
 const media = window.matchMedia('(max-width: 960px)')
 const narrow = ref(media.matches), drawerOpen = ref(false)
 const manualTrack = shallowRef<Song>()
 const manualVersions = computed(() => catalog.index.versionsBySong.get(manualTrack.value?.id ?? '') ?? [])
-const queues = useTaskQueues(() => props.active)
+const queues = props.queues
 const {resource, checkJobs, vocalJobs, searchQueued} = queues
 const {
   query, tagQuery, dimension, filters, selection, expanded, onlySelected, targets, results, pageCount, currentPage, rows,
