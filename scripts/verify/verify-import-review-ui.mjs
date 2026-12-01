@@ -11,6 +11,7 @@ const server=http.createServer(async(req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 try{
+ await fs.mkdir('outputs',{recursive:true});
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:950}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -21,7 +22,7 @@ try{
    tracks.splice(0,tracks.length,{id:'old',title:'ALIVE',aliases:[],note:'',tagIds:[]});
    versions.splice(0,versions.length,{id:'old-v',trackId:'old',displayName:'日高愛',note:'',tagIds:['performer-old']});videos.splice(0);
    librarySync=null;saveVersionBackup=async()=>{};
-   currentUser='TestUser';page='admin';rebuildIndexes();render();
+   currentUser='TestUser';page='admin';activeTaskTab='add';rebuildIndexes();render();
   });
   await page.locator('#aTitle').fill('ALIVE');await page.locator('#aPerformer').fill('Morfonica、歌手B');
   await page.locator('#aProject').fill('企划别名、测试企划、新企划');await page.locator('#aGroup').fill('测试组合、新组合');
@@ -32,7 +33,13 @@ try{
   assert.ok(songTags.every(t=>t.scope==='track'));
   assert.equal(await page.locator('#aProject').inputValue(),'');assert.equal(await page.locator('#aGroup').inputValue(),'');
   assert.equal(await page.locator('#aGroup').evaluate(el=>el.getBoundingClientRect().right<=innerWidth),true);
-  await page.getByRole('dialog',{name:'同名歌曲核对'}).waitFor();
+  const review=page.getByRole('dialog',{name:'同名歌曲核对 · 1 首',exact:true});
+  await review.waitFor();
+  assert(await review.getByText('新导入',{exact:true}).isVisible());
+  assert(await review.getByRole('heading',{name:'曲库已有同名歌曲'}).isVisible());
+  const merge=review.getByRole('button',{name:'合并到这首',exact:true});
+  assert.equal(await merge.getAttribute('data-review-target'),'old');
+  assert(await review.locator('.dialog-body').evaluate(body=>body.scrollWidth<=body.clientWidth));
   await page.evaluate(()=>bindImportReviews());
   const banner=page.locator('.import-review-notice');
   assert.equal(await banner.count(),1);
@@ -50,7 +57,7 @@ try{
   await page.screenshot({path:`outputs/import-review-blue-${width}.png`});
   await page.evaluate(()=>window.NicokaraSkin.set('pink'));
   await page.screenshot({path:`outputs/import-review-${width}.png`});
-  await page.getByRole('button',{name:'合并到这首',exact:true}).click();
+  await merge.click();
   await page.waitForFunction(()=>tracks.length===1);
   assert.equal(await page.evaluate(()=>versions.length),2);
   assert.equal(await page.evaluate(()=>versions.every(v=>v.trackId==='old')),true);
@@ -58,7 +65,7 @@ try{
   assert.ok(await page.evaluate(()=>tracks[0].tagIds.includes('project-existing')&&tracks[0].tagIds.includes('group-existing')));
   await page.getByRole('button',{name:'关闭',exact:true}).click();
   await page.locator('#aTitle').fill('ALIVE');await page.locator('#aPerformer').fill('Another');await page.locator('#bilibiliSearchButton').click();
-  await page.getByRole('button',{name:'保留为不同歌曲'}).click();
+  await page.getByRole('button',{name:'保留为独立歌曲',exact:true}).click();
   await page.waitForFunction(()=>tracks.some(t=>t.importReview?.status==='separate'));
   assert.equal(await page.evaluate(()=>tracks.length),2);
   await page.getByRole('button',{name:'关闭',exact:true}).click();
@@ -67,7 +74,7 @@ try{
   assert.equal(optional.name,'');assert.ok(optional.ids.includes('performer-unadded'));assert.equal(optional.singer,'');assert.ok(!optional.html.includes('track-performers-inline'));assert.equal(await page.evaluate(()=>tags.find(t=>t.id==='performer-unadded').name),'未添加');
   await page.locator('[data-entry-mode="batch"]').click();
   const template=await page.locator('a[download="nicokara-import-template.csv"]').getAttribute('href');
-  assert.equal(decodeURIComponent(template.split(',').slice(1).join(',')),'\uFEFF歌曲名称,歌手/乐队,企划,组合\r\n');
+  assert.equal(decodeURIComponent(template.split(',').slice(1).join(',')),'\uFEFF歌名,歌手或组合,企划,组合\r\n');
   await page.locator('#batchCsvFile').setInputFiles({name:'songs.csv',mimeType:'text/csv',buffer:Buffer.from('歌曲名称,歌手/乐队,企划,组合\n批量标签测试,,测试企划,测试组合\n批量空标签,,,')});
   await page.locator('#batchCsvImport').click();
   await page.waitForFunction(()=>tracks.some(t=>t.title==='批量空标签'));

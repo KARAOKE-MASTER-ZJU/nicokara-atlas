@@ -6,8 +6,8 @@ const source=fs.readFileSync('src/app/library/library.js','utf8');
 function setup(dirty=true){
  const buttons=Object.fromEntries(['[data-edit-stay]','[data-edit-discard]','[data-edit-save]','.edit-exit-error'].map(k=>[k,{disabled:false,hidden:true}]));
  const listeners={};let dialogCount=0;
- const dialog={setAttribute(){},querySelector:s=>buttons[s],querySelectorAll:()=>Object.values(buttons).slice(0,3),addEventListener:(name,fn)=>{listeners[name]=fn;},showModal(){},close(){},remove(){}};
- const c={tags:[],tracks:[{id:'t',note:'original'}],versions:[],videos:[],favorites:[],editMode:true,editSnapshot:null,researching:false,newCustomTagIds:[],showEditNotes:false,editTrackId:'',page:'library',batchMode:false,batchSelectedTrackIds:new Set(),batchSelectedVideoIds:new Set(),document:{activeElement:{focus(){}},createElement:()=>{dialogCount++;return dialog;},body:{appendChild(){}}},render(){},showEditNotice(){},rebuildIndexes(){}};
+ const dialog={classList:{add(){}},querySelector:s=>buttons[s],querySelectorAll:()=>Object.values(buttons).slice(0,3),addEventListener:(name,fn)=>{listeners[name]=fn;}};
+ const c={tags:[],tracks:[{id:'t',note:'original'}],versions:[],videos:[],favorites:[],editMode:true,editSnapshot:null,researching:false,newCustomTagIds:[],showEditNotes:false,editTrackId:'',page:'library',batchMode:false,batchSelectedTrackIds:new Set(),batchSelectedVideoIds:new Set(),modal(_title,_body,{onClose}){dialogCount++;return {...dialog,remove:onClose};},render(){},showEditNotice(){},rebuildIndexes(){}};
  c.libraryStorage={saving:false};c.classifyLibraryTags=()=>{};
  c.editSnapshot=JSON.stringify({tags:c.tags,tracks:c.tracks,versions:c.versions,videos:c.videos,favorites:c.favorites});if(dirty)c.tracks[0].note='changed';
  vm.createContext(c);vm.runInContext(source,c);

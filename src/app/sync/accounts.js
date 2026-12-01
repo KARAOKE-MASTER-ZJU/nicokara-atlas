@@ -74,34 +74,55 @@ async function toggleFav(id, button) {
     }
 }
 
-function modal(html) {
+function modal(title, body, {actions = '', form = false, initialFocus, lightDismiss = false, onClose} = {}) {
     document.querySelector('.auth-overlay')?.remove();
     const previousFocus = document.activeElement;
-    const previousControl = ['data-account','data-backup','data-admin-page','data-edit-mode'].find(attribute => previousFocus?.hasAttribute(attribute));
-    const overlay = document.createElement('div');
+    const previousControl = ['data-account', 'data-backup', 'data-admin-page', 'data-edit-mode', 'data-ktv-room']
+        .find(attribute => previousFocus?.hasAttribute(attribute));
+    const overlay = document.createElement('dialog');
     overlay.className = 'auth-overlay';
-    overlay.innerHTML = `<div class="auth-dialog" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
-    const dialog = overlay.querySelector('.auth-dialog');
-    dialog.setAttribute('aria-label', dialog.querySelector('h2')?.textContent || '账户操作');
-    overlay.querySelectorAll('[data-auth-close]').forEach(button => button.setAttribute('aria-label', '关闭弹窗'));
+    const content = form ? 'form' : 'div';
+    overlay.setAttribute('aria-labelledby', 'atlas-dialog-title');
+    overlay.innerHTML = `<div class="auth-dialog">
+      <header class="dialog-head"><h2 id="atlas-dialog-title">${esc(title)}</h2><button type="button" class="icon-button" data-auth-close aria-label="关闭弹窗">${atlasIcon('close')}</button></header>
+      <${content} class="dialog-content">
+        <div class="dialog-body">${body}</div>
+        ${actions ? `<footer class="dialog-foot">${actions}</footer>` : ''}
+      </${content}>
+    </div>`;
+    const focusTarget = (initialFocus && overlay.querySelector(initialFocus)) || overlay.querySelector('[data-auth-close]');
+    focusTarget.setAttribute('autofocus', '');
+    if (lightDismiss) {
+        overlay.setAttribute('closedby', 'any');
+        if (!('closedBy' in HTMLDialogElement.prototype)) {
+            let startedOutside = false;
+            const outside = event => {
+                if (event.target !== overlay) return false;
+                const {left, top, right, bottom} = overlay.getBoundingClientRect();
+                return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
+            };
+            overlay.addEventListener('pointerdown', event => { startedOutside = outside(event); });
+            overlay.addEventListener('click', event => {
+                if (startedOutside && outside(event)) overlay.remove();
+                startedOutside = false;
+            });
+        }
+    }
     const remove = overlay.remove.bind(overlay);
     overlay.remove = () => {
+        if (!overlay.isConnected) return;
+        if (overlay.open) overlay.close();
+        const notice = overlay.querySelector('.edit-notice');
+        if (notice) document.body.append(notice);
         remove();
         const target = previousFocus?.isConnected ? previousFocus : previousControl ? document.querySelector(`[${previousControl}]`) : null;
-        target?.focus({preventScroll:true});
+        if (target && (!target.closest('dialog') || target.closest('dialog').open)) target.focus({preventScroll: true});
+        onClose?.();
     };
-    overlay.onclick = event => { if (event.target.closest('[data-auth-close]')) overlay.remove(); };
-    overlay.onkeydown = event => {
-        if (event.key === 'Escape') { event.preventDefault(); overlay.remove(); return; }
-        if (event.key !== 'Tab') return;
-        const controls = [...dialog.querySelectorAll('button,input,select,textarea,a[href],[tabindex="0"]')].filter(element => !element.disabled && element.checkVisibility());
-        const first = controls[0], last = controls.at(-1);
-        if (!first) { event.preventDefault(); dialog.focus(); }
-        else if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last.focus(); }
-        else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog)) { event.preventDefault(); first.focus(); }
-    };
-    document.body.appendChild(overlay);
-    (overlay.querySelector('[data-auth-close]') || dialog).focus({preventScroll:true});
+    overlay.addEventListener('close', () => { if (overlay.isConnected) overlay.remove(); });
+    overlay.addEventListener('click', event => { if (event.target.closest('[data-auth-close]')) overlay.remove(); });
+    document.body.append(overlay);
+    overlay.showModal();
     return overlay;
 }
 
@@ -115,7 +136,17 @@ async function finishUserLogin(profile, overlay) {
     overlay.remove(); render(); showEditNotice('已登录：' + currentUser);
 }
 function showUserLogin(register = false) {
-    const overlay = modal(`<button class="auth-close" data-auth-close>×</button><h2>${register ? '注册账号' : '用户登录'}</h2><p>${register ? '请设置自己的登录密码。已有账号仍使用原密码登录。' : '使用用户名和密码登录。登录状态保留 30 天，可随时退出登录。'}</p><form><label>用户名<input name="username" minlength="2" maxlength="24" required autocomplete="username"></label><label>密码<input name="password" type="password" required autocomplete="${register ? 'new-password' : 'current-password'}"></label>${register ? '<label>确认密码<input name="confirmPassword" type="password" required autocomplete="new-password"></label>' : ''}<span class="auth-error"></span><button type="submit">${register ? '注册' : '登录'}</button><button type="button" class="auth-secondary" data-auth-mode>${register ? '已有账号，去登录' : '没有账号，去注册'}</button></form>`);
+    const overlay = modal(register ? '注册账号' : '用户登录', `
+      ${register ? '' : '<p class="dialog-hint">登录状态保留 30 天。</p>'}
+      <label>用户名<input name="username" minlength="2" maxlength="24" required autocomplete="username"></label>
+      <label>密码<input name="password" type="password" required autocomplete="${register ? 'new-password' : 'current-password'}"></label>
+      ${register ? '<label>确认密码<input name="confirmPassword" type="password" required autocomplete="new-password"></label>' : ''}
+      <span class="auth-error" role="status"></span>
+    `, {
+        form: true,
+        initialFocus: '[name="username"]',
+        actions: `<button type="button" class="text-button dialog-leading" data-auth-mode>${register ? '已有账号，去登录' : '没有账号，去注册'}</button><button type="submit">${register ? '注册' : '登录'}</button>`
+    });
     overlay.querySelector('[data-auth-mode]').onclick = () => showUserLogin(!register);
     overlay.querySelector('form').onsubmit = async event => {
         event.preventDefault(); const form=event.currentTarget, button=form.querySelector('[type="submit"]'), error=form.querySelector('.auth-error');
@@ -125,7 +156,16 @@ function showUserLogin(register = false) {
     };
 }
 function showChangePassword() {
-    const overlay=modal('<button class="auth-close" data-auth-close>×</button><h2>修改密码</h2><form><label>当前密码<input name="oldPassword" type="password" required autocomplete="current-password" maxlength="128"></label><label>新密码<input name="newPassword" type="password" required autocomplete="new-password"></label><label>确认新密码<input name="confirmPassword" type="password" required autocomplete="new-password"></label><span class="auth-error"></span><button type="submit">保存新密码</button></form>');
+    const overlay=modal('修改密码', `
+      <label>当前密码<input name="oldPassword" type="password" required autocomplete="current-password" maxlength="128"></label>
+      <label>新密码<input name="newPassword" type="password" required autocomplete="new-password"></label>
+      <label>确认新密码<input name="confirmPassword" type="password" required autocomplete="new-password"></label>
+      <span class="auth-error" role="status"></span>
+    `, {
+        form: true,
+        initialFocus: '[name="oldPassword"]',
+        actions: '<button type="submit">保存新密码</button>'
+    });
     overlay.querySelector('form').onsubmit=async event=>{
         event.preventDefault();const form=event.currentTarget,button=form.querySelector('button'),error=form.querySelector('.auth-error');
         if([...form.newPassword.value].length>128){error.textContent='请输入128位以内的密码';return;}
@@ -134,34 +174,42 @@ function showChangePassword() {
     };
 }
 
-function showAdminLogin() { if (!cloud.configured) {
-    page = 'admin';
-    render();
-    return;
-} const overlay = modal(`<button class="auth-close" data-auth-close>×</button><h2>管理员登录</h2><p>使用管理员邮箱和密码发布共享曲库。</p><form id="adminLogin"><label>邮箱<input name="email" type="email" required autocomplete="username"></label><label>密码<input name="password" type="password" required autocomplete="current-password"></label><span class="auth-error"></span><button type="submit">登录</button></form>`); overlay.querySelector('form').onsubmit = async (event) => { event.preventDefault(); const form = event.currentTarget, button = form.querySelector('button'), error = form.querySelector('.auth-error'); button.disabled = true; error.textContent = '正在验证…'; try {
-    const session = await cloud.loginAdmin(form.email.value.trim(), form.password.value);
-    if (!(await cloud.isAdmin(session.access_token)))
-        throw new Error('该账号没有管理员权限');
-    adminSession = session;
-    overlay.remove();
-    page = 'admin';
-    render();
-    showEditNotice('管理员登录成功');
+function showAdminLogin() {
+    if (!cloud.configured) { page = 'admin'; render(); return; }
+    const overlay = modal('管理员登录', `
+      <label>邮箱<input name="email" type="email" required autocomplete="username"></label>
+      <label>密码<input name="password" type="password" required autocomplete="current-password"></label>
+      <span class="auth-error" role="status"></span>
+    `, {form: true, initialFocus: '[name="email"]', actions: '<button type="submit">登录</button>'});
+    overlay.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        const form = event.currentTarget, button = form.querySelector('[type="submit"]'), error = form.querySelector('.auth-error');
+        button.disabled = true; error.textContent = '正在验证…';
+        try {
+            const session = await cloud.loginAdmin(form.email.value.trim(), form.password.value);
+            if (!(await cloud.isAdmin(session.access_token))) throw new Error('该账号没有管理员权限');
+            adminSession = session;
+            overlay.remove();
+            page = 'admin'; render(); showEditNotice('管理员登录成功');
+        } catch (err) { error.textContent = err.message; button.disabled = false; }
+    };
 }
-catch (err) {
-    error.textContent = err.message;
-    button.disabled = false;
-} }; }
 
 function showAccount() {
     if(!cloud.configured){showEditNotice('当前为本地模式，请先配置云端服务');return;}
     if(!currentUser){showUserLogin();return;}
     const skin=window.NicokaraSkin.get();
-    const overlay=modal(`<button class="auth-close" data-auth-close>×</button><h2>${esc(currentUser)}</h2><p>${favorites.length} 项收藏已同步。</p><fieldset class="skin-picker"><legend>皮肤</legend><button type="button" data-skin-choice="pink" aria-pressed="${skin==='pink'}"><span class="skin-swatch skin-swatch-pink" aria-hidden="true"></span>粉色</button><button type="button" data-skin-choice="blue" aria-pressed="${skin==='blue'}"><span class="skin-swatch skin-swatch-blue" aria-hidden="true"></span>蓝色</button></fieldset><button type="button" class="auth-secondary" data-password>修改密码</button><button type="button" class="auth-secondary" data-logout>退出登录</button>`);
-    overlay.querySelectorAll('[data-skin-choice]').forEach(button=>button.onclick=()=>{
-        const selected=window.NicokaraSkin.set(button.dataset.skinChoice);
-        overlay.querySelectorAll('[data-skin-choice]').forEach(option=>option.setAttribute('aria-pressed',String(option.dataset.skinChoice===selected)));
+    const overlay=modal(currentUser, `
+      <p class="dialog-hint">${favorites.length} 项收藏已同步</p>
+      <fieldset class="skin-picker"><legend>皮肤</legend><div class="skin-picker-options">
+        <button type="button" data-skin-choice="pink" aria-pressed="${skin==='pink'}"><span class="skin-swatch skin-swatch-pink" aria-hidden="true"></span>樱粉</button>
+        <button type="button" data-skin-choice="blue" aria-pressed="${skin==='blue'}"><span class="skin-swatch skin-swatch-blue" aria-hidden="true"></span>蔚蓝</button>
+      </div></fieldset>
+    `, {
+        lightDismiss: true,
+        actions: '<button type="button" class="dialog-danger-action dialog-leading" data-logout>退出登录</button><button type="button" data-password>修改密码</button>'
     });
+    overlay.querySelectorAll('[data-skin-choice]').forEach(button => button.onclick = () => setSkin(button.dataset.skinChoice));
     overlay.querySelector('[data-password]').onclick=()=>{overlay.remove();showChangePassword();};
     overlay.querySelector('[data-logout]').onclick=async()=>{
         try{await cloud.logout();}catch(error){showEditNotice(error.message);}

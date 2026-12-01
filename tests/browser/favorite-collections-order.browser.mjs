@@ -66,7 +66,7 @@ const server=http.createServer(async(req,res)=>{
  }catch(error){res.writeHead(error.status||500,{'Content-Type':'application/json'});res.end(JSON.stringify({message:error.message,code:error.code}));}
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const browser=await chromium.launch({headless:true,channel:process.env.NICOKARA_BROWSER_CHANNEL||'msedge'});
+const browser=await chromium.launch({headless:true,channel:process.env.NICOKARA_BROWSER_CHANNEL||(process.platform==='win32'?'msedge':undefined)});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];page.on('pageerror',error=>errors.push(error.message));
  const cardIds=()=>page.locator('.track-card').evaluateAll(cards=>cards.map(card=>card.dataset.trackId));
@@ -98,7 +98,7 @@ try{
  const ready=()=>page.waitForFunction(()=>currentUser==='Test'&&favoriteCollectionOwner==='Test'&&tracks.length===4);
  await page.goto(`http://127.0.0.1:${server.address().port}/`);await ready();
  await page.locator('[data-page=favorites]').click();assert.deepEqual(await cardIds(),['track-a','track-b']);
- assert.match(await page.locator('[data-favorite-collection]').innerText(),/默认收藏夹/);
+ assert.match(await page.getByRole('tab',{name:/默认收藏夹/}).innerText(),/默认收藏夹/);
  await page.locator('[data-create-favorite-collection]').click();assert.equal(await page.locator('[name=collectionName]').getAttribute('placeholder'),null);await page.locator('[name=collectionName]').fill('练歌合集');await page.locator('.auth-dialog [type=submit]').click();
  await page.waitForFunction(()=>favoriteCollections.some(collection=>collection.name==='练歌合集'));
  const collectionId=await page.evaluate(()=>favoriteCollections.find(collection=>collection.name==='练歌合集').id);
@@ -106,16 +106,16 @@ try{
  await page.locator('[data-fav=track-c]').click();
  assert.equal(await page.locator('.auth-overlay').count(),0);
  await page.waitForFunction(()=>favoriteCollections.find(collection=>collection.id==='default').itemIds.includes('track-c'));
- await page.locator('[data-page=favorites]').click();await page.locator('[data-favorite-collection]').selectOption('default');
+ await page.locator('[data-page=favorites]').click();await page.locator('[data-favorite-collection=default]').click();
  for(const id of ['track-c','track-a']){
   await page.locator(`[data-fav="${id}"]`).click();
   await page.locator(`.auth-dialog [name=collection][value="${collectionId}"]`).check();
   await page.locator('.auth-dialog [type=submit]').click();await page.locator('.auth-overlay').waitFor({state:'detached'});
  }
- await page.locator('[data-page=favorites]').click();await page.locator('[data-favorite-collection]').selectOption(collectionId);
+ await page.locator('[data-page=favorites]').click();await page.locator(`[data-favorite-collection="${collectionId}"]`).click();
  assert.deepEqual(await cardIds(),['track-c','track-a']);
  assert.equal(await page.locator('[data-favorite-move],.favorite-song-tools,[data-favorite-drag]').count(),0);
- assert.equal(await page.locator('.batch-mode-button').evaluate(button=>button.previousElementSibling.hasAttribute('data-favorite-order-toggle')),true);
+ assert(await page.locator('.favorite-collection-actions [data-favorite-order-toggle]').isVisible());
  await page.locator('[data-favorite-order-toggle]').click();
  assert.equal(await page.locator('.favorite-order-notice,.favorite-collections p').count(),0);
  assert.equal(await page.locator('[data-favorite-order-status]').isVisible(),false);
@@ -139,7 +139,10 @@ try{
  assert.deepEqual(await cardIds(),['track-c','track-a','track-b']);
  assert.equal(await page.locator('[data-favorite-order-number=track-a]').inputValue(),'');assert.equal(await page.locator('[data-favorite-order-number=track-b]').inputValue(),'');
  await page.locator('[data-favorite-order-cancel]').click();assert.deepEqual(await cardIds(),['track-a','track-b','track-c']);
- await page.locator('[data-favorite-order-toggle]').click();await dragSong('track-c','track-a',{touch:true});
+ await page.locator('[data-favorite-order-toggle]').click();
+ await page.getByRole('button',{name:'上移 测试歌曲 C'}).click();assert.deepEqual(await cardIds(),['track-a','track-c','track-b']);
+ await page.getByRole('button',{name:'下移 测试歌曲 C'}).click();assert.deepEqual(await cardIds(),['track-a','track-b','track-c']);
+ await dragSong('track-c','track-a',{touch:true});
  assert.deepEqual(await cardIds(),['track-c','track-a','track-b']);
  await page.locator('[data-favorite-order-cancel]').click();assert.deepEqual(await cardIds(),['track-a','track-b','track-c']);
  await page.emulateMedia({reducedMotion:'reduce'});await page.locator('[data-favorite-order-toggle]').click();
@@ -147,7 +150,7 @@ try{
  await dragSong('track-c','track-a');assert.deepEqual(await cardIds(),['track-c','track-a','track-b']);
  assert.equal(await page.locator('.results-list > .track-card').evaluateAll(cards=>cards.reduce((count,card)=>count+card.getAnimations().length,0)),0);
  await page.locator('[data-favorite-order-cancel]').click();await page.emulateMedia({reducedMotion:'no-preference'});
- await page.locator('[data-favorite-collection]').selectOption(collectionId);assert.deepEqual(await cardIds(),['track-a','track-c']);
+ await page.locator(`[data-favorite-collection="${collectionId}"]`).click();assert.deepEqual(await cardIds(),['track-a','track-c']);
  await page.locator('[data-favorite-order-toggle]').click();await page.locator('[data-favorite-drag=track-a]').focus();await page.keyboard.press('ArrowDown');
  assert.deepEqual(await cardIds(),['track-c','track-a']);await page.locator('[data-favorite-order-cancel]').click();
  assert.deepEqual(await cardIds(),['track-a','track-c']);
@@ -230,6 +233,14 @@ try{
  await page.evaluate(()=>{editMode=true;render();});
  assert.equal(await page.locator('[data-batch-track=empty]').isDisabled(),false);
  await page.locator('[data-batch-select-all]').click();assert.equal(await page.locator('[data-batch-track]:checked').count(),6);
+ await page.reload();await ready();failure=null;
+ await page.locator('[data-page=favorites]').click();
+ await page.locator('#search').fill('测试歌曲 B');
+ await page.waitForFunction(()=>document.querySelectorAll('.track-card').length===1);
+ const beforeCollection=added.length;
+ await page.getByRole('button',{name:'全部点歌'}).click();
+ await page.waitForFunction(()=>document.querySelector('.ktv-status')?.textContent.includes('批量点歌完成'),{},{timeout:20000});
+ assert.deepEqual(added.slice(beforeCollection).map(song=>song.title),['测试歌曲 A','测试歌曲 B','测试歌曲 D']);
  assert.deepEqual(errors,[]);
  console.log('Browser: collections, ordering, numbered selections, connection consent, no-resource/invalid selection guards, stale selections and empty-song editing passed.');
 }finally{clearInterval(timer);await browser.close();await new Promise(resolve=>server.close(resolve));await work;await db.close();}

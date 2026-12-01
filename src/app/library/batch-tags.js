@@ -19,14 +19,14 @@ function showBatchTagRemoval() {
     if(!editMode)return;
     const ids=[...new Set(batchTagTargets().flatMap(item=>item.tagIds||[]))].filter(id=>removableBatchTag(id)&&tag(id)).sort((a,b)=>tag(a).name.localeCompare(tag(b).name));
     if(!ids.length){showEditNotice('所选条目没有可删除的标签');return;}
-    const dialog=document.createElement('dialog');dialog.className='edit-exit-dialog';
-    dialog.innerHTML='<h2>批量删除标签</h2><p>从所选歌曲及其资源，或单独选中的资源中移除标签。保存后生效，取消编辑可撤回。</p><div class="batch-tag-options">'+ids.map(id=>'<label><input type="checkbox" value="'+esc(id)+'">'+esc(tag(id).name)+'</label>').join('')+'</div><div class="edit-exit-actions"><button type="button" class="dialog-close" data-tag-cancel aria-label="关闭">×</button><button type="button" data-tag-remove disabled>移除所选标签</button></div>';
-    document.body.append(dialog);
+    const dialog=modal('批量删除标签', `
+      <p>从所选歌曲及其资源，或单独选中的资源中移除标签。保存后生效。</p>
+      <fieldset class="dialog-check-list"><legend>选择标签</legend>${ids.map(id=>`<label><input type="checkbox" value="${esc(id)}">${esc(tag(id).name)}</label>`).join('')}</fieldset>
+    `, {actions:'<button type="button" data-auth-close data-tag-cancel>取消</button><button type="button" class="primary-button" data-tag-remove disabled>移除所选标签</button>'});
     const submit=dialog.querySelector('[data-tag-remove]');
     dialog.onchange=()=>{submit.disabled=!dialog.querySelector('input:checked');};
-    dialog.querySelector('[data-tag-cancel]').onclick=()=>dialog.close();
-    submit.onclick=()=>{const chosen=[...dialog.querySelectorAll('input:checked')].map(input=>input.value);dialog.close();removeBatchTags(chosen);};
-    dialog.addEventListener('cancel',event=>event.preventDefault());dialog.addEventListener('close',()=>dialog.remove());dialog.showModal();
+    submit.onclick=()=>{const chosen=[...dialog.querySelectorAll('input:checked')].map(input=>input.value);dialog.remove();removeBatchTags(chosen);};
+    dialog.addEventListener('cancel',event=>event.preventDefault());
 }
 function droppedTagTargets(targetId,id,targetKind) {
     if(!editMode||id.startsWith('performer-')||id.startsWith('uploader-'))return [];

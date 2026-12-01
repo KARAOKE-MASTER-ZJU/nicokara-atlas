@@ -50,23 +50,27 @@ async function hasVersionBackup() { return window.NicokaraHistory.has(); }
 async function restoreVersionBackup(id) { const db = await openHistoryDb(), snapshot = await new Promise((resolve, reject) => { const request = db.transaction('versions', 'readonly').objectStore('versions').get(Number(id)); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); }); db.close(); if (!snapshot)
     return; await saveVersionBackup('恢复前自动备份'); const data = snapshot.data; tags.splice(0, tags.length, ...data.tags); tracks.splice(0, tracks.length, ...data.tracks); versions.splice(0, versions.length, ...data.versions); videos.splice(0, videos.length, ...data.videos); if(snapshot.favoritesOwner===currentUser)favorites = data.favorites || []; editMode = false; editSnapshot = null; rebuildIndexes(); persistLibrary(); localStorage.setItem('nicokara-favorites', JSON.stringify(favorites)); document.querySelector('.history-overlay')?.remove(); render(); }
 
-async function showVersionHistory() { if(!requireUserLogin())return; document.querySelector('.history-overlay')?.remove(); const overlay = document.createElement('div'); overlay.className = 'history-overlay'; overlay.innerHTML = '<div class="history-dialog"><div class="history-head"><strong>版本历史</strong><button type="button" data-history-close>×</button></div><p class="history-loading">正在读取备份…</p></div>'; document.body.appendChild(overlay); overlay.querySelector('[data-history-close]').onclick = () => overlay.remove();  try {
-    const items = await listVersionBackups(), dialog = overlay.querySelector('.history-dialog');
-    dialog.querySelector('.history-loading').remove();
-    if (!items.length) {
-        dialog.insertAdjacentHTML('beforeend', '<div class="history-empty">尚无已保存的编辑版本</div>');
-        return;
+async function showVersionHistory() {
+    if (!requireUserLogin()) return;
+    const overlay = modal('本机版本历史', '<p role="status">正在读取备份…</p>', {
+        actions: '<button type="button" data-auth-close data-history-close>关闭</button>'
+    });
+    overlay.classList.add('history-overlay', 'dialog-wide');
+    const body = overlay.querySelector('.dialog-body');
+    try {
+        const items = await listVersionBackups();
+        if (!overlay.isConnected) return;
+        if (!items.length) { body.innerHTML = '<p class="dialog-hint">尚无已保存的编辑版本</p>'; return; }
+        body.innerHTML = `<div class="history-list">${items.map(item => `<div class="history-item"><div><strong>${new Date(item.createdAt).toLocaleString('zh-CN')}</strong><span>${esc(item.reason)} · ${item.summary.tracks} 首歌曲 · ${item.summary.videos} 个资源</span></div><button type="button" data-history-restore="${esc(item.id)}">恢复</button></div>`).join('')}</div><p class="auth-error" role="status"></p>`;
+        body.querySelectorAll('[data-history-restore]').forEach(button => button.onclick = async () => {
+            if (!confirm('恢复此版本？当前状态会先自动备份。')) return;
+            try { await restoreVersionBackup(button.dataset.historyRestore); }
+            catch { body.querySelector('.auth-error').textContent = '无法恢复版本'; }
+        });
+    } catch {
+        if (overlay.isConnected) body.querySelector('[role="status"]').textContent = '无法读取版本历史';
     }
-    const list = document.createElement('div');
-    list.className = 'history-list';
-    list.innerHTML = items.map(item => `<div class="history-item"><div><strong>${new Date(item.createdAt).toLocaleString('zh-CN')}</strong><span>${esc(item.reason)} · ${item.summary.tracks} 首歌曲 · ${item.summary.videos} 个视频</span></div><button type="button" data-history-restore="${item.id}">恢复</button></div>`).join('');
-    dialog.appendChild(list);
-    list.querySelectorAll('[data-history-restore]').forEach(button => button.onclick = async () => { if (confirm('恢复此版本？当前状态会先自动备份。'))
-        await restoreVersionBackup(button.dataset.historyRestore); });
 }
-catch {
-    const status=overlay.querySelector('.history-loading');if(status)status.textContent='无法读取版本历史';else showEditNotice('无法读取版本历史');
-} }
 
 let editUndoHistory = [], editUndoCurrent = null;
 function editUndoSnapshot() { return JSON.stringify({tags, tracks, versions, videos, favorites, newCustomTagIds}); }
@@ -99,7 +103,7 @@ async function toggleEditMode() { if(!requireUserLogin())return;batchMode=false;
 catch { } editMode = true; page = 'library'; render(); }
 
 function cancelEditChanges() { batchMode=false; batchSelectedTrackIds.clear(); batchSelectedVideoIds.clear(); if (!editMode)
-    return; restoreEditSnapshot(); newCustomTagIds = []; showEditNotes = false; editMode = false; editSnapshot = null; editTrackId = ''; page = 'library'; render(); showEditNotice('已取消编辑，未保存的修改已放弃'); }
+    return; const changed = hasUnsavedEditChanges(); restoreEditSnapshot(); newCustomTagIds = []; showEditNotes = false; editMode = false; editSnapshot = null; editTrackId = ''; page = 'library'; render(); if (changed) showEditNotice('已放弃修改'); }
 
 async function saveEditChanges() { batchMode=false; batchSelectedTrackIds.clear(); batchSelectedVideoIds.clear(); if (!editMode)
     return; classifyLibraryTags(); newCustomTagIds = []; cleanupUnusedTags(true); try {
@@ -126,35 +130,32 @@ async function requestEditExit(afterExit = () => {}) {
         afterExit(); render(); return true;
     }
     if (editExitPending) return false;
-    const dialog = document.createElement('dialog');
-    dialog.className = 'edit-exit-dialog';
-    dialog.setAttribute('aria-labelledby', 'edit-exit-title');
-    dialog.innerHTML = '<h2 id="edit-exit-title">是否保存本次编辑？</h2><p>有尚未保存的修改。保存后退出，或放弃本次修改。</p><p class="edit-exit-error" role="alert" hidden></p><div class="edit-exit-actions"><button type="button" class="dialog-close" data-edit-stay autofocus aria-label="关闭">×</button><button type="button" data-edit-discard>不保存</button><button type="button" class="save-edit-button" data-edit-save>保存并退出</button></div>';
-    const previousFocus = document.activeElement;
-    document.body.appendChild(dialog);
-    editExitPending = new Promise(resolve => {
-        let saving = false;
-        const finish = leave => {
-            dialog.close(); dialog.remove(); editExitPending = null;
-            if (leave) { afterExit(); render(); }
-            else previousFocus?.focus();
-            resolve(leave);
-        };
-        dialog.querySelector('[data-edit-stay]').onclick = () => finish(false);
-        dialog.addEventListener('cancel', event => { event.preventDefault(); });
-        dialog.querySelector('[data-edit-discard]').onclick = () => { cancelEditChanges(); finish(true); };
-        dialog.querySelector('[data-edit-save]').onclick = async () => {
-            if (saving) return; saving = true;
-            const buttons = [...dialog.querySelectorAll('button')]; buttons.forEach(button => { button.disabled = true; });
-            let saved;
-            try { saved = await saveEditChanges(); } catch { saved = false; }
-            if (saved) { finish(true); return; }
-            const error = dialog.querySelector('.edit-exit-error'); error.hidden = false; error.textContent = '保存失败，修改仍保留。请重试或继续编辑。';
-            saving = false;
-            buttons.forEach(button => { button.disabled = false; });
-        };
+    let saving = false, leaving = false, resolveExit;
+    editExitPending = new Promise(resolve => { resolveExit = resolve; });
+    const dialog = modal('是否保存本次编辑？', '<p>有尚未保存的修改。保存后退出，或放弃本次修改。</p><p class="edit-exit-error" role="alert" hidden></p>', {
+        initialFocus: '[data-edit-stay]',
+        actions: '<button type="button" class="dialog-leading" data-edit-stay>继续编辑</button><button type="button" data-edit-discard>不保存</button><button type="button" class="save-edit-button" data-edit-save>保存并退出</button>',
+        onClose() {
+            editExitPending = null;
+            if (leaving) { afterExit(); render(); }
+            resolveExit(leaving);
+        }
     });
-    dialog.showModal();
+    dialog.classList.add('edit-exit-dialog');
+    const finish = () => { leaving = true; dialog.remove(); };
+    dialog.querySelector('[data-edit-stay]').onclick = () => dialog.remove();
+    dialog.addEventListener('cancel', event => { event.preventDefault(); });
+    dialog.querySelector('[data-edit-discard]').onclick = () => { cancelEditChanges(); finish(); };
+    dialog.querySelector('[data-edit-save]').onclick = async () => {
+        if (saving) return; saving = true;
+        const buttons = [...dialog.querySelectorAll('button')]; buttons.forEach(button => { button.disabled = true; });
+        let saved;
+        try { saved = await saveEditChanges(); } catch { saved = false; }
+        if (saved) { finish(); return; }
+        const error = dialog.querySelector('.edit-exit-error'); error.hidden = false; error.textContent = '保存失败，修改仍保留。请重试或继续编辑。';
+        saving = false;
+        buttons.forEach(button => { button.disabled = false; });
+    };
     return editExitPending;
 }
 

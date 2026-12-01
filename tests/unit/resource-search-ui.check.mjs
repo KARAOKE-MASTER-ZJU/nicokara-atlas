@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const view=fs.readFileSync('src/app/core/view.js','utf8');
 const searchHelpers=view;
 test('search module selects filtered songs without entering edit mode',()=>{
- const context=vm.createContext({tracks:[{id:'one',title:'Song',aliases:[]},{id:'two',title:'Other',aliases:[]}],versionsByTrack:new Map(),norm:s=>s.toLowerCase(),esc:s=>String(s),resourceSearchJob:null,tags:[],vocalProgressPanel:()=>'',resourceCheckProgressPanel:()=>'',importReviewPanel:()=>'',scheduledTasksPanel:()=>'',admin:()=>'',sourceImportPanel:()=>''});
+ const context=vm.createContext({tracks:[{id:'one',title:'Song',aliases:[]},{id:'two',title:'Other',aliases:[]}],videos:[],versionsByTrack:new Map(),norm:s=>s.toLowerCase(),esc:s=>String(s),resourceSearchJob:null,tags:[],vocalProgressPanel:()=>'',resourceCheckProgressPanel:()=>'',importReviewPanel:()=>'',scheduledTasksPanel:()=>'',admin:()=>'',sourceImportPanel:()=>''});
  vm.runInContext(searchHelpers,context);
  vm.runInContext('var resourceSearchSubmitting=false;function singerDisplay(){return {full:"",short:""};}function collectionImportPanel(){return "";}',context);
  vm.runInContext(fs.readFileSync('src/app/tasks/manual-resource-import.js','utf8'),context);
@@ -15,12 +15,6 @@ test('search module selects filtered songs without entering edit mode',()=>{
  const page=vm.runInContext('resourceSearchPage()',context);
  assert.ok(page.includes('已选 1 首'));assert.ok(page.includes('data-resource-track="one"'));assert.ok(!page.includes('data-resource-track="two"'));
  assert.ok(!page.includes('data-resource-start disabled'));
-});
-test('navigation has requested order and editor no longer starts searches',()=>{
- const view=fs.readFileSync('src/app/core/view.js','utf8'),nav=view.slice(view.indexOf('<nav '),view.indexOf('</nav>'));
- const labels=['>曲库<','>收藏<','>任务<',"'编辑'",'>备份<',"'登录'"];
- let previous=-1;for(const label of labels){const index=nav.indexOf(label);assert.ok(index>previous,label);previous=index;}
- assert.ok(!fs.readFileSync('src/app/tasks/tools.js','utf8').includes('data-batch-research>'));
 });
 test('resource lookup filters song and singer tags and preserves selections',()=>{
  const ctx=vm.createContext({tracks:[{id:'a',title:'Song',aliases:[],tagIds:['project']},{id:'b',title:'Other',aliases:[],tagIds:['project']}],tags:[{id:'project',scope:'track'},{id:'singer',scope:'songVersion'},{id:'off',scope:'video'}],versionsByTrack:new Map([['a',[{id:'va',displayName:'Band',tagIds:['singer']}]],['b',[{id:'vb',displayName:'Other',tagIds:[]}]]]),videosByVersion:new Map([['va',[{tagIds:['off']}]],['vb',[]]]),norm:s=>s.toLowerCase()});

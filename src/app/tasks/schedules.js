@@ -9,11 +9,12 @@ const scheduleWeekdays=['周日','周一','周二','周三','周四','周五','�
 function scheduleDate(value){return value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'未执行';}
 function scheduleFrequency(config){return config.cadence==='hourly'?'每小时整点':(config.cadence==='weekly'?scheduleWeekdays[config.weekday]:'每天')+' '+config.time;}
 function scheduledTasksPanel(){
- return `<section class="scheduled-tasks-panel" id="task-schedules" aria-labelledby="scheduled-tasks-title"><header class="schedule-heading"><div><h2 id="scheduled-tasks-title">定时任务</h2><p>按设定时间检查资源、更新歌曲或同步收藏集与 UP 主投稿。</p></div></header><div data-schedule-form-host>${scheduleDraft?.kind==='subscription'?'':scheduleFormMarkup()}</div><div data-schedule-list-host>${scheduleListMarkup()}</div><p class="schedule-notice" data-schedule-notice role="status"></p></section>`;
+ return `<section class="scheduled-tasks-panel" id="task-schedules" aria-label="定时任务与订阅"><div data-schedule-list-host>${scheduleListMarkup()}</div><p class="schedule-notice" data-schedule-notice role="status"></p></section>`;
 }
 function scheduleListMarkup(){
- if(scheduleError)return `<p class="schedule-error" role="alert">${esc(scheduleError)}</p>`;
- if(!scheduleLoaded)return '<p class="resource-muted">正在加载…</p>';
+ const maintenance=rows=>`<section class="schedule-maintenance"><header class="schedule-heading"><h2>自动维护任务</h2></header><div data-schedule-form-host>${scheduleDraft?.kind==='subscription'?'':scheduleFormMarkup()}</div><div class="schedule-automations">${rows}</div></section>`;
+ if(scheduleError)return maintenance(`<p class="schedule-error" role="alert">${esc(scheduleError)}</p>`);
+ if(!scheduleLoaded)return maintenance('<p class="resource-muted">正在加载…</p>');
 
  const renderTask=task=>{
   const busy=['running','submitted'].includes(task.last_status),status=task.config.sourceUnavailable?'来源已失效 · 已停止更新':({running:'正在执行',submitted:'进行中',completed:'已结束',failed:'执行失败',cancelled:'已中断'})[task.last_status]||'未执行';
@@ -22,7 +23,15 @@ function scheduleListMarkup(){
  const fixed=scheduledTasks.filter(task=>task.kind!=='subscription').sort((a,b)=>scheduleTaskOrder(a)-scheduleTaskOrder(b));
  const subscriptions=scheduledTasks.filter(task=>task.kind==='subscription');
  const availableSubscriptions=subscriptions.filter(task=>!task.config.sourceUnavailable);
- return `<div class="schedule-list">${fixed.map(renderTask).join('')}${`<section class="schedule-subscriptions" aria-label="订阅收藏集更新"><header class="subscription-group-heading"><h3>收藏集订阅</h3><span>${subscriptions.length} 个订阅 · ${esc(scheduleFrequency(subscriptionTiming))}</span><button type="button" data-schedule-new="subscription">添加订阅</button><button type="button" data-subscriptions-toggle aria-expanded="${subscriptionsExpanded}" aria-controls="subscription-list">${subscriptionsExpanded?'收起列表':'查看列表'}</button></header><div class="schedule-actions subscription-group-actions"><span class="schedule-state">${availableSubscriptions.some(task=>task.enabled)?'已启用':'已暂停'}</span><button type="button" data-subscription-action="${availableSubscriptions.some(task=>task.enabled)?'disable':'enable'}" ${!availableSubscriptions.length?'disabled':''}>${availableSubscriptions.some(task=>task.enabled)?'暂停':'启用'}</button><button type="button" data-subscription-action="run" ${!availableSubscriptions.length||availableSubscriptions.every(task=>['running','submitted'].includes(task.last_status))?'disabled':''}>立即更新</button><button type="button" data-subscription-timing>设置</button></div><div data-subscription-form-host>${scheduleDraft?.kind==='subscription'?scheduleFormMarkup():''}</div><div id="subscription-list" ${subscriptionsExpanded?'':'hidden'}>${subscriptions.map(renderTask).join('')||'<p class="field-help">还没有订阅。可添加收藏集或 UP 主全部视频。</p>'}</div></section>`}</div>`;
+ return `<div class="schedule-list">
+   ${maintenance(fixed.map(renderTask).join('') || '<p class="resource-muted">暂无任务</p>')}
+   <section class="schedule-subscriptions" aria-label="B 站来源订阅">
+     <header class="subscription-group-heading"><h2>B 站来源订阅</h2><span>${subscriptions.length} 个订阅 · ${esc(scheduleFrequency(subscriptionTiming))}</span><button type="button" data-schedule-new="subscription">添加订阅</button><button type="button" data-subscriptions-toggle aria-expanded="${subscriptionsExpanded}" aria-controls="subscription-list">${subscriptionsExpanded?'收起列表':'查看列表'}</button></header>
+     <div class="schedule-actions subscription-group-actions"><span class="schedule-state">${availableSubscriptions.some(task=>task.enabled)?'已启用':'已暂停'}</span><button type="button" data-subscription-action="${availableSubscriptions.some(task=>task.enabled)?'disable':'enable'}" ${!availableSubscriptions.length?'disabled':''}>${availableSubscriptions.some(task=>task.enabled)?'暂停':'启用'}</button><button type="button" data-subscription-action="run" ${!availableSubscriptions.length||availableSubscriptions.every(task=>['running','submitted'].includes(task.last_status))?'disabled':''}>立即更新</button><button type="button" data-subscription-timing>设置</button></div>
+     <div data-subscription-form-host>${scheduleDraft?.kind==='subscription'?scheduleFormMarkup():''}</div>
+     <div id="subscription-list" ${subscriptionsExpanded?'':'hidden'}>${subscriptions.map(renderTask).join('')||'<p class="field-help">还没有订阅。可添加收藏集或 UP 主全部视频。</p>'}</div>
+   </section>
+ </div>`;
 }
 function subscriptionSourceMarkup(task){
  const info=task.config.sourceInfo,kind=task.config.sourceKind||info?.kind,uploader=kind==='uploader';
@@ -44,7 +53,15 @@ async function refreshScheduledTasks(){
  if(!cloud.getSchedules||!currentUser||scheduleLoading||!document.querySelector('[data-schedule-list-host]'))return;
  scheduleLoading=true;
  try{const result=await cloud.getSchedules();scheduledTasks=result.tasks||[];subscriptionTiming=result.subscriptionTiming||scheduledTasks.find(task=>task.kind==='subscription')?.config||subscriptionTiming;scheduleLoaded=true;scheduleError='';}catch(error){scheduleError=error.message;}finally{scheduleLoading=false;}
- const host=document.querySelector('[data-schedule-list-host]');if(host){const form=host.querySelector('[data-subscription-form-host]'),focused=document.activeElement;const restoreFocus=form?.contains(focused);host.innerHTML=scheduleListMarkup();if(form&&scheduleDraft?.kind==='subscription')host.querySelector('[data-subscription-form-host]')?.replaceWith(form);bindScheduleList();bindScheduleForm();if(restoreFocus&&focused.isConnected)focused.focus({preventScroll:true});}
+ const host=document.querySelector('[data-schedule-list-host]');
+ if(host){
+  const selector=scheduleDraft?.kind==='subscription'?'[data-subscription-form-host]':'[data-schedule-form-host]';
+  const form=scheduleDraft&&host.querySelector(selector),focused=document.activeElement,restoreFocus=form?.contains(focused);
+  host.innerHTML=scheduleListMarkup();
+  if(form)host.querySelector(selector)?.replaceWith(form);
+  bindScheduleList();bindScheduleForm();
+  if(restoreFocus&&focused.isConnected)focused.focus({preventScroll:true});
+ }
 }
 function scheduleNotice(message){const notice=document.querySelector('[data-schedule-notice]');if(notice)notice.textContent=message;}
 function showScheduleForm(){const standard=document.querySelector('[data-schedule-form-host]'),subscription=document.querySelector('[data-subscription-form-host]');if(standard)standard.innerHTML='';if(subscription)subscription.innerHTML='';const host=scheduleDraft?.kind==='subscription'?subscription:standard;if(host){host.innerHTML=scheduleFormMarkup();bindScheduleForm();host.querySelector('input')?.focus();}}

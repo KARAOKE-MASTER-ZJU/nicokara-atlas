@@ -9,7 +9,7 @@ function importReviewCandidateOptions(payload,query=''){
 }
 let sourceImportSubmitting=false,importReviewsLoading=false,importReviewPage=1,importReviewState={items:[],total:0};
 function sourceImportPanel(){
- return `<section class="collection-import-panel source-import-panel" id="task-import"><header class="collection-import-heading"><h2>链接导入</h2></header><div class="collection-import-body"><label for="sourceImportInput">Bilibili 链接<input id="sourceImportInput" placeholder="粘贴 Bilibili 链接或输入 UID"></label><small class="field-help">支持视频、UP 主、合集和收藏夹，也可输入 UP 主 UID。无法自动匹配的资源会列入“待核对”。</small><button type="button" class="batch-search-button" id="sourceImportStart">开始导入</button><p id="sourceImportStatus" class="field-help" role="status">导入在后台进行，关闭网页后会继续。</p></div></section>`;
+ return `<section class="collection-import-panel source-import-panel" id="task-import"><header class="collection-import-heading"><h2>链接导入</h2></header><div class="collection-import-body"><label for="sourceImportInput">B 站链接或 UID<input id="sourceImportInput" placeholder="粘贴 B 站链接或输入 UID"></label><button type="button" class="batch-search-button" id="sourceImportStart">开始导入</button><small class="field-help">支持视频、UP 主空间、合集和收藏夹链接。</small><p id="sourceImportStatus" class="field-help" role="status"></p></div></section>`;
 }
 function importReviewCollapsed(){try{return localStorage.getItem('atlas-import-reviews-collapsed')==='true';}catch{return false;}}
 function importReviewPanel(){const collapsed=importReviewCollapsed();return `<section ${importReviewState.total?'':'hidden'} id="task-reviews" class="source-import-reviews ${collapsed?'reviews-collapsed':''}"><header class="collection-import-heading"><h2 id="importReviewCount">待核对</h2><button type="button" data-toggle-import-reviews aria-expanded="${!collapsed}" aria-controls="importReviewResults" aria-label="${collapsed?'展开待核对':'收起待核对'}">${collapsed?'展开':'收起'}</button></header><div id="importReviewResults"></div><div id="importReviewPagination" class="resource-pagination"></div><p id="importReviewStatus" class="field-help" role="status"></p></section>`;}
@@ -47,13 +47,27 @@ async function refreshImportReviews(force=false){
   if(importReviewPage>Math.max(1,Math.ceil(state.total/30))){importReviewPage=Math.max(1,Math.ceil(state.total/30));importReviewsLoading=false;return refreshImportReviews(true);}
   const same=JSON.stringify(state)===JSON.stringify(importReviewState)&&results.dataset.loaded==='true';importReviewState=state;
   results.closest('.source-import-reviews').hidden=!state.total;
+  const count=document.getElementById('task-review-count');
+  if(count){count.hidden=!state.total;count.textContent=`(${state.total})`;}
   document.getElementById('importReviewCount').textContent='待核对（'+state.total+'）';if(same)return;
   results.dataset.loaded='true';
   const fresh=reconcileImportReviewCards(results,state.items,(row,index)=>{
    const {item,part,reason}=row.payload;
-   const reasonLabel=({'conflicting-song':'标题与分P不一致','ambiguous-song':'歌曲不唯一','ambiguous-version':'原唱不唯一','identity-conflict':'歌名或歌手待确认','uncertain-part-credit':'分P歌手待确认','placeholder':'可能是预告或占位视频',fuzzy:'仅有模糊候选'})[reason]||'归属待核对';
+   const reasonLabel=({'conflicting-song':'标题与分 P 不一致','ambiguous-song':'歌曲不唯一','ambiguous-version':'原唱不唯一','identity-conflict':'歌名或歌手待确认','uncertain-part-credit':'分 P 歌手待确认','placeholder':'可能是预告或占位视频',fuzzy:'仅有模糊候选'})[reason]||'归属待核对';
    const candidates=importReviewCandidateOptions(row.payload).map(candidate=>candidate.track);
-   return `<article class="bilibili-search-item source-review-item" data-import-review="${esc(row.id)}"><div><strong>${esc(item.title)} / P${Number(part.page)||1} · ${esc(part.part||'')}</strong><small>${esc(reasonLabel)} · ${esc(item.author||'未知UP主')} · ${esc(typeof part.duration==='string'&&part.duration.includes(':')?part.duration:formatDuration(part.duration))} · ${candidates.length?'可能是：'+esc(candidates.map(t=>t.title).join(' / ')):'请选择对应歌曲'}</small><a href="https://www.bilibili.com/video/${esc(item.bvid)}/?p=${Number(part.page)||1}" target="_blank" rel="noopener noreferrer">查看视频</a><label>选择歌曲<input data-review-query="${index}" placeholder="输入歌名搜索"></label><div class="collection-song-candidates" data-review-candidates="${index}"></div><div class="resource-job-actions"><button type="button" data-review-unclassified="${index}">暂存未归类</button><button type="button" data-review-ignore="${index}">忽略</button></div></div></article>`;
+   return `<article class="source-review-item" data-import-review="${esc(row.id)}">
+     <div class="review-summary">
+       <strong>${esc(item.title)} / P${Number(part.page)||1}${part.part?' · '+esc(part.part):''}</strong>
+       <small>${esc(reasonLabel)} · ${esc(item.author||'未知 UP 主')} · ${esc(typeof part.duration==='string'&&part.duration.includes(':')?part.duration:formatDuration(part.duration))}</small>
+       ${candidates.length?`<small>可能是：${esc(candidates.map(t=>t.title).join(' / '))}</small>`:''}
+       <a href="https://www.bilibili.com/video/${esc(item.bvid)}/?p=${Number(part.page)||1}" target="_blank" rel="noopener noreferrer">查看资源</a>
+     </div>
+     <div class="review-controls">
+       <label>选择歌曲<input data-review-query="${index}" placeholder="输入歌名搜索"></label>
+       <div class="collection-song-candidates" data-review-candidates="${index}"></div>
+       <div class="review-actions"><button type="button" data-review-unclassified="${index}">暂存未归类</button><button type="button" data-review-ignore="${index}">忽略</button></div>
+     </div>
+   </article>`;
   });
   const articleFor=index=>[...results.querySelectorAll('[data-import-review]')].find(node=>node.dataset.importReview===state.items[index].id);
   const pages=Math.max(1,Math.ceil(state.total/30));document.getElementById('importReviewPagination').innerHTML=`<span>${importReviewPage} / ${pages} 页</span><button type="button" data-import-review-page="${importReviewPage-1}" ${importReviewPage===1?'disabled':''}>上一页</button><button type="button" data-import-review-page="${importReviewPage+1}" ${importReviewPage===pages?'disabled':''}>下一页</button>`;

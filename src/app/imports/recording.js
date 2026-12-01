@@ -55,17 +55,17 @@ function bindSongEntry() {
     const report = records => {
         const result = addSongsToLibrary(records);
         if (result.added) refreshResourceSongList();
-        saved.textContent = `已添加 ${result.added} 首歌曲${result.pending ? `，其中 ${result.pending} 首同名歌曲待核对` : ''}。新增歌曲已标记“新录入的歌曲”。`;
+        saved.textContent = `已添加 ${result.added} 首歌曲${result.pending ? `，其中 ${result.pending} 首同名歌曲待核对` : ''}`;
         saved.hidden = false;
         if(result.pending)showImportReviews();
         return result;
     };
     button.onclick = () => {
-        if (!title.value.trim()) { status.textContent = '请填写歌名；歌手可留空，多位歌手用「、」分隔。'; title.focus(); return; }
+        if (!title.value.trim()) { status.textContent = '请填写歌名'; title.focus(); return; }
         const project = document.getElementById('aProject'), group = document.getElementById('aGroup');
         const result = report([{title:title.value, performer:performer.value, project:project.value, group:group.value}]);
         if (result.added) { title.value = ''; performer.value = ''; project.value = ''; group.value = ''; }
-        status.textContent = '歌手可留空，多位歌手用「、」分隔。';
+        status.textContent = '';
     };
     [title, performer, document.getElementById('aProject'), document.getElementById('aGroup')].forEach(input => input.onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); button.click(); } });
     const file = document.getElementById('batchCsvFile'), preview = document.getElementById('batchCsvPreview'), batchButton = document.getElementById('batchCsvImport'), batchStatus = document.getElementById('batchSongStatus');
@@ -101,7 +101,7 @@ function bindSongEntry() {
           refreshResourceSongList();saved.textContent=`已添加 ${added} 首歌曲${pending?'，其中 '+pending+' 首同名歌曲待核对':''}。`;saved.hidden=false;if(pending)showImportReviews();
         }finally{importing=false;file.disabled=false;pauseButton.hidden=true;}
         records = []; file.value = ''; preview.textContent = '尚未选择文件'; batchButton.disabled = true;
-        batchStatus.textContent = '新增歌曲自动标记“新录入的歌曲”。';
+        batchStatus.textContent = '';
     };
 }
 

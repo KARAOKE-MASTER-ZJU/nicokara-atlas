@@ -22,8 +22,24 @@ async function loadFavoriteCollections(owner=currentUser) {
 function favoriteCollectionToolbar() {
     if(page!=='favorites')return '';
     const collections=favoriteCollectionOwner===currentUser?favoriteCollections:[],active=currentFavoriteCollection();
-    return `<section class="favorite-collections" aria-label="收藏合集"><div class="favorite-collection-heading"><label>收藏合集<select data-favorite-collection aria-label="选择收藏合集" ${favoriteOrderActive()?'disabled':''}>${collections.length?collections.map(collection=>`<option value="${esc(collection.id)}" ${active?.id===collection.id?'selected':''}>${esc(collection.name)}（${collection.itemIds.length}）</option>`).join(''):'<option>默认收藏夹</option>'}</select></label><button type="button" data-create-favorite-collection ${favoriteOrderActive()?'disabled':''}>新建合集</button></div></section>`;
+    const ordering = favoriteOrderActive();
+    const options = collections.length ? collections : [{id: 'default', name: '默认收藏夹', itemIds: favorites}];
+    return `<section class="favorite-collections" aria-label="收藏合集">
+      <div class="favorite-collection-heading">
+        <div class="favorite-collection-tabs tablist" role="tablist" aria-label="收藏合集">
+          ${options.map((collection, index) => {
+                const selected = active ? active.id === collection.id : index === 0;
+                return `<button type="button" id="favorite-tab-${index}" role="tab" data-favorite-collection="${esc(collection.id)}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" ${ordering && !selected ? 'disabled' : ''}>${esc(collection.name)} <small>${collection.itemIds.length}</small></button>`;
+            }).join('')}
+        </div>
+        <div class="favorite-collection-actions">
+          <button type="button" data-create-favorite-collection ${ordering ? 'disabled' : ''}>＋ 新建合集</button>
+          <button type="button" class="primary-button" data-queue-collection ${ordering || AtlasKtv.isBatchRunning() || !activeFavoriteIds().length ? 'disabled' : ''}>全部点歌</button>
+        </div>
+      </div>
+    </section>`;
 }
+
 function collectionTrackItems(trackId) {
     const collection=currentFavoriteCollection();if(!collection)return [];
     const songVersions=versionsByTrack.get(trackId)||[],versionIds=new Set(songVersions.map(version=>version.id));
@@ -41,7 +57,11 @@ function orderedFavoriteTracks() {
 function favoriteOrderControls(track) {
     if(!favoriteOrderActive())return '';
     const number=favoriteOrderState.numbers.get(track.id)||'';
-    return `<div class="favorite-order-controls"><button type="button" class="favorite-order-handle" data-favorite-drag="${esc(track.id)}" aria-label="拖动调整 ${esc(track.title)} 的顺序" title="拖动排序，也可使用上下方向键" ${favoriteCollectionBusy?'disabled':''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14"/></svg></button><input type="text" inputmode="numeric" autocomplete="off" class="favorite-order-number" data-favorite-order-number="${esc(track.id)}" aria-label="${esc(track.title)} 的排序编号" value="${esc(number)}" ${favoriteCollectionBusy?'disabled':''}></div>`;
+    const rank = favoriteOrderState.order.indexOf(track.id);
+    return `<div class="favorite-order-controls"><button type="button" class="favorite-order-handle" data-favorite-drag="${esc(track.id)}" aria-label="拖动调整 ${esc(track.title)} 的顺序" title="拖动排序，也可使用上下方向键" ${favoriteCollectionBusy?'disabled':''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14"/></svg></button><input type="text" inputmode="numeric" autocomplete="off" class="favorite-order-number" data-favorite-order-number="${esc(track.id)}" aria-label="${esc(track.title)} 的排序编号" value="${esc(number)}" ${favoriteCollectionBusy?'disabled':''}><span class="favorite-order-steps">
+      <button type="button" class="icon-button" data-favorite-step="-1" aria-label="上移 ${esc(track.title)}" ${favoriteCollectionBusy || rank <= 0 ? 'disabled' : ''}>↑</button>
+      <button type="button" class="icon-button" data-favorite-step="1" aria-label="下移 ${esc(track.title)}" ${favoriteCollectionBusy || rank >= favoriteOrderState.order.length - 1 ? 'disabled' : ''}>↓</button>
+    </span></div>`;
 }
 function favoriteViewTrackOrder() { return favoriteOrderActive()?favoriteOrderState.order:[...orderedFavoriteTracks().keys()]; }
 function planFavoriteManualOrder(original,numbers) {
@@ -80,15 +100,21 @@ function syncFavoriteOrderUi() {
         input.value=state.numbers.get(input.dataset.favoriteOrderNumber)||'';
         input.setAttribute('aria-invalid',String(!!state.error&&!!input.value));
     });
+    root.querySelectorAll('[data-favorite-step]').forEach(button => {
+        const index = ranks.get(button.closest('.track-card').dataset.trackId);
+        button.disabled = favoriteCollectionBusy || !state.order[index + Number(button.dataset.favoriteStep)];
+    });
     const status=root.querySelector('[data-favorite-order-status]');
     if(status){status.textContent=state.error||state.saveError||'';status.hidden=!status.textContent;}
     const save=root.querySelector('[data-favorite-order-toggle]');if(save)save.disabled=favoriteCollectionBusy||!!state.error;
 }
 function setupFavoriteOrderTools(tools,batchButton) {
     if(page!=='favorites'||editMode||!currentFavoriteCollection())return;
+    const actions = root.querySelector('.favorite-collection-actions'), queue = actions?.querySelector('[data-queue-collection]');
+    if (!queue) return;
     const active=favoriteOrderActive(),button=document.createElement('button');button.type='button';button.dataset.favoriteOrderToggle='';button.className=active?'favorite-order-save':'';
     button.textContent=active?'保存顺序':'调整顺序';button.setAttribute('aria-pressed',String(active));button.disabled=favoriteCollectionBusy||(!active&&orderedFavoriteTracks().size<2);
-    tools.insertBefore(button,batchButton);
+    actions.insertBefore(button,queue);
     button.onclick=async()=>{
         if(!favoriteOrderActive()){
             const groups=orderedFavoriteTracks(),order=[...groups.keys()];
@@ -97,7 +123,7 @@ function setupFavoriteOrderTools(tools,batchButton) {
         }
         const state=favoriteOrderState;if(state.error||favoriteCollectionBusy)return;
         const known=state.order.flatMap(id=>state.groups.get(id)||[]),included=new Set(known),itemIds=[...known,...state.baseItemIds.filter(id=>!included.has(id))];
-        button.disabled=true;root.querySelectorAll('[data-favorite-drag],[data-favorite-order-number],[data-favorite-order-cancel]').forEach(control=>control.disabled=true);
+        button.disabled=true;root.querySelectorAll('[data-favorite-drag],[data-favorite-order-number],[data-favorite-order-cancel],[data-favorite-step]').forEach(control=>control.disabled=true);
         try{
             if(await mutateFavoriteCollection({action:'reorder',collectionId:state.collectionId,baseItemIds:state.baseItemIds,itemIds})){
                 favoriteOrderState=null;expandedVideos=state.expanded;songPage=1;render();showEditNotice('合集顺序已保存');
@@ -108,8 +134,8 @@ function setupFavoriteOrderTools(tools,batchButton) {
     batchButton.disabled=true;
     tools.querySelector('[data-expand-all]')?.setAttribute('disabled','');
     const cancel=document.createElement('button');cancel.type='button';cancel.dataset.favoriteOrderCancel='';cancel.textContent='取消';cancel.disabled=favoriteCollectionBusy;
-    cancel.onclick=()=>{expandedVideos=favoriteOrderState.expanded;favoriteOrderState=null;render();};tools.insertBefore(cancel,batchButton);
-    const status=document.createElement('span');status.className='favorite-order-error';status.dataset.favoriteOrderStatus='';status.setAttribute('role','alert');status.hidden=true;tools.append(status);
+    cancel.onclick=()=>{expandedVideos=favoriteOrderState.expanded;favoriteOrderState=null;render();};actions.insertBefore(cancel,queue);
+    const status=document.createElement('span');status.className='favorite-order-error';status.dataset.favoriteOrderStatus='';status.setAttribute('role','alert');status.hidden=true;actions.parentElement.after(status);
 }
 function bindFavoriteOrderControls() {
     if(!favoriteOrderActive())return;
@@ -120,17 +146,25 @@ function bindFavoriteOrderControls() {
         try{state.order=planFavoriteManualOrder(state.baseOrder,state.numbers);state.error='';}catch(error){state.error=error.message;}
         syncFavoriteOrderUi();
     });
+    const move = (id, target, after) => {
+        const state = favoriteOrderState, next = moveFavoriteOrder(state.order, id, target, after);
+        if (next.every((item,index) => item === state.order[index])) return;
+        state.numbers.clear(); state.error = ''; state.saveError = '';
+        state.order = next; state.baseOrder = [...next];
+        syncFavoriteOrderUi();
+    };
+    root.querySelectorAll('[data-favorite-step]').forEach(button => button.onclick = () => {
+        const id = button.closest('.track-card').dataset.trackId, order = favoriteOrderState.order, step = Number(button.dataset.favoriteStep);
+        const target = order[order.indexOf(id) + step];
+        if (target) move(id, target, step > 0);
+        if (button.disabled) button.closest('.favorite-order-controls').querySelector('[data-favorite-drag]').focus({preventScroll: true});
+    });
     root.querySelectorAll('[data-favorite-drag]').forEach(handle=>{
         const id=handle.dataset.favoriteDrag;
-        const move=(target,after)=>{
-            const state=favoriteOrderState,next=moveFavoriteOrder(state.order,id,target,after);
-            if(next.every((item,index)=>item===state.order[index]))return;
-            state.numbers.clear();state.error='';state.saveError='';state.order=next;state.baseOrder=[...state.order];syncFavoriteOrderUi();
-        };
         handle.onkeydown=event=>{
             if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
             event.preventDefault();const order=favoriteOrderState.order,index=order.indexOf(id),up=event.key==='ArrowUp'||event.key==='Home',target=event.key==='Home'?order[0]:event.key==='End'?order.at(-1):order[index+(up?-1:1)];
-            if(target)move(target,!up);
+            if(target)move(id,target,!up);
         };
         let drag=null,frame=null;
         const lift=()=>{
@@ -150,7 +184,7 @@ function bindFavoriteOrderControls() {
             for(const card of root.querySelectorAll('.results-list > .track-card')){
                 if(card===drag.card)continue;
                 const rect=card.getBoundingClientRect(),translation=new DOMMatrixReadOnly(getComputedStyle(card).transform).m42,top=rect.top-translation;
-                if(drag.y>=top&&drag.y<=top+rect.height&&drag.x>=rect.left-24&&drag.x<=rect.right+24){move(card.dataset.trackId,drag.y>top+rect.height/2);break;}
+                if(drag.y>=top&&drag.y<=top+rect.height&&drag.x>=rect.left-24&&drag.x<=rect.right+24){move(id,card.dataset.trackId,drag.y>top+rect.height/2);break;}
             }
             const edge=72,delta=drag.y<edge?-12:drag.y>innerHeight-edge?12:0;
             if(delta)window.scrollBy(0,delta);
@@ -194,7 +228,11 @@ async function mutateFavoriteCollection(input) {
 }
 function showCreateFavoriteCollection(onCreated) {
     if(!requireUserLogin())return;
-    const owner=currentUser,overlay=modal('<button type="button" data-auth-close class="auth-close">×</button><h2>新建收藏合集</h2><form><label>合集名称<input name="collectionName" required maxlength="40" autocomplete="off"></label><span class="auth-error" role="status"></span><button type="submit">创建合集</button></form>');
+    const owner=currentUser,overlay=modal('新建收藏合集', '<label>合集名称<input name="collectionName" required maxlength="40" autocomplete="off"></label><span class="auth-error" role="status"></span>', {
+        form: true,
+        initialFocus: '[name="collectionName"]',
+        actions: '<button type="button" data-auth-close>取消</button><button type="submit">创建合集</button>'
+    });
     const collectionId=crypto.randomUUID();
     overlay.querySelector('form').onsubmit=async event=>{
         event.preventDefault();const submit=event.currentTarget.querySelector('[type=submit]');submit.disabled=true;
@@ -205,21 +243,28 @@ function showCreateFavoriteCollection(onCreated) {
         }catch(error){if(overlay.isConnected)overlay.querySelector('.auth-error').textContent=error.message;}
         finally{submit.disabled=false;}
     };
-    overlay.querySelector('input').focus();
 }
 async function showFavoriteCollectionPicker(itemIds) {
     if(!requireUserLogin())return;
     const ids=[...new Set(Array.isArray(itemIds)?itemIds:[itemIds])];
     if(!ids.length)return;
     const owner=currentUser;
-    const overlay=modal('<button type="button" data-auth-close class="auth-close">×</button><h2>收藏到合集</h2><p role="status">正在读取收藏合集…</p>');
+    const overlay=modal('收藏到合集', '<p role="status">正在读取收藏合集…</p>', {
+        form: true,
+        actions: '<button type="button" class="text-button dialog-leading" data-picker-create>新建合集</button><button type="button" data-auth-close>取消</button><button type="submit">保存收藏</button>'
+    });
+    const content=overlay.querySelector('form'), body=content.querySelector('.dialog-body'), footer=content.querySelector('.dialog-foot');
+    footer.hidden=true;
     try {
         await Promise.all([...favoriteWrites.values()].map(entry=>entry.promise));
         await loadFavoriteCollections(owner);if(!overlay.isConnected||currentUser!==owner)return;
         const bulk=ids.length>1;
-        const content=document.createElement('form');
-        content.innerHTML=`<p>${bulk?`将所选 ${ids.length} 项添加到一个或多个合集。`:'可选择多个合集；取消全部勾选可取消收藏。'}</p><fieldset class="favorite-collection-options"><legend>选择合集</legend>${favoriteCollections.map(collection=>`<label><input type="checkbox" name="collection" value="${esc(collection.id)}" ${!bulk&&(collection.itemIds.includes(ids[0])||(!favorites.includes(ids[0])&&collection.id==='default'))?'checked':''}><span>${esc(collection.name)}</span></label>`).join('')}</fieldset><span class="auth-error" role="status"></span><button type="submit">保存收藏</button><button type="button" class="auth-secondary" data-picker-create>新建合集</button><button type="button" class="auth-secondary" data-auth-close>取消</button>`;
-        overlay.querySelector('p').replaceWith(content);
+        body.innerHTML=`
+          <p class="dialog-hint">${bulk?`将所选 ${ids.length} 项添加到一个或多个合集。`:'可多选，取消全部勾选即取消收藏。'}</p>
+          <fieldset class="favorite-collection-options"><legend>选择合集</legend>
+          ${favoriteCollections.map(collection=>`<label><input type="checkbox" name="collection" value="${esc(collection.id)}" ${!bulk&&(collection.itemIds.includes(ids[0])||(!favorites.includes(ids[0])&&collection.id==='default'))?'checked':''}><span>${esc(collection.name)}</span></label>`).join('')}
+          </fieldset><span class="auth-error" role="status"></span>`;
+        footer.hidden=false;
         content.querySelector('[data-picker-create]').onclick=()=>showCreateFavoriteCollection(()=>void showFavoriteCollectionPicker(ids));
         content.onsubmit=async event=>{
             event.preventDefault();const submit=content.querySelector('[type=submit]');submit.disabled=true;
@@ -236,10 +281,22 @@ async function showFavoriteCollectionPicker(itemIds) {
             finally{submit.disabled=false;}
         };
         content.querySelector('input')?.focus();
-    }catch(error){if(overlay.isConnected)overlay.querySelector('p').textContent='读取失败：'+error.message;}
+    }catch(error){if(overlay.isConnected)body.querySelector('p').textContent='读取失败：'+error.message;}
 }
 function bindFavoriteCollections() {
-    root.querySelector('[data-create-favorite-collection]')?.addEventListener('click',()=>showCreateFavoriteCollection());
-    root.querySelector('[data-favorite-collection]')?.addEventListener('change',event=>{activeFavoriteCollectionId=event.target.value;songPage=1;exitBatchSelection();render();});
+    root.querySelector('[data-create-favorite-collection]')?.addEventListener('click', () => showCreateFavoriteCollection());
+    const tablist = root.querySelector('.favorite-collection-tabs');
+    if (tablist) {
+        bindTabKeys(tablist);
+        tablist.querySelectorAll('[data-favorite-collection]').forEach(button => button.onclick = () => {
+            if (favoriteOrderActive() || button.getAttribute('aria-selected') === 'true') { focusTab(button); return; }
+            const id = button.dataset.favoriteCollection;
+            activeFavoriteCollectionId = id;
+            songPage = 1; exitBatchSelection(); render();
+            focusTab([...root.querySelectorAll('[data-favorite-collection]')].find(tab => tab.dataset.favoriteCollection === id));
+        });
+    }
+    const queue = root.querySelector('[data-queue-collection]');
+    if (queue) queue.onclick = () => void AtlasKtv.batchAdd(favoriteResults(filterSongEntries([], '')), true);
     bindFavoriteOrderControls();
 }
