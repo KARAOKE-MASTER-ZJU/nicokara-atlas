@@ -9,7 +9,7 @@
 | [search-policy.mjs](<search-policy.mjs>)、[search-results.mjs](<search-results.mjs>) | 搜索策略、分页结果读取 |
 | [collection.mjs](<collection.mjs>)、[source-import.mjs](<source-import.mjs>) | 合集与来源页面读取 |
 | [video-weight.mjs](<video-weight.mjs>) | 视频权重计算 |
-| [search-rules.mjs](<search-rules.mjs>) | 由[共享规则](<../shared/README.md>) 生成的副本，不直接编辑 |
+| [共享搜索规则](../shared/rules/search-rules.mjs) | Worker 直接引用的搜索规则 |
 | [legacy-redirect.js](<legacy-redirect.js>) | 旧站跳转实现，保留兼容/回滚代码不代表已开放入口 |
 
 服务端持久任务、队列和 API 分别位于 [server/resources](<../server/resources/>)、[server/http](<../server/http/>)；跨端纯规则源文件在 [shared/rules](<../shared/README.md>)。新增模块核对调用端、上游请求约束与[运行时清单](<../config/runtime-files.json>)，不要因目录整理改变请求策略或部署目标。检查既包含相邻领域测试，也包含 [tests/unit](<../tests/unit/>) 的回归，见[测试导航](<../tests/README.md>)。

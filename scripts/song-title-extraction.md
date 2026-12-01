@@ -1,6 +1,6 @@
 # 歌名提取与短歌名候选
 
-实现入口：`resource-attribution.mjs` 的 `extractResourceSongTitle`；后台归属判断和自动候选共用其解析逻辑。浏览器实现由 `build-browser-tag-rules.mjs` 生成，禁止单独修改生成文件。
+实现入口：`resource-attribution.mjs` 的 `extractResourceSongTitle`；后台归属判断和自动候选共用其解析逻辑。前端直接导入同一份共享规则。
 
 ## 依据与验证范围
 
@@ -54,11 +54,10 @@ node server/reprocess-import-reviews.mjs --directories=/path/to/directories.json
 
 ## 回归检查
 
-`song-title-extraction.check.mjs` 包含真实公开标题及最终歌曲名称，配以小型合成曲库测试具体解析条件；全库回放才用于检查真实歌手/版本信息不足时的表现。测试同时覆盖错误候选、合法短歌名、缺少别名、分 P 冲突、前后端一致性及历史候选重算。
+`song-title-extraction.check.mjs` 包含真实公开标题及最终歌曲名称，配以小型合成曲库测试具体解析条件；全库回放才用于检查真实歌手/版本信息不足时的表现。测试同时覆盖错误候选、合法短歌名、缺少别名、分 P 冲突及候选规则。
 
 ```powershell
-node scripts/prepare-browser.mjs
-node --test scripts/song-title-extraction.check.mjs scripts/resource-attribution.check.mjs scripts/source-import.check.mjs scripts/collection-import.check.mjs server/import-jobs.check.mjs
+node --test scripts/song-title-extraction.check.mjs tests/unit/source-import.check.mjs tests/unit/collection-import.check.mjs
 node scripts/run-tests.mjs
 node scripts/build.mjs
 node scripts/check-repository.mjs

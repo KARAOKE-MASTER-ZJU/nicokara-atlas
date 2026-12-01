@@ -1,6 +1,6 @@
 # Nicokara Song Atlas
 
-> **先看架构导航：[目录职责与开发速查](<docs/architecture.md>)**。前端见[浏览器源码](<src/app/README.md>)，后端见[ECS 与运维](<server/README.md>)；工具、测试、共享规则和上游接口分别见[脚本](<scripts/README.md>)、[测试](<tests/README.md>)、[共享规则](<shared/README.md>)、[Worker](<worker/README.md>)。本次仅重组目录和路径，npm 命令与业务行为不变。
+> **先看架构导航：[目录职责与开发速查](<docs/architecture.md>)**。前端见[Vue 源码](<src/frontend/>)，后端见[ECS 与运维](<server/README.md>)；工具、测试、共享规则和上游接口分别见[脚本](<scripts/README.md>)、[测试](<tests/README.md>)、[共享规则](<shared/README.md>)、[Worker](<worker/README.md>)。
 
 歌曲 / Nicokara 资料库，支持曲库检索、多标签筛选、B 站资源搜索、账户收藏和点歌。
 
@@ -28,24 +28,23 @@
    npm start
    ```
 
-3. 打开 <http://127.0.0.1:8787>。`npm start` / `npm run dev` 会构建并启动本地服务，按 Ctrl+C 停止。Windows 也可双击 `start-local.bat`，它会在后台启动服务，日志位于 `outputs/local-server/`。已有旧服务或配置不一致时，先停止旧进程再启动；启动器不会复用不明配置的旧代理。
+3. 打开 <http://127.0.0.1:8787>。`npm start` 构建并启动本机服务，`npm run dev` 在同一地址提供 Vite 热更新。两者按 Ctrl+C 停止。Windows 也可双击 `start-local.bat`，它会在后台启动服务，日志位于 `outputs/local-server/`。已有旧服务或配置不一致时，先停止旧进程再启动；启动器不会复用不明配置的旧代理。
 
 标准 Node/npm 安装不依赖 Codex。根目录 `npm.cmd` 优先使用 Node 自带 npm，保留 `.tools/npm` 与旧运行库作为这台电脑的兼容回退。PowerShell 遇到 `npm.ps1` 执行策略限制时使用 `npm.cmd`（或 `./npm.cmd`）。不要同步 `node_modules`；依赖变更时同时提交 `package.json` 和锁文件，其余电脑重新 `npm ci`。
 
 ## 开发配置与数据隔离
 
-新克隆无需任何生产凭据。默认读取仓库曲库，数据保存在当前浏览器；账户登录、云端收藏和后台任务需要独立后端。B 站搜索仍可能访问公开上游接口，但不会连接生产账户和数据库。`npm run dev:frontend` 提供 Vite 热更新，仅有前端功能。
+新克隆无需任何生产凭据。默认读取仓库曲库，数据保存在当前浏览器；账户登录、云端收藏和后台任务需要独立后端。B 站搜索仍可能访问公开上游接口，但不会连接生产账户和数据库。
 
 | 文件 / 环境变量 | 用途 |
 | --- | --- |
-| `.env.local.example` → `.env.local` | 可选本地 API 代理配置；默认留空，`npm start` 自动读取 |
+| `.env.local.example` → `.env.local` | 可选本地 API 代理配置；默认留空，`npm start` 和 `npm run dev` 均读取 |
 | `.env.server.example` → `.env.server.local` | 可选本机 PostgreSQL 后端配置 |
 | `.env.test.example` → `.env.test.local` | 可选一次性测试数据库配置 |
 | `config/deploy.example.ps1` → `config/deploy.local.ps1` | 可选本机 Workbench 路径和 ECS 实例覆盖 |
-| `NICOKARA_PLAYWRIGHT_MODULE` / `NICOKARA_BROWSER_CHANNEL` | 可选自定义 Playwright 模块与浏览器（例如 `msedge`） |
 | `NICOKARA_PYTHON` | 可选人声检测 Python 3.12 可执行文件 |
 
-本机配置、凭据及生成结果已由 `.gitignore` 排除。浏览器可下载的 JS 配置中只能放公开连接设置，不能放数据库密码、API 私钥或 Cookie。`src/cloud-config.js` 默认关闭云端；ECS 发布打包时才替换为 `server/cloud-config.ecs.js`，使用网站同源 `/api`。
+本机配置、凭据和生成结果不进 Git。浏览器从同源 `/src/runtime-config.json` 读取公开配置。静态构建默认是 `isolated`，本机代理和 ECS 打包才提供 `ecs`，API 使用同源 `/api`。配置文件独立于 Vite 哈希资产，只能放公开设置。
 
 需要完整账户 / 后台功能时，安装 PostgreSQL 17，在**本机**创建独立角色与 `atlas_dev` 数据库，角色只拥有该库权限。复制并编辑 `.env.server.local`，将 `server/schema.sql` 应用到这个开发数据库，然后：
 
@@ -53,17 +52,15 @@
 npm run dev:backend
 ```
 
-在 `.env.local` 设置 `NICOKARA_API_UPSTREAM=http://127.0.0.1:8788`，重启 `npm start`。后端启动会创建兼容附加表。不要把生产备份导入 Git 或测试环境；本地使用仓库曲库和合成账户。该开发入口仅接受 loopback 地址的 `atlas_dev` 数据库。
+在 `.env.local` 设置 `NICOKARA_API_UPSTREAM=http://127.0.0.1:8788`，重启前端。后端启动会创建兼容附加表。不要把生产备份导入 Git 或测试环境；本地使用仓库曲库和合成账户。该开发入口仅接受 loopback 地址的 `atlas_dev` 数据库。
 
 生产配置留在 ECS 的 `/etc/nicokara-atlas/app.env`，由 systemd 加载，开发启动和 CI 不读取它。只有明确需要线上调试时，才同时设置远程 `NICOKARA_API_UPSTREAM` 与 `NICOKARA_ALLOW_REMOTE_API=true`；此模式的操作会作用于真实线上数据，不用于自动化测试。
 
-## Vue 曲库预览
+## 构建与检查包
 
-默认 `npm start` 仍启动现役前端。新曲库使用独立入口，可在同一台电脑上对照。
+`npm run build` 从根入口构建 `dist/`。需要直接运行已有构建时用 `npm run start:server`。开发和构建产物都通过 HTTP 使用，不直接打开本地 HTML。
 
-- `npm run dev:vue` 启动 Vite 热更新。默认使用仓库的内置曲库，不连远程。
-- `npm run build:vue` 生成 `outputs/vue-preview/dist`。随后运行 `npm run start:vue`，打开 `http://127.0.0.1:8791` 可检查构建产物。显式配置本地 API 时沿用上文的 `NICOKARA_API_UPSTREAM`，账户、收藏与 KTV 仅在配置上游后可用。验收时请指向独立本地后端。
-- `node scripts/build/package-ecs.mjs outputs/vue-preview/ecs-check --vue-preview` 在本地生成 ECS 形态的检查包。检查包不发布。预览和检查包都从同源 `/src/runtime-config.json` 读取配置。
+本机检查 ECS 包可运行 `node scripts/build/package-ecs.mjs outputs/ecs-check`，目标必须是新目录。打包替换独立运行时配置，不改哈希资源或账户数据，也不会发布。
 
 ## 检查
 
@@ -78,11 +75,11 @@ npm run check:repository
 
 `check:repository` 默认分别检查工作区和 Git 暂存区的实际内容；可用 `-- --staged` 或 `-- --worktree` 单独检查。提交后、推送前运行 `npm run check:push`，检查 `origin/main..HEAD` 中每个提交的文件快照，包含后来被删除或修正的内容及合并提交。先同步 `origin/main`；需要不同基准时运行 `npm run check:repository -- --range <base>..<head>`。缺失引用或浅克隆会检查失败，不会跳过。CI 使用事件的提交范围；新分支和手动运行扫描完整可达历史。输出只报告位置和敏感信息类型，不打印值；规则覆盖之外的数据仍需人工审阅。
 
-`npm test` 使用 Node 测试运行器，递归发现 [scripts](<scripts/README.md>)、[server](<server/README.md>)、[worker](<worker/README.md>)、[tests](<tests/README.md>) 下的自动化 `*.check.mjs`，不会扫描 `outputs/` 中的旧副本。浏览器、数据库、启动集成检查和依赖历史输出的工具明确排除；可用 `npm run test:list` 查看实际清单。默认测试使用固定快照 / 模拟接口，不需要数据库和生产凭据。`typecheck` 检查构建配置、共享类型，以及已接入检查的任务轮询和歌手标签模块；其余经典浏览器脚本由 ESLint 和回归测试检查。
+`npm test` 使用 Node 测试运行器，递归发现 [scripts](<scripts/README.md>)、[server](<server/README.md>)、[worker](<worker/README.md>)、[tests](<tests/README.md>) 下的自动化 `*.check.mjs`，不会扫描 `outputs/` 中的旧副本。浏览器、数据库、启动集成检查和依赖历史输出的工具明确排除；可用 `npm run test:list` 查看实际清单。默认测试使用固定快照 / 模拟接口，不需要数据库和生产凭据。`typecheck` 检查 Vue 单文件组件、TypeScript、构建配置和已接入检查的服务端模块。
 
-`pretest` / `prelint` / 构建均从源文件生成浏览器入口、规则和内置曲库。请修改 [src/app](<src/app/README.md>) 下的源码（`src/app/**/*.js`）、[shared/rules](<shared/README.md>) 下的三份原始规则（`shared/rules/*-rules.mjs`）及 [src/imported-data.json](<src/imported-data.json>)，不要直接手改生成的 [standalone.js](<src/standalone.js>)、浏览器规则和 [imported-data.js](<src/imported-data.js>)；已跟踪的生成文件要随源码一起提交。内置 JSON 是默认本地曲库的唯一来源，构建或发布不会用它覆盖 ECS 数据库。
+修改前端直接编辑 [src/frontend](src/frontend/)。客户端、服务端和 Worker 共用 [shared/rules](shared/README.md)。[内置曲库 JSON](src/imported-data.json) 是默认离线数据，构建不会覆盖 ECS 数据库。
 
-GitHub Actions 的完整检查在 Windows 和 Linux 上运行锁文件安装、仓库检查、离线测试、Lint、构建及本地启动检查；类型检查包含在构建中，不再单独重复执行。模拟点歌、主题和视口浏览器检查只在 Linux 运行。Actions 只有读取仓库权限，无生产 Secrets，无部署步骤；推送或合并不会自动部署。ECS 发布仍使用 `scripts/deploy-ecs.ps1`，保留构建、健康检查、失败自动回滚，以及发布后的线上资产验证。
+GitHub Actions 的完整检查在 Windows 和 Linux 上运行锁文件安装、仓库检查、离线测试、Lint、构建及本地启动检查；类型检查包含在构建中，不再单独重复执行。曲库与公共弹窗的浏览器契约只在 Linux 运行。Actions 只有读取仓库权限，无生产 Secrets，无部署步骤；推送或合并不会自动部署。ECS 发布仍使用 `scripts/deploy-ecs.ps1`，保留构建、健康检查、失败自动回滚，以及发布后的线上资产验证。
 
 个人 fork 的 `main` / `codex/**` 推送、主仓 `main` 推送和目标为 `main` 的 PR 执行检查。主仓 `codex/**` 推送只产生跳过的工作流，不执行完整检查，由随后创建的主仓内部 PR 检查合并结果，避免重复运行。个人 fork 首次使用时，必须在 Actions 页面确认 **I understand my workflows, go ahead and enable them**；仅看到 API 的 `enabled: true` 或工作流 `active`，不能证明已经完成这一步。2026-10-20 已为 `NSH1RO/nicokara-atlas` 完成启用。
 
@@ -97,10 +94,9 @@ GitHub Actions 的完整检查在 Windows 和 Linux 上运行锁文件安装、�
 ```bash
 npx playwright install chromium
 npm run test:browser
-npm run test:appearance
 ```
 
-标准 Playwright 已锁定为开发依赖，默认使用 Chromium。外观检查覆盖两套主题、320/390/820/1440 像素视口和曲库、展开资源、备份、任务页；可给 `node tests/browser/appearance.browser.mjs <旧构建目录>` 传入基准，逐项对比最终样式和布局。其他 [scripts/verify](<scripts/verify/>) 下的 `verify-*.mjs` 包含历史布局检查、真实线上只读检查及依赖旧输出的工具，不属于默认 CI；运行前阅读各脚本的目标地址和模拟范围。一次性历史修复归档在 [scripts/legacy/](scripts/legacy/README.md)。[历史检查说明](docs/history/README-before-github.md)中的 Supabase 浏览器恢复检查也不适用于当前 ECS 模式。
+浏览器契约以实际交互结果为准。其他一次性功能与视觉验证留在验收环境，见[测试入口](tests/README.md)。
 
 真实 PostgreSQL 检查是独立选项：先创建仅本机可访问、专用角色拥有的一次性 `atlas_test` 数据库，填写 `.env.test.local`，再运行例如：
 
@@ -185,7 +181,7 @@ Git **只同步已提交且推送的文件**。未提交修改、stash、浏览�
 
 ## 部署
 
-部署遵守 [AGENTS.md](AGENTS.md)：应用行为变更且检查通过后直接使用现有 ECS 脚本；仅文档、Git 或 CI 整理无需部署。不重置账户或数据库，不执行破坏性迁移。
+按 [AGENTS.md](AGENTS.md) 确认发布范围并完成检查后，使用现有 ECS 脚本。不重置账户或数据库，不执行破坏性迁移。
 
 在 Windows PowerShell 安装并独立认证阿里云 Workbench CLI，凭据保留在该电脑的 `~/.workbench/config.json`。CLI 从 PATH / `NICOKARA_WORKBENCH_CLI` 查找，兼容旧 `.tools/workbench/` 路径。需要覆盖配置时先 `. ./config/deploy.local.ps1`。然后：
 
@@ -196,23 +192,10 @@ npm run deploy
 
 也可直接执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1`。脚本构建并打包，上传新 release，原子切换 `current`，执行健康检查，失败自动回滚旧代码；正常发布不覆盖生产配置和数据库。不要使用账户重置参数。发布后检查 <https://nicokara-atlas.com/api/health> 及本次变更的实际线上资产。更详细的服务、备份恢复和数据库说明见 [ECS 运维说明](server/README.md)。
 
-`config/runtime-files.json` 明确列出发布所需的服务端、采集和共享源码，测试、历史报告与一次性修复不会打入生产包。添加运行时模块或文件依赖时同步更新清单，`npm test` 会校验静态依赖。运行依赖保留 npm 实际安装的嵌套版本与解析路径。打包目录必须是新目录；替换云端配置后会重新计算直出资产的缓存版本。
+`config/runtime-files.json` 明确列出发布所需的服务端、采集和共享源码，测试、历史报告与一次性修复不会打入生产包。添加运行时模块或文件依赖时同步更新清单，`npm test` 会校验静态依赖。运行依赖保留 npm 实际安装的嵌套版本与解析路径。打包目录必须是新目录。公开 JSON 单独替换，`/assets/` 中的哈希文件保持不变。
 
-## 项目结构与业务说明
+## 项目结构
 
-| 目录 | 内容 |
-| --- | --- |
-| [src/app](<src/app/README.md>) | `core`、`library`、`imports`、`sync`、`tasks`、`ktv` 六组浏览器源码；仍按清单拼接，共享经典脚本作用域 |
-| [src/styles](<src/styles/>)、[src](<src/>) | 三份样式入口；其余前端适配器、类型、内置曲库与生成入口 |
-| [server](<server/README.md>) | `http`、`db`、`accounts`、`library`、`resources`、`metadata`、`originals`、`ktv`、`schedules`、`tasks`、`vocal`、`tests`；顶层 31 个入口、运维及配套文件原位保留 |
-| [worker](<worker/README.md>)、[shared](<shared/README.md>) | 搜索与上游接口、旧 Cloudflare 兼容入口；共享的三份规则源文件 |
-| [scripts](<scripts/README.md>) | `build`、`dev`、`verify`、`diagnostics`、`maintenance`、`metadata` 分类；npm 与部署入口保留 |
-| [tests](<tests/README.md>) | `unit`、`browser`、`integration`、`helpers`；[fixtures](<tests/fixtures/README.md>) 为无真实账户和会话的固定数据 |
-| [config](<config/>) | 浏览器拼接顺序、运行时发布清单与本机配置示例 |
-| [public](<public/>)、[assets](<assets/>) | 必要静态素材与不直接发布的原图；[图标脚本](<scripts/build-icons.ps1>) 生成图标到 [public/icons](<public/icons/>) |
-| [supabase](<supabase/>)、[docs/history](<docs/history/>) | 历史迁移 SQL 与方案记录 |
-| `.tools/`、`.cache/`、`outputs/`、`archives/` | 本机工具、缓存、输出与旧归档，均不上传 |
+从[架构导航](docs/architecture.md)查页面装配、组件、业务逻辑、数据访问或服务端模块的修改位置。静态图标放在 [public/icons](public/icons/)，生产运行时文件登记在 [config/runtime-files.json](config/runtime-files.json)。
 
-**路径与发现约定：** 文中的 `**` 表示递归子目录，不能再假设浏览器源码、服务端模块或检查脚本都在目录顶层。前端拼接只认 [config/browser-app.json](<config/browser-app.json>) 的显式顺序，不按目录名排序；测试发现按上述源码目录递归并排除人工检查；ECS 打包只认 [config/runtime-files.json](<config/runtime-files.json>) 的逐文件清单，不会按通配符自动收录新模块。新增或移动文件时同步检查动态读取、子进程路径及这些清单，步骤见[架构导航](<docs/architecture.md#新增模块步骤>)。
-
-数据采用 `Track → SongVersion → Video` 三层模型；标签按所属层级匹配，多个视频标签必须由同一可用视频同时满足。同步冲突、备份恢复、曲库采集和点歌细节分别见 [浏览器源码说明](src/app/README.md)、[元数据采集](scripts/metadata/README.md)、[点歌](server/KTV.md)、[人声检测](server/VOCAL.md)。旧 `archives/original-project-20261006.zip` 仅在原电脑保留，新电脑日常启动不依赖它。
+曲库采用 `Track → SongVersion → Video`。标签按所属层级匹配，多个资源标签须由同一可用资源满足。专项操作见[元数据采集](scripts/metadata/README.md)、[点歌](server/KTV.md)和[人声检测](server/VOCAL.md)。

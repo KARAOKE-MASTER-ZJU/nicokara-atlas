@@ -21,19 +21,43 @@ interface ApiRequestOptions {
   readonly cache?: RequestCache
 }
 
+const requestTooLarge = () => new ApiError(
+  '本次修改超过同步大小限制，请减少单次操作或拆分导入，本机修改已保留', 413, 'REQUEST_TOO_LARGE',
+)
+
+async function libraryBody(json: string, headers: Record<string,string>) {
+  if (json.length < 256 * 1024) return json
+  const bytes = new TextEncoder().encode(json), wireLimit = 8 * 1024 * 1024
+  if (bytes.length > 64 * 1024 * 1024) throw requestTooLarge()
+  if (bytes.length >= 1024 * 1024 && typeof CompressionStream === 'function') {
+    const compressed = await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
+    if (compressed.byteLength > wireLimit) throw requestTooLarge()
+    headers['Content-Encoding'] = 'gzip'
+    return compressed
+  }
+  if (bytes.length > wireLimit) throw requestTooLarge()
+  return json
+}
+
 export async function apiRequest(path: string, options: ApiRequestOptions = {}): Promise<unknown> {
+  const library = path === '/library' || path.startsWith('/library?')
+  const payload = options.body === undefined ? undefined : JSON.stringify(options.body)
+  const headers: Record<string,string> = payload === undefined ? {} : {'Content-Type': 'application/json'}
+  const body = library && payload !== undefined ? await libraryBody(payload, headers) : payload
   const response = await fetch('/api' + path, {
     method: options.method ?? (options.body === undefined ? 'GET' : 'POST'),
-    headers: options.body === undefined ? undefined : {'Content-Type': 'application/json'},
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    headers,
+    body,
     credentials: 'same-origin',
     cache: options.cache,
-    signal: AbortSignal.timeout(options.timeout ?? 15000),
+    signal: AbortSignal.timeout(options.timeout ?? (library ? 60000 : 15000)),
   })
+  if (response.status === 413 && library) throw requestTooLarge()
   let data: unknown
   try {
     data = await response.json()
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name)) throw error
     throw new ApiError('服务器响应不完整，请重试', response.status, 'INVALID_RESPONSE')
   }
   if (!response.ok) {

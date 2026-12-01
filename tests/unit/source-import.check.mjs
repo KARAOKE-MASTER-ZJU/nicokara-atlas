@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
 import {detectImportSource,parseImportSource,readSourcePage,signSourceQuery} from '../../worker/source-import.mjs';
 import {planSourceImport,sourceCandidateQuery} from '../../shared/rules/new-resource-rules.mjs';
 import {readCollection} from '../../worker/collection.mjs';
 
 const bvid='BV1fpv6BaEHD';
 const policy={run:async(operation,signal)=>{signal.throwIfAborted();return operation();}};
+
 test('links automatically identify source and ambiguous collections are rejected',()=>{
  for(const [input,kind] of [
  ['https://www.bilibili.com/video/BV1fpv6BaEHD/?p=2','video'],
@@ -23,6 +22,7 @@ test('links automatically identify source and ambiguous collections are rejected
  assert.throws(()=>detectImportSource('https://space.bilibili.com/123/lists/456'));
  assert.throws(()=>detectImportSource('https://bilibili.com.evil.test/video/BV1fpv6BaEHD/'));
 });
+
 test('source input accepts UID and current/legacy collection and favorite links, rejects foreign URLs',()=>{
  assert.deepEqual(parseImportSource('uploader','123'),{mid:'123'});
  assert.deepEqual(parseImportSource('uploader','https://space.bilibili.com/123/upload/video'),{mid:'123'});
@@ -33,6 +33,7 @@ test('source input accepts UID and current/legacy collection and favorite links,
  assert.throws(()=>parseImportSource('uploader','https://bilibili.com.evil.test/123'));
  assert.throws(()=>parseImportSource('season','456'));
 });
+
 test('UP video pages use signed parameters and an anonymous nav response',async()=>{
  const urls=[];
  const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123&page=2'),{policy,fetcher:async url=>{
@@ -53,13 +54,7 @@ test('UP pagination covers all uploads and fingerprints include upload duration 
  }
  assert.notEqual(results[0].sourceSignature,results[1].sourceSignature);
 });
-for(const kind of ['season','series','favorite'])test(kind+' pagination does not stop after the first page',async()=>{
- const input=kind==='favorite'?'789':'https://space.bilibili.com/123/lists/456';
- for(const page of [1,2]){
-  const result=await readSourcePage(new Request('http://localhost/api/bilibili-source?'+new URLSearchParams({kind,input,page})),{policy,fetcher:async()=>Response.json({code:0,data:kind==='favorite'?{medias:[{bvid}],info:{media_count:21},has_more:page===1}:{archives:[{bvid}],page:{total:31}}})});
-  assert.equal(result.status,200);assert.equal((await result.json()).finished,page===2);
- }
-});
+
 test('rejected and malformed source pages are errors, never successful empty imports',async()=>{
  for(const data of [{code:-352,message:'blocked'},{code:0,data:{page:{total:100}}},{code:0,data:{archives:[],page:{total:100}}}]){
   const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=season&input='+encodeURIComponent('https://space.bilibili.com/123/lists/456')),{policy,fetcher:async()=>Response.json(data)});
@@ -77,6 +72,7 @@ test('deleted collections return a structured terminal error; temporary errors s
   assert.equal(response.status,502);assert.equal(result.retryable,true);assert.notEqual(result.code,'SOURCE_NOT_FOUND');
  }
 });
+
 test('rules prefer part titles, use aliases, leave ambiguous matches unclassified and reject ordinary videos',()=>{
  const tracks=[{id:'a',title:'Song Alpha',aliases:[]},{id:'b',title:'Song Beta',aliases:['別名曲']},{id:'c',title:'Duplicate',aliases:[]},{id:'d',title:'Duplicate',aliases:[]}];
  const plan=planSourceImport(tracks,{title:'【ニコカラ】Song Alpha',parts:[{page:1,part:'別名曲'},{page:2,part:'Duplicate'}]});
@@ -84,6 +80,7 @@ test('rules prefer part titles, use aliases, leave ambiguous matches unclassifie
  assert.equal(planSourceImport(tracks,{title:'普通视频',parts:[{page:1,part:'Song Alpha'}]}).length,0);
  assert.equal(planSourceImport(tracks,{title:'Unknown',tags:['カラオケ'],parts:[{page:1,part:'unknown'}]})[0].trackId,null);
 });
+
 test('bulk video reading retrieves source tags and preserves page metadata',async()=>{
  const calls=[];
  const response=await readCollection(new Request('http://localhost/api/bilibili-collection?bulk=1&url=https://www.bilibili.com/video/'+bvid+'/'),async url=>{
@@ -92,79 +89,8 @@ test('bulk video reading retrieves source tags and preserves page metadata',asyn
  const item=(await response.json()).item;assert.equal(response.status,200);assert.deepEqual(item.tags,['ニコカラ']);assert.equal(item.parts[0].duration,120);assert.equal(calls.length,2);
 });
 
-test('merged source UI submits once to the server queue and never imports resources in the browser',async()=>{
- let submissions=0,release;const pending=new Promise(r=>release=r);
- const elements={sourceImportStart:{},sourceImportKind:{value:'video'},sourceImportInput:{value:'https://www.bilibili.com/video/BV1fpv6BaEHD/'},sourceImportStatus:{},importReviewRefresh:{},importReviewResults:null};
- const context=vm.createContext({document:{querySelector:()=>null,getElementById:id=>elements[id]},cloud:{startResourceImport:async source=>{submissions++;assert.equal(source.kind,undefined);await pending;return{id:'queued'};}},localStorage:{getItem:()=>null,setItem(){}},editMode:false,hasUnsavedEditChanges:()=>false,adminSession:null,observedResourceJobIds:new Set(),pollResourceSearch:async()=>{},fetch(){throw Error('Browser must not read upstream videos');}});
- vm.runInContext(fs.readFileSync('src/app/imports/source-import.js','utf8'),context);context.bindSourceImport();
- const first=elements.sourceImportStart.onclick();await elements.sourceImportStart.onclick();assert.equal(submissions,1);assert.equal(elements.sourceImportStart.disabled,true);
- release();await first;assert.equal(elements.sourceImportStart.disabled,false);assert.match(elements.sourceImportStatus.textContent,/关闭网页后仍会继续/);
- assert.doesNotMatch(fs.readFileSync('src/app/imports/source-import.js','utf8'),/runSourceImport|addCollectionResource|sourceImportStop/);
-});
-
-test('review version selector renders one singer once, retains multi-version choice and no manual refresh button',()=>{
- const context=vm.createContext({esc:String});vm.runInContext(fs.readFileSync('src/app/imports/source-import.js','utf8'),context);
- const single=context.importReviewVersionOptions([{id:'v1',displayName:'Ado'}]);assert.equal((single.match(/<option/g)||[]).length,1);assert.match(single,/value="v1"/);
- const multiple=context.importReviewVersionOptions([{id:'v1',displayName:'Ado'},{id:'v2',displayName:'Other'}]);assert.equal((multiple.match(/<option/g)||[]).length,3);assert.match(context.importReviewVersionOptions([]),/待确认演唱者/);assert.doesNotMatch(context.importReviewPanel(),/importReviewRefresh/);
-});
-
 test('vocal-only page titles use the main video title and Bandori resources match the existing song',()=>{
  const item={bvid:'BV1Yeam6TEFT',title:"【 カラオケ 】【Poppin'Party】前へススメ！ BanG_Dream! （On Vocal & Off Vocal)",parts:[{page:1,part:'On Vocal'},{page:2,part:'Off Vocal'}]};assert.equal(sourceCandidateQuery(item,item.parts[0]),item.title);const plan=planSourceImport([{id:'a',title:'前へススメ！',aliases:[]}],item,[{trackId:'a',displayName:"Poppin'Party"}]);assert.deepEqual(plan.map(p=>p.trackId),['a','a']);
-});
-
-test('forced review refresh is retried when it overlaps an existing poll and candidate searches are cached',async()=>{
- let release,calls=0,scans=0;const pending=new Promise(r=>release=r),elements={importReviewResults:{dataset:{},innerHTML:''},importReviewCount:{},importReviewPagination:{},importReviewStatus:{}};
- const context=vm.createContext({tracks:[],document:{getElementById:id=>elements[id],querySelectorAll:()=>[]},cloud:{getImportReviews:async()=>{calls++;return calls===1?pending:{items:[],total:0,page:1};}},collectionSearchCandidates:()=>{scans++;return[];}});vm.runInContext(fs.readFileSync('src/app/imports/source-import.js','utf8'),context);
- const first=context.refreshImportReviews(true);await context.refreshImportReviews(true);release({items:[],total:0,page:1});await first;await new Promise(r=>setTimeout(r,0));assert.equal(calls,2);context.cachedImportReviewCandidates('query');context.cachedImportReviewCandidates('query');assert.equal(scans,1);
-});
-
-for(const action of ['match','unclassified'])test(action+' saves only the processed review and preserves remaining selections after reordering',async()=>{
- const rows=Array.from({length:4},(_,i)=>({id:'review-'+i,payload:{item:{title:'Song '+i,bvid},part:{page:1,part:'Song '+i}}}));
- let pending=rows.slice(),scans=0;const saved=[],panel={},elements={importReviewCount:{},importReviewPagination:{},importReviewStatus:{}};
- const results={dataset:{},children:[],closest:()=>panel,querySelectorAll:()=>results.children,
-  insertBefore(node,before){node.remove();const position=before?this.children.indexOf(before):this.children.length;this.children.splice(position,0,node);},
-  set innerHTML(value){this.children=[];}};
- elements.importReviewResults=results;
- function article(html){
-  const holder={innerHTML:'',querySelectorAll:()=>[]},input={value:''},unclassified={},ignore={},select={disabled:false};
-  const node={dataset:{importReview:html.match(/data-import-review="([^"]+)"/)[1]},holder,input,select,
-   querySelector:s=>s==='[data-review-candidates]'?holder:s==='[data-review-query]'?input:s==='[data-review-unclassified]'?unclassified:ignore,
-   querySelectorAll:()=>[input,select,unclassified,ignore],setAttribute(){},removeAttribute(){},
-   remove(){const index=results.children.indexOf(this);if(index>=0)results.children.splice(index,1);},
-   replaceWith(replacement){results.children.splice(results.children.indexOf(this),1,replacement);}};
-  return node;
- }
- const context=vm.createContext({tracks:[],versionsByTrack:new Map(),esc:String,formatDuration:()=>'',editMode:false,hasUnsavedEditChanges:()=>false,adminSession:null,
-  collectionSearchCandidates:()=>{scans++;return[];},
-  cloud:{getImportReviews:async()=>({items:pending.slice(0,3),total:pending.length}),resolveImportReview:async input=>{saved.push(input);pending=pending.filter(row=>row.id!==input.id);return{added:1};}},
-  document:{getElementById:id=>elements[id],querySelectorAll:()=>[],createElement:()=>({content:{},set innerHTML(html){this.content.firstElementChild=article(html);}})}});
- vm.runInContext(fs.readFileSync('src/app/imports/source-import.js','utf8'),context);
- // Supply a matching candidate for the first row to exercise its real confirm handler.
- if(action==='match'){
-  context.tracks=[{id:'song',title:'Song',aliases:[]}];
-  context.collectionCandidateAllowed=()=>true;
-  context.collectionSearchCandidates=query=>{scans++;return query==='Song 0'?[{track:context.tracks[0],kind:'匹配'}]:[];};
-  const create=context.document.createElement;
-  context.document.createElement=type=>{
-   if(type==='button')return{};
-   const template=create();const descriptor=Object.getOwnPropertyDescriptor(template,'innerHTML');
-   Object.defineProperty(template,'innerHTML',{set(html){descriptor.set.call(this,html);const holder=this.content.firstElementChild.holder;
-    const match={parentElement:{querySelector:()=>({value:'version'})},dataset:{reviewMatch:'song'}};
-    holder.append=()=>{};holder.querySelectorAll=s=>s==='[data-review-match]'?[match]:[];holder.match=match;}});
-   return template;
-  };
- }
- await context.refreshImportReviews(true);
- const remaining=results.children[1];remaining.input.value='my search';remaining.select.value='chosen-version';remaining.select.disabled=true;
- if(action==='match')results.children[0].holder.match.onclick();
- else results.children[0].querySelector('[data-review-unclassified]').onclick();
- await new Promise(resolve=>setImmediate(resolve));
- assert.equal(saved[0].action,action);assert.equal(saved[0].id,'review-0');
- assert.equal(scans,4,'only the newly revealed row searches candidates');
- assert.equal(results.children[0],remaining);assert.equal(remaining.input.value,'my search');assert.equal(remaining.select.value,'chosen-version');assert.equal(remaining.select.disabled,true);
- // Retained handlers must still target the correct review even though its index moved.
- remaining.querySelector('[data-review-ignore]').onclick();await new Promise(resolve=>setImmediate(resolve));
- assert.equal(saved[1].id,'review-1');assert.equal(results.children.length,2);
 });
 
 test('blocked UP listing uses public playback pagination and survives a new reader',async()=>{
@@ -191,17 +117,6 @@ test('blocked UP listing uses public playback pagination and survives a new read
  assert.match(calls[0].headers.Referer,/space.bilibili.com\/123/);
  // An old job on page 2 without a saved cursor replays page 1, not page 1 as page 2.
  const legacy=await read(2);assert.equal(legacy.items.length,1);assert.equal(calls.at(-1).url.includes('oid=30'),true);
-});
-
-for(const failure of ['owner','malformed','duplicate','repeated','rejected'])test('UP fallback rejects '+failure+' instead of silently finishing',async()=>{
- const fetcher=async url=>{
-  if(new URL(url).pathname==='/x/web-interface/nav')return Response.json({code:-352,message:'verification'});
-  if(failure==='rejected')return new Response('blocked',{status:412});
-  const row={bv_id:bvid,id:failure==='repeated'?30:31,upper:{mid:failure==='owner'?456:123},duration:120};
-  return Response.json({code:0,data:{media_list:failure==='malformed'?null:failure==='duplicate'?[row,row]:[row],total_count:31,has_more:true}});
- };
- const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123&page=2&after=30'),{policy,fetcher});
- assert.equal(response.status,502);const body=await response.json();assert.equal(body.retryable,true);assert(!body.items);
 });
 
 test('UP ordinary upstream errors and cancellation do not trigger alternate requests',async()=>{

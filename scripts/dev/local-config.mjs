@@ -4,3 +4,5 @@ import {resolveLocalUpstream} from './local-api-proxy.mjs';
 try { loadEnvFile(fileURLToPath(new URL('../../.env.local',import.meta.url))); }
 catch(error) { if(error.code!=='ENOENT')throw error; }
 export const localUpstream=resolveLocalUpstream();
+export const localPort=Number(process.env.NICOKARA_LOCAL_PORT??8787);
+if(!Number.isInteger(localPort)||localPort<0||localPort>65535)throw new Error('Invalid NICOKARA_LOCAL_PORT');

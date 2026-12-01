@@ -33,6 +33,16 @@ test('移动资源保留收藏所指的 ID、链接、标签和备注，允许�
   assert.equal(fixture.videos.find(item=>item.id==='part-two').songVersionId,'destination-credit');
 });
 
+test('移动非 B 站资源时，相同路径下的不同视频参数或不同站点不视为重复',()=>{
+  for(const url of ['https://example.test/watch?v=2','https://another.test/watch?v=1']){
+    const fixture=library();
+    fixture.videos[0].url='https://example.test/watch?v=1';
+    fixture.videos[1].url=url;
+    moveResource(fixture,'part-one','destination-song','destination-credit',()=> 'unused');
+    assert.equal(fixture.videos.find(item=>item.id==='part-one').songVersionId,'destination-credit');
+  }
+});
+
 test('行内修改歌手默认只修改当前歌曲，显式联动才更新共享原唱',()=>{
   for(const syncRelated of [false,true]){
     const fixture=library();

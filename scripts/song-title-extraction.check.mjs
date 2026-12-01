@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
 import {extractResourceSongTitle} from '../shared/rules/resource-attribution.mjs';
 import {planSourceImport,sourceImportCandidates} from '../shared/rules/new-resource-rules.mjs';
 
@@ -82,26 +80,4 @@ test('a missing alias or conflicting part is kept for review rather than transla
  assert.equal(planSourceImport(tracks,{title:'【ニコカラ】ススメ→トゥモロウ',parts:[{page:1,part:'Other song'}]})[0].reason,'conflicting-song');
  assert.equal(planSourceImport(tracks,{title:'【ニコカラ】ススメ→トゥモロウ',parts:[{page:1,part:'Unknown Artist - Unknown song'}]})[0].reason,'uncertain-part-credit');
  assert.equal(planSourceImport(tracks,{title:'【ニコカラ】ススメ→トゥモロウ',parts:[{page:1,part:'「Another unknown song」'}]})[0].reason,'uncertain-part-credit');
-});
-
-test('generated browser extraction and automatic candidate rules match the server module',()=>{
- const context=vm.createContext({window:{}});
- for(const file of ['src/search-rules.js','src/vocal-tags.js','src/new-resource-rules.js'])vm.runInContext(fs.readFileSync(file,'utf8'),context);
- const tracks=[{id:'re',title:'RE:'},{id:'song',title:'蝶になってみませんか'}];
- for(const title of ['【ニコカラ】「RE:」 Off Vocal','【卡拉OK】「蝶になってみませんか(Instrumental)」 Hi-Res 48/24','Hi-Res 96/24']){
-  assert.deepEqual(JSON.parse(JSON.stringify(context.window.NicokaraNewResources.extractResourceSongTitle(title,tracks))),extractResourceSongTitle(title,tracks));
-  assert.deepEqual(JSON.parse(JSON.stringify(context.window.NicokaraNewResources.sourceImportCandidates(tracks,title,{automatic:true}))),sourceImportCandidates(tracks,title,{automatic:true}));
- }
-});
-
-test('review cards recompute automatic suggestions and do not revive stale short-name candidates',()=>{
- const context=vm.createContext({window:{},tracks:[{id:'re',title:'RE:'},{id:'snow',title:'Snow halation'}],versions:[]});
- for(const file of ['src/search-rules.js','src/vocal-tags.js','src/new-resource-rules.js','src/app/imports/collection-import.js','src/app/imports/source-import.js'])vm.runInContext(fs.readFileSync(file,'utf8'),context);
- const title='【卡拉OK】22/7「11人が集まった理由-Off Vocal-」 Hi-Res 96/24';
- const payload={item:{title},part:{part:title},candidateIds:['re']};
- assert.equal(context.importReviewCandidateOptions(payload).length,0);
- assert.equal(context.importReviewCandidateOptions(payload,'RE:')[0].track.id,'re');
- assert.equal(context.importReviewCandidateOptions(payload,'Snow')[0].track.id,'snow');
- // A cached manual prefix query must never be reused in automatic mode.
- assert.equal(context.cachedImportReviewCandidates('Snow',true).length,0);
 });

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
+import {resourcePriority} from '../src/frontend/domain/catalog/resources.ts';
 import {calculateVideoWeight,countCollectionSongs,applyVideoWeight,WEIGHT_VERSION} from './video-weight.mjs';
 const now=1800000000;
 test('favorite-only formula ignores views and follows agreed time decay',()=>{
@@ -28,12 +27,9 @@ test('weight metadata records formula version and collection size',()=>{
  assert.equal(item.videoWeight,84.59);assert.equal(item.weightMetadata.songCount,5);assert.equal(item.weightMetadata.version,WEIGHT_VERSION);
 });
 test('browser preference uses the same formula and never mixes legacy scores',()=>{
- const source=fs.readFileSync('src/app/core/view.js','utf8');
- const context=vm.createContext({Date:{now:()=>now*1000}});
- vm.runInContext(source.slice(source.indexOf('function resourcePriority('),source.indexOf('function card(')),context);
  for(const days of [0,365,730])for(const songCount of [1,4,5,20]) {
   const item=applyVideoWeight({favorites:100,publishedDate:now-days*86400},now,songCount);
-  assert.equal(context.resourcePriority({priority:999999,weightMetadata:item.weightMetadata}),item.videoWeight);
+  assert.equal(resourcePriority({weightMetadata:item.weightMetadata},now*1000),item.videoWeight);
  }
- assert.equal(context.resourcePriority({priority:999999}),0);
+ assert.equal(resourcePriority({priority:999999},now*1000),0);
 });

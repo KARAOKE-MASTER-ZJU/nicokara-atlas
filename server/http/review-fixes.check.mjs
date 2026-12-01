@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
-import {readFileSync} from 'node:fs';
+import {apiRequest} from '../../src/frontend/services/api/http.ts';
 import {Readable} from 'node:stream';
-import {gzipSync,gunzipSync} from 'node:zlib';
+import {gzipSync} from 'node:zlib';
 import {registerUser,loginUser} from '../accounts/users.mjs';
 import {verifyPassword,hashPassword} from '../accounts/auth.mjs';
 import {setFavoritesBatch} from '../accounts/favorites.mjs';
@@ -60,18 +59,18 @@ test('batch endpoint requires a session, derives its owner and supports credenti
 function incoming(body,encoding='gzip'){
   const stream=Readable.from([body]);stream.headers={'content-encoding':encoding};return stream;
 }
-test('large JSON travels as one gzip request and retains the original body exactly',async()=>{
-  const data={large:'歌曲'.repeat(2200000)},payload=JSON.stringify({data,expectedVersion:'v1'});
-  assert.ok(Buffer.byteLength(payload)>requestLimits.wire);
-  const context=vm.createContext({window:{NICOKARA_CLOUD_CONFIG:{provider:'ecs',apiBase:''}},TextEncoder,Blob,CompressionStream,Response,AbortSignal,fetch:async(url,options)=>{
-    assert.equal(options.headers['Content-Encoding'],'gzip');
+test('a large library write fits the gateway and preserves the complete JSON document',async(t)=>{
+  const data={large:'歌曲'.repeat(2200000)},payload={data,expectedVersion:'v1'},original=JSON.stringify(payload);
+  assert.ok(Buffer.byteLength(original)>requestLimits.wire);
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    assert.equal(url,'/api/library');
+    assert.equal(options.method,'PUT');
     assert.ok(options.body.byteLength<requestLimits.wire);
-    const decoded=await readRequestBody(incoming(Buffer.from(options.body)));
-    assert.equal(decoded.toString(),payload);
+    const decoded=await readRequestBody(incoming(Buffer.from(options.body),new Headers(options.headers).get('Content-Encoding')));
+    assert.equal(decoded.toString(),original);
     return Response.json({version:'v2'});
-  }});
-  vm.runInContext(readFileSync('src/cloud.js','utf8'),context);
-  assert.equal((await context.window.NikoCloud.saveLibrary(data,'token','v1')).version,'v2');
+  });
+  assert.equal((await apiRequest('/library',{method:'PUT',body:payload})).version,'v2');
 });
 test('gzip reader rejects malformed, unsupported and over-limit request bodies',async()=>{
   await assert.rejects(readRequestBody(incoming(Buffer.from('bad'))),error=>error.status===400);
@@ -79,10 +78,21 @@ test('gzip reader rejects malformed, unsupported and over-limit request bodies',
   await assert.rejects(readRequestBody(incoming(Buffer.alloc(requestLimits.wire+1),'identity')),error=>error.status===413);
   const bomb=gzipSync(Buffer.alloc(requestLimits.decoded+1));
   await assert.rejects(readRequestBody(incoming(bomb)),error=>error.status===413);
-  assert.equal(gunzipSync(gzipSync(Buffer.from('{}'))).toString(),'{}');
 });
-test('HTML gateway 413 is reported as a non-retryable size error',async()=>{
-  const context=vm.createContext({window:{NICOKARA_CLOUD_CONFIG:{provider:'ecs'}},AbortSignal,fetch:async()=>new Response('<html>too large</html>',{status:413})});
-  vm.runInContext(readFileSync('src/cloud.js','utf8'),context);
-  await assert.rejects(context.window.NikoCloud.saveLibrary({},'','v1'),error=>error.status===413&&error.code==='REQUEST_TOO_LARGE'&&!error.retryable);
+test('an HTML gateway size rejection is exposed as a size error, not a retryable protocol failure',async(t)=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response('<html>too large</html>',{status:413}));
+  await assert.rejects(apiRequest('/library',{method:'PUT',body:{data:{},expectedVersion:'v1'}}),
+    error=>error.status===413&&error.code==='REQUEST_TOO_LARGE'&&/本机修改已保留/.test(error.message));
+});
+test('a library response interrupted mid-body is still a retryable timeout',async(t)=>{
+  t.mock.method(globalThis,'fetch',async(_url,{signal})=>new Response(new ReadableStream({
+    start(controller){
+      controller.enqueue(new TextEncoder().encode('{"version":'));
+      signal.addEventListener('abort',()=>controller.error(signal.reason),{once:true});
+    },
+  })));
+  const pending=apiRequest('/library',{timeout:10});
+  const keepAlive=setInterval(()=>{},1000);
+  try { await assert.rejects(pending,{name:'TimeoutError'}); }
+  finally { clearInterval(keepAlive); }
 });

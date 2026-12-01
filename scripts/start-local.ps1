@@ -9,7 +9,7 @@ function Test-LocalService {
         $health = Invoke-RestMethod -Uri "$localUrl/api/health" -TimeoutSec 2
     } catch { return $false }
     if ($health.service -ne 'nicokara-atlas') { return $false }
-    if (-not $health.localMode -or $health.apiOrigin -ne $expectedUpstream) { throw 'An older local server or different API configuration is using port 8787. Stop that server and retry.' }
+    if ($health.frontend -ne 'vue' -or $health.serving -ne 'build' -or -not $health.localMode -or $health.apiOrigin -ne $expectedUpstream) { throw 'An older local server or different API configuration is using port 8787. Stop that server and retry.' }
     return $true
 }
 

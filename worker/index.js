@@ -1,5 +1,5 @@
 export function normalizeUploaderId(value) { const text=String(value??'').trim(); return /^[1-9][0-9]*$/.test(text)?text:null; }
-import {searchCandidateGate,songSearchVariants} from './search-rules.mjs';
+import {searchCandidateGate,songSearchVariants} from '../shared/rules/search-rules.mjs';
 import {readCollection} from './collection.mjs';
 import {readSourcePage} from './source-import.mjs';
 import {calculateVideoWeight,applyVideoWeight} from './video-weight.mjs';

@@ -9,24 +9,18 @@
     <link rel="canonical" href="https://nicokara-atlas.com/" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon.png?v=20261017" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=20261017" />
-    <link rel="stylesheet" href="./src/styles/styles.css" />
-    <link rel="stylesheet" href="./src/styles/resource-search.css" />
-    <link rel="stylesheet" href="./src/styles/skins.css" />
-    <script src="./src/skin.js"></script>
+    <script>
+      try {
+        document.documentElement.dataset.skin = localStorage.getItem('nicokara-skin') === 'blue' ? 'blue' : 'pink'
+      } catch {}
+    </script>
   </head>
   <body>
-    <div id="root"><div style="padding:40px;font-family:sans-serif">正在载入…</div></div>
+    <div id="root"></div>
     <footer class="site-filing" aria-label="网站备案信息">
       <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026086071号</a>
       <a href="https://beian.mps.gov.cn/#/query/webSearch?code=33010502013680" target="_blank" rel="noopener noreferrer"><img src="/icons/police-filing.png" width="20" height="20" alt="" />浙公网安备33010502013680号</a>
     </footer>
-    <script src="./src/imported-data.js"></script>
-    <script src="./src/cloud-config.js"></script>
-    <script src="./src/cloud.js"></script>
-    <script src="./src/vocal-tags.js"></script>
-    <script src="./src/search-rules.js"></script>
-    <script src="./src/new-resource-rules.js"></script>
-    <script src="./src/standalone.js"></script>
-      <script src="./src/overlay-scrollbars.js"></script>
+    <script type="module" src="/src/frontend/main.ts"></script>
   </body>
 </html>

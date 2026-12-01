@@ -6,8 +6,6 @@ import path from 'node:path';
 const manualChecks = new Map([
   ['server/tests/integration.check.mjs', 'Dedicated PostgreSQL integration database'],
   ['tests/integration/local-start.check.mjs', 'npm run test:local'],
-  ['tests/browser/ktv-browser.check.mjs', 'npm run test:browser'],
-  ['tests/unit/browser-reliability.check.mjs', 'Historical Supabase browser scenario'],
   ['scripts/metadata/fuji-output.check.mjs', 'Locally collected historical metadata output'],
   ['scripts/metadata/fuji-original-credits.check.mjs', 'Locally collected historical metadata output'],
 ]);

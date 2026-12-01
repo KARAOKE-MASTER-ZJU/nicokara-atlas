@@ -1,12 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
-import {readFileSync} from 'node:fs';
+import {diff} from '../../shared/rules/library-changes.mjs';
 import {createApi} from '../http/api.mjs';
 import {saveLibraryChanges} from '../library/library.mjs';
 import {recordActivity} from './audit.mjs';
-const context=vm.createContext({window:{}});vm.runInContext(readFileSync('src/app/library/library-changes.js','utf8'),context);
-const diff=(a,b)=>context.window.NicokaraLibraryChanges.diff(a,b);
 function fixture(){
  const store={data:{tags:[{id:'unrecorded',name:'未收录',scope:'track',category:'收录状态'}],tracks:[{id:'t',title:'Before',aliases:[],tagIds:['unrecorded']}],versions:[],videos:[]},version:'v1',audit:[]};let snapshot,failAudit=false;
  const query=async(sql,args=[])=>{
