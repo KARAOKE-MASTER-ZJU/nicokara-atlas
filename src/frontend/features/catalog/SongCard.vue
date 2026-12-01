@@ -4,8 +4,11 @@ import AtlasIcon from '../../components/ui/AtlasIcon.vue'
 import {songCredits} from '../../domain/catalog/credits.ts'
 import type {Tag} from '../../domain/catalog/model.ts'
 import type {CatalogResult} from '../../domain/catalog/search.ts'
+import type {CatalogPick} from '../../domain/catalog/selection.ts'
 import {preferredResource, resourceUnavailable, safeResourceUrl, sortedResources} from '../../domain/catalog/resources.ts'
+import {ktvEligible} from '../../domain/ktv/requests.ts'
 import {openResource} from '../../services/browser/resource-actions.ts'
+import BatchPickBox from './BatchPickBox.vue'
 import ResourceRow from './ResourceRow.vue'
 
 const props = defineProps<{
@@ -15,14 +18,27 @@ const props = defineProps<{
   favorite: boolean
   preferredId?: string
   now: number
+  favoritePage: boolean
+  favoriteBusy: boolean
+  preferenceBusy: boolean
+  ordering: boolean
+  lifted: boolean
+  batch?: {picks: ReadonlyMap<string, CatalogPick>; positions: ReadonlyMap<string, number>}
+  ktv?: {activeId: string; rejected: ReadonlySet<string>}
 }>()
-const emit = defineEmits<{toggle: [id: string]; copy: [text: string, complete: boolean]; unavailable: []}>()
+const emit = defineEmits<{
+  toggle: [id: string]; copy: [text: string, complete: boolean]; unavailable: []; favorite: [id: string]
+  prefer: [id: string, resource: string]; pick: [item: CatalogPick, checked: boolean]; queueTrack: [id: string]; queueVideo: [id: string]
+}>()
 
 const song = computed(() => props.entry.song)
 const resources = computed(() => sortedResources(props.entry.versions.flatMap(version => version.resources), props.now))
 const usable = computed(() => resources.value.filter(resource => !resourceUnavailable(resource)))
 const vocals = computed(() => ['on', 'off'].filter(type => usable.value.some(resource => resource.tagIds.includes(type))))
-const preferredUrl = computed(() => safeResourceUrl(preferredResource(usable.value, props.preferredId)?.url ?? ''))
+const preferred = computed(() => preferredResource(usable.value.filter(video => !props.ktv?.rejected.has(video.id)), props.preferredId))
+const preferredUrl = computed(() => safeResourceUrl(preferred.value?.url ?? ''))
+const canQueue = computed(() => ktvEligible(preferred.value))
+const trackPick = computed(() => 'track:' + song.value.id)
 const credits = computed(() => songCredits(song.value, props.entry.versions.map(item => item.version), props.tags))
 const badges = computed(() => [...new Set([
   ...[...song.value.tagIds, ...props.entry.versions.flatMap(item => item.version.tagIds)]
@@ -32,15 +48,23 @@ const badges = computed(() => [...new Set([
   const tag = props.tags.get(id)
   return tag ? [tag] : []
 }))
-const favoriteLabel = computed(() => props.favorite ? '取消收藏' : '收藏到默认收藏夹')
+const favoriteLabel = computed(() => props.favoritePage ? '管理收藏合集' : props.favorite ? '取消收藏' : '收藏到默认收藏夹')
+
+function pickFromRow(event: MouseEvent) {
+  if (!props.batch || !usable.value.length || !(event.target instanceof Element) ||
+    event.target.closest('button, a, input, label, .video-row')) return
+  emit('pick', {kind: 'track', id: song.value.id}, !props.batch.picks.has(trackPick.value))
+}
 </script>
 
 <template>
-  <article class="track-card" :data-track-id="song.id">
+  <article class="track-card" :data-track-id="song.id" @click="pickFromRow"
+    :class="{'favorite-order-card': ordering, 'order-lifted': lifted, 'batch-selectable': batch, 'batch-selected': batch?.picks.has(trackPick)}">
+    <slot name="order" />
     <header class="track-head">
       <div class="track-info">
         <h2>
-          <a v-if="preferredUrl" class="song-play-link" :href="preferredUrl" target="_blank" rel="noopener noreferrer"
+          <a v-if="preferredUrl && !ordering" class="song-play-link" :href="preferredUrl" target="_blank" rel="noopener noreferrer"
             title="播放优先资源" @click="openResource">{{ song.title }}</a>
           <template v-else>{{ song.title }}</template>
         </h2>
@@ -59,19 +83,29 @@ const favoriteLabel = computed(() => props.favorite ? '取消收藏' : '收藏�
           <span class="resource-count">{{ usable.length }} 个资源</span>
         </div>
         <div class="track-buttons">
-          <button v-if="preferredUrl" type="button" class="icon-button song-action-icon" aria-label="复制优先资源链接"
+          <button v-if="ktv && !batch && canQueue && preferred" type="button" class="icon-button song-action-icon ktv-song-button"
+            :data-ktv-video="preferred.id" :data-ktv-track="song.id" :aria-label="'点歌：' + preferred.title" title="点歌"
+            :disabled="ktv.activeId === preferred.id" @click="emit('queueTrack', song.id)"><AtlasIcon name="mic" /></button>
+          <button v-else-if="!ktv && preferredUrl" type="button" class="icon-button song-action-icon" aria-label="复制优先资源链接"
             title="复制优先资源链接" @click="emit('copy', preferredUrl, false)"><AtlasIcon name="copy" /></button>
-          <button type="button" class="icon-button song-action-icon preview-placeholder" :class="{liked: favorite}"
-            :aria-pressed="favorite" :title="favoriteLabel" :aria-label="favoriteLabel" disabled><AtlasIcon name="heart" /></button>
+          <button type="button" class="icon-button song-action-icon" :class="{liked: favorite}" :data-fav="song.id"
+            :aria-pressed="favorite" :title="favoriteLabel" :aria-label="favoriteLabel" :disabled="favoriteBusy"
+            @click="emit('favorite', song.id)"><AtlasIcon name="heart" /></button>
           <button type="button" class="icon-button song-action-icon resource-toggle" :data-toggle-resources="song.id"
             :disabled="!resources.length" :aria-expanded="expanded" :aria-label="expanded ? '收起资源' : '展开资源'"
             @click="emit('toggle', song.id)"><AtlasIcon name="chevron" /></button>
         </div>
       </div>
+      <BatchPickBox v-if="batch" :label="'选择歌曲 ' + song.title" :id="song.id" kind="track"
+        :checked="batch.picks.has(trackPick)" :position="batch.positions.get(trackPick)" :disabled="!usable.length"
+        @check="value => emit('pick', {kind: 'track', id: song.id}, value)" />
     </header>
     <div v-if="expanded" class="video-list">
       <ResourceRow v-for="resource in resources" :key="resource.id" :resource="resource" :tags="tags"
-        :preferred="preferredId === resource.id" @copy="(text, complete) => emit('copy', text, complete)"
+        :preferred="preferredId === resource.id" :track-id="song.id" :preference-busy="preferenceBusy"
+        :ktv="ktv" :batch="batch" @copy="(text, complete) => emit('copy', text, complete)"
+        @prefer="emit('prefer', song.id, resource.id)" @pick="value => emit('pick', {kind: 'video', id: resource.id}, value)"
+        @queue="emit('queueVideo', resource.id)"
         @unavailable="emit('unavailable')" />
     </div>
   </article>
@@ -80,6 +114,10 @@ const favoriteLabel = computed(() => props.favorite ? '取消收藏' : '收藏�
 <style scoped>
 @layer components {
   .track-card + .track-card { border-block-start: 1px solid var(--line); }
+  .favorite-order-card { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .favorite-order-card .video-list { grid-column: 1 / -1; }
+  .order-lifted { position: relative; z-index: 20; background: var(--surface); box-shadow: var(--shadow); }
+  @media (prefers-reduced-motion: no-preference) { .order-lifted { scale: 1.015; } }
   .track-head {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -88,6 +126,8 @@ const favoriteLabel = computed(() => props.favorite ? '取消收藏' : '收藏�
     padding: 12px 20px;
   }
   .track-head:hover, .track-head:has(.resource-toggle[aria-expanded="true"]) { background: var(--subtle); }
+  .batch-selectable .track-head { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .batch-selected, .batch-selected .track-head { background: var(--accent-soft); }
   .track-info { min-inline-size: 0; }
   .track-info h2 { font-weight: 600; line-height: 1.5; }
   :is(.track-info h2, .track-performers-inline) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -119,6 +159,7 @@ const favoriteLabel = computed(() => props.favorite ? '取消收藏' : '收藏�
     background: var(--accent-border);
     pointer-events: none;
   }
+  .batch-selectable .video-list { padding-inline: 0; }
   .song-selected-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block-start: 6px; }
 
   @media (max-width: 960px) {

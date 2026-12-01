@@ -8,3 +8,6 @@ const additions = fs.readFileSync('shared/rules/new-resource-rules.mjs', 'utf8')
 fs.writeFileSync('src/new-resource-rules.js', `// Generated from shared/rules/new-resource-rules.mjs\n(function(){\nconst {matchesSongTitle, matchedKaraokeKeywords, resourceIdentity} = window.NicokaraSearchRules;\nconst {inferVideoTags, inferSiblingVocalTags, screenVideoDurations} = window.NicokaraVocalTags;\n${attribution}\n${additions}\nwindow.NicokaraNewResources = {prepareNewResourceParts, prepareAssignedResourceParts, tagNewResources, isExistingResource, videoSourceTags, planSourceImport, sourceImportCandidates, sourceCandidateQuery, extractResourceSongTitle};\n})();\n`);
 
 fs.writeFileSync('worker/search-rules.mjs', fs.readFileSync('shared/rules/search-rules.mjs','utf8'));
+
+const ktvTitle = fs.readFileSync('shared/rules/ktv-title.mjs','utf8').replace('export function ', 'function ');
+fs.writeFileSync('src/app/ktv/ktv-title.js', `// Generated from shared/rules/ktv-title.mjs\n(function(){\n${ktvTitle}\nglobalThis.AtlasKtvTitle = {normalize: normalizeKtvTitle};\n})();\n`);

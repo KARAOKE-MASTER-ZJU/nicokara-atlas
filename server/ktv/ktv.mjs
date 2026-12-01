@@ -1,4 +1,4 @@
-import '../../src/app/ktv/ktv-title.js';
+import {normalizeKtvTitle} from '../../shared/rules/ktv-title.mjs';
 import {createKtvResourceVerifier} from './ktv-resource.mjs';
 import {createHash} from 'node:crypto';
 const PLATFORM = 'https://ktv.starfreedomx.top';
@@ -47,7 +47,7 @@ export function createKtvClient(fetcher = fetch, verifyResource = createKtvResou
     if (page !== null && !/^[1-9]\d{0,4}$/.test(page)) throw failure('视频分 P 无效');
     const normalized = new URL(link.origin + link.pathname);
     if (page) normalized.searchParams.set('p', page);
-    const title = globalThis.AtlasKtvTitle.normalize(song.title);
+    const title = normalizeKtvTitle(song.title);
     if (!title) throw failure('解析后歌曲名为空，请选择有歌曲名称的资源');
     const submitted = {id:song.id, title, url:normalized.href, addedBy:song.addedBy.trim()};
     return {...input,song:submitted,ownerToken:undefined};

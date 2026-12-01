@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createKtvClient as realKtvClient} from './ktv.mjs';
 import {createKtvResourceVerifier} from './ktv-resource.mjs';
+import {normalizeKtvTitle as normalize} from '../../shared/rules/ktv-title.mjs';
 test('risk-control responses never trigger invalid-resource fallback',async()=>{
   for(const status of [412,429,503])await assert.rejects(createKtvResourceVerifier(async()=>Response.json({code:-404},{status}))('https://www.bilibili.com/video/BV1fpv6BaEHD/'),error=>error.code==='KTV_RESOURCE_UNVERIFIED');
 });
@@ -65,7 +66,6 @@ test('an invalid resource never reaches addSong',async()=>{
   assert.equal(writes,0);
 });
 test('platform title normalization removes bracketed karaoke labels and sharing suffixes',()=>{
-  const normalize=globalThis.AtlasKtvTitle.normalize;
   assert.equal(normalize('【纯K投屏/自用】STAR BEAT!～ホシノコドウ～-Poppin\'Party'),"STAR BEAT!～ホシノコドウ～-Poppin'Party");
   assert.equal(normalize('【ニコカラ】Song (Off Vocal) - 哔哩哔哩'),'Song');
   assert.equal(normalize('【【ニコカラ】Song (Off Vocal)】'),'Song');

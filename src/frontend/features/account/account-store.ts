@@ -1,0 +1,54 @@
+import {defineStore} from 'pinia'
+import {computed, ref, shallowRef} from 'vue'
+import {changePassword, readAccount, signIn, signOut} from '../../services/api/account-client.ts'
+import type {AccountProfile} from '../../services/api/account-client.ts'
+import {ApiError, errorMessage} from '../../services/api/http.ts'
+
+export const useAccountStore = defineStore('account', () => {
+  const session = shallowRef<{profile: AccountProfile | null; epoch: number}>({profile: null, epoch: 0})
+  const profile = computed(() => session.value.profile)
+  const epoch = computed(() => session.value.epoch)
+  const configured = ref(false)
+  const busy = ref(false)
+  const restoreError = ref('')
+
+  function adopt(value: AccountProfile | null) {
+    session.value = {profile: value, epoch: epoch.value + Number(profile.value?.username !== value?.username)}
+  }
+
+  async function exclusive(operation: () => Promise<void>) {
+    if (busy.value) throw new Error('账户操作正在处理，请稍候')
+    busy.value = true
+    try { await operation() }
+    finally { busy.value = false }
+  }
+
+  async function initialize(enabled: boolean) {
+    configured.value = enabled
+    if (!enabled) return
+    await exclusive(async () => {
+      try { adopt(await readAccount()) }
+      catch (error) {
+        if (!(error instanceof ApiError && error.status === 401)) restoreError.value = '登录状态恢复失败：' + errorMessage(error)
+      }
+    })
+  }
+
+  async function authenticate(action: 'login' | 'register', username: string, password: string) {
+    await exclusive(async () => { adopt(await signIn(action, username, password)); restoreError.value = '' })
+  }
+
+  async function logout() {
+    await exclusive(async () => { await signOut(); adopt(null) })
+  }
+
+  async function updatePassword(old: string, next: string) {
+    await exclusive(async () => { adopt(await changePassword(old, next)) })
+  }
+
+  function expire(expectedEpoch: number) {
+    if (epoch.value === expectedEpoch) adopt(null)
+  }
+
+  return {profile, epoch, configured, busy, restoreError, initialize, authenticate, logout, updatePassword, expire}
+})

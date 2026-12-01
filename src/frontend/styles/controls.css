@@ -5,13 +5,13 @@
 }
 .preview-placeholder:disabled { opacity: 1; }
 
-.primary-button {
+:is(.primary-button, .app-dialog button[type="submit"]) {
   border-color: transparent;
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
 }
-.primary-button:hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); }
+:is(.primary-button, .app-dialog button[type="submit"]):hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); }
 :is(.icon-button, .text-button) { border-color: transparent; background: transparent; }
 .text-button { color: var(--accent); }
 .icon-button {
@@ -33,5 +33,5 @@
   :is(.icon-button, .text-button) { transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out); }
 }
 @media (forced-colors: active) {
-  .primary-button { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :is(.primary-button, .app-dialog button[type="submit"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

@@ -1,30 +1,27 @@
 <script setup lang="ts">
-defineProps<{skin: 'pink' | 'blue'; viewerName: string}>()
-const emit = defineEmits<{setSkin: [value: 'pink' | 'blue']}>()
-
-function goToCatalog() {
-  window.scrollTo({top: 0})
-}
+defineProps<{skin: 'pink' | 'blue'; viewerName: string; view: 'library' | 'favorites'; room?: string}>()
+const emit = defineEmits<{setSkin: [value: 'pink' | 'blue']; navigate: [view: 'library' | 'favorites']; account: []; ktv: []}>()
 </script>
 
 <template>
   <header class="topbar">
     <div class="topbar-inner atlas-frame">
-      <button type="button" class="brand" data-page="library" @click="goToCatalog">
+      <button type="button" class="brand" data-page="library" @click="emit('navigate', 'library')">
         <span class="brand-mark" aria-hidden="true">N</span><strong>NICOKARA ATLAS</strong>
       </button>
       <nav class="primary-nav" aria-label="主要导航">
-        <button type="button" data-page="library" aria-current="page" @click="goToCatalog">曲库</button>
-        <button type="button" class="preview-placeholder" disabled>收藏</button>
+        <button type="button" data-page="library" :aria-current="view === 'library' ? 'page' : undefined" @click="emit('navigate', 'library')">曲库</button>
+        <button type="button" data-page="favorites" :aria-current="view === 'favorites' ? 'page' : undefined" @click="emit('navigate', 'favorites')">收藏</button>
         <button type="button" class="preview-placeholder" disabled>任务</button>
       </nav>
       <div class="topbar-tools">
         <button type="button" class="preview-placeholder" disabled>编辑</button>
         <button type="button" class="preview-placeholder" disabled>备份</button>
-        <button type="button" class="preview-placeholder ktv-control" aria-label="连接 KTV 房间" disabled>
-          <span class="ktv-dot" aria-hidden="true"></span><span>KTV</span>
+        <button type="button" class="ktv-control" data-ktv-room :aria-label="room ? '已连接 KTV 房间 ' + room : '连接 KTV 房间'"
+          :title="room ? 'KTV 房间 ' + room : '连接 KTV 房间'" @click="emit('ktv')">
+          <span class="ktv-dot" :class="{online: room}" aria-hidden="true"></span><span>{{ room ? 'KTV ' + room : 'KTV' }}</span>
         </button>
-        <button type="button" class="preview-placeholder account-button" data-account :title="viewerName || '登录'" disabled>{{ viewerName || '登录' }}</button>
+        <button type="button" class="account-button" data-account :title="viewerName || '登录'" @click="emit('account')">{{ viewerName || '登录' }}</button>
       </div>
       <div class="skin-switch" role="group" aria-label="皮肤">
         <button type="button" data-set-skin="pink" :aria-pressed="skin === 'pink'" @click="emit('setSkin', 'pink')">樱粉</button>
@@ -111,6 +108,7 @@ function goToCatalog() {
   .topbar-tools .ktv-control { display: flex; align-items: center; gap: 5px; max-inline-size: 140px; }
   .topbar-tools .ktv-control > span:last-child { overflow: hidden; text-overflow: ellipsis; }
   .ktv-dot { inline-size: 7px; block-size: 7px; flex: none; border-radius: 50%; background: var(--muted); }
+  .ktv-dot.online { background: var(--success); }
   .skin-switch {
     display: inline-flex;
     flex: none;

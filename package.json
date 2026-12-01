@@ -41,7 +41,8 @@
     "dev:vue": "vite --config vite.vue-preview.config.ts",
     "build:vue": "node scripts/build-vue-preview.mjs",
     "start:vue": "node scripts/local-server.mjs --vue-preview",
-    "typecheck:vue": "vue-tsc --noEmit -p tsconfig.vue.json"
+    "typecheck:vue": "vue-tsc --noEmit -p tsconfig.vue.json",
+    "test:vue-dialog": "node tests/browser/vue-dialog.browser.mjs"
   },
   "dependencies": {
     "@neteasecloudmusicapienhanced/api": "4.41.1",

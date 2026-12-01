@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{name: 'chevron' | 'heart' | 'close' | 'copy' | 'filter' | 'star'}>()
+defineProps<{name: 'chevron' | 'heart' | 'close' | 'copy' | 'filter' | 'star' | 'mic'}>()
 </script>
 
 <template>
@@ -23,5 +23,9 @@ defineProps<{name: 'chevron' | 'heart' | 'close' | 'copy' | 'filter' | 'star'}>(
     </template>
     <path v-else-if="name === 'filter'" d="M3 6h18M7 12h10M10 18h4" />
     <path v-else-if="name === 'star'" d="m12 3 2.78 5.63L21 9.54l-4.5 4.39 1.06 6.2L12 17.2l-5.56 2.93 1.06-6.2L3 9.54l6.22-.91Z" />
+    <template v-else-if="name === 'mic'">
+      <rect x="9" y="2" width="6" height="12" rx="3" />
+      <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
+    </template>
   </svg>
 </template>

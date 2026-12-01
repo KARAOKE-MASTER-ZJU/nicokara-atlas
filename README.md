@@ -62,7 +62,7 @@ npm run dev:backend
 默认 `npm start` 仍启动现役前端。新曲库使用独立入口，可在同一台电脑上对照。
 
 - `npm run dev:vue` 启动 Vite 热更新。默认使用仓库的内置曲库，不连远程。
-- `npm run build:vue` 生成 `outputs/vue-preview/dist`。随后运行 `npm run start:vue`，打开 `http://127.0.0.1:8791` 可检查构建产物。显式配置本地 API 时沿用上文的 `NICOKARA_API_UPSTREAM`，预览只读取。
+- `npm run build:vue` 生成 `outputs/vue-preview/dist`。随后运行 `npm run start:vue`，打开 `http://127.0.0.1:8791` 可检查构建产物。显式配置本地 API 时沿用上文的 `NICOKARA_API_UPSTREAM`，账户、收藏与 KTV 仅在配置上游后可用。验收时请指向独立本地后端。
 - `node scripts/build/package-ecs.mjs outputs/vue-preview/ecs-check --vue-preview` 在本地生成 ECS 形态的检查包。检查包不发布。预览和检查包都从同源 `/src/runtime-config.json` 读取配置。
 
 ## 检查

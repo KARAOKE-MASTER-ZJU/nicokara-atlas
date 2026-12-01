@@ -34,10 +34,16 @@
   --vocal-off: #0f766e;
   --warning: #b45309;
   --danger: #c62828;
+  --danger-soft: #fef2f2;
+  --success: #15803d;
   --backdrop: #0f172a;
   --drawer-overlay-opacity: .48;
   --filter-scroll-thumb: #98a2b3;
   --shadow: 0 12px 40px rgb(20 23 31 / .15);
+  --dialog-radius: 12px;
+  --dialog-shadow: 0 20px 50px rgb(16 24 40 / .2);
+  --dialog-backdrop-opacity: 36%;
+  --dialog-backdrop-blur: 3px;
 }
 
 :root[data-skin="blue"] {

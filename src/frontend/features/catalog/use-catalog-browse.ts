@@ -2,13 +2,14 @@ import {computed, ref, watch, watchEffect} from 'vue'
 import {filterDimensions, isAlternativeDimension, makeFilterGroups, placeTag} from '../../domain/catalog/facets.ts'
 import type {FilterDimension} from '../../domain/catalog/facets.ts'
 import {countCatalogTags, searchCatalog} from '../../domain/catalog/search.ts'
+import type {CatalogResult} from '../../domain/catalog/search.ts'
 import {resourceUnavailable} from '../../domain/catalog/resources.ts'
 import {readPreference, writePreference} from '../../services/storage/preferences.ts'
 import {useCatalogStore} from './catalog-store.ts'
 
 export const pageSizes = [20, 50, 100, 500, 1000]
 
-export function useCatalogBrowse() {
+export function useCatalogBrowse(project: (results: CatalogResult[]) => CatalogResult[]) {
   const catalog = useCatalogStore()
   const query = ref('')
   const tagQuery = ref('')
@@ -21,7 +22,7 @@ export function useCatalogBrowse() {
   const pageSize = ref(pageSizes.includes(storedSize) ? storedSize : 50)
   const expanded = ref(new Set<string>())
 
-  const results = computed(() => searchCatalog(catalog.index, query.value, selection.value))
+  const results = computed(() => project(searchCatalog(catalog.index, query.value, selection.value)))
   const totals = computed(() => ({
     songs: results.value.length,
     resources: results.value.reduce((sum, item) => sum + item.versions.reduce((versionSum, version) =>
@@ -58,7 +59,7 @@ export function useCatalogBrowse() {
       })
       : selection.value
     if (ids.length === selection.value.length) return baseCounts.value
-    const scopeResults = searchCatalog(catalog.index, query.value, ids)
+    const scopeResults = project(searchCatalog(catalog.index, query.value, ids))
     return countCatalogTags(catalog.index, scopeResults, ids.length > 0 || Boolean(query.value.trim()))
   }
 
@@ -108,7 +109,7 @@ export function useCatalogBrowse() {
 
   return {
     query, tagQuery, selected, dimension, currentGroups, dimensionCounts, chips,
-    totals, pageCount, currentPage, pageSize, entries, expanded, allExpanded,
+    totals, pageCount, currentPage, pageSize, entries, expanded, allExpanded, results,
     chooseDimension, chooseTag, clearFilters, resizePage, navigate, toggle, toggleAll,
   }
 }

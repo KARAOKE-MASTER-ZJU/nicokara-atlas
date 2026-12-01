@@ -49,9 +49,9 @@ const server = http.createServer(async (incoming, outgoing) => {
       outgoing.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
       outgoing.end(JSON.stringify({service:'nicokara-atlas',success:true,localMode:upstream?'proxy':'isolated',apiOrigin:upstream}));return;
     }
-    if(vuePreview && url.pathname.startsWith('/api/') && !['GET','HEAD'].includes(incoming.method)){
+    if(vuePreview && !upstream && url.pathname.startsWith('/api/') && !['GET','HEAD'].includes(incoming.method)){
       outgoing.writeHead(405,{'Content-Type':'application/json; charset=utf-8','Allow':'GET, HEAD'});
-      outgoing.end(JSON.stringify({message:'Vue 预览仅支持读取'}));return;
+      outgoing.end(JSON.stringify({message:'Vue 预览需要显式配置本地 API 才能写入'}));return;
     }
     const headers=new Headers(incoming.headers),data=await readRequestBody(incoming);
     headers.delete('content-encoding');headers.delete('content-length');

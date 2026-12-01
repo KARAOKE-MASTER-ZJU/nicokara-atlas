@@ -138,7 +138,7 @@
   "server/vocal-worker.mjs",
   "src/app/library/backup-data.js",
   "src/app/imports/import-review.js",
-  "src/app/ktv/ktv-title.js",
+  "shared/rules/ktv-title.mjs",
   "src/app/library/library-changes.js",
   "worker/collection.mjs",
   "worker/video-details.mjs",

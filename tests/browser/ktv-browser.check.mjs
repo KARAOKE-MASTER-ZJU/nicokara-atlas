@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
-import '../../src/app/ktv/ktv-title.js';
+import {normalizeKtvTitle} from '../../shared/rules/ktv-title.mjs';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.NICOKARA_PLAYWRIGHT_MODULE || 'playwright');
 const library=JSON.parse(await fs.readFile('tests/fixtures/published-library.json','utf8'));
@@ -90,7 +90,7 @@ try{
   await page.locator('[data-ktv-video]').first().click();
   await page.waitForFunction(()=>document.querySelector('.ktv-status')?.textContent.includes('结果尚未确认'));
   assert.equal(submissions.length,1);assert.equal(submissions[0].song.url,chosen.url);assert.equal(submissions[0].uuid,uuid);assert.equal(submissions[0].song.addedBy,'测试用户');
-  assert.equal(submissions[0].song.title,globalThis.AtlasKtvTitle.normalize(chosen.title));
+  assert.equal(submissions[0].song.title,normalizeKtvTitle(chosen.title));
   await page.reload();
   await page.getByRole('button',{name:/已连接 KTV 房间/}).waitFor();
   await page.locator('[data-ktv-video]').first().click();
