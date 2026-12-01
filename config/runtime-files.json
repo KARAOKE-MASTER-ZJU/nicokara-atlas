@@ -130,6 +130,7 @@
   "server/schedules/subscription-info.mjs",
   "server/library/tag-merges.mjs",
   "server/tasks/task-history.mjs",
+  "server/tasks/task-submission.mjs",
   "server/library/uploader-tags.mjs",
   "server/accounts/users.mjs",
   "server/vocal/vocal-audio.mjs",

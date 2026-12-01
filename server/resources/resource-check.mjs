@@ -1,3 +1,4 @@
+import {acceptTaskSubmission} from '../tasks/task-submission.mjs';
 import {historyPolicy} from '../library/history.mjs';
 import {enforceResourceStatus,resourceCheckEligible} from './resource-status.mjs';
 import {randomUUID} from 'node:crypto';
@@ -93,9 +94,9 @@ export function applyResourceInspection(data,item,result,checkedAt=new Date().to
  return {checked,unavailable,skipped};
 }
 export function publicResourceCheck(row){const remaining=Math.max(0,row.items.length-row.completed),average=row.completed&&row.elapsed_seconds>0?row.elapsed_seconds/row.completed:5;return {id:row.id,status:row.status,total:row.items.reduce((n,i)=>n+i.resources.length,0),groups:row.items.length,completedGroups:row.completed,estimated_seconds:['completed','cancelled'].includes(row.status)?0:Math.ceil(remaining*Math.max(.1,average)),estimate_provisional:!(row.completed&&row.elapsed_seconds>0),checked:row.checked,unavailable:row.unavailable,failed:row.failed,skipped:row.skipped,current_title:row.current_title,last_error:row.last_error};}
-export async function createResourceCheck(pool,videoIds,actor){
+export async function createResourceCheck(pool,videoIds,actor,requestId){
  if(!Array.isArray(videoIds)||!videoIds.length||videoIds.length>20000||videoIds.some(id=>typeof id!=='string'||!id||id.length>200))throw Object.assign(Error('请选择资源'),{status:400});
- return transaction(pool,async client=>{
+ return acceptTaskSubmission(pool,{requestId,actor,kind:'check',intent:[...new Set(videoIds)]},async client=>{
   await client.query('SELECT pg_advisory_xact_lock(742914)');
   const data=(await client.query("SELECT data FROM library_state WHERE id='main'")).rows[0]?.data;
   const byId=new Map((data?.videos||[]).map(v=>[v.id,v])),selected=[...new Set(videoIds)];
@@ -123,7 +124,7 @@ export async function createResourceCheck(pool,videoIds,actor){
   }
   const row=(await client.query('INSERT INTO resource_check_jobs(id,items,actor) VALUES($1,$2,$3) RETURNING *',[randomUUID(),JSON.stringify([...groups.values()]),JSON.stringify(actor)])).rows[0];
   await recordActivity(client,actor,'resource-check.submit',{jobId:row.id,groups:groups.size});return publicResourceCheck(row);
- });
+ },async(client,id)=>{const row=(await client.query('SELECT * FROM resource_check_jobs WHERE id=$1',[id])).rows[0];return row&&publicResourceCheck(row);});
 }
 export async function listResourceChecks(pool){return {jobs:(await pool.query("SELECT * FROM resource_check_jobs ORDER BY CASE WHEN status IN ('queued','running','paused') THEN 0 ELSE 1 END,created_at DESC LIMIT 12")).rows.map(publicResourceCheck)};}
 export async function cancelResourceCheck(pool,id){

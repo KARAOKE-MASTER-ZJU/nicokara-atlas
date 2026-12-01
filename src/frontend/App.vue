@@ -3,6 +3,7 @@ import {computed, onMounted, ref, useTemplateRef, watch} from 'vue'
 import AppHeader from './components/AppHeader.vue'
 import ActionToast from './components/ui/ActionToast.vue'
 import CatalogView from './views/CatalogView.vue'
+import TasksView from './views/TasksView.vue'
 import AccountDialogs from './features/account/AccountDialogs.vue'
 import KtvDialogs from './features/ktv/KtvDialogs.vue'
 import EditCoordinator from './features/editing/EditCoordinator.vue'
@@ -31,7 +32,9 @@ const accountDialogs = useTemplateRef('accountDialogs'), ktvDialogs = useTemplat
 const coordinator = useTemplateRef('coordinator'), catalogView = useTemplateRef('catalogView')
 const backup = useTemplateRef('backup'), review = useTemplateRef('review')
 const conflict = useTemplateRef('conflict')
-const view = ref<'library' | 'favorites'>('library')
+const view = ref<'library' | 'favorites' | 'tasks'>('library')
+const catalogTab = ref<'library' | 'favorites'>('library')
+const visitedTasks = ref(false)
 const skin = ref<'pink' | 'blue'>(document.documentElement.dataset.skin === 'blue' ? 'blue' : 'pink')
 const pending = computed(() => account.profile && !edit.active ? catalog.pendingReviews : 0)
 
@@ -45,9 +48,11 @@ function leaveEditing(next: () => void) {
   if (edit.active || edit.busy) coordinator.value?.exit(next)
   else next()
 }
-function navigate(next: 'library' | 'favorites') {
+function navigate(next: 'library' | 'favorites' | 'tasks') {
   leaveEditing(() => {
-    if (next === 'favorites' && !accountDialogs.value?.requireAccount()) return
+    if (next !== 'library' && !accountDialogs.value?.requireAccount()) return
+    if (next === 'tasks') visitedTasks.value = true
+    else catalogTab.value = next
     view.value = next
   })
 }
@@ -55,7 +60,7 @@ function toggleEditing() {
   if (edit.active) { coordinator.value?.exit(); return }
   if (!accountDialogs.value?.requireAccount()) return
   if (!catalogReady()) return
-  view.value = 'library'
+  view.value = catalogTab.value = 'library'
   void coordinator.value?.enter()
 }
 function showBackup() {
@@ -75,7 +80,7 @@ function showAccount() {
 }
 
 watch(() => account.profile, value => {
-  if (!value || value.mustChangePassword) view.value = 'library'
+  if (!value || value.mustChangePassword) view.value = catalogTab.value = 'library'
 })
 watch(() => account.restoreError, value => { if (value) notify(value) })
 
@@ -103,8 +108,9 @@ onMounted(async () => {
     <span role="status">{{ ktv.message }}</span>
     <button v-if="ktv.canRetry" type="button" @click="ktv.retryBatch()">重试失败项</button>
   </div>
-  <CatalogView ref="catalogView" :view="view" :loading="catalog.state === 'loading' && !catalog.snapshot.tracks.length"
+  <CatalogView ref="catalogView" :active="view !== 'tasks'" :view="catalogTab" :loading="catalog.state === 'loading' && !catalog.snapshot.tracks.length"
     @require-account="showAccount" @connect-ktv="after => ktvDialogs?.showRoom(after)" />
+  <TasksView v-if="visitedTasks" v-show="view === 'tasks'" :key="account.epoch" :active="view === 'tasks'" />
   <AccountDialogs ref="accountDialogs" :skin="skin" @set-skin="setSkin" @signed-out="view = 'library'" />
   <KtvDialogs ref="ktvDialogs" />
   <EditDialogs />

@@ -1,3 +1,4 @@
+import {taskSubmissionSchema} from './tasks/task-submission.mjs';
 import {resourceCheckSchema,startResourceCheckRunner} from './resources/resource-check.mjs';
 import {resourcePreferenceSchema} from './accounts/resource-preferences.mjs';
 import {favoriteCollectionSchema} from './accounts/favorite-collections.mjs';
@@ -57,6 +58,7 @@ const server=http.createServer(async(incoming,outgoing)=>{
 server.requestTimeout=30000;
 server.headersTimeout=15000;
 await pool.query('SELECT 1');
+await pool.query(taskSubmissionSchema);
 await pool.query(resourceJobSchema);
 await pool.query(importJobSchema);
 await pool.query(auditSchema);

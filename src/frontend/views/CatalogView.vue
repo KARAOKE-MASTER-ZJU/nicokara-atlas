@@ -3,17 +3,19 @@ import SearchField from '../components/ui/SearchField.vue'
 import FilterDrawer from '../components/ui/FilterDrawer.vue'
 import AtlasIcon from '../components/ui/AtlasIcon.vue'
 import AtlasPager from '../components/ui/AtlasPager.vue'
-import FilterPanel from '../features/catalog/FilterPanel.vue'
+import FilterPanel from '../components/ui/FilterPanel.vue'
 import SongCard from '../features/catalog/SongCard.vue'
 import BatchToolbar from '../features/catalog/BatchToolbar.vue'
 import FavoriteCollectionsBar from '../features/favorites/FavoriteCollectionsBar.vue'
 import FavoriteDialogs from '../features/favorites/FavoriteDialogs.vue'
 import FavoriteOrderControls from '../features/favorites/FavoriteOrderControls.vue'
 import EditBatchToolbar from '../features/editing/EditBatchToolbar.vue'
+import TagCreator from '../features/editing/TagCreator.vue'
+import {useSidebarTagEditor} from '../features/editing/use-sidebar-tag-editor.ts'
 import {useCatalogPage} from '../features/catalog/use-catalog-page.ts'
 import {pageSizes} from '../features/catalog/use-catalog-browse.ts'
 
-const props = defineProps<{loading: boolean; view: 'library' | 'favorites'}>()
+const props = defineProps<{loading: boolean; view: 'library' | 'favorites'; active: boolean}>()
 const emit = defineEmits<{requireAccount: []; connectKtv: [after: () => void]}>()
 const {
   edit, favorites, ktv, order, notify, drawer, dialogs, list, narrow, drawerOpen, time,
@@ -25,15 +27,18 @@ const {
   batchFavorite, pickEditResources, resetAfterRestore, preferResource, selectCollection, startOrder, cancelOrder,
   saveOrder, preserveOrderFocus, moveByRank, queueTrack, queueVideo, queueSelection, drag,
 } = useCatalogPage(props, emit)
+const filterEditor = useSidebarTagEditor()
 defineExpose({resetAfterRestore})
 </script>
 
 <template>
-  <main class="main-grid atlas-frame" :aria-label="favoritePage ? '收藏' : '曲库'">
+  <main v-show="active" class="main-grid atlas-frame" :aria-label="favoritePage ? '收藏' : '曲库'">
     <div class="filter-sidebar">
       <Teleport v-if="drawer?.panelHost" :to="drawer.panelHost" :disabled="!narrow">
         <FilterPanel v-model="tagQuery" :dimension="dimension" :counts="dimensionCounts" :groups="currentGroups"
-          :selected="selected" :in-drawer="narrow" :editing="edit.active" @dimension="chooseDimension" @toggle="chooseTag" @clear="clearFilters" />
+          :selected="selected" :in-drawer="narrow" :editor="filterEditor" @dimension="chooseDimension" @toggle="chooseTag" @clear="clearFilters">
+          <template #creator="{created}"><TagCreator @created="created" /></template>
+        </FilterPanel>
       </Teleport>
     </div>
     <section class="content" aria-label="曲目目录">
@@ -95,7 +100,7 @@ defineExpose({resetAfterRestore})
       </div>
       <AtlasPager :page="currentPage" :page-count="pageCount" @navigate="goToPage" />
     </section>
-    <FilterDrawer ref="drawer" :enabled="narrow" :result-count="totals.songs" @expanded="drawerOpen = $event" @clear="clearFilters" />
+    <FilterDrawer ref="drawer" :enabled="narrow && active" :result-count="totals.songs" @expanded="drawerOpen = $event" @clear="clearFilters" />
   </main>
   <FavoriteDialogs ref="favoriteDialogs" />
 </template>

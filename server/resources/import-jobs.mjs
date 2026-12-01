@@ -1,3 +1,4 @@
+import {acceptTaskSubmission} from '../tasks/task-submission.mjs';
 import {saveHistorySnapshot} from '../library/history.mjs';
 import {randomUUID} from 'node:crypto';
 import worker from '../../worker/index.js';
@@ -39,13 +40,13 @@ export async function createImportJob(pool,source,actor){
  });
 }
 
-export async function createManualImportJob(pool,input,actor){
+export async function createManualImportJob(pool,input,actor,requestId){
  if(!input||typeof input.trackId!=='string'||(input.versionId!=null&&typeof input.versionId!=='string')||!Array.isArray(input.urls)||!input.urls.length||input.urls.length>50)throw Object.assign(Error('请选择一首歌曲并输入 1 至 50 个视频链接'),{status:400});
  const urls=[...new Set(input.urls.map(value=>{
   if(typeof value!=='string'||value.length>2000)throw Object.assign(Error('视频链接无效'),{status:400});
   try{const canonical=parseImportSource('video',value).url,part=new URL(value).searchParams.get('p');if(part!==null&&!/^[1-9]\d{0,4}$/.test(part))throw Error('分 P 编号无效');return canonical+(part?'?p='+part:'');}catch(error){throw Object.assign(error,{status:400});}
  }))];
- return transaction(pool,async client=>{
+ return acceptTaskSubmission(pool,{requestId,actor,kind:'manual',intent:{trackId:input.trackId,versionId:input.versionId||null,urls}},async client=>{
   await client.query('SELECT pg_advisory_xact_lock(742901)');
   const data=(await client.query("SELECT data FROM library_state WHERE id='main'")).rows[0]?.data;
   const track=data?.tracks.find(t=>t.id===input.trackId);if(!track)throw Object.assign(Error('目标歌曲已删除，请刷新后重试'),{status:409});
@@ -55,7 +56,7 @@ export async function createManualImportJob(pool,input,actor){
   const existing=(await client.query("SELECT * FROM resource_search_jobs WHERE job_type='import' AND source=$1::jsonb AND status IN ('queued','running','paused') ORDER BY created_at,id LIMIT 1",[JSON.stringify(source)])).rows[0];if(existing)return existing;
   const row=(await client.query("INSERT INTO resource_search_jobs(id,status,track_ids,job_type,source,cursor,total,resource_track_ids,created_at) VALUES($1,'queued','[]','import',$2,$3,$4,'[]',clock_timestamp()) RETURNING *",[randomUUID(),JSON.stringify(source),JSON.stringify({page:1,position:0}),urls.length])).rows[0];
   if(actor){await client.query('UPDATE resource_search_jobs SET actor=$2 WHERE id=$1',[row.id,JSON.stringify(actor)]);await recordActivity(client,actor,'import.manual-submit',{jobId:row.id,source});}return row;
- });
+ },async(client,id)=>{return (await client.query('SELECT * FROM resource_search_jobs WHERE id=$1',[id])).rows[0];});
 }
 function duration(value){
  if(typeof value==='string'&&value.includes(':'))return value;

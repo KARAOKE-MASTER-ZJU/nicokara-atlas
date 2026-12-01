@@ -38,7 +38,8 @@ function rankTitle(title: string, terms: readonly string[], phrase: string): rea
     position >= 0 ? position : end - start, start, title.length]
 }
 
-export function searchCatalog(index: CatalogIndex, query: string, selected: readonly string[]): CatalogResult[] {
+export function searchCatalog(index: CatalogIndex, query: string, selected: readonly string[],
+  {includeVersionless = false}: {includeVersionless?: boolean} = {}): CatalogResult[] {
   const terms = searchTerms(query)
   const required = constraints(index, selected)
   const results: CatalogResult[] = []
@@ -47,7 +48,8 @@ export function searchCatalog(index: CatalogIndex, query: string, selected: read
     const title = index.songTitles.get(song.id) ?? foldText(song.title)
     const titleMatches = matchesTerms([title], terms)
     const matches: {version: SongVersion; resources: readonly Resource[]}[] = []
-    for (const version of index.versionsBySong.get(song.id) ?? []) {
+    const originals = index.versionsBySong.get(song.id) ?? []
+    for (const version of originals) {
       const all = index.resourcesByVersion.get(version.id) ?? []
       const missing = required.filter(group => !group.some(({id, scope}) =>
         ((scope === 'track' || scope === 'custom') && song.tagIds.includes(id)) ||
@@ -57,7 +59,9 @@ export function searchCatalog(index: CatalogIndex, query: string, selected: read
         (titleMatches || matchesTerms([title, index.resourceTitles.get(resource.id) ?? foldText(resource.title)], terms)))
       if (resources.length || (titleMatches && !missing.length)) matches.push({version, resources})
     }
-    if (matches.length) results.push({song, versions: matches})
+    const versionless = includeVersionless && !originals.length && titleMatches && required.every(group =>
+      group.some(({id, scope}) => (scope === 'track' || scope === 'custom') && song.tagIds.includes(id)))
+    if (matches.length || versionless) results.push({song, versions: matches})
   }
 
   const unclassified = ({song}: CatalogResult) => Number(song.id === 'unclassified-resources' || song.title === '未归类')
@@ -90,6 +94,7 @@ export function countCatalogTags(index: CatalogIndex, results: readonly CatalogR
   }
   for (const {song, versions} of results) {
     const songTags = new Set<string>()
+    if (!versions.length) add(songTags, song.tagIds, 'track')
     for (const {version, resources: rows} of versions) {
       const inherited = new Set<string>()
       add(inherited, song.tagIds, 'track')

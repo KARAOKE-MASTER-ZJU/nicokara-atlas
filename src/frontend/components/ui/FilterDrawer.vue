@@ -2,7 +2,9 @@
 import {onBeforeUnmount, useTemplateRef, watch} from 'vue'
 import AtlasIcon from './AtlasIcon.vue'
 
-const props = defineProps<{enabled: boolean; resultCount: number}>()
+const props = withDefaults(defineProps<{enabled: boolean; resultCount: number; drawerId?: string; title?: string}>(), {
+  drawerId: 'filter-drawer', title: '曲库筛选',
+})
 const emit = defineEmits<{expanded: [open: boolean]; clear: []}>()
 const dialog = useTemplateRef('dialog')
 const scroller = useTemplateRef('scroller')
@@ -71,13 +73,13 @@ defineExpose({panelHost, open})
 </script>
 
 <template>
-  <dialog id="filter-drawer" ref="dialog" class="filter-drawer" aria-labelledby="catalog-drawer-title"
+  <dialog :id="drawerId" ref="dialog" class="filter-drawer" :aria-labelledby="drawerId + '-title'"
     @cancel.prevent="close" @close="onClose"
     @pointerdown="pressedOutside = outside($event)" @click="pressedOutside && outside($event) && close()">
     <div ref="scroller" class="filter-drawer-scroll" @scroll.passive="updateBackdrop">
       <div ref="sheet" class="filter-drawer-sheet">
         <header>
-          <h2 id="catalog-drawer-title">曲库筛选</h2>
+          <h2 :id="drawerId + '-title'">{{ title }}</h2>
           <button type="button" class="icon-button" data-close-filters aria-label="关闭筛选" autofocus @click="close"><AtlasIcon name="close" /></button>
         </header>
         <div ref="panelHost" class="drawer-content"></div>
@@ -147,6 +149,7 @@ defineExpose({panelHost, open})
   .filter-drawer-sheet > footer { gap: 10px; border-block-start: 1px solid var(--line); padding: 12px 16px max(12px, env(safe-area-inset-bottom)); }
   .filter-drawer-sheet > footer > button { min-block-size: 40px; }
   .filter-drawer:modal { overscroll-behavior: contain; }
+  :global(html:has(.filter-drawer[open])) { overflow: hidden; }
   .drawer-content { min-block-size: 0; min-inline-size: 0; }
   .drawer-results { flex: 1; }
 

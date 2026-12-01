@@ -1,3 +1,4 @@
+import {acceptTaskSubmission} from '../tasks/task-submission.mjs';
 import {saveHistorySnapshot} from '../library/history.mjs';
 import {randomUUID} from 'node:crypto';
 import worker from '../../worker/index.js';
@@ -71,9 +72,9 @@ async function prepareSearchAttribution(client,library,trackId,items){
  return appendSearchResources(library,trackId,items,{reviewedIds:new Set(reviews.map(r=>r.id))});
 }
 
-export async function createResourceJob(pool,trackIds,actor){
+export async function createResourceJob(pool,trackIds,actor,requestId){
  if(!Array.isArray(trackIds)||!trackIds.length||trackIds.length>10000||trackIds.some(id=>typeof id!=='string'))throw Object.assign(new Error('请选择已保存的歌曲'),{status:400});
- return transaction(pool,async client=>{
+ return acceptTaskSubmission(pool,{requestId,actor,kind:'search',intent:[...new Set(trackIds)]},async client=>{
   await client.query('SELECT pg_advisory_xact_lock(742901)');
   const data=(await client.query("SELECT data FROM library_state WHERE id='main'")).rows[0]?.data;
   const ids=[...new Set(trackIds)];
@@ -97,7 +98,7 @@ export async function createResourceJob(pool,trackIds,actor){
   const row=(await client.query("INSERT INTO resource_search_jobs(id,status,track_ids,resource_track_ids,created_at) VALUES($1,'queued',$2,'[]',clock_timestamp()) RETURNING *",[randomUUID(),JSON.stringify(merged)])).rows[0];
   if(actor){await client.query('UPDATE resource_search_jobs SET actor=$2,track_actors=$3 WHERE id=$1',[row.id,JSON.stringify(actor),JSON.stringify(trackActors)]);await recordActivity(client,actor,'search.submit',{jobId:row.id,trackIds:ids});}
   return row;
- });
+ },async(client,id)=>{return (await client.query('SELECT * FROM resource_search_jobs WHERE id=$1',[id])).rows[0];});
 }
 export async function latestResourceJob(pool){
  const jobs=(await pool.query("SELECT * FROM resource_search_jobs WHERE status IN ('queued','running','paused') ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,created_at,id")).rows;

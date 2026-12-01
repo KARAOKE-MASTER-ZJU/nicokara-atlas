@@ -1,3 +1,4 @@
+import {acceptTaskSubmission} from '../tasks/task-submission.mjs';
 import {saveHistorySnapshot} from '../library/history.mjs';
 import {resourceUnavailable} from '../resources/resource-status.mjs';
 import {randomUUID} from 'node:crypto';
@@ -39,9 +40,9 @@ export function applyVocalResult(data,item,result){
  for(const id of video.tagIds.filter(id=>[marker,'on','off','vocal-unmarked'].includes(id)))if(!data.tags.some(t=>t.id===id))data.tags.push({id,name:({[marker]:'Vocal待确认',on:'On Vocal',off:'Off Vocal','vocal-unmarked':'未标注Vocal'})[id],scope:'video',category:'人声'});
  return {outcome:label==='review'?'review':'labeled',label};
 }
-export async function createVocalJob(pool,videoIds,actor,{relabel=false}={}){
+export async function createVocalJob(pool,videoIds,actor,{relabel=false,requestId}={}){
  if(!Array.isArray(videoIds)||!videoIds.length||videoIds.some(id=>typeof id!=='string'||id.length>200))throw Object.assign(new Error('请选择已保存的视频资源'),{status:400});
- return transaction(pool,async client=>{
+ return acceptTaskSubmission(pool,{requestId,actor,kind:'vocal',intent:{videoIds:[...new Set(videoIds)],relabel}},async client=>{
   await client.query('SELECT pg_advisory_xact_lock(742911)');
   const data=(await client.query("SELECT data FROM library_state WHERE id='main'")).rows[0]?.data;
   const selected=new Set(videoIds);
@@ -55,7 +56,7 @@ export async function createVocalJob(pool,videoIds,actor,{relabel=false}={}){
   const row=(await client.query("INSERT INTO vocal_jobs(id,items,actor) VALUES($1,$2,$3) RETURNING *",[randomUUID(),JSON.stringify(items),JSON.stringify(actor)])).rows[0];
   await recordActivity(client,actor,'vocal.submit',{jobId:row.id,count:items.length});
   return publicVocalJob(row);
- });
+ },async(client,id)=>{const row=(await client.query('SELECT * FROM vocal_jobs WHERE id=$1',[id])).rows[0];return row&&publicVocalJob(row);});
 }
 export function publicVocalJob(row){
  const remaining=Math.max(0,row.items.length-row.completed);

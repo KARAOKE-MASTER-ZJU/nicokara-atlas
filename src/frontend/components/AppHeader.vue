@@ -1,7 +1,7 @@
 <script setup lang="ts">
-defineProps<{skin: 'pink' | 'blue'; viewerName: string; view: 'library' | 'favorites'; room?: string; editing: boolean; editBusy: boolean}>()
+defineProps<{skin: 'pink' | 'blue'; viewerName: string; view: 'library' | 'favorites' | 'tasks'; room?: string; editing: boolean; editBusy: boolean}>()
 const emit = defineEmits<{
-  setSkin: [value: 'pink' | 'blue']; navigate: [view: 'library' | 'favorites']; account: []; ktv: []; edit: []; backup: []
+  setSkin: [value: 'pink' | 'blue']; navigate: [view: 'library' | 'favorites' | 'tasks']; account: []; ktv: []; edit: []; backup: []
 }>()
 </script>
 
@@ -14,7 +14,7 @@ const emit = defineEmits<{
       <nav class="primary-nav" aria-label="主要导航">
         <button type="button" data-page="library" :aria-current="view === 'library' ? 'page' : undefined" @click="emit('navigate', 'library')">曲库</button>
         <button type="button" data-page="favorites" :aria-current="view === 'favorites' ? 'page' : undefined" @click="emit('navigate', 'favorites')">收藏</button>
-        <button type="button" class="preview-placeholder" disabled>任务</button>
+        <button type="button" data-admin-page :aria-current="view === 'tasks' ? 'page' : undefined" @click="emit('navigate', 'tasks')">任务</button>
       </nav>
       <div class="topbar-tools">
         <button type="button" data-edit-mode :aria-pressed="editing" :disabled="editBusy" @click="emit('edit')">{{ editing ? '退出编辑' : '编辑' }}</button>

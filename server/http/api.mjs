@@ -103,9 +103,9 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], ktv = cr
           if(input.action==='dismiss')return json(await deleteFinishedTasks(pool,'resource',input.ids||[input.id]));
           if(input.action==='cancel')return json(await cancelResourceJob(pool,input.id));
           if(input.action==='pause'||input.action==='resume')return json(await setResourceJobPaused(pool,input.id,input.action==='pause'));
-          if(input.manualImport)return json(await createManualImportJob(pool,input.manualImport,actor),202);
+          if(input.manualImport)return json(await createManualImportJob(pool,input.manualImport,actor,input.requestId),202);
           if(input.source)return json(await createImportJob(pool,input.source,actor),202);
-          return json(await createResourceJob(pool,input.trackIds,actor),202);
+          return json(await createResourceJob(pool,input.trackIds,actor,input.requestId),202);
         }
       }
       if(route==='/api/import-reviews'){
@@ -124,7 +124,7 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], ktv = cr
           if(input.action==='dismiss')return json(await deleteFinishedTasks(pool,'check',input.ids||[input.id]));
           if(input.action==='pause'||input.action==='resume')return json(await setResourceCheckPaused(pool,input.id,input.action==='pause'));
           if(input.action==='cancel')return json(await cancelResourceCheck(pool,input.id));
-          return json(await createResourceCheck(pool,input.videoIds,actor),201);
+          return json(await createResourceCheck(pool,input.videoIds,actor,input.requestId),201);
         }
       }
 
@@ -136,7 +136,7 @@ export function createApi(pool, {readOnly = false, allowedOrigins = [], ktv = cr
           if(input.action==='dismiss')return json(await deleteFinishedTasks(pool,'vocal',input.ids||[input.id]));
           if(input.action==='pause'||input.action==='resume')return json(await setVocalJobPaused(pool,input.id,input.action==='pause'));
           if(input.action==='cancel')return json(await cancelVocalJob(pool,input.id));
-          return json(await createVocalJob(pool,input.videoIds,actor,{relabel:input.relabel===true}),202);
+          return json(await createVocalJob(pool,input.videoIds,actor,{relabel:input.relabel===true,requestId:input.requestId}),202);
         }
       }
       if(route === '/api/users/login' && request.method==='POST') {const input=await body(request);return sessionResponse(await loginUser(pool,username(input.username),input.password));}
