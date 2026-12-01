@@ -9,6 +9,7 @@ export interface Tag {
   readonly aliases?: readonly string[]
   readonly sidebarScope?: SidebarScope
   readonly sidebarGroup?: string
+  readonly sidebarOrder?: number
   readonly mergedInto?: string
   readonly userEdited?: boolean
   readonly deletedGroups?: Partial<Record<SidebarScope, readonly string[]>>

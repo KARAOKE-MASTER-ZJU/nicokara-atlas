@@ -47,7 +47,7 @@ export function parseCatalog(value: unknown, source: 'library' | 'seed' = 'libra
 }
 
 // Display derived labels without mutating the source snapshot or browser storage.
-function catalogForReading(snapshot: CatalogSnapshot, seed: boolean): CatalogSnapshot {
+export function catalogForReading(snapshot: CatalogSnapshot, seed = false): CatalogSnapshot {
   const tags = new Map(snapshot.tags.map(tag => [tag.id, tag]))
   for (const tag of vocalTags) {
     if (tags.has(tag.id)) continue
@@ -87,7 +87,8 @@ function catalogForReading(snapshot: CatalogSnapshot, seed: boolean): CatalogSna
     if (/^[1-9]\d*$/.test(uid)) {
       const id = 'uploader-' + uid
       if (!tags.has(id)) tags.set(id, {id, name: video.uploader || 'UID ' + uid, scope: 'video', category: 'UP主'})
-      if (!ids.includes(id)) ids.push(id)
+      const canonical = canonicalId(id)
+      if (!ids.includes(canonical)) ids.push(canonical)
     }
     return {...video, tagIds: ids}
   })

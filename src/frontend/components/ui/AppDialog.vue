@@ -2,6 +2,7 @@
 import {computed, onBeforeUnmount, onMounted, useId, useTemplateRef, watch} from 'vue'
 import AtlasIcon from './AtlasIcon.vue'
 
+defineOptions({inheritAttrs: false})
 const props = defineProps<{
   title: string
   wide?: boolean
@@ -64,7 +65,7 @@ function onSubmit(event: SubmitEvent) {
 
 <template>
   <Teleport to="body">
-    <dialog ref="dialog" class="app-dialog" :class="{'app-dialog-wide': wide}" :aria-labelledby="heading"
+    <dialog ref="dialog" v-bind="$attrs" class="app-dialog" :class="{'app-dialog-wide': wide}" :aria-labelledby="heading"
       :closedby="mayLightDismiss ? 'any' : 'none'" :aria-busy="pending || undefined"
       @cancel="!mayLightDismiss && $event.preventDefault()" @close="closed"
       @pointerdown="startPointer" @click="finishPointer">

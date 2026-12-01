@@ -7,11 +7,14 @@ import {ktvEligible} from '../../domain/ktv/requests.ts'
 import {resourceUnavailable, safeResourceUrl, videoShareText} from '../../domain/catalog/resources.ts'
 import {openResource} from '../../services/browser/resource-actions.ts'
 import BatchPickBox from './BatchPickBox.vue'
+import ResourceEditControls from '../editing/ResourceEditControls.vue'
+import {useTagDrop} from '../editing/use-tag-drop.ts'
 
 const props = defineProps<{
   resource: Resource; tags: ReadonlyMap<string, Tag>; preferred: boolean; trackId: string; preferenceBusy: boolean
   batch?: {picks: ReadonlyMap<string, CatalogPick>; positions: ReadonlyMap<string, number>}
   ktv?: {activeId: string}
+  editing?: boolean
 }>()
 const emit = defineEmits<{copy: [text: string, complete: boolean]; unavailable: []; prefer: []; pick: [checked: boolean]; queue: []}>()
 const unavailable = computed(() => resourceUnavailable(props.resource))
@@ -33,19 +36,24 @@ const vocal = computed(() => unavailable.value ? [] :
   labels.value.filter(tag => ['on', 'off', 'vocal-pending-confirmation'].includes(tag.id)))
 const audit = computed(() => labels.value.filter(tag => ['audit-pending-delete', 'audit-pending-recheck'].includes(tag.id)))
 const pick = computed(() => 'video:' + props.resource.id)
+const drop = useTagDrop('video', () => props.resource.id)
+const {highlighted} = drop
+const editableTags = computed(() => labels.value.filter(tag => !tag.id.startsWith('uploader-') && tag.id !== 'resource-unavailable'
+  && (!unavailable.value || !['on', 'off', 'vocal-unmarked', 'vocal-pending-confirmation'].includes(tag.id))))
 function copy() {
   if (url.value) emit('copy', videoShareText(props.resource.title, url.value), true)
 }
 function chooseResource(event: MouseEvent) {
-  if (!props.batch || unavailable.value || !(event.target instanceof Element) || event.target.closest('a, button, input, label')) return
+  if (!props.batch || (!props.editing && unavailable.value) || !(event.target instanceof Element) || event.target.closest('a, button, input, label')) return
   emit('pick', !props.batch.picks.has(pick.value))
 }
 </script>
 
 <template>
-  <div class="video-row" :class="{'resource-unavailable': unavailable, 'batch-resource-row': batch, 'batch-resource-selected': batch?.picks.has(pick)}"
-    @click="chooseResource"
-    :data-resource-id="resource.id">
+  <div class="video-row" :class="{'resource-unavailable': unavailable, 'batch-resource-row': batch, 'batch-resource-selected': batch?.picks.has(pick),
+    'video-edit-row': editing, 'drag-over': editing && highlighted}"
+    @click="chooseResource" @dragover="drop.over" @dragleave="drop.leave" @drop="drop.drop"
+    :data-resource-id="resource.id" :data-drop-video="editing ? resource.id : undefined">
     <div class="video-info">
       <a v-if="url" class="resource-link" :href="url" target="_blank" rel="noreferrer" @click="openResource">
         <strong>{{ resource.title }}</strong>
@@ -56,12 +64,14 @@ function chooseResource(event: MouseEvent) {
       <div class="video-meta">
         <span v-if="metadata" class="resource-meta-text">{{ metadata }}</span>
         <span class="video-tags">
-          <span v-for="tag in audit" :key="tag.id" class="mini-tag">{{ tag.name }}</span>
+          <ResourceEditControls v-if="editing" :resource="resource" :labels="editableTags" variant="tags" />
+          <template v-else><span v-for="tag in audit" :key="tag.id" class="mini-tag">{{ tag.name }}</span></template>
           <span v-if="unavailable" class="video-resource-status"><span class="mini-tag" :title="failedAt ? '失效检测时间：' + new Date(failedAt).toLocaleString('zh-CN') : undefined">{{ status }}</span></span>
         </span>
       </div>
     </div>
-    <div class="video-resource-actions">
+    <ResourceEditControls v-if="editing" :resource="resource" :labels="editableTags" variant="actions" />
+    <div v-else class="video-resource-actions">
       <span v-if="vocal.length" class="video-vocal-tags">
         <template v-for="(tag, index) in vocal" :key="tag.id"><span v-if="index"> / </span><span :class="'vocal-' + tag.id">{{ tag.name }}</span></template>
       </span>
@@ -77,7 +87,7 @@ function chooseResource(event: MouseEvent) {
       </button>
     </div>
     <BatchPickBox v-if="batch" :label="'选择资源 ' + resource.title" :id="resource.id" kind="video"
-      :checked="batch.picks.has(pick)" :position="batch.positions.get(pick)" :disabled="unavailable" @check="value => emit('pick', value)" />
+      :checked="batch.picks.has(pick)" :position="batch.positions.get(pick)" :disabled="unavailable && !editing" @check="value => emit('pick', value)" />
   </div>
 </template>
 
@@ -85,11 +95,13 @@ function chooseResource(event: MouseEvent) {
 @layer components {
   .video-row { display: flex; align-items: center; gap: 14px; padding: 9px 10px; border-radius: var(--control-radius); }
   .video-row:hover:not(.batch-resource-selected) { background: var(--surface); }
+  .video-row.drag-over { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
   .batch-resource-row { padding-inline: 42px 30px; border-radius: 0; }
   .batch-resource-selected { background: var(--accent-soft); }
   .video-info { flex: 1; min-inline-size: 0; }
   .resource-link { color: inherit; text-decoration: none; }
   .resource-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .video-edit-row .resource-link { white-space: normal; overflow-wrap: anywhere; }
   .resource-link strong { font-weight: 500; }
   .resource-link[href]:hover { color: var(--accent); text-decoration: underline; }
   .resource-unavailable .resource-link { color: var(--muted); text-decoration: line-through; }

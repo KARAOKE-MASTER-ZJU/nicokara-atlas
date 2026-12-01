@@ -15,11 +15,3 @@ const emit = defineEmits<{pickAll: []; pickPage: []; clear: []; favorite: []; qu
     <button type="button" data-ktv-batch :disabled="ktvDisabled" @click="emit('queue')">批量点歌</button>
   </div>
 </template>
-
-<style scoped>
-@layer components {
-  .batch-export-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 15px; background: var(--accent-soft); border-block-end: 1px solid var(--line); }
-  .batch-export-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-  .batch-export-summary strong { padding-inline-end: 3px; }
-}
-</style>

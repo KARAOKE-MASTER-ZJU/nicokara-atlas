@@ -2,9 +2,10 @@
 import {useId} from 'vue'
 
 defineOptions({inheritAttrs: false})
-defineProps<{label: string; name: string; hint?: string; error?: string}>()
+const props = defineProps<{label: string; name: string; hint?: string; error?: string; inputId?: string}>()
 const value = defineModel<string>({required: true})
-const id = useId()
+const generatedId = useId()
+const id = props.inputId ?? generatedId
 </script>
 
 <template>

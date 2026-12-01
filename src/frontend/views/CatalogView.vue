@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import {computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch} from 'vue'
 import SearchField from '../components/ui/SearchField.vue'
 import FilterDrawer from '../components/ui/FilterDrawer.vue'
 import AtlasIcon from '../components/ui/AtlasIcon.vue'
@@ -10,187 +9,23 @@ import BatchToolbar from '../features/catalog/BatchToolbar.vue'
 import FavoriteCollectionsBar from '../features/favorites/FavoriteCollectionsBar.vue'
 import FavoriteDialogs from '../features/favorites/FavoriteDialogs.vue'
 import FavoriteOrderControls from '../features/favorites/FavoriteOrderControls.vue'
-import {useFavoriteDrag} from '../features/favorites/use-favorite-drag.ts'
-import {useFavoriteOrder} from '../features/favorites/use-favorite-order.ts'
-import {useCatalogSelection} from '../features/catalog/use-catalog-selection.ts'
-import {useAccountStore} from '../features/account/account-store.ts'
-import {useCatalogStore} from '../features/catalog/catalog-store.ts'
-import {useFavoritesStore} from '../features/favorites/favorites-store.ts'
-import {useKtvStore} from '../features/ktv/ktv-store.ts'
-import {pageSizes, useCatalogBrowse} from '../features/catalog/use-catalog-browse.ts'
-import {useNotice} from '../composables/notice.ts'
-import {groupFavoriteItems, projectFavorites} from '../domain/favorites/order.ts'
-import {searchCatalog} from '../domain/catalog/search.ts'
-import {sortedResources} from '../domain/catalog/resources.ts'
-import {pickKey} from '../domain/catalog/selection.ts'
-import type {CatalogPick} from '../domain/catalog/selection.ts'
-import {buildKtvChoices} from '../domain/ktv/requests.ts'
-import {copyResourceText} from '../services/browser/resource-actions.ts'
-import {errorMessage} from '../services/api/http.ts'
+import EditBatchToolbar from '../features/editing/EditBatchToolbar.vue'
+import {useCatalogPage} from '../features/catalog/use-catalog-page.ts'
+import {pageSizes} from '../features/catalog/use-catalog-browse.ts'
 
 const props = defineProps<{loading: boolean; view: 'library' | 'favorites'}>()
 const emit = defineEmits<{requireAccount: []; connectKtv: [after: () => void]}>()
-const account = useAccountStore(), favorites = useFavoritesStore(), catalog = useCatalogStore(), ktv = useKtvStore()
-const notify = useNotice()
-const order = useFavoriteOrder()
-const drag = useFavoriteDrag(order.move)
-const {draft, inputError, saveError} = order
-const {lifted, target: dropTarget} = drag
-const favoritePage = computed(() => props.view === 'favorites')
-const groups = computed(() => groupFavoriteItems(favorites.active.itemIds, catalog.index.songIdByItem))
-const confirmedOrder = computed(() => [...groups.value.keys()])
-const ordering = computed(() => favoritePage.value && Boolean(draft.value))
-const ranks = computed(() => new Map(draft.value?.order.map((id, index) => [id, index])))
 const {
+  edit, favorites, ktv, order, notify, drawer, dialogs, list, narrow, drawerOpen, time,
+  favoritePage, groups, draft, ordering, ranks, inputError, saveError, lifted, dropTarget, ktvContext,
   query, tagQuery, selected, dimension, currentGroups, dimensionCounts, chips, totals,
   pageCount, currentPage, pageSize, entries, expanded, allExpanded, results,
-  chooseDimension, chooseTag, clearFilters, resizePage, navigate, toggle, toggleAll,
-} = useCatalogBrowse(results => favoritePage.value
-  ? projectFavorites(results, favorites.activeIds, draft.value?.order ?? confirmedOrder.value)
-  : results)
-const selection = useCatalogSelection(results)
-const {batch, picks, songs: selectedSongs, videos: selectedVideos} = selection
-const time = Date.now()
-const batchChoices = computed(() => batch.value
-  ? buildKtvChoices(results.value, [...picks.value.values()], favorites.preferences, time, ktv.rejected) : [])
-const positions = computed(() => new Map(batchChoices.value.flatMap((choice, i) => choice.picks.map(pick => [pickKey(pick), i + 1] as const))))
-const batchContext = computed(() => batch.value ? {picks: picks.value, positions: positions.value} : undefined)
-const ktvContext = computed(() => ktv.room?.username ? {activeId: ktv.activeVideo, rejected: ktv.rejected} : undefined)
-const drawer = useTemplateRef('drawer'), dialogs = useTemplateRef('favoriteDialogs'), list = useTemplateRef('list')
-const media = window.matchMedia('(max-width: 960px)')
-const narrow = ref(media.matches)
-const drawerOpen = ref(false)
-
-function updateViewport(event: MediaQueryListEvent) { narrow.value = event.matches }
-onMounted(() => media.addEventListener('change', updateViewport))
-onBeforeUnmount(() => media.removeEventListener('change', updateViewport))
-watch(() => props.view, () => { drag.cancel(); selection.leave() })
-watch(() => favorites.active.id, () => { if (draft.value) cancelOrder() })
-watch(() => account.epoch, () => { cancelOrder(); selection.leave() })
-watch(() => ktv.completedPicks, selection.clearCompleted)
-watch(() => favorites.loadError, message => { if (message) notify(message) })
-
-function openDrawer(event: MouseEvent) {
-  if (event.currentTarget instanceof HTMLElement) void drawer.value?.open(event.currentTarget)
-}
-function setPageSize(event: Event) {
-  if (event.currentTarget instanceof HTMLSelectElement) resizePage(Number(event.currentTarget.value))
-}
-function goToPage(value: number) {
-  navigate(value)
-  window.scrollTo({top: 0})
-}
-async function copy(value: string, complete: boolean) {
-  const success = await copyResourceText(value)
-  notify(success ? (complete ? '已复制完整视频分享文本' : '已复制链接') : '复制失败，请手动复制')
-}
-
-function requireAccount() {
-  if (account.profile && !account.profile.mustChangePassword) return true
-  emit('requireAccount')
-  return false
-}
-
-async function changeFavorite(id: string) {
-  if (!requireAccount()) return
-  if (favoritePage.value) { void dialogs.value?.showPicker([id]); return }
-  try { await favorites.toggleFavorite(id) }
-  catch (error) { notify('收藏同步失败：' + errorMessage(error)) }
-}
-
-async function batchFavorite() {
-  if (!requireAccount()) return
-  const ids = [...picks.value.values()].map(item => item.id)
-  if (favoritePage.value) { void dialogs.value?.showPicker(ids); return }
-  if (ids.every(id => favorites.favoriteIds.has(id))) { notify('所选内容已在收藏中'); return }
-  try { if (await favorites.setFavorites(ids, true)) notify('已添加收藏') }
-  catch (error) { notify('批量收藏同步失败：' + errorMessage(error)) }
-}
-
-function pickCatalogItem(item: CatalogPick, checked: boolean) {
-  selection.pick(item, checked)
-  if (!checked && item.kind === 'track') {
-    selection.clearCompleted([...picks.value.values()].filter(pick =>
-      pick.kind === 'video' && catalog.index.songIdByItem.get(pick.id) === item.id))
-  }
-}
-
-async function preferResource(track: string, resource: string) {
-  if (!requireAccount()) return
-  try {
-    const value = await favorites.togglePreference(track, resource)
-    if (value !== undefined) notify(value ? '已设为偏好资源' : '已取消偏好资源')
-  } catch (error) { notify(errorMessage(error)) }
-}
-
-function selectCollection(id: string) {
-  if (ordering.value || favorites.active.id === id) return
-  favorites.select(id)
-  navigate(1)
-  selection.leave()
-}
-
-function startOrder() {
-  if (groups.value.size < 2 || favorites.busy) return
-  order.start(favorites.active, groups.value, expanded.value)
-  selection.leave()
-  expanded.value = new Set()
-}
-function cancelOrder() {
-  drag.cancel()
-  const previous = order.cancel()
-  if (previous) expanded.value = new Set(previous)
-}
-async function saveOrder() {
-  const previous = await order.save(favorites.reorder)
-  if (!previous) return
-  expanded.value = new Set(previous)
-  navigate(1)
-  notify('合集顺序已保存')
-}
-function preserveOrderFocus(change: () => void) {
-  const control = document.activeElement
-  const editor = control instanceof HTMLInputElement ? control : undefined
-  const range = editor ? [editor.selectionStart, editor.selectionEnd] as const : undefined
-  change()
-  if (!(control instanceof HTMLElement) || !list.value?.contains(control)) return
-  const row = control.closest<HTMLElement>('[data-track-id]')
-  void nextTick(() => {
-    const focus = control instanceof HTMLButtonElement && control.disabled
-      ? row?.querySelector<HTMLElement>('.favorite-order-handle') : control
-    if (!focus?.isConnected || focus === document.activeElement) return
-    focus.focus({preventScroll: true})
-    if (editor && range && range[0] !== null && range[1] !== null) editor.setSelectionRange(range[0], range[1])
-  })
-}
-function moveByRank(id: string, rank: number) {
-  const target = draft.value?.order[rank]
-  if (!target) return
-  preserveOrderFocus(() => order.move(id, target, rank > (ranks.value.get(id) ?? 0)))
-}
-
-function queueTrack(id: string) {
-  const song = catalog.index.snapshot.tracks.find(item => item.id === id)
-  if (!song) return
-  const resources = (catalog.index.versionsBySong.get(id) ?? []).flatMap(version => catalog.index.resourcesByVersion.get(version.id) ?? [])
-  void ktv.addTrack(id, song.title, sortedResources(resources, time), favorites.preferences.get(id))
-}
-function queueVideo(id: string) {
-  const video = catalog.index.snapshot.videos.find(item => item.id === id)
-  if (!video) return
-  const song = catalog.index.snapshot.tracks.find(item => item.id === catalog.index.songIdByItem.get(id))
-  void ktv.addVideo({video, trackTitle: song?.title ?? ''})
-}
-function queueSelection(all: boolean) {
-  const choices = all
-    ? buildKtvChoices(projectFavorites(searchCatalog(catalog.index, '', []), favorites.activeIds, confirmedOrder.value),
-      null, favorites.preferences, time, ktv.rejected).map(choice => ({...choice, picks: []}))
-    : batchChoices.value
-  const start = () => { void ktv.queueBatch(choices) }
-  if (ktv.room?.username) start()
-  else if (choices.length) emit('connectKtv', start)
-  else notify('所选内容没有可点歌的 B 站资源')
-}
+  chooseDimension, chooseTag, clearFilters, toggle, toggleAll, batch, selectedSongs, selectedVideos, editPicks,
+  batchChoices, batchContext, selection, openDrawer, setPageSize, goToPage, copy, changeFavorite,
+  batchFavorite, pickEditResources, resetAfterRestore, preferResource, selectCollection, startOrder, cancelOrder,
+  saveOrder, preserveOrderFocus, moveByRank, queueTrack, queueVideo, queueSelection, drag,
+} = useCatalogPage(props, emit)
+defineExpose({resetAfterRestore})
 </script>
 
 <template>
@@ -198,7 +33,7 @@ function queueSelection(all: boolean) {
     <div class="filter-sidebar">
       <Teleport v-if="drawer?.panelHost" :to="drawer.panelHost" :disabled="!narrow">
         <FilterPanel v-model="tagQuery" :dimension="dimension" :counts="dimensionCounts" :groups="currentGroups"
-          :selected="selected" :in-drawer="narrow" @dimension="chooseDimension" @toggle="chooseTag" @clear="clearFilters" />
+          :selected="selected" :in-drawer="narrow" :editing="edit.active" @dimension="chooseDimension" @toggle="chooseTag" @clear="clearFilters" />
       </Teleport>
     </div>
     <section class="content" aria-label="曲目目录">
@@ -230,7 +65,10 @@ function queueSelection(all: boolean) {
             </select> 首</label>
           </div>
         </div>
-        <BatchToolbar v-if="batch" :songs="selectedSongs" :videos="selectedVideos" :favorites-page="favoritePage"
+        <EditBatchToolbar v-if="batch && edit.active" :picks="editPicks" :songs="selectedSongs" :videos="selectedVideos"
+          @all-songs="selection.pickTracks(results)" @page-songs="selection.pickTracks(entries)"
+          @all-resources="pickEditResources(results)" @page-resources="pickEditResources(entries)" @clear="selection.clear" />
+        <BatchToolbar v-else-if="batch" :songs="selectedSongs" :videos="selectedVideos" :favorites-page="favoritePage"
           :favorite-busy="favorites.busy" :ktv-disabled="ktv.runningBatch || !batchChoices.length"
           @pick-all="selection.pickTracks(results)" @pick-page="selection.pickTracks(entries)"
           @clear="selection.clear" @favorite="batchFavorite" @queue="queueSelection(false)" />
@@ -238,13 +76,13 @@ function queueSelection(all: boolean) {
       <div ref="list" class="results-list" :aria-busy="loading" :data-drop="dropTarget ? '' : undefined" :style="dropTarget?.style">
         <p v-if="!entries.length" class="empty-state">{{ loading ? '正在载入…' : '没有匹配的歌曲' }}</p>
         <TransitionGroup :move-class="ordering ? 'favorite-order-move' : 'no-catalog-move'">
-          <SongCard v-for="entry in entries" :key="entry.song.id" :entry="entry" :tags="catalog.index.tags"
+          <SongCard v-for="entry in entries" :key="entry.song.id" :entry="entry" :tags="edit.index.tags" :editing="edit.active"
             :now="time" :expanded="expanded.has(entry.song.id)" :favorite="favorites.favoriteIds.has(entry.song.id)"
             :preferred-id="favorites.preferences.get(entry.song.id)" :favorite-page="favoritePage" :favorite-busy="favorites.busy"
             :preference-busy="favorites.preferenceBusy || favorites.preferenceLoading" :ktv="ktvContext"
             :ordering="ordering" :lifted="lifted === entry.song.id" :batch="batchContext"
             @toggle="toggle" @copy="copy" @favorite="changeFavorite" @prefer="preferResource"
-            @pick="pickCatalogItem" @queue-track="queueTrack" @queue-video="queueVideo"
+            @pick="selection.pick" @queue-track="queueTrack" @queue-video="queueVideo"
             @unavailable="notify('资源不可用，无法跳转或点歌')">
             <template v-if="ordering && draft" #order>
               <FavoriteOrderControls :id="entry.song.id" :title="entry.song.title" :number="draft.numbers.get(entry.song.id) ?? ''"

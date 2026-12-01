@@ -3,17 +3,14 @@ export {enforcePerformerTags} from './performer-tags.mjs';
 import {saveHistorySnapshot} from './history.mjs';
 import {enforceResourceStatus} from '../resources/resource-status.mjs';
 import {resolveMergedTagReferences} from './tag-merges.mjs';
-import vm from 'node:vm';
-import {readFileSync} from 'node:fs';
+import {validateLibrary} from '../../shared/rules/backup-data.mjs';
+import * as libraryChanges from '../../shared/rules/library-changes.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaction} from '../db/database.mjs';
 import {enforceUploaderTags} from './uploader-tags.mjs';
 import {recordActivity} from '../accounts/audit.mjs';
 import {resourceIdentity} from '../../shared/rules/search-rules.mjs';
-const context = vm.createContext({window: {}, URL});
-vm.runInContext(readFileSync(new URL('../../src/app/library/backup-data.js', import.meta.url), 'utf8'), context);
-vm.runInContext(readFileSync(new URL('../../src/app/library/library-changes.js', import.meta.url), 'utf8'), context);
-export const validateLibrary = value => context.window.NicokaraBackup.validateLibrary(value);
+export {validateLibrary};
 export const conflict = () => Object.assign(new Error('云端曲库已有更新，本机修改已保留'), {status: 409, code: 'LIBRARY_CONFLICT'});
 export function enforceReviewTags(data, previous) {
   const reject = () => { throw Object.assign(new Error('待审核标签只能用于新加入的资源'), {status:400}); };
@@ -91,7 +88,7 @@ export async function readLibraryUpdate(pool, since) {
   if(since){
     const base=cachedBase || (await pool.query('SELECT data, version FROM library_history WHERE version = $1',[since])).rows[0];
     if(base){
-      const update={version:current.version,baseVersion:since,delta:context.window.NicokaraLibraryChanges.delta(base.data,current.data)};
+      const update={version:current.version,baseVersion:since,delta:libraryChanges.delta(base.data,current.data)};
       // A large replacement is more efficient as a full snapshot.
       if(JSON.stringify(update).length<JSON.stringify(current).length)return update;
     }
@@ -105,13 +102,13 @@ export async function readLibraryVersion(pool, version) {
 }
 export async function saveLibraryChanges(pool, changes, {compact = false, baseVersion,actor} = {}) {
   if (compact && typeof baseVersion !== 'string') throw Object.assign(new Error('同步基准版本无效'), {status: 400});
-  try { context.window.NicokaraLibraryChanges.validate(changes); } catch (error) { error.status = 400; throw error; }
+  try { libraryChanges.validate(changes); } catch (error) { error.status = 400; throw error; }
   const result = await transaction(pool, async client => {
     const current = (await client.query("SELECT data, version FROM library_state WHERE id = 'main' FOR UPDATE")).rows[0];
     if (!current) throw conflict();
     const base = compact ? (baseVersion === current.version ? current : (await client.query('SELECT data, version FROM library_history WHERE version = $1', [baseVersion])).rows[0]) : null;
-    const respond = saved => base ? {version: saved.version, baseVersion, delta: context.window.NicokaraLibraryChanges.delta(base.data, saved.data)} : saved;
-    const merged = context.window.NicokaraLibraryChanges.apply(current.data, changes);
+    const respond = saved => base ? {version: saved.version, baseVersion, delta: libraryChanges.delta(base.data, saved.data)} : saved;
+    const merged = libraryChanges.apply(current.data, changes);
     if (merged.conflicts.length) throw Object.assign(conflict(), {conflicts: merged.conflicts});
     let validated;
     try { validated = validateLibrary(merged.data); }
@@ -120,12 +117,12 @@ export async function saveLibraryChanges(pool, changes, {compact = false, baseVe
     enforceUploaderTags(validated, current.data);
     enforceReviewTags(validated, current.data);
     cleanupUnusedLibraryTags(validated);
-    if (context.window.NicokaraLibraryChanges.equal(validated, current.data)) return respond(current);
+    if (libraryChanges.equal(validated, current.data)) return respond(current);
     const version = randomUUID();
     await saveHistorySnapshot(client,current.version, current.data);
     const saved = (await client.query("UPDATE library_state SET data = $1, version = $2 WHERE id = 'main' AND version = $3 RETURNING data, version", [validated, version, current.version])).rows[0];
     if (!saved) throw conflict();
-    await recordActivity(client,actor,'library.edit',{version,previousVersion:current.version,changes:context.window.NicokaraLibraryChanges.diff(current.data,validated)});
+    await recordActivity(client,actor,'library.edit',{version,previousVersion:current.version,changes:libraryChanges.diff(current.data,validated)});
     return respond(saved);
   });
   return result;
@@ -156,7 +153,7 @@ export async function saveLibrary(pool, data, expectedVersion,actor) {
       result = await client.query("UPDATE library_state SET data = $1, version = $2 WHERE id = 'main' AND version = $3 RETURNING data, version", [validated, version, expectedVersion]);
     }
     if (!result.rows.length) throw conflict();
-    await recordActivity(client,actor,'library.save',{version,previousVersion:expectedVersion,changes:context.window.NicokaraLibraryChanges.diff(previous,validated)});
+    await recordActivity(client,actor,'library.save',{version,previousVersion:expectedVersion,changes:libraryChanges.diff(previous,validated)});
     return result.rows[0];
   });
   return result;

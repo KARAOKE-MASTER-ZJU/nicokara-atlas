@@ -11,3 +11,15 @@ fs.writeFileSync('worker/search-rules.mjs', fs.readFileSync('shared/rules/search
 
 const ktvTitle = fs.readFileSync('shared/rules/ktv-title.mjs','utf8').replace('export function ', 'function ');
 fs.writeFileSync('src/app/ktv/ktv-title.js', `// Generated from shared/rules/ktv-title.mjs\n(function(){\n${ktvTitle}\nglobalThis.AtlasKtvTitle = {normalize: normalizeKtvTitle};\n})();\n`);
+
+// Keep the current classic entry working until the final Vue cutover.
+for(const [name,destination,globalName] of [
+  ['backup-data','src/app/library/backup-data.js','NicokaraBackup'],
+  ['library-changes','src/app/library/library-changes.js','NicokaraLibraryChanges'],
+  ['import-review','src/app/imports/import-review.js','NicokaraImportReview'],
+]) {
+  const file='shared/rules/'+name+'.mjs', module=fs.readFileSync(file,'utf8');
+  const match=module.match(/\nexport \{([^}]+)\};\s*$/);
+  if(!match)throw Error('Missing classic rule export in '+file);
+  fs.writeFileSync(destination,`// Generated from ${file}\n(function(){\n${module.slice(0,match.index).trimEnd()}\nwindow.${globalName} = {${match[1]}};\n})();\n`);
+}

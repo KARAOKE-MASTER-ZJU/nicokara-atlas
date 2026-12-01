@@ -10,7 +10,7 @@ export const filterDimensions = [
 
 export type FilterDimension = typeof filterDimensions[number]['id']
 
-const defaultGroups = {
+export const sidebarGroups = {
   song: ['企划', '系列与组合', '歌手/乐队', '收录状态', '歌曲自定义'],
   resource: ['UP主', '人声', '视频类型', '审核状态', '个性化标签'],
   shared: ['自定义标签'],
@@ -33,7 +33,7 @@ function defaultPlacement(tag: Tag): {scope: SidebarScope; group: string} {
   return {scope: 'shared', group: tag.category || '自定义标签'}
 }
 
-function dimensionFor(scope: SidebarScope, group: string): FilterDimension {
+export function dimensionFor(scope: SidebarScope, group: string): FilterDimension {
   if (scope === 'song') {
     if (group === '企划' || group === '系列与组合') return 'series'
     if (group === '歌手/乐队') return 'performers'
@@ -44,7 +44,7 @@ function dimensionFor(scope: SidebarScope, group: string): FilterDimension {
 
 export function placeTag(tag: Tag, deleted?: SidebarGroups) {
   const fallback = defaultPlacement(tag)
-  const scope = tag.sidebarScope && Object.hasOwn(defaultGroups, tag.sidebarScope) ? tag.sidebarScope : fallback.scope
+  const scope = tag.sidebarScope && Object.hasOwn(sidebarGroups, tag.sidebarScope) ? tag.sidebarScope : fallback.scope
   const requested = tag.sidebarGroup || fallback.group
   const group = deleted?.[scope]?.includes(requested) ? '其他标签' : requested
   return {scope, group, dimension: dimensionFor(scope, group)}
@@ -69,35 +69,38 @@ interface FilterOption {
 export interface FilterOptionGroup {
   readonly key: string
   readonly name: string
+  readonly scope: SidebarScope
   readonly labels: FilterOption[]
 }
 
 export function makeFilterGroups(tags: ReadonlyMap<string, Tag>, chosen: ReadonlySet<string>, query: string,
-  dimension: FilterDimension, count: FilterCounts) {
+  dimension: FilterDimension, count: FilterCounts, editing = false, manualOrder = editing) {
   const deleted = tags.get('settings-sidebar-groups')?.deletedGroups
   const groups = new Map<string, FilterOptionGroup>()
   const terms = searchTerms(query)
   function groupFor(scope: SidebarScope, name: string) {
     const key = scope + ':' + name
-    const group = groups.get(key) ?? {key, name, labels: []}
+    const group = groups.get(key) ?? {key, name, scope, labels: []}
     if (!groups.has(key)) groups.set(key, group)
     return group
   }
-  for (const scope of Object.keys(defaultGroups) as SidebarScope[]) {
-    for (const name of defaultGroups[scope]) {
+  for (const scope of Object.keys(sidebarGroups) as SidebarScope[]) {
+    for (const name of sidebarGroups[scope]) {
       if (dimensionFor(scope, name) === dimension && !deleted?.[scope]?.includes(name)) groupFor(scope, name)
     }
   }
   for (const tag of tags.values()) {
     if (tag.id === 'settings-sidebar-groups' || tag.mergedInto) continue
     const songs = count.songs.get(tag.id) ?? 0
-    if (!songs && !chosen.has(tag.id)) continue
+    if (!editing && !songs && !chosen.has(tag.id)) continue
     const placement = placeTag(tag, deleted)
     if (placement.dimension !== dimension || !matchesTerms([tag.name, ...(tag.aliases ?? [])].map(foldText), terms)) continue
     groupFor(placement.scope, placement.group).labels.push({id: tag.id, name: tag.name, songs, resources: count.resources.get(tag.id) ?? 0})
   }
-  const visible = [...groups.values()].filter(group => group.labels.length)
+  const visible = [...groups.values()].filter(group => group.labels.length || (editing && !terms.length))
   if (dimension === 'attributes') visible.sort((a, b) => Number(b.name === '人声') - Number(a.name === '人声'))
-  for (const group of visible) group.labels.sort((a, b) => b.songs - a.songs || a.name.localeCompare(b.name))
+  for (const group of visible) group.labels.sort((a, b) =>
+    (manualOrder ? (tags.get(a.id)?.sidebarOrder ?? Infinity) - (tags.get(b.id)?.sidebarOrder ?? Infinity) : 0) ||
+    b.songs - a.songs || a.name.localeCompare(b.name))
   return visible
 }

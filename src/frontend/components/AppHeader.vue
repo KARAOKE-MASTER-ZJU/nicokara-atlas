@@ -1,6 +1,8 @@
 <script setup lang="ts">
-defineProps<{skin: 'pink' | 'blue'; viewerName: string; view: 'library' | 'favorites'; room?: string}>()
-const emit = defineEmits<{setSkin: [value: 'pink' | 'blue']; navigate: [view: 'library' | 'favorites']; account: []; ktv: []}>()
+defineProps<{skin: 'pink' | 'blue'; viewerName: string; view: 'library' | 'favorites'; room?: string; editing: boolean; editBusy: boolean}>()
+const emit = defineEmits<{
+  setSkin: [value: 'pink' | 'blue']; navigate: [view: 'library' | 'favorites']; account: []; ktv: []; edit: []; backup: []
+}>()
 </script>
 
 <template>
@@ -15,8 +17,8 @@ const emit = defineEmits<{setSkin: [value: 'pink' | 'blue']; navigate: [view: 'l
         <button type="button" class="preview-placeholder" disabled>任务</button>
       </nav>
       <div class="topbar-tools">
-        <button type="button" class="preview-placeholder" disabled>编辑</button>
-        <button type="button" class="preview-placeholder" disabled>备份</button>
+        <button type="button" data-edit-mode :aria-pressed="editing" :disabled="editBusy" @click="emit('edit')">{{ editing ? '退出编辑' : '编辑' }}</button>
+        <button type="button" data-backup :disabled="editBusy" @click="emit('backup')">备份</button>
         <button type="button" class="ktv-control" data-ktv-room :aria-label="room ? '已连接 KTV 房间 ' + room : '连接 KTV 房间'"
           :title="room ? 'KTV 房间 ' + room : '连接 KTV 房间'" @click="emit('ktv')">
           <span class="ktv-dot" :class="{online: room}" aria-hidden="true"></span><span>{{ room ? 'KTV ' + room : 'KTV' }}</span>

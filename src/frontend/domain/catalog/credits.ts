@@ -2,7 +2,7 @@ import type {Song, SongVersion, Tag} from './model.ts'
 
 const bandoriBand = /^(?:Poppin['’]Party|Afterglow|Pastel[＊*✽]Palettes|Roselia|ハロー、ハッピーワールド[！!]|RAISE A SUILEN|Morfonica|MyGO!!!!!|Ave Mujica)(?=$|\s*[×·]|\s+cover$)/
 
-export function songCredits(song: Song, versions: readonly SongVersion[], tags: ReadonlyMap<string, Tag>) {
+export function performerCredits(song: Song, versions: readonly SongVersion[], tags: ReadonlyMap<string, Tag>) {
   const bandoriCover = song.tagIds.some(id => id === 'bandori-cover' || tags.get(id)?.name === '邦多利翻唱')
   function annotate(name: string) {
     return bandoriCover && bandoriBand.test(name) && !/\bcover$/i.test(name) ? name + ' cover' : name
@@ -29,6 +29,11 @@ export function songCredits(song: Song, versions: readonly SongVersion[], tags: 
   const join = (a: string[], b: string[]) => [a.join('、'), b.join('　　')].filter(Boolean).join('　　')
   const shorten = (names: string[]) => names.slice(0, 3).map((name, index) => name + (index === 2 && names.length > 3 ? '等' : ''))
   const full = join(originals, covers), short = join(shorten(originals), shorten(covers))
+  return {full, short}
+}
+
+export function songCredits(song: Song, versions: readonly SongVersion[], tags: ReadonlyMap<string, Tag>) {
+  const {full, short} = performerCredits(song, versions, tags)
   const credits = new Set([full, ...full.split(/、|\u3000\u3000/u)])
   const series = [...new Set(song.tagIds.flatMap(id => {
     const tag = tags.get(id)
