@@ -818,6 +818,11 @@
     :is(.inline-editor-fields, .conflict-comparison, .conflict-values) { grid-template-columns: minmax(0, 1fr); }
   }
 
+  @media (max-width: 360px) {
+    .filter-tabs { gap: 2px; padding-inline: 8px; }
+    .filter-tabs > button { padding-inline: 0; }
+  }
+
   @media (pointer: coarse) {
     :is(.inline-editor, .dialog-body) label :is(input, select, textarea), .filter-search-row .search-box > input { font-size: 1rem; }
   }
