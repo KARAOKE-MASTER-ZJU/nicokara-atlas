@@ -68,6 +68,7 @@ export const useEditingStore = defineStore('editing', () => {
     if (catalog.storageError) throw new Error(catalog.storageError)
     busy.value = true
     try {
+      await catalog.whenStable()
       const favoriteIds = await favorites.favoritesForSnapshot(owner)
       const value: Draft = {data: draftFrom(catalog.snapshot), favoriteIds, owner}
       try {

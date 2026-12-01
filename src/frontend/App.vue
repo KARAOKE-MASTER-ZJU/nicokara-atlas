@@ -9,11 +9,14 @@ import EditCoordinator from './features/editing/EditCoordinator.vue'
 import EditDialogs from './features/editing/EditDialogs.vue'
 import BackupDialogs from './features/backup/BackupDialogs.vue'
 import SameTitleReview from './features/backup/SameTitleReview.vue'
+import ConflictDialog from './features/sync/ConflictDialog.vue'
+import SyncStatusBar from './features/sync/SyncStatusBar.vue'
 import {useAccountStore} from './features/account/account-store.ts'
 import {useCatalogStore} from './features/catalog/catalog-store.ts'
 import {useKtvStore} from './features/ktv/ktv-store.ts'
 import {useEditingStore} from './features/editing/editing-store.ts'
 import {provideEditingUi} from './features/editing/editing-ui.ts'
+import {useLibrarySync} from './features/sync/use-library-sync.ts'
 import {provideNotice} from './composables/notice.ts'
 import {loadRuntimeConfig} from './services/api/runtime-config.ts'
 import {writePreference} from './services/storage/preferences.ts'
@@ -22,18 +25,14 @@ const catalog = useCatalogStore(), account = useAccountStore(), ktv = useKtvStor
 const edit = useEditingStore()
 provideEditingUi()
 const {text: notice, notify} = provideNotice()
+const sync = useLibrarySync()
+const {state: syncState} = sync
 const accountDialogs = useTemplateRef('accountDialogs'), ktvDialogs = useTemplateRef('ktvDialogs')
 const coordinator = useTemplateRef('coordinator'), catalogView = useTemplateRef('catalogView')
 const backup = useTemplateRef('backup'), review = useTemplateRef('review')
+const conflict = useTemplateRef('conflict')
 const view = ref<'library' | 'favorites'>('library')
 const skin = ref<'pink' | 'blue'>(document.documentElement.dataset.skin === 'blue' ? 'blue' : 'pink')
-const status = computed(() => ({
-  loading: '正在载入曲库…',
-  local: '本地模式',
-  dirty: '本机有未同步修改',
-  ready: '',
-  error: '曲库加载未完成，请刷新重试',
-})[catalog.state])
 const pending = computed(() => account.profile && !edit.active ? catalog.pendingReviews : 0)
 
 function setSkin(value: 'pink' | 'blue') {
@@ -55,11 +54,20 @@ function navigate(next: 'library' | 'favorites') {
 function toggleEditing() {
   if (edit.active) { coordinator.value?.exit(); return }
   if (!accountDialogs.value?.requireAccount()) return
+  if (!catalogReady()) return
   view.value = 'library'
   void coordinator.value?.enter()
 }
 function showBackup() {
-  leaveEditing(() => { if (accountDialogs.value?.requireAccount()) backup.value?.show() })
+  leaveEditing(() => { if (accountDialogs.value?.requireAccount() && catalogReady()) backup.value?.show() })
+}
+function catalogReady() {
+  if (catalog.state === 'loading' ||
+    (sync.configured.value && syncState.value.status === 'connecting' && !catalog.readCommitted().cache.document)) {
+    notify('请等待曲库载入完成')
+    return false
+  }
+  return true
 }
 function showAccount() {
   if (edit.active && !account.profile) { accountDialogs.value?.showAccount(); return }
@@ -74,9 +82,10 @@ watch(() => account.restoreError, value => { if (value) notify(value) })
 onMounted(async () => {
   const config = await loadRuntimeConfig()
   const enabled = config.mode === 'ecs'
+  sync.configured.value = enabled
   ktv.initialize(enabled, code => ktvDialogs.value?.askToSkip(code) ?? Promise.resolve(false), notify)
   void account.initialize(enabled)
-  void catalog.initialize(config).catch(() => { catalog.state = 'error' })
+  void catalog.initialize()
 })
 </script>
 
@@ -85,11 +94,11 @@ onMounted(async () => {
     :editing="edit.active" :edit-busy="edit.busy" @set-skin="setSkin" @navigate="navigate" @account="showAccount"
     @edit="toggleEditing" @backup="showBackup" @ktv="ktvDialogs?.showRoom()" />
   <EditCoordinator ref="coordinator" />
-  <div v-if="status" class="atlas-frame catalog-status" role="status">{{ status }}</div>
   <div v-if="pending" class="atlas-frame import-review-notice">
     <span>有 {{ pending }} 首同名歌曲待核对</span>
     <button type="button" data-open-review @click="accountDialogs?.requireAccount() && review?.show()">核对是否合并</button>
   </div>
+  <SyncStatusBar :state="syncState" @retry="sync.retry" @conflict="conflict?.show()" />
   <div v-if="ktv.message" class="atlas-frame ktv-status">
     <span role="status">{{ ktv.message }}</span>
     <button v-if="ktv.canRetry" type="button" @click="ktv.retryBatch()">重试失败项</button>
@@ -101,12 +110,13 @@ onMounted(async () => {
   <EditDialogs />
   <BackupDialogs ref="backup" @restored="size => catalogView?.resetAfterRestore(size)" />
   <SameTitleReview ref="review" />
+  <ConflictDialog ref="conflict" :inspect="sync.inspect" :resolve="sync.resolve" />
   <ActionToast :text="notice" />
 </template>
 
 <style scoped>
 @layer components {
-  .catalog-status, .import-review-notice, .ktv-status {
+  .import-review-notice, .ktv-status {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

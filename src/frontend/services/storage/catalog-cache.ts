@@ -70,18 +70,18 @@ export async function loadCachedCatalog(): Promise<CatalogCache> {
   } finally { db.close() }
 }
 
-interface LocalSave {
-  readonly next: CatalogSnapshot
-  readonly previous: CatalogSnapshot
+interface CacheWrite {
+  readonly document: CatalogSnapshot
   readonly expected: Pick<CatalogCache, 'stored' | 'baseline' | 'dirty'>
-  readonly version: string | null
+  readonly dirty: boolean
+  readonly baseline: string | null
   readonly favorites?: OwnedFavorites
 }
 
-export async function saveCachedCatalog(input: LocalSave): Promise<CatalogCache> {
-  const document = validateLibrary(input.next)
+export async function writeCachedCatalog(input: CacheWrite): Promise<CatalogCache> {
+  const document = validateLibrary(input.document)
   const stored = JSON.stringify(document)
-  const baseline = baselineForLocalSave(input.expected.baseline, input.expected.dirty, input.version, input.previous)
+  const {baseline, dirty} = input
   const db = await open()
   try {
     await new Promise<void>((resolve, reject) => {
@@ -100,7 +100,8 @@ export async function saveCachedCatalog(input: LocalSave): Promise<CatalogCache>
           return
         }
         store.put(stored, libraryKey)
-        store.put('1', dirtyKey)
+        if (dirty) store.put('1', dirtyKey)
+        else store.delete(dirtyKey)
         if (baseline === null) store.delete(baseKey)
         else store.put(baseline, baseKey)
         if (input.favorites) store.put(JSON.stringify(input.favorites.ids), localFavoritesKey(input.favorites.owner))
@@ -108,8 +109,20 @@ export async function saveCachedCatalog(input: LocalSave): Promise<CatalogCache>
       tx.oncomplete = () => resolve()
       tx.onerror = tx.onabort = () => reject(issue ?? new Error('本机曲库保存失败，请检查设备存储空间'))
     })
-    return {stored, dirty: true, baseline, version: baselineVersion(baseline), document}
+    return {stored, dirty, baseline, version: baselineVersion(baseline), document}
   } finally { db.close() }
+}
+
+export function saveCachedCatalog(input: {
+  readonly document: CatalogSnapshot
+  readonly previous: CatalogSnapshot
+  readonly expected: CatalogCache
+  readonly favorites?: OwnedFavorites
+}) {
+  const {expected} = input
+  return writeCachedCatalog({
+    ...input, dirty: true, baseline: baselineForLocalSave(expected.baseline, expected.dirty, expected.version, input.previous),
+  })
 }
 
 export async function readRestoredFavorites(owner: string): Promise<readonly string[] | null> {

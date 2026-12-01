@@ -1,7 +1,12 @@
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) {
+  readonly status: number
+  readonly code?: string
+
+  constructor(message: string, status: number, code?: string) {
     super(message)
     this.name = 'ApiError'
+    this.status = status
+    this.code = code
   }
 }
 
@@ -9,12 +14,20 @@ export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-export async function apiRequest(path: string, options: {body?: unknown; timeout?: number} = {}): Promise<unknown> {
+interface ApiRequestOptions {
+  readonly method?: 'GET' | 'POST' | 'PATCH' | 'PUT'
+  readonly body?: unknown
+  readonly timeout?: number
+  readonly cache?: RequestCache
+}
+
+export async function apiRequest(path: string, options: ApiRequestOptions = {}): Promise<unknown> {
   const response = await fetch('/api' + path, {
-    method: options.body === undefined ? 'GET' : 'POST',
+    method: options.method ?? (options.body === undefined ? 'GET' : 'POST'),
     headers: options.body === undefined ? undefined : {'Content-Type': 'application/json'},
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     credentials: 'same-origin',
+    cache: options.cache,
     signal: AbortSignal.timeout(options.timeout ?? 15000),
   })
   let data: unknown

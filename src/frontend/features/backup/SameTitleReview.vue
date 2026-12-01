@@ -39,14 +39,14 @@ async function review(id: string, target?: string) {
   error.value = ''
   try {
     const previousFavorites = await favorites.favoritesForSnapshot(owner)
-    const next = draftFrom(catalog.saved)
+    const previous = catalog.saved, next = draftFrom(previous)
     const result = resolve(next, id, target)
     const ids = [...new Set(previousFavorites.map(favorite => target && favorite === id ? result.id : favorite))]
     const moved = ids.length !== previousFavorites.length || ids.some((favorite, i) => previousFavorites[i] !== favorite)
-    await saveVersion('同名歌曲核对前备份', catalog.saved, previousFavorites, owner)
+    await saveVersion('同名歌曲核对前备份', previous, previousFavorites, owner)
     if (account.profile?.username !== owner) throw new Error('账号已更换，请重新核对')
     const replacement = moved ? {owner, ids} : undefined
-    await catalog.saveLocal(next, replacement)
+    await catalog.saveLocal(next, replacement, previous)
     if (replacement) favorites.installLocalFavorites(replacement)
   } catch (failure) { error.value = errorMessage(failure) }
   finally { busy.value = false }

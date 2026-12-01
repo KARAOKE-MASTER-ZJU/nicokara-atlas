@@ -16,10 +16,11 @@ export function useLibraryRestore() {
     if (!owner || account.profile?.mustChangePassword) throw new Error('请先登录再恢复')
     const current = await favorites.favoritesForSnapshot(owner)
     const restored = favoritesForOwner(current, owner, savedIds, savedOwner)
-    await saveVersion(reason, catalog.saved, current, owner)
+    const previous = catalog.saved
+    await saveVersion(reason, previous, current, owner)
     if (account.profile?.username !== owner) throw new Error('账号已更换，请重新选择备份')
     const localFavorites = restored === current ? undefined : {owner, ids: restored}
-    await catalog.saveLocal({tags, tracks, versions, videos}, localFavorites)
+    await catalog.saveLocal({tags, tracks, versions, videos}, localFavorites, previous)
     if (localFavorites) favorites.installLocalFavorites(localFavorites)
   }
 

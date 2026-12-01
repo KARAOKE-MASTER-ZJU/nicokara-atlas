@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import {computed, ref, shallowRef} from 'vue'
-import {create, parse} from '../../../../shared/rules/backup-data.mjs'
+import {parse} from '../../../../shared/rules/backup-data.mjs'
 import type {AtlasBackup} from '../../../../shared/rules/backup-data.mjs'
 import AppDialog from '../../components/ui/AppDialog.vue'
 import StatusMessage from '../../components/ui/StatusMessage.vue'
 import {useNotice} from '../../composables/notice.ts'
 import {errorMessage} from '../../services/api/http.ts'
-import {downloadText} from '../../services/browser/download.ts'
-import {readPreference} from '../../services/storage/preferences.ts'
 import {listVersions} from '../../services/storage/catalog-history.ts'
 import type {HistorySummary} from '../../services/storage/catalog-history.ts'
 import {useAccountStore} from '../account/account-store.ts'
@@ -15,6 +13,7 @@ import {useCatalogStore} from '../catalog/catalog-store.ts'
 import {useFavoritesStore} from '../favorites/favorites-store.ts'
 import HistoryList from './HistoryList.vue'
 import {useLibraryRestore} from './use-library-restore.ts'
+import {downloadLibraryBackup} from './download-library-backup.ts'
 
 const emit = defineEmits<{restored: [pageSize?: number]}>()
 const account = useAccountStore(), catalog = useCatalogStore(), favorites = useFavoritesStore(), notify = useNotice()
@@ -44,11 +43,7 @@ async function download() {
   try {
     if (catalog.state === 'loading') throw new Error('请等待曲库载入完成')
     const ids = await favorites.favoritesForSnapshot(owner)
-    const rawSize = Number(readPreference('nicokara-page-size'))
-    const size = [20, 50, 100, 500, 1000].includes(rawSize) ? rawSize : 50
-    const backup = create(catalog.saved, ids, {pageSize: size}, owner)
-    downloadText(JSON.stringify(backup, null, 2), 'nicokara-atlas-backup-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json',
-      'application/json;charset=utf-8')
+    downloadLibraryBackup(catalog.saved, ids, owner)
     preview.value = '完整备份已下载。'
     previewError.value = false
   } catch (error) { previewError.value = true; preview.value = '导出失败：' + errorMessage(error) }
@@ -72,7 +67,7 @@ async function selectFile(event: Event) {
     const library = data.library
     const owner = data.favoritesOwner === account.profile?.username
     preview.value = library.tracks.length + ' 首歌曲、' + library.versions.length + ' 个原唱、' + library.videos.length
-      + ' 个资源、' + library.tags.length + ' 个标签、' + data.favorites.length + ' 项收藏。恢复将替换当前本机曲库。'
+      + ' 个资源、' + library.tags.length + ' 个标签、' + data.favorites.length + ' 项收藏。恢复将替换当前曲库，并尝试同步云端。'
       + (owner ? '收藏恢复到本机，不自动写入云端收藏。' : '收藏属于其他用户，将保留当前收藏。')
   } catch (error) {
     if (current !== sequence) return
@@ -89,7 +84,7 @@ async function fromFile() {
     await restoreBackup(data)
     open.value = false
     emit('restored', data.preferences.pageSize)
-    notify('已恢复到本机')
+    notify('已恢复到本机，云端同步状态见顶栏')
   } catch (error) { previewError.value = true; preview.value = '恢复失败：' + errorMessage(error) }
   finally { busy.value = false }
 }
@@ -112,7 +107,7 @@ async function fromHistory(id: number) {
     await restoreHistory(id)
     open.value = false
     emit('restored')
-    notify('已恢复到本机')
+    notify('已恢复到本机，云端同步状态见顶栏')
   } catch (error) { issue.value = '无法恢复版本：' + errorMessage(error) }
   finally { busy.value = false }
 }
