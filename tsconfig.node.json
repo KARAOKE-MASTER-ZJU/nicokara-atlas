@@ -1,1 +1,1 @@
-{"compilerOptions":{"composite":true,"skipLibCheck":true,"module":"ESNext","moduleResolution":"Bundler","allowImportingTsExtensions":true,"noEmit":true,"tsBuildInfoFile":".cache/typescript/node.tsbuildinfo"},"include":["vite.config.ts","eslint.config.js"]}
+{"compilerOptions":{"composite":true,"skipLibCheck":true,"module":"ESNext","moduleResolution":"Bundler","allowImportingTsExtensions":true,"noEmit":true,"tsBuildInfoFile":".cache/typescript/node.tsbuildinfo"},"include":["vite.config.ts","vite.vue-preview.config.ts","scripts/dev/vue-preview-config.ts","eslint.config.js"]}

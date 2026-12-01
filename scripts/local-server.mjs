@@ -6,8 +6,10 @@ import worker from '../worker/index.js';
 import {proxyLocalApi} from './dev/local-api-proxy.mjs';
 import {localUpstream as upstream} from './dev/local-config.mjs';
 import {readRequestBody} from '../server/http/request-body.mjs';
+import {publicRuntimeConfigPath, runtimeConfig, vuePreviewDist} from './dev/vue-preview-config.ts';
 
-const root = fileURLToPath(new URL('../dist/', import.meta.url));
+const vuePreview = process.argv.includes('--vue-preview');
+const root = fileURLToPath(new URL(vuePreview ? '../' + vuePreviewDist + '/' : '../dist/', import.meta.url));
 const entries = new Map();
 globalThis.caches = { default: {
   async match(request) {
@@ -26,7 +28,10 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const assets = { async fetch(request) {
   if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method not allowed', { status: 405 });
   const pathname = decodeURIComponent(new URL(request.url).pathname);
-  if(pathname==='/src/cloud-config.js')return new Response('window.NICOKARA_CLOUD_CONFIG = '+JSON.stringify(upstream?{provider:'ecs',apiBase:''}:{})+';', {headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'}});
+  if(vuePreview && pathname===publicRuntimeConfigPath) {
+    return Response.json(request.method==='HEAD' ? null : runtimeConfig(upstream ? 'ecs' : 'isolated'), {headers:{'Cache-Control':'no-store'}});
+  }
+  if(!vuePreview && pathname==='/src/cloud-config.js')return new Response('window.NICOKARA_CLOUD_CONFIG = '+JSON.stringify(upstream?{provider:'ecs',apiBase:''}:{})+';', {headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'}});
   let target = path.resolve(root, '.' + pathname);
   const relative = path.relative(root, target);
   if (relative.startsWith('..') || path.isAbsolute(relative)) return new Response('Forbidden', { status: 403 });
@@ -43,6 +48,10 @@ const server = http.createServer(async (incoming, outgoing) => {
     if(url.pathname==='/api/health'){
       outgoing.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
       outgoing.end(JSON.stringify({service:'nicokara-atlas',success:true,localMode:upstream?'proxy':'isolated',apiOrigin:upstream}));return;
+    }
+    if(vuePreview && url.pathname.startsWith('/api/') && !['GET','HEAD'].includes(incoming.method)){
+      outgoing.writeHead(405,{'Content-Type':'application/json; charset=utf-8','Allow':'GET, HEAD'});
+      outgoing.end(JSON.stringify({message:'Vue 预览仅支持读取'}));return;
     }
     const headers=new Headers(incoming.headers),data=await readRequestBody(incoming);
     headers.delete('content-encoding');headers.delete('content-length');
@@ -62,6 +71,6 @@ const server = http.createServer(async (incoming, outgoing) => {
     outgoing.end(JSON.stringify({message:error.status?error.message:'本地代理暂时无法连接服务器',code:error.code}));
   }
 });
-const port=Number(process.env.NICOKARA_LOCAL_PORT??8787);
+const port=Number(process.env.NICOKARA_LOCAL_PORT??(vuePreview?8791:8787));
 if(!Number.isInteger(port)||port<0||port>65535)throw new Error('Invalid NICOKARA_LOCAL_PORT');
 server.listen(port, '127.0.0.1', () => console.log('NICOKARA ATLAS ready: http://127.0.0.1:'+server.address().port+' ('+(upstream?'explicit API proxy':'isolated local mode')+')'));

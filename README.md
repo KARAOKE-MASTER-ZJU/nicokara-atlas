@@ -57,6 +57,14 @@ npm run dev:backend
 
 生产配置留在 ECS 的 `/etc/nicokara-atlas/app.env`，由 systemd 加载，开发启动和 CI 不读取它。只有明确需要线上调试时，才同时设置远程 `NICOKARA_API_UPSTREAM` 与 `NICOKARA_ALLOW_REMOTE_API=true`；此模式的操作会作用于真实线上数据，不用于自动化测试。
 
+## Vue 曲库预览
+
+默认 `npm start` 仍启动现役前端。新曲库使用独立入口，可在同一台电脑上对照。
+
+- `npm run dev:vue` 启动 Vite 热更新。默认使用仓库的内置曲库，不连远程。
+- `npm run build:vue` 生成 `outputs/vue-preview/dist`。随后运行 `npm run start:vue`，打开 `http://127.0.0.1:8791` 可检查构建产物。显式配置本地 API 时沿用上文的 `NICOKARA_API_UPSTREAM`，预览只读取。
+- `node scripts/build/package-ecs.mjs outputs/vue-preview/ecs-check --vue-preview` 在本地生成 ECS 形态的检查包。检查包不发布。预览和检查包都从同源 `/src/runtime-config.json` 读取配置。
+
 ## 检查
 
 ```bash

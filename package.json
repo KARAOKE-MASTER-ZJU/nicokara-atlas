@@ -20,7 +20,7 @@
     "build": "node scripts/build.mjs",
     "lint": "eslint .",
     "test": "node scripts/run-tests.mjs",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && npm run typecheck:vue",
     "pretest": "node scripts/prepare-browser.mjs",
     "start": "node scripts/start.mjs",
     "start:server": "node scripts/local-server.mjs",
@@ -37,24 +37,34 @@
     "metadata:fuji:audit": "node scripts/metadata/fuji-audit.mjs",
     "test:list": "node scripts/run-tests.mjs --list",
     "test:appearance": "node tests/browser/appearance.browser.mjs",
-    "test:task-ui": "node tests/browser/subscription-ui.browser.mjs && node tests/browser/resource-filters.browser.mjs"
+    "test:task-ui": "node tests/browser/subscription-ui.browser.mjs && node tests/browser/resource-filters.browser.mjs",
+    "dev:vue": "vite --config vite.vue-preview.config.ts",
+    "build:vue": "node scripts/build-vue-preview.mjs",
+    "start:vue": "node scripts/local-server.mjs --vue-preview",
+    "typecheck:vue": "vue-tsc --noEmit -p tsconfig.vue.json"
   },
   "dependencies": {
     "@neteasecloudmusicapienhanced/api": "4.41.1",
     "bcryptjs": "3.0.3",
     "parse5": "7.3.0",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "pinia": "3.0.4",
+    "vue": "3.5.46"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.3",
+    "@vitejs/plugin-vue": "6.1.0",
     "eslint": "10.11.0",
+    "eslint-plugin-vue": "10.13.0",
     "globals": "17.13.0",
     "playwright": "1.62.1",
-    "typescript-eslint": "8.71.0",
-    "wrangler": "4.147.0",
     "typescript": "6.0.3",
-    "vite": "8.3.2"
+    "typescript-eslint": "8.71.0",
+    "vite": "8.3.2",
+    "vue-eslint-parser": "10.5.1",
+    "vue-tsc": "3.3.14",
+    "wrangler": "4.147.0"
   },
   "engines": {
     "node": "^24.19.0"

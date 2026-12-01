@@ -1,0 +1,77 @@
+:root {
+  color-scheme: light;
+  --font: "Inter", "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  --text-title: .9375rem;
+  --text-body: .875rem;
+  --text-small: .8125rem;
+  --measure: 1380px;
+  --gutter: 24px;
+  --rail-width: 292px;
+  --topbar-height: 56px;
+  --panel-gap: 20px;
+  --radius: 10px;
+  --control-radius: 6px;
+  --control-height: 34px;
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+}
+
+:root {
+  --canvas: #f4f5f7;
+  --surface: #fff;
+  --subtle: #f7f8fa;
+  --hover: #f1f3f6;
+  --line: #e4e7ee;
+  --field-line: #d3d8e3;
+  --ink: #14171f;
+  --secondary: #4e5668;
+  --muted: #677084;
+  --on-accent: #fff;
+  --accent: #cc2b67;
+  --accent-hover: #b22258;
+  --accent-soft: #fdf0f5;
+  --accent-border: #efc0d2;
+  --vocal-on: #5b4bb7;
+  --vocal-off: #0f766e;
+  --warning: #b45309;
+  --danger: #c62828;
+  --backdrop: #0f172a;
+  --drawer-overlay-opacity: .48;
+  --filter-scroll-thumb: #98a2b3;
+  --shadow: 0 12px 40px rgb(20 23 31 / .15);
+}
+
+:root[data-skin="blue"] {
+  --accent: #1b6cb5;
+  --accent-hover: #155896;
+  --accent-soft: #eef6fd;
+  --accent-border: #b8d6f3;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --canvas: Canvas;
+    --surface: Canvas;
+    --subtle: Canvas;
+    --hover: Canvas;
+    --line: GrayText;
+    --field-line: ButtonText;
+    --ink: CanvasText;
+    --secondary: CanvasText;
+    --muted: CanvasText;
+    --accent: LinkText;
+    --accent-hover: LinkText;
+    --accent-soft: Canvas;
+    --accent-border: Highlight;
+    --on-accent: HighlightText;
+    --vocal-on: CanvasText;
+    --vocal-off: CanvasText;
+    --danger: CanvasText;
+  }
+}
+
+@media (max-width: 960px) {
+  :root { --gutter: 12px; --topbar-height: 84px; --panel-gap: 12px; }
+}
+@media (pointer: coarse) {
+  :root { --control-height: 38px; }
+}
