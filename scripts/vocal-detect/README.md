@@ -125,7 +125,7 @@ scripts/vocal-detect/setup-voice-experiment.ps1
 
 默认扫描已下载的 source 音频，输出 `outputs/voice-instrumental-test.json`。默认 `--profile official-defaults`：187 帧窗口、93 帧步长（约 3 秒窗口、1.488 秒步长）、丢弃不完整尾窗、64 条批大小、左右声道算术平均、全部窗口平均。`--profile legacy` 可复现原不重叠/补零/FFmpeg 单声道/非静音窗口平均方式。CPU 两线程，模型在一次运行内复用；首次 Librosa/Numba 初始化会增加特征提取耗时。
 
-预处理按 MusiCNN 官方参数实现。2026-10-11 已用官方 Essentia.js 0.1.3 的 C++/WASM `TensorflowInputMusiCNN` 核对 28 个静音、常量、正弦、噪声和真实音频帧，96 维特征最大绝对差约 7.94e-5，平均差约 4.34e-6。仅验证帧特征，未逐值核对原生音频重采样和流式切帧。`audit_frontend.py/.mjs` 和 `outputs/voice-frontend-audit/report.json` 保存验证；参考包在 `.tools/voice-reference-js/package`。试验结果和原 Demucs 结果分别保存。
+预处理按 MusiCNN 官方参数实现。2026-10-11 已用官方 Essentia.js 0.1.3 的 C++/WASM `TensorflowInputMusiCNN` 核对 28 个静音、常量、正弦、噪声和真实音频帧，96 维特征最大绝对差约 7.94e-5，平均差约 4.34e-6。仅验证帧特征，未逐值核对原生音频重采样和流式切帧。`audit_frontend.py/.ts` 和 `outputs/voice-frontend-audit/report.json` 保存验证；参考包在 `.tools/voice-reference-js/package`。试验结果和原 Demucs 结果分别保存。
 
 模型元数据和权重：[MusiCNN](https://essentia.upf.edu/models/feature-extractors/musicnn/msd-musicnn-1.json)、[voice_instrumental](https://essentia.upf.edu/models/classification-heads/voice_instrumental/voice_instrumental-msd-musicnn-1.json)。模型许可见 Essentia 官方说明（CC BY-NC-SA 4.0）。
 

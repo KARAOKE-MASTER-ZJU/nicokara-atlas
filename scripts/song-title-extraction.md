@@ -1,6 +1,6 @@
 # 歌名提取与短歌名候选
 
-实现入口：`resource-attribution.mjs` 的 `extractResourceSongTitle`；后台归属判断和自动候选共用其解析逻辑。前端直接导入同一份共享规则。
+前端解析、后台归属判断和自动候选共用 `extractResourceSongTitle`。修改解析规则见 [resource-attribution.ts](../packages/shared/src/rules/resource-attribution.ts)。
 
 ## 依据与验证范围
 

@@ -38,7 +38,7 @@
 复现正样本回放（输入及输出属于本地测试资料，不提交仓库）：
 
 ```powershell
-node scripts/replay-resource-attribution.mjs outputs/search-evaluation-20261020/production-snapshot.json outputs/search-evaluation-20261020/threshold-manifest.json outputs/search-evaluation-20261020/replay-report.json
+node scripts/replay-resource-attribution.ts outputs/search-evaluation-20261020/production-snapshot.json outputs/search-evaluation-20261020/threshold-manifest.json outputs/search-evaluation-20261020/replay-report.json
 ```
 
 上线只新增兼容的任务统计 JSON 列，并通过原发布脚本健康检查与自动回滚；不重置账户、数据库，不批量改写审核资源。

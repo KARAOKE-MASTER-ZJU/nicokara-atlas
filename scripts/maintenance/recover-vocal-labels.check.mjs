@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,stat,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {planVocalLabelRecovery,applyVocalLabelRecovery,recoverVocalLabels} from './recover-vocal-labels.mjs';
+import {planVocalLabelRecovery,applyVocalLabelRecovery,recoverVocalLabels} from '../../apps/server/dist/cli/recover-vocal-labels.js';
 const url='https://www.bilibili.com/video/BV1fpv6BaEHD/';
 const video=(id='a',label='on')=>({id,songVersionId:'v',title:'Song',sourceTitle:'Song',sourcePartTitle:'',url,tagIds:[label,'custom'],priority:5,resourceCheck:{cid:'22',status:'available'}});
 const library=()=>({tags:[{id:'on',name:'On Vocal',scope:'video'},{id:'off',name:'Off Vocal',scope:'video'},{id:'custom',name:'Keep',scope:'video'},{id:'vocal-unmarked',name:'未标注Vocal',scope:'video'}],tracks:[{id:'t',title:'Song',aliases:[],tagIds:[]}],versions:[{id:'v',trackId:'t',displayName:'',tagIds:[]}],videos:[{...video('a','vocal-unmarked'),sourcePartTitle:'Song',note:'Keep note'}]});

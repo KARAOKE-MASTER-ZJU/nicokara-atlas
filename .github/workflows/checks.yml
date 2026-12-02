@@ -32,7 +32,7 @@ jobs:
         with:
           node-version-file: .node-version
       - id: scope
-        run: node scripts/ci-scope.mjs
+        run: node scripts/ci-scope.ts
       - run: node scripts/check-repository.mjs --ci
       - run: git diff --check
   check:

@@ -5,7 +5,12 @@ import {AdaptiveSearchPolicy} from '@atlas/bilibili';
 import {resourceCheckSchema, createResourceCheck} from '../../apps/server/dist/domains/resources/check-service.js';
 import {startResourceCheckRunner} from '../../apps/server/dist/domains/resources/check-runner.js';
 import {checkIdentity, inspectVideo} from '../../apps/server/dist/domains/resources/inspection.js';
-import * as legacy from '../../server/resource-check-legacy.mjs';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+// Supply the deployed comparison module from the original checkout.
+const baseline=process.env.SCAN_BENCHMARK_BASELINE;
+if(!baseline)throw Error('Set SCAN_BENCHMARK_BASELINE to the historical resource check module');
+const legacy=await import(pathToFileURL(resolve(baseline)).href);
 // Upload to an isolated test checkout, where resource-check-legacy.mjs is the
 // deployed baseline. Online library access is GET only; all writes use TEMP tables.
 const candidate={resourceCheckSchema,createResourceCheck,startResourceCheckRunner,checkIdentity,inspectVideo};

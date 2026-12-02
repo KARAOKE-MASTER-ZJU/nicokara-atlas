@@ -120,8 +120,8 @@
     "entrypoint": "server/dist/metadata/subscription-info-update.js"
   },
   {
-    "source": "scripts/maintenance/recover-vocal-labels.mjs",
-    "releasePath": "scripts/maintenance/recover-vocal-labels.mjs"
+    "releasePath": "scripts/maintenance/recover-vocal-labels.mjs",
+    "entrypoint": "server/dist/cli/recover-vocal-labels.js"
   },
   {
     "source": "scripts/vocal-detect/panns-class-labels.csv",

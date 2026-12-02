@@ -85,7 +85,7 @@ await mkdir('outputs',{recursive:true});
 const scratch=await mkdtemp(path.join('outputs','test-ecs-'));
 try{
  const release=path.join(scratch,'release');
- const result=spawnSync(process.execPath,['scripts/build/package-ecs.mjs',release],{encoding:'utf8'});
+ const result=spawnSync(process.execPath,['scripts/build/package-ecs.ts',release],{encoding:'utf8'});
  if(result.error)throw result.error;
  assert.equal(result.status,0,result.stderr);
  const releaseRoot=await realpath(release);

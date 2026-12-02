@@ -38,7 +38,7 @@ try {
     }
 
     Write-Host '[1/3] Building the website...'
-    & $nodeCommand.Source scripts/build.mjs
+    & $nodeCommand.Source scripts/build.ts
     if ($LASTEXITCODE -ne 0) { throw 'Build failed. Nothing was deployed.' }
     if ($DryRun) {
         & $nodeCommand.Source $wranglerEntry deploy --dry-run --outdir outputs/cloudflare-dry-run

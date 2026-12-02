@@ -28,9 +28,9 @@ test('ECS projection keeps operational entrypoints and their imports without pub
     if(!/\.(?:js|mjs)$/.test(projected))continue;
     const syntax=ts.createSourceFile(source,readFileSync(source,'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
     const validate=specifier=>{
-      const resolved=specifier.startsWith('#atlas-server/')?'server/'+specifier.slice('#atlas-server/'.length):
-        specifier.startsWith('.')?path.posix.normalize(path.posix.join(path.posix.dirname(projected),specifier)):null;
-      if(resolved)assert.ok(runtime.has(resolved)||resolved.startsWith('dist/')&&existsSync(resolved),projected+' needs '+resolved);
+      if(!specifier.startsWith('.')&&!specifier.startsWith('#'))return;
+      const resolved=specifier.startsWith('#')?specifier:path.posix.normalize(path.posix.join(path.posix.dirname(projected),specifier));
+      assert.ok(runtime.has(resolved)||resolved.startsWith('dist/')&&existsSync(resolved),projected+' needs '+resolved);
     };
     const visit=node=>{
       if((ts.isImportDeclaration(node)||ts.isExportDeclaration(node))&&node.moduleSpecifier&&ts.isStringLiteral(node.moduleSpecifier))validate(node.moduleSpecifier.text);

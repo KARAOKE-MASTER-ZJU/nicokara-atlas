@@ -272,7 +272,7 @@ export function formatReport(value: ReturnType<typeof report>) {
     '- Wiki 访问失败时不换库；原唱提取器需要可读真实样本验证。候选目录不当作确认歌曲。',
     '- /music.member 历史汇总名单不用于分版；setlist=false 和无录音级证据的收录待核对。未知语言、别名、原创类型为 null。',
     '- 未自动执行数据库迁移或发布；入库命令与测试说明见 scripts/metadata/README.md。',
-    '- 继续断点：node scripts/metadata/collect.mjs --limit=100；不限详情批次：node scripts/metadata/collect.mjs。',
+    '- 继续断点：pnpm run metadata:collect --limit=100；不限详情批次：pnpm run metadata:collect。',
     '- 来源：アイマス楽曲DB ふじわらはじめ https://fujiwarahaji.me/ ，CC BY-NC 4.0；结果经结构化转换。',
     ''
   ];

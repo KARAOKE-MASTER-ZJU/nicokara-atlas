@@ -2,11 +2,11 @@ param([switch]$DryRun,[switch]$ResetLegacyUsers)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
-& node scripts/build.mjs
+& node scripts/build.ts
 if($LASTEXITCODE -ne 0){throw 'Build failed'}
 $release=[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,8)
 $directory="outputs/ecs-release-$release"
-& node scripts/build/package-ecs.mjs $directory
+& node scripts/build/package-ecs.ts $directory
 if($LASTEXITCODE -ne 0){throw 'Packaging failed'}
 $archive="$directory.tar.gz"
 & tar -czf $archive -C $directory .

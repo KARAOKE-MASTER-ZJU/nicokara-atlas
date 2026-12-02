@@ -64,7 +64,7 @@ CI 在 Linux 和 Windows 用同一把 pnpm 锁构建，Chromium 契约在 Linux 
 
 ```bash
 pnpm run build
-node scripts/build/package-ecs.mjs outputs/ecs-check
+node scripts/build/package-ecs.ts outputs/ecs-check
 tar -czf outputs/ecs-check.tar.gz -C outputs/ecs-check .
 ```
 

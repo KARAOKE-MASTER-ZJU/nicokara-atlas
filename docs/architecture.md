@@ -35,6 +35,6 @@ docs/         开发、运维与历史记录
 
 `pnpm run dev` 不编译服务端。整站构建把网页输出到根 `dist/`，服务端输出到 `apps/server/dist/`。本机配置仍从仓库根读取。公开 `/src/runtime-config.json` 是浏览器 URL，可在 ECS 独立替换。
 
-ECS 打包按[发布文件映射](../ops/ecs/release-files.json)整理产物。发布包里的 `server/` 和 `scripts/metadata/` 仍提供现有 unit 和运维命令需要的路径。新增运行时资源或子进程时，先在源目录放到所属模块，再核对映射及解包启动。浏览器、Worker 和服务端各自使用所声明的 workspace 包。仓库级维护脚本通过 `#atlas-server/*` 访问服务端编译产物，映射随发布布局生成。
+ECS 打包按[发布文件映射](../ops/ecs/release-files.json)整理产物。发布包里的 `server/` 和 `scripts/metadata/` 仍提供现有 unit 和运维命令需要的路径。新增运行时资源或子进程时，先在源目录放到所属模块，再核对映射及解包启动。浏览器、Worker 和服务端各自使用所声明的 workspace 包。本机的构建、启动与诊断工具用 Node 24.19.0 直接运行 TypeScript。随 ECS 发布的命令放在 `apps/server/src/`，由打包器将稳定的包内入口映射到编译产物。
 
 验证入口见[测试说明](../tests/README.md)。临时回放、截图和日志留在验收目录。

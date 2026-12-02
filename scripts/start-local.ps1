@@ -24,7 +24,7 @@ try {
     $expectedUpstream = & $nodeCommand.Source --input-type=module -e "import {localUpstream} from './scripts/dev/local-config.ts'; console.log(localUpstream)"
     if ($LASTEXITCODE -ne 0) { throw 'Invalid local API configuration' }
     Write-Host 'Building local website (no deployment)...'
-    & $nodeCommand.Source scripts/build.mjs
+    & $nodeCommand.Source scripts/build.ts
     if ($LASTEXITCODE -ne 0) { throw 'Build failed. Local service was not started.' }
     if (Test-LocalService) {
         Write-Host "Build updated. Local service already running: $localUrl"

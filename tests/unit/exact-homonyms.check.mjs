@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {exactHomonymGroups} from '../../scripts/maintenance/exact-homonyms.mjs';
+import {exactHomonymGroups} from '../../scripts/legacy/exact-homonyms.mjs';
 
 test('strict same-title matching preserves case punctuation whitespace and Unicode distinctions',()=>{
  const titles=['ALIVE','ALIVE','Alive','alive','A!','A！','A! ',' A!','A?','A','é','e\u0301'];
