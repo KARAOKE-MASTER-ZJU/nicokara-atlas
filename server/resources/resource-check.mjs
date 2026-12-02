@@ -5,10 +5,9 @@ import {randomUUID} from 'node:crypto';
 import {transaction} from '../db/database.mjs';
 import {validateLibrary} from '../library/library.mjs';
 import {recordActivity} from '../accounts/audit.mjs';
-import {applyVideoWeight} from '../../worker/video-weight.mjs';
-import {searchPolicy} from '../../worker/search-policy.mjs';
+import {applyVideoWeight,createVideoReader} from '@atlas/bilibili';
+import {bilibili} from './search-runtime.mjs';
 import {inferVideoTags} from '../../shared/rules/tag-rules.mjs';
-import {createVideoReader} from '../../worker/video-details.mjs';
 
 export const unavailableTag='resource-unavailable';
 export const resourceCheckSchema=`CREATE TABLE IF NOT EXISTS resource_check_jobs (
@@ -167,7 +166,7 @@ export async function finishResourceCheckBatch(pool,job,entries,elapsedSeconds=0
  });
 }
 const scanSleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-export async function runResourceCheckWindow(pool,job,{inspect=inspectVideo,policy=searchPolicy,concurrency=1,batchSize=20,flushIntervalMs=10000,controlIntervalMs=250,signal}={}){
+export async function runResourceCheckWindow(pool,job,{inspect=inspectVideo,policy=bilibili.policy,concurrency=1,batchSize=20,flushIntervalMs=10000,controlIntervalMs=250,signal}={}){
  const controller=new AbortController(),abort=()=>controller.abort(signal?.reason);signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
  concurrency=concurrency===2?2:1;batchSize=Math.min(20,Math.max(1,Math.trunc(batchSize)||20));flushIntervalMs=Math.max(1,Number(flushIntervalMs)||10000);
  const start=job.completed,end=Math.min(job.items.length,start+batchSize),ready=new Map();
@@ -204,7 +203,7 @@ export async function runResourceCheckWindow(pool,job,{inspect=inspectVideo,poli
   await workers;return {completed:cursor,stopped};
  }finally{controller.abort();await workers;signal?.removeEventListener('abort',abort);}
 }
-export function startResourceCheckRunner(pool,{inspect=inspectVideo,policy=searchPolicy,tickIntervalMs=2000,concurrency=Number(process.env.RESOURCE_CHECK_CONCURRENCY||1),batchSize=20,flushIntervalMs=10000,controlIntervalMs=250}={}){
+export function startResourceCheckRunner(pool,{inspect=inspectVideo,policy=bilibili.policy,tickIntervalMs=2000,concurrency=Number(process.env.RESOURCE_CHECK_CONCURRENCY||1),batchSize=20,flushIntervalMs=10000,controlIntervalMs=250}={}){
  let busy=false,stopping=false,controller;
  const tick=async()=>{
   if(busy||stopping)return;busy=true;let lease,locked=false;

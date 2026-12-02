@@ -13,7 +13,8 @@
 | HTTP、IndexedDB、云端同步和轮询 | [apps/web/src/frontend/services](../apps/web/src/frontend/services/) |
 | 通用间距、配色和控件样式 | [apps/web/src/frontend/styles](../apps/web/src/frontend/styles/) |
 | API、后台任务、数据库与备份 | [server](../server/README.md) |
-| B 站上游接口与边缘兼容入口 | [worker](../worker/README.md) |
+| B 站搜索、来源、视频与访问策略 | [packages/bilibili](../packages/bilibili/src/) |
+| Cloudflare 绑定与旧站跳转 | [worker](../worker/README.md) |
 | 构建、本地代理与打包 | [scripts](../scripts/README.md)、[config/runtime-files.json](../config/runtime-files.json) |
 
 ## 新增模块步骤

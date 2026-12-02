@@ -1,9 +1,8 @@
 import {applyVideoWeight} from './video-weight.mjs';
-import {searchPolicy} from './search-policy.mjs';
 import {fetchUpstream} from './upstream.mjs';
 import {createVideoReader} from './video-details.mjs';
 
-export async function readCollection(request, fetcher = fetchUpstream, {policy=searchPolicy}={}) {
+export async function readCollection(request, fetcher = fetchUpstream, {policy}) {
  const input=new URL(request.url).searchParams.get('url')||'';
  let link;
  try{link=new URL(input);}catch{return response({message:'请输入 Bilibili 视频链接'},400);}

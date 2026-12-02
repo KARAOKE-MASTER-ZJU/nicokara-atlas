@@ -3,7 +3,7 @@ import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {createPool} from './db/database.mjs';
 import {readLibrary,saveLibraryChanges} from './library/library.mjs';
-import {applyVideoWeight,WEIGHT_VERSION} from '../worker/video-weight.mjs';
+import {applyVideoWeight,WEIGHT_VERSION} from '@atlas/bilibili';
 
 const directory=process.env.WEIGHT_REFRESH_DIR||'/var/lib/nicokara-migration/weights-favorites-v1';
 fs.mkdirSync(directory,{recursive:true});

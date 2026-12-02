@@ -1,0 +1,11 @@
+{
+  "name": "@atlas/bilibili",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": ["src/"],
+  "exports": "./src/index.mjs",
+  "dependencies": {
+    "@atlas/shared": "workspace:*"
+  }
+}

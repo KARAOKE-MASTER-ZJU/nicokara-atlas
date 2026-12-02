@@ -14,5 +14,5 @@ export default tseslint.config(
   {extends:[js.configs.recommended,...tseslint.configs.recommended],files:['**/*.ts'],languageOptions:{ecmaVersion:2022,globals:globals.browser}},
   ...vueEssential.map(config=>({...config,files:vueFiles})),
   {files:vueFiles,languageOptions:{globals:globals.browser,parserOptions:{parser:tseslint.parser,ecmaVersion:2022,sourceType:'module'}},rules:runtimeRules},
-  {...js.configs.recommended,files:['apps/web/**/*.mjs','server/**/*.mjs','worker/**/*.{js,mjs}','scripts/**/*.mjs','shared/**/*.mjs','tests/**/*.mjs'],languageOptions:{globals:{...globals.node,...globals.worker,...globals.browser}},rules:{...js.configs.recommended.rules,...runtimeRules,'no-unused-vars':['error',{ignoreRestSiblings:true,argsIgnorePattern:'^_'}]}}
+  {...js.configs.recommended,files:['apps/web/**/*.mjs','packages/bilibili/**/*.mjs','server/**/*.mjs','worker/**/*.{js,mjs}','scripts/**/*.mjs','shared/**/*.mjs','tests/**/*.mjs'],languageOptions:{globals:{...globals.node,...globals.worker,...globals.browser}},rules:{...js.configs.recommended.rules,...runtimeRules,'no-unused-vars':['error',{ignoreRestSiblings:true,argsIgnorePattern:'^_'}]}}
 );

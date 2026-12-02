@@ -1,5 +1,5 @@
 import {gzipSync} from 'node:zlib';
-import worker from '../../worker/index.js';
+import {createBilibiliClient,createResponseCache} from '@atlas/bilibili';
 import {readRequestBody} from '../../server/http/request-body.mjs';
 import {proxyLocalApi} from './local-api-proxy.mjs';
 import {publicRuntimeConfigPath,runtimeConfig} from './runtime-config.ts';
@@ -7,27 +7,11 @@ import {publicRuntimeConfigPath,runtimeConfig} from './runtime-config.ts';
 const searchRoutes=new Set(['/api/bilibili-search','/api/bilibili-collection','/api/bilibili-source']);
 const noStore={'Cache-Control':'no-store'};
 const allowedHosts=new Set(['127.0.0.1','localhost','[::1]']);
-
-function installLocalCache(){
-  const entries=new Map();
-  globalThis.caches={default:{
-    async match(request){
-      const entry=entries.get(request.url);
-      if(!entry||entry.expires<=Date.now()){entries.delete(request.url);return;}
-      return entry.response.clone();
-    },
-    async put(request,response){
-      const seconds=Number(/max-age=(\d+)/.exec(response.headers.get('Cache-Control')||'')?.[1]||600);
-      for(const [key,entry] of entries)if(entry.expires<=Date.now())entries.delete(key);
-      if(entries.size>=100)entries.delete(entries.keys().next().value);
-      entries.set(request.url,{response:new Response(await response.arrayBuffer(),response),expires:Date.now()+seconds*1000});
-    },
-  }};
-}
+const bilibili=createBilibiliClient();
 
 export function localRoutes({upstream, serving}){
   const runtime=runtimeConfig(upstream?'ecs':'isolated');
-  installLocalCache();
+  const cache=createResponseCache({pruneExpired:true});
 
   return async function route(incoming){
     const url=new URL(incoming.url,'http://'+(incoming.headers.host||'127.0.0.1'));
@@ -48,8 +32,7 @@ export function localRoutes({upstream, serving}){
     if(body!==raw)headers.set('Content-Encoding','gzip');
     const request=new Request(url,{method:incoming.method,headers,...(!['GET','HEAD'].includes(incoming.method)?{body}:{})});
     if(!upstream&&searchRoutes.has(url.pathname)&&['GET','OPTIONS'].includes(incoming.method)){
-      const assets={fetch:()=>new Response('Not found',{status:404})};
-      return worker.fetch(request,{ASSETS:assets},{waitUntil(promise){promise.catch(console.error);}});
+      return await bilibili.fetch(request,{cache,waitUntil(promise){promise.catch(console.error);}})||new Response('Not found',{status:404});
     }
     return proxyLocalApi(request,{upstream});
   };

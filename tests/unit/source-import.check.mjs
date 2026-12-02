@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detectImportSource,parseImportSource,readSourcePage,signSourceQuery} from '../../worker/source-import.mjs';
+import {createBilibiliClient,detectImportSource,parseImportSource,signSourceQuery} from '@atlas/bilibili';
 import {planSourceImport,sourceCandidateQuery} from '../../shared/rules/new-resource-rules.mjs';
-import {readCollection} from '../../worker/collection.mjs';
+const {readCollection,readSourcePage}=createBilibiliClient();
 
 const bvid='BV1fpv6BaEHD';
 const policy={run:async(operation,signal)=>{signal.throwIfAborted();return operation();}};

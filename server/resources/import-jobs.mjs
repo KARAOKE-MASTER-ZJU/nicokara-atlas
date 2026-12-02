@@ -1,9 +1,8 @@
 import {acceptTaskSubmission} from '../tasks/task-submission.mjs';
 import {saveHistorySnapshot} from '../library/history.mjs';
 import {randomUUID} from 'node:crypto';
-import worker from '../../worker/index.js';
-import {parseImportSource,detectImportSource} from '../../worker/source-import.mjs';
-import {abortableSleep} from '../../worker/search-policy.mjs';
+import {abortableSleep,detectImportSource,parseImportSource} from '@atlas/bilibili';
+import {fetchBilibili} from './search-runtime.mjs';
 import {transaction} from '../db/database.mjs';
 import {validateLibrary,enforceRecordingStatus} from '../library/library.mjs';
 import {enforceUploaderTags} from '../library/uploader-tags.mjs';
@@ -156,11 +155,11 @@ export async function resolveImportReview(pool,input,actor){
  });
 }
 
-export async function readImportRequest(path,signal,{wait=abortableSleep,fetcher=worker.fetch.bind(worker)}={}){
+export async function readImportRequest(path,signal,{wait=abortableSleep,fetcher=fetchBilibili}={}){
  for(let attempt=1;attempt<=3;attempt++){
   signal.throwIfAborted();
   try{
-   const response=await fetcher(new Request('http://127.0.0.1'+path,{signal}),{},{waitUntil(p){p.catch(()=>{});}});
+   const response=await fetcher(new Request('http://127.0.0.1'+path,{signal}),{waitUntil(p){p.catch(()=>{});}});
    signal.throwIfAborted();const body=await response.json();
    if(!response.ok)throw Object.assign(Error(body.message||'读取失败'),{retryable:body.retryable??(response.status>=500||response.status===429),code:body.code,upstreamCode:body.upstreamCode,httpStatus:body.httpStatus,stage:body.stage});
    return body;

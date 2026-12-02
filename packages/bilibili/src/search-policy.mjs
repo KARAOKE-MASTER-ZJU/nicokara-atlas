@@ -74,5 +74,3 @@ export class AdaptiveSearchPolicy{
   }finally{release();}
  }
 }
-export let searchPolicy=new AdaptiveSearchPolicy();
-export function configureSearchPolicy(options){searchPolicy=new AdaptiveSearchPolicy(options);}

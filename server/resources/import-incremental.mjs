@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {parseImportSource} from '../../worker/source-import.mjs';
+import {parseImportSource} from '@atlas/bilibili';
 export function importSourceKey(source){return source.kind+':'+JSON.stringify(parseImportSource(source.kind,source.input));}
 export function importItemFingerprint(item){return createHash('sha256').update(JSON.stringify([item.bvid,item.title||'',item.sourceSignature||'',!!item.unavailable])).digest('hex');}
 export const incrementalImportSchema=`CREATE TABLE IF NOT EXISTS resource_import_seen (

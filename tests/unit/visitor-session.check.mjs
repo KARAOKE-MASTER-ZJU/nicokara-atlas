@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildVisitorCookie} from '../../worker/visitor-session.mjs';
+import {buildVisitorCookie} from '@atlas/bilibili';
 test('existing buvid3 still fills missing buvid4 and preserves server b_nut',async()=>{
  let sent;
  const cookie=await buildVisitorCookie(['buvid3=existing; Path=/','b_nut=100; Path=/'],async value=>{sent=value;return {b_3:'replacement',b_4:'new-four'};});

@@ -9,6 +9,9 @@ importers:
 
   .:
     dependencies:
+      '@atlas/bilibili':
+        specifier: workspace:*
+        version: link:packages/bilibili
       parse5:
         specifier: 7.3.0
         version: 7.3.0
@@ -72,14 +75,20 @@ importers:
         specifier: 3.3.14
         version: 3.3.14(typescript@6.0.3)
 
-  server:
+  packages/bilibili:
     dependencies:
       '@atlas/shared':
         specifier: workspace:*
-        version: link:../shared
-      '@atlas/worker':
+        version: link:../../shared
+
+  server:
+    dependencies:
+      '@atlas/bilibili':
         specifier: workspace:*
-        version: link:../worker
+        version: link:../packages/bilibili
+      '@atlas/shared':
+        specifier: workspace:*
+        version: link:../shared
       '@neteasecloudmusicapienhanced/api':
         specifier: 4.41.1
         version: 4.41.1
@@ -97,9 +106,9 @@ importers:
 
   worker:
     dependencies:
-      '@atlas/shared':
+      '@atlas/bilibili':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../packages/bilibili
     devDependencies:
       wrangler:
         specifier: 4.147.0

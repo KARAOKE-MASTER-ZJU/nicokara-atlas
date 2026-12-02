@@ -1,17 +1,15 @@
 import {acceptTaskSubmission} from '../tasks/task-submission.mjs';
 import {saveHistorySnapshot} from '../library/history.mjs';
 import {randomUUID} from 'node:crypto';
-import worker from '../../worker/index.js';
-import {searchPolicyStatus} from '../../worker/index.js';
+import {bilibili,fetchBilibili,searchPolicyStatus} from './search-runtime.mjs';
 import {transaction} from '../db/database.mjs';
 import {validateLibrary,enforceRecordingStatus} from '../library/library.mjs';
 import {prepareAssignedResourceParts,planSourceImport,tagNewResources} from '../../shared/rules/new-resource-rules.mjs';
 import {enforceUploaderTags} from '../library/uploader-tags.mjs';
 import {resourceIdentity} from '../../shared/rules/search-rules.mjs';
 import {recordActivity} from '../accounts/audit.mjs';
-import {abortableSleep} from '../../worker/search-policy.mjs';
+import {abortableSleep} from '@atlas/bilibili';
 import {runImportJob,saveResourceReview} from './import-jobs.mjs';
-import {searchPolicy} from '../../worker/search-policy.mjs';
 
 export const resourceJobSchema=`CREATE TABLE IF NOT EXISTS resource_search_jobs (
  id text PRIMARY KEY, status text NOT NULL, track_ids jsonb NOT NULL,
@@ -165,7 +163,7 @@ export async function searchResources(request,context,{wait=abortableSleep}={}){
  for(let attempt=1;attempt<=RESOURCE_SEARCH_MAX_ATTEMPTS;attempt++){
   request.signal.throwIfAborted();
   try{
-   const response=await worker.fetch(request.clone(),{},context);
+   const response=await fetchBilibili(request.clone(),context);
    request.signal.throwIfAborted();
    const result=await response.json();
    if(!response.ok||!result.success)throw Object.assign(new Error(result.message||'搜索失败'),{retryable:response.status>=500||response.status===429||!!result.searchRejected});
@@ -197,7 +195,7 @@ export function startResourceJobRunner(pool,{now=Date.now,tickIntervalMs=3000,wa
    }
    const claimed=await lease.query("UPDATE resource_search_jobs SET status='running',updated_at=now() WHERE id=$1 AND status IN ('queued','running') RETURNING id",[job.id]);
    if(!claimed.rows.length)return;
-   if(job.job_type!=='import')await searchPolicy.resetFailures();
+   if(job.job_type!=='import')await bilibili.policy.resetFailures();
    while(true){
     job=(await pool.query('SELECT * FROM resource_search_jobs WHERE id=$1',[job.id])).rows[0];
     if(job.status!=='running')return;

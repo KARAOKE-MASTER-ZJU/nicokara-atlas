@@ -1,15 +1,13 @@
-# Worker 与上游接口导航
+# Cloudflare 入口
 
-本目录保留搜索与上游接口逻辑及旧 Cloudflare 兼容入口；部分模块也由本地/ECS 使用，不等于当前网站整体运行在 Cloudflare。生产和历史入口状态见[根说明](<../README.md>) 与[ECS 运维记录](<../server/README.md>)。
+- [index.js](index.js) 接入 Cloudflare 的缓存、`waitUntil` 和静态资源绑定。要修改 B 站搜索、来源或视频读取，请改 [@atlas/bilibili](../packages/bilibili/src/)，Node 和边缘共用这一份。
+- [legacy-redirect.js](legacy-redirect.js) 保留旧站 308 跳转。ECS 的 PostgreSQL 搜索状态和缓存由 [search-runtime](../server/resources/search-runtime.mjs) 接入，不依赖这两个入口。
 
-| 文件 | 职责 |
-| --- | --- |
-| [index.js](<index.js>) | 上游搜索/资源接口与兼容 Worker 入口 |
-| [upstream.mjs](<upstream.mjs>)、[visitor-session.mjs](<visitor-session.mjs>) | 上游请求、访客会话处理 |
-| [search-policy.mjs](<search-policy.mjs>)、[search-results.mjs](<search-results.mjs>) | 搜索策略、分页结果读取 |
-| [collection.mjs](<collection.mjs>)、[source-import.mjs](<source-import.mjs>) | 合集与来源页面读取 |
-| [video-weight.mjs](<video-weight.mjs>) | 视频权重计算 |
-| [共享搜索规则](../shared/rules/search-rules.mjs) | Worker 直接引用的搜索规则 |
-| [legacy-redirect.js](<legacy-redirect.js>) | 旧站跳转实现，保留兼容/回滚代码不代表已开放入口 |
+本地检查使用仓库根的 `wrangler.jsonc` 与 `wrangler.redirect.jsonc`。先构建根 `dist/`。从仓库根运行 `pnpm --filter=@atlas/worker exec` 时，注意配置和输出路径相对于 Worker 包。也可直接从根运行以下命令，做不发布的打包检查。
 
-服务端持久任务、队列和 API 分别位于 [server/resources](<../server/resources/>)、[server/http](<../server/http/>)；跨端纯规则源文件在 [shared/rules](<../shared/README.md>)。新增模块核对调用端、上游请求约束与[运行时清单](<../config/runtime-files.json>)，不要因目录整理改变请求策略或部署目标。检查既包含相邻领域测试，也包含 [tests/unit](<../tests/unit/>) 的回归，见[测试导航](<../tests/README.md>)。
+```sh
+node worker/node_modules/wrangler/bin/wrangler.js deploy --dry-run --config wrangler.jsonc --outdir outputs/worker-check
+node worker/node_modules/wrangler/bin/wrangler.js deploy --dry-run --config wrangler.redirect.jsonc --outdir outputs/worker-redirect-check
+```
+
+主配置中的静态资产路径保留现有 Windows 形式。Linux 本地验收使用隔离的临时配置指定 `dist/`，不用改仓库配置。线上发布目标见 [ECS 运维说明](../server/README.md)。

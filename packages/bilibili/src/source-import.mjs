@@ -1,5 +1,4 @@
 import {createHash} from 'node:crypto';
-import {searchPolicy} from './search-policy.mjs';
 import {fetchUpstream} from './upstream.mjs';
 
 const uploaderSessions=new WeakMap();
@@ -56,7 +55,7 @@ export function parseImportSource(kind,input){
  if(['season','series'].includes(kind)&&valid(mid)&&valid(id))return {mid,[kind==='season'?'season_id':'series_id']:id};
  throw Error(kind==='favorite'?'收藏夹链接需包含 fid；也可输入收藏夹 ID':'请粘贴对应的 UP 主空间或合集链接');
 }
-export async function readSourcePage(request,{fetcher=fetchUpstream,policy=searchPolicy}={}){
+export async function readSourcePage(request,{fetcher=fetchUpstream,policy}){
  const url=new URL(request.url),kind=url.searchParams.get('kind'),pn=Number(url.searchParams.get('page')||1);
  let source;
  try{source=parseImportSource(kind,url.searchParams.get('input'));if(!Number.isInteger(pn)||pn<1||pn>10000)throw Error('页码无效');}

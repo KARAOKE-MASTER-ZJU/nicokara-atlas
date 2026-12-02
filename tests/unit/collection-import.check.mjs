@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readCollection} from '../../worker/collection.mjs';
-import {calculateVideoWeight} from '../../worker/video-weight.mjs';
+import {calculateVideoWeight,createBilibiliClient} from '@atlas/bilibili';
 import {collectionWeightChanges} from '../../server/resources/collection-weights.mjs';
+
+const {readCollection}=createBilibiliClient();
 
 test('collection endpoint validates links and preserves pages',async()=>{
  let called=0;

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {transaction} from '../db/database.mjs';
 import {recordActivity} from '../accounts/audit.mjs';
-import {detectImportSource,parseImportSource} from '../../worker/source-import.mjs';
+import {detectImportSource,parseImportSource} from '@atlas/bilibili';
 
 export const scheduleSchema=`CREATE TABLE IF NOT EXISTS scheduled_tasks (
  id text PRIMARY KEY,name text NOT NULL,kind text NOT NULL,config jsonb NOT NULL,

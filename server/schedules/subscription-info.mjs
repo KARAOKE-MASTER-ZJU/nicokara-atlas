@@ -1,5 +1,6 @@
-import {detectImportSource,readSourcePage} from '../../worker/source-import.mjs';
-export async function resolveSubscriptionInfo(input,{read=readSourcePage,signal}={}){
+import {detectImportSource} from '@atlas/bilibili';
+import {bilibili} from '../resources/search-runtime.mjs';
+export async function resolveSubscriptionInfo(input,{read=bilibili.readSourcePage,signal}={}){
  const source=detectImportSource(input);
  if(!['favorite','season','series','uploader'].includes(source.kind))throw Error('订阅仅支持收藏夹、合集或 UP 主全部视频');
  const url='https://atlas.local/api/bilibili-source?'+new URLSearchParams({kind:source.kind,input:source.input,metadata:'1'});

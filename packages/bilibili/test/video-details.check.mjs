@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createVideoReader} from './video-details.mjs';
-import {AdaptiveSearchPolicy} from './search-policy.mjs';
+import {AdaptiveSearchPolicy,createVideoReader} from '@atlas/bilibili';
 
 const ordinary='/x/web-interface/view',signed='/x/web-interface/wbi/view';
 const retryMs=30*60*1000;

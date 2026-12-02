@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readSearchPage} from '../../worker/search-results.mjs';
+import {readSearchPage} from '@atlas/bilibili';
 test('actual API page beyond numPages without result is exhausted, not a failure',()=>{
  assert.deepEqual(readSearchPage({page:2,numPages:1,numResults:10},2),{rows:[],finished:true});
  assert.deepEqual(readSearchPage({page:1,numPages:0,numResults:0},1),{rows:[],finished:true});

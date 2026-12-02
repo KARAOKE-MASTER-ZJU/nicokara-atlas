@@ -1,7 +1,7 @@
-import {readCollection} from '../../worker/collection.mjs';
+import {bilibili} from './search-runtime.mjs';
 
 export async function collectionWeightChanges(videos, load = async bvid => {
-  const response = await readCollection(new Request(`http://localhost/api/bilibili-collection?url=${encodeURIComponent(`https://www.bilibili.com/video/${bvid}/`)}`));
+  const response = await bilibili.readCollection(new Request(`http://localhost/api/bilibili-collection?url=${encodeURIComponent(`https://www.bilibili.com/video/${bvid}/`)}`));
   const result = await response.json();
   if (!response.ok || !result.item) throw new Error(result.message || '合集读取失败');
   return result.item;

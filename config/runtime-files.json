@@ -138,15 +138,5 @@
   "shared/rules/backup-data.mjs",
   "shared/rules/import-review.mjs",
   "shared/rules/ktv-title.mjs",
-  "shared/rules/library-changes.mjs",
-  "worker/collection.mjs",
-  "worker/video-details.mjs",
-  "worker/index.js",
-  "worker/legacy-redirect.js",
-  "worker/search-policy.mjs",
-  "worker/search-results.mjs",
-  "worker/source-import.mjs",
-  "worker/upstream.mjs",
-  "worker/video-weight.mjs",
-  "worker/visitor-session.mjs"
+  "shared/rules/library-changes.mjs"
 ]

@@ -16,7 +16,7 @@ function discover(directory) {
     return entry.name.endsWith('.check.mjs') && !manualChecks.has(file) ? [file] : [];
   });
 }
-const files = ['scripts', 'server', 'worker', 'tests'].flatMap(discover).sort();
+const files = ['scripts', 'server', 'worker', 'packages/bilibili/test', 'tests'].flatMap(discover).sort();
 for (const file of files) {
   if (!/from ['"]node:test['"]/.test(readFileSync(file, 'utf8'))) {
     throw new Error(`Classify standalone check before running it automatically: ${file}`);

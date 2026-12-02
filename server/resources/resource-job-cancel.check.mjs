@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker from '../../worker/index.js';
+import {bilibili,fetchBilibili} from './search-runtime.mjs';
 import {cancelResourceJob,setResourceJobPaused,startResourceJobRunner,nextResourceStep} from './resource-jobs.mjs';
 for(const action of ['cancel','pause'])test(action+' aborts an in-flight request and does not advance or import the interrupted song',async()=>{
- const oldFetch=worker.fetch;let status='running',aborted=false,searchStarted;
+ const oldFetch=bilibili.fetch;let status='running',aborted=false,searchStarted;
  const started=new Promise(resolve=>searchStarted=resolve);
  const pool={connect:async()=>({query:async(sql)=>sql.includes('try_advisory')?{rows:[{locked:true}]}:sql.includes('SELECT *')?{rows:[{id:'job',status,completed:0,track_ids:['t']}]}:sql.includes("SET status='running'")?{rows:[{id:'job'}]}:{rows:[]},release(){}}),query:async(sql)=>{
   if(sql.includes("SET status='cancelled'")){status='cancelled';return{rows:[{id:'job',status}]};}
@@ -14,10 +14,10 @@ for(const action of ['cancel','pause'])test(action+' aborts an in-flight request
   if(sql.includes('SET current_title'))return{rows:[{id:'job'}]};
   throw new Error('Unexpected write after cancellation: '+sql);
  }};
- worker.fetch=async request=>{searchStarted();return new Promise((resolve,reject)=>request.signal.addEventListener('abort',()=>{aborted=true;reject(request.signal.reason);},{once:true}));};
+ bilibili.fetch=async request=>{searchStarted();return new Promise((resolve,reject)=>request.signal.addEventListener('abort',()=>{aborted=true;reject(request.signal.reason);},{once:true}));};
  const timer=startResourceJobRunner(pool);
  try{await started;const expected=action==='pause'?'paused':'cancelled';assert.equal((await (action==='pause'?setResourceJobPaused(pool,'job',true):cancelResourceJob(pool,'job'))).status,expected);await new Promise(resolve=>setTimeout(resolve,1200));assert.ok(aborted);assert.equal(status,expected);}
- finally{clearInterval(timer);worker.fetch=oldFetch;}
+ finally{clearInterval(timer);bilibili.fetch=oldFetch;}
 });
 test('resume preserves progress and returns the interrupted song',async()=>{
  const job={id:'job',status:'paused',completed:1,track_ids:['a','b'],added:7,failures:[],retry_track_ids:null};
@@ -27,9 +27,8 @@ test('resume preserves progress and returns the interrupted song',async()=>{
  assert.equal(nextResourceStep(resumed).trackId,'b');
 });
 test('cancellation during primary network fetch does not invoke fallback',async()=>{
- const original=globalThis.fetch,cache=globalThis.caches;const controller=new AbortController();let calls=0;
- globalThis.caches={default:{match:async()=>null,put:async()=>{}}};
+ const original=globalThis.fetch;const controller=new AbortController();let calls=0;
  globalThis.fetch=async(url,options)=>{calls++;controller.abort();options.signal.throwIfAborted();};
- try{await assert.rejects(worker.fetch(new Request('http://127.0.0.1/api/bilibili-search?keyword=Song&refresh=1',{signal:controller.signal}),{SEARCH_MODE:'primary-first'},{waitUntil(){}}),{name:'AbortError'});assert.equal(calls,1);}
- finally{globalThis.fetch=original;globalThis.caches=cache;}
+ try{await assert.rejects(fetchBilibili(new Request('http://127.0.0.1/api/bilibili-search?keyword=Song&refresh=1',{signal:controller.signal}),{waitUntil(){}}),{name:'AbortError'});assert.equal(calls,1);}
+ finally{globalThis.fetch=original;}
 });

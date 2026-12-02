@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readSourcePage} from '../../worker/source-import.mjs';
+import {createBilibiliClient} from '@atlas/bilibili';
 import {resolveSubscriptionInfo,refreshSubscriptionInfo,refreshPendingSubscriptionInfo} from './subscription-info.mjs';
+
+const {readSourcePage}=createBilibiliClient();
 test('persisted source lookup survives worker restart and processes paused subscriptions too',async()=>{
  const task={id:'saved',enabled:false,config:{input:'123',sourceInfoPending:true}};let refreshed;
  const pool={query:async sql=>{assert.match(sql,/sourceInfoPending/);assert.doesNotMatch(sql,/AND enabled/);return {rows:[task]};}};

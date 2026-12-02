@@ -1,7 +1,7 @@
 import '../../tests/helpers/test-database-env.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
 import {createPool} from '../../server/db/database.mjs';
-import {AdaptiveSearchPolicy} from '../../worker/search-policy.mjs';
+import {AdaptiveSearchPolicy} from '@atlas/bilibili';
 import * as candidate from '../../server/resources/resource-check.mjs';
 import * as legacy from '../../server/resource-check-legacy.mjs';
 // Upload to an isolated test checkout, where resource-check-legacy.mjs is the

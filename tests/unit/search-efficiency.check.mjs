@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fetchUpstream} from '../../worker/upstream.mjs';
-import {configureSearchStorage,enrichSearchCandidate} from '../../worker/index.js';
+import {createBilibiliClient,fetchUpstream} from '@atlas/bilibili';
 
 test('stalled upstream requests time out and caller cancellation is preserved',async()=>{
  const original=globalThis.fetch;
@@ -17,7 +16,7 @@ test('stalled upstream requests time out and caller cancellation is preserved',a
 
 test('same video in different song searches reuses metadata without replacing search fields',async()=>{
  const original=globalThis.fetch,storage=new Map();let calls=0;
- configureSearchStorage({get:async key=>storage.get(key),put:async(key,data)=>storage.set(key,data),delete:async key=>storage.delete(key)});
+ const {enrichSearchCandidate}=createBilibiliClient({storage:{get:async key=>storage.get(key),put:async(key,data)=>storage.set(key,data),delete:async key=>storage.delete(key)}});
  globalThis.fetch=async()=>{calls++;return Response.json({code:0,data:{owner:{mid:123},pages:[{page:1,part:'On Vocal',duration:200}]}});};
  try{
   const first=await enrichSearchCandidate({bvid:'BVshared',title:'First',videoWeight:10});
@@ -30,7 +29,7 @@ test('same video in different song searches reuses metadata without replacing se
 
 test('failed video metadata is not cached and cancellation is not swallowed',async()=>{
  const original=globalThis.fetch,storage=new Map();let calls=0;
- configureSearchStorage({get:async key=>storage.get(key),put:async(key,data)=>storage.set(key,data),delete:async key=>storage.delete(key)});
+ const {enrichSearchCandidate}=createBilibiliClient({storage:{get:async key=>storage.get(key),put:async(key,data)=>storage.set(key,data),delete:async key=>storage.delete(key)}});
  globalThis.fetch=async()=>{calls++;return new Response('',{status:503});};
  try{
   const item={bvid:'BVfailed',duration:'3:00'};
@@ -44,7 +43,7 @@ test('failed video metadata is not cached and cancellation is not swallowed',asy
 
 test('empty, truncated or duplicate page directories are incomplete and not cached',async()=>{
  const original=globalThis.fetch,storage=new Map();
- configureSearchStorage({get:async key=>storage.get(key),put:async(key,data)=>storage.set(key,data),delete:async key=>storage.delete(key)});
+ const {enrichSearchCandidate}=createBilibiliClient({storage:{get:async key=>storage.get(key),put:async(key,data)=>storage.set(key,data),delete:async key=>storage.delete(key)}});
  try{for(const data of [{pages:[]},{videos:20,pages:[{page:1,duration:180}]},{pages:[{page:1},{page:1}]}]){
   globalThis.fetch=async()=>Response.json({code:0,data});
   const result=await enrichSearchCandidate({bvid:'BVpartial'});assert.equal(result.metadataComplete,false);assert.deepEqual(result.parts,[]);assert.equal(storage.size,0);

@@ -5,12 +5,10 @@
   "type": "module",
   "files": [
     "index.js",
-    "legacy-redirect.js",
-    "*.mjs",
-    "!*.check.mjs"
+    "legacy-redirect.js"
   ],
   "dependencies": {
-    "@atlas/shared": "workspace:*"
+    "@atlas/bilibili": "workspace:*"
   },
   "devDependencies": {
     "wrangler": "4.147.0"

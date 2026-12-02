@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resourcePriority} from '../apps/web/src/frontend/domain/catalog/resources.ts';
-import {calculateVideoWeight,countCollectionSongs,applyVideoWeight,WEIGHT_VERSION} from './video-weight.mjs';
+import {resourcePriority} from '../../../apps/web/src/frontend/domain/catalog/resources.ts';
+import {calculateVideoWeight,countCollectionSongs,applyVideoWeight,WEIGHT_VERSION} from '@atlas/bilibili';
 const now=1800000000;
 test('favorite-only formula ignores views and follows agreed time decay',()=>{
  for(const [days,expected] of [[0,100],[365,75],[730,62.5],[1825,51.56]])assert.equal(calculateVideoWeight(999999,100,now-days*86400,now),expected);

@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {createImportJob,runImportJob,listImportReviews,resolveImportReview,readImportRequest,importItem,appendImportPart,createManualImportJob,importManualItem} from './import-jobs.mjs';
 import {createResourceJob,startResourceJobRunner,appendSearchResources} from './resource-jobs.mjs';
 import {createApi} from '../http/api.mjs';
-import worker from '../../worker/index.js';
+import {bilibili} from './search-runtime.mjs';
 import {importSourceKey,importItemFingerprint} from './import-incremental.mjs';
-import {readSourcePage} from '../../worker/source-import.mjs';
+import {createBilibiliClient} from '@atlas/bilibili';
+
+const {readSourcePage}=createBilibiliClient();
 
 const clone=structuredClone;
 test('UP subscriptions filter ordinary uploads, accept karaoke tags and discover new videos on later runs',async()=>{
@@ -176,14 +178,14 @@ test('source jobs share the queue and search submissions never merge across an i
 });
 
 test('partial search commits good pages and reviews, pauses current song, and respects earlier review choices',async()=>{
- const {pool,store}=fixture(),original=worker.fetch;
+ const {pool,store}=fixture(),original=bilibili.fetch;
  store.library.versions.push({id:'other',trackId:'a',displayName:'Other',tagIds:[]});
  const job=await createResourceJob(pool,['a']);
  const good={...video('BVgood','【ニコカラ】Song Alpha - Singer'),parts:[{page:1,part:'On Vocal',duration:180}]};
  const ambiguous={...video('BVambiguous','【ニコカラ】Song Alpha'),parts:[{page:1,part:'On Vocal',duration:180}]};
  store.reviews.set('BVignored#1',{id:'BVignored#1',status:'ignored',payload:{}});
  let partial=true;
- worker.fetch=async()=>Response.json({success:true,incomplete:partial,items:[good,ambiguous,{...good,bvid:'BVignored'},...(partial?[{bvid:'BVfailure',parts:[],metadataComplete:false}]:[])]});
+ bilibili.fetch=async()=>Response.json({success:true,incomplete:partial,items:[good,ambiguous,{...good,bvid:'BVignored'},...(partial?[{bvid:'BVfailure',parts:[],metadataComplete:false}]:[])]});
  const timer=startResourceJobRunner(pool,{tickIntervalMs:5,wait:async()=>{},now:()=>1000});
  const until=async predicate=>{const deadline=Date.now()+2000;while(!predicate()&&Date.now()<deadline)await new Promise(r=>setTimeout(r,5));assert.ok(predicate());};
  try{
@@ -195,7 +197,7 @@ test('partial search commits good pages and reviews, pauses current song, and re
   await until(()=>store.jobs.get(job.id).status==='completed');
   assert.equal(store.library.videos.length,1);assert.equal(store.jobs.get(job.id).added,1);assert.equal(store.jobs.get(job.id).pending,1);
   assert.ok(!store.library.tracks[0].tagIds.includes('pending-resource-search'));assert.equal(store.reviews.get('BVignored#1').status,'ignored');
- }finally{clearInterval(timer);worker.fetch=original;}
+ }finally{clearInterval(timer);bilibili.fetch=original;}
 });
 
 test('runner resumes the same video after exhaustion and reviews survive a fresh reader',async()=>{
@@ -231,12 +233,12 @@ test('part naming takes precedence in song search and mismatched parts are exclu
 });
 
 test('one runner serializes video import and resource search from the same persistent queue',async()=>{
- const {pool,store}=fixture();const old=worker.fetch,calls=[];
+ const {pool,store}=fixture();const old=bilibili.fetch,calls=[];
  await createImportJob(pool,{kind:'video',input:'https://www.bilibili.com/video/BV1fpv6BaEHD/'});await createResourceJob(pool,['a']);
- worker.fetch=async request=>{calls.push(new URL(request.url).pathname);return Response.json(request.url.includes('bilibili-collection')?{item:{...video('BV1fpv6BaEHD','【ニコカラ】Song Alpha'),parts:[{page:1,part:'Song Alpha',duration:120}]}}:{success:true,items:[video('BV1abcde1234')]});};
+ bilibili.fetch=async request=>{calls.push(new URL(request.url).pathname);return Response.json(request.url.includes('bilibili-collection')?{item:{...video('BV1fpv6BaEHD','【ニコカラ】Song Alpha'),parts:[{page:1,part:'Song Alpha',duration:120}]}}:{success:true,items:[video('BV1abcde1234')]});};
  const timer=startResourceJobRunner(pool,{tickIntervalMs:5,wait:async()=>{}});
  try{const deadline=Date.now()+1000;while([...store.jobs.values()].some(j=>j.status!=='completed')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,5));assert.ok([...store.jobs.values()].every(j=>j.status==='completed'));assert.deepEqual(calls,['/api/bilibili-collection','/api/bilibili-search']);assert.equal(store.reviews.size,0);}
- finally{clearInterval(timer);worker.fetch=old;}
+ finally{clearInterval(timer);bilibili.fetch=old;}
 });
 
 test('source submission and manual resolutions enforce the existing server write authorization',async()=>{

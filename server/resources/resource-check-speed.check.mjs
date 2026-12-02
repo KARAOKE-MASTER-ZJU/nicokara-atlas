@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runResourceCheckWindow,finishResourceCheckBatch,startResourceCheckRunner,publicResourceCheck,inspectVideo} from './resource-check.mjs';
-import {AdaptiveSearchPolicy} from '../../worker/search-policy.mjs';
+import {AdaptiveSearchPolicy} from '@atlas/bilibili';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function fixture(size=20){
  const videos=Array.from({length:size},(_,i)=>({id:'v'+i,songVersionId:'version',title:'test',url:`https://www.bilibili.com/video/BV${String(i).padStart(10,'0')}/`,tagIds:[],priority:0}));

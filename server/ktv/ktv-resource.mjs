@@ -1,4 +1,4 @@
-import {createVideoReader} from '../../worker/video-details.mjs';
+import {createVideoReader} from '@atlas/bilibili';
 const fail = (message, code, status=409) => Object.assign(new Error(message),{status,code});
 export function createKtvResourceVerifier(fetcher=fetch) {
   return async link => {

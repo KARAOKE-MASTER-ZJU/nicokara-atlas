@@ -1,6 +1,6 @@
 # Nicokara Song Atlas
 
-> **先看架构导航：[目录职责与开发速查](<docs/architecture.md>)**。前端见[Vue 源码](<apps/web/src/frontend/>)，后端见[ECS 与运维](<server/README.md>)；工具、测试、共享规则和上游接口分别见[脚本](<scripts/README.md>)、[测试](<tests/README.md>)、[共享规则](<shared/README.md>)、[Worker](<worker/README.md>)。
+> **先看架构导航：[目录职责与开发速查](<docs/architecture.md>)**。前端见[Vue 源码](<apps/web/src/frontend/>)，后端见[ECS 与运维](<server/README.md>)；工具、测试、共享规则和边缘入口分别见[脚本](<scripts/README.md>)、[测试](<tests/README.md>)、[共享规则](<shared/README.md>)、[Worker](<worker/README.md>)。
 
 歌曲 / Nicokara 资料库，支持曲库检索、多标签筛选、B 站资源搜索、账户收藏和点歌。
 
@@ -75,7 +75,7 @@ pnpm run check:repository
 
 `check:repository` 默认分别检查工作区和 Git 暂存区的实际内容；可用 `pnpm run check:repository --staged` 或 `pnpm run check:repository --worktree` 单独检查。提交后、推送前运行 `pnpm run check:push`，检查 `origin/main..HEAD` 中每个提交的文件快照，包含后来被删除或修正的内容及合并提交。先同步 `origin/main`；需要不同基准时运行 `pnpm run check:repository --range <base>..<head>`。缺失引用或浅克隆会检查失败，不会跳过。CI 使用事件的提交范围；新分支和手动运行扫描完整可达历史。输出只报告位置和敏感信息类型，不打印值；规则覆盖之外的数据仍需人工审阅。
 
-`pnpm test` 使用 Node 测试运行器，递归发现 [scripts](<scripts/README.md>)、[server](<server/README.md>)、[worker](<worker/README.md>)、[tests](<tests/README.md>) 下的自动化 `*.check.mjs`，不会扫描 `outputs/` 中的旧副本。浏览器、数据库、启动集成检查和依赖历史输出的工具明确排除；可用 `pnpm run test:list` 查看实际清单。默认测试使用固定快照 / 模拟接口，不需要数据库和生产凭据。`typecheck` 检查 Vue 单文件组件、TypeScript、构建配置和已接入检查的服务端模块。
+`pnpm test` 使用 Node 测试运行器，递归发现 [scripts](<scripts/README.md>)、[server](<server/README.md>)、[worker](<worker/README.md>)、[B 站库测试](<packages/bilibili/test/>)、[tests](<tests/README.md>) 下的自动化 `*.check.mjs`，不会扫描 `outputs/` 中的旧副本。浏览器、数据库、启动集成检查和依赖历史输出的工具明确排除；可用 `pnpm run test:list` 查看实际清单。默认测试使用固定快照 / 模拟接口，不需要数据库和生产凭据。`typecheck` 检查 Vue 单文件组件、TypeScript、构建配置和已接入检查的服务端模块。
 
 修改前端直接编辑 [apps/web/src/frontend](apps/web/src/frontend/)。客户端、服务端和 Worker 共用 [shared/rules](shared/README.md)。[内置曲库 JSON](src/imported-data.json) 是默认离线数据，构建不会覆盖 ECS 数据库。
 
@@ -192,7 +192,7 @@ pnpm run deploy
 
 也可直接执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1`。脚本构建并打包，上传新 release，原子切换 `current`，执行健康检查，失败自动回滚旧代码；正常发布不覆盖生产配置和数据库。不要使用账户重置参数。发布后检查 <https://nicokara-atlas.com/api/health> 及本次变更的实际线上资产。更详细的服务、备份恢复和数据库说明见 [ECS 运维说明](server/README.md)。
 
-`config/runtime-files.json` 明确列出发布所需的服务端、采集和共享源码，测试、历史报告与一次性修复不会打入生产包。添加运行时模块或文件依赖时同步更新清单，`pnpm test` 会校验静态依赖。发布打包用 pnpm 的内建 deploy 从 `@atlas/server` 取生产依赖，服务器启动不需要 pnpm 或 workspace。打包目录必须是新目录。公开 JSON 单独替换，`/assets/` 中的哈希文件保持不变。
+`config/runtime-files.json` 明确列出发布所需的服务端、采集和共享源码，测试、历史报告与一次性修复不会打入生产包。添加运行时模块或文件依赖时同步更新清单，`pnpm test` 会校验静态依赖。发布打包用 pnpm 的内建 deploy 从 `@atlas/server` 取生产依赖（包括 `@atlas/bilibili`，不含 Worker 入口和 Wrangler），服务器启动不需要 pnpm 或 workspace。打包目录必须是新目录。公开 JSON 单独替换，`/assets/` 中的哈希文件保持不变。
 
 ## 项目结构
 
