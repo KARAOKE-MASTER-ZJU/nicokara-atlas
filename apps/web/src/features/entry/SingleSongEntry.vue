@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import {computed, reactive, ref, useTemplateRef, watch} from 'vue'
+import {computed, onBeforeUnmount, reactive, ref, useTemplateRef, watch} from 'vue'
 import {entryTagSuggestions} from '../../domain/entry/record-songs.ts'
 import type {RecordingResult} from '../../domain/entry/record-songs.ts'
 import type {SongEntry} from '../../domain/entry/song-csv.ts'
 import {errorMessage} from '../../services/api/http.ts'
 import {useCatalogStore} from '../catalog/catalog-store.ts'
+import {restoreEntryDraft, storeEntryDraft} from './entry-draft.ts'
+import {useAccountStore} from '../account/account-store.ts'
 import TaskField from '../tasks/TaskField.vue'
 import EntryActionRow from './EntryActionRow.vue'
 
@@ -12,7 +14,11 @@ const props = defineProps<{active: boolean; save: (entries: readonly SongEntry[]
 const emit = defineEmits<{saved: [result: RecordingResult]}>()
 const catalog = useCatalogStore()
 const empty = () => ({title: '', performer: '', project: '', group: ''})
-const draft = reactive(empty())
+const account = useAccountStore()
+const owner = account.profile?.username
+const draft = reactive(restoreEntryDraft(owner) ?? empty())
+watch(draft, value => storeEntryDraft(owner, value), {flush: 'post'})
+onBeforeUnmount(() => storeEntryDraft(owner, null))
 const saving = ref(false), status = ref(''), invalidTitle = ref(false)
 const title = useTemplateRef('title')
 const projects = computed(() => entryTagSuggestions(catalog.saved, '企划'))

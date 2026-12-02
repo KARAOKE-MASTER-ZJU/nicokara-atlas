@@ -36,7 +36,9 @@ test('全合集点歌沿用确认顺序和可用偏好，批量多选沿用手�
   const bad=video('missing',4,'on',{available:false});
   const results=[song('b',[b]),song('a',[fallback,a,samePart]),song('c',[bad])];
   const preferences=new Map([['a',a.id],['c',bad.id]]);
-  assert.deepEqual(buildKtvChoices(results,null,preferences,0).map(({video})=>video.id),['b-on','a-preferred']);
+  assert.deepEqual(buildKtvChoices(results,['b','a','c'],preferences,0).map(({video})=>video.id),['b-on','a-preferred']);
+  const collection=['a-on','b-version','a-preferred','a-duplicate','missing'];
+  assert.deepEqual(buildKtvChoices(results,collection,preferences,0).map(({video})=>video.id),['a-on','b-on','a-preferred']);
   const picks=[{kind:'video',id:'a-duplicate'},{kind:'track',id:'b'},{kind:'track',id:'a'},{kind:'track',id:'c'}];
   assert.deepEqual(buildKtvChoices(results,picks,preferences,0).map(({video,picks})=>[video.id,picks]),[
     ['a-duplicate',[picks[0],picks[2]]],['b-on',[picks[1]]],

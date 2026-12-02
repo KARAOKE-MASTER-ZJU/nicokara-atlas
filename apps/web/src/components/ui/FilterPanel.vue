@@ -87,7 +87,7 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
           <div v-for="label in group.labels" :key="label.id" class="filter-row" :data-sidebar-tag="label.id">
             <label class="filter-option" :title="label.name" :draggable="editing || undefined" :data-drag-tag="editing ? label.id : undefined"
               @dragstart="editor?.start($event, label.id)" @dragend="editor?.finish()">
-              <input type="checkbox" :data-tag="tasks ? undefined : label.id" :data-resource-filter="tasks ? label.id : undefined" :checked="selected.has(label.id)" @change="choose($event, label.id)" />
+              <input type="checkbox" :aria-label="label.name + '，' + label.songs + ' 首曲目，' + label.resources + ' 个资源'" :data-tag="tasks ? undefined : label.id" :data-resource-filter="tasks ? label.id : undefined" :checked="selected.has(label.id)" @change="choose($event, label.id)" />
               <span class="filter-name">{{ label.name }}</span>
               <small aria-hidden="true">{{ label.songs }} / {{ label.resources }}</small>
             </label>
@@ -101,7 +101,7 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
     </div>
     <footer v-if="!inDrawer" class="filter-footer">
       <span>已选 {{ selected.size }} 项</span>
-      <button type="button" class="text-button" data-clear-filters :disabled="!selected.size" @click="emit('clear')">清空</button>
+      <button type="button" class="text-button" data-clear-filters :disabled="!selected.size && !tagQuery" @click="emit('clear')">清空</button>
     </footer>
   </aside>
 </template>
@@ -211,6 +211,9 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
   .filter-panel.in-drawer { block-size: 100%; border: 0; border-radius: 0; grid-template-rows: auto minmax(0, 1fr); }
   .in-drawer .filter-option { min-block-size: 40px; }
 
+  @media (max-width: 960px) {
+    .filter-panel:not(.in-drawer, .task-panel) { block-size: clamp(290px, 40svh, 360px); }
+  }
   @media (max-width: 395px) {
     .filter-tabs { gap: 3px; padding-inline: 10px; }
   }

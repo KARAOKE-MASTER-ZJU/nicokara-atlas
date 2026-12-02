@@ -65,7 +65,7 @@ export const useKtvStore = defineStore('ktv', () => {
     if (batch.value) {
       message.value = '正在恢复服务器批量点歌进度…'
       void poll()
-    } else if (canRetry.value) message.value = '上一批点歌有失败项，可继续重试'
+    } else if (canRetry.value) message.value = '上一批点歌有失败项，点击「重试失败项」继续'
   }
 
   async function connect(rawRoomId: string, rawName: string) {
@@ -198,7 +198,7 @@ export const useKtvStore = defineStore('ktv', () => {
     storeRetry(items.length ? {...state, items, choices, decision: undefined} : null)
     if (job.results.some(item => item.code === 'KTV_ROOM_CHANGED') && room.value?.uuid === state.items[0]?.uuid) disconnect()
     storeBatch(null)
-    message.value = '批量点歌完成 · 成功 ' + job.succeeded + ' · 失败 ' + job.failed + (items.length ? '，失败项可重试' : '')
+    message.value = '批量点歌完成 · 成功 ' + job.succeeded + ' · 失败 ' + job.failed + (items.length ? '，点击「重试失败项」重试' : '')
   }
 
   async function poll() {

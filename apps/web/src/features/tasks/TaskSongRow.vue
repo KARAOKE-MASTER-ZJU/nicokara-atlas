@@ -30,8 +30,8 @@ const metadata = (resource: Resource) => [
         <span><strong>{{ song.title }}</strong><small class="track-performers-inline" :title="credits.full || undefined">{{ credits.short || '歌手待确认' }}</small></span>
       </label>
       <span class="resource-count">{{ resources.length }} 个资源</span>
-      <button type="button" :data-task-expand="song.id" :aria-expanded="expanded" :aria-label="(expanded ? '收起' : '展开') + ' ' + song.title + ' 的资源'"
-        :disabled="!resources.length" @click="emit('expand')">{{ expanded ? '收起资源' : '查看资源' }}</button>
+      <button type="button" :data-task-expand="song.id" :aria-expanded="expanded" :aria-label="(expanded ? '收起' : '展开') + ' ' + song.title + ' 的 ' + resources.length + ' 个资源'"
+        :disabled="!resources.length" @click="emit('expand')"><span class="wide-label">{{ expanded ? '收起资源' : '查看资源' }}</span><span class="narrow-label">{{ expanded ? '收起' : '展开' }} {{ resources.length }} 个资源</span></button>
     </div>
     <div v-if="expanded" class="task-video-list">
       <label v-for="resource in resources" :key="resource.id" class="task-video-row">
@@ -64,7 +64,11 @@ const metadata = (resource: Resource) => [
   .task-video-row + .task-video-row { border-block-start: 1px solid var(--line); }
   .task-video-row > span { overflow-wrap: anywhere; }
   .task-video-row > a { margin-inline-start: auto; flex: none; }
+  .narrow-label { display: none; }
   @media (max-width: 960px) {
+    .wide-label { display: none; }
+    .narrow-label { display: inline; white-space: nowrap; }
+    .resource-song-row > span { min-inline-size: 0; }
     .task-song-heading { grid-template-columns: minmax(0, 1fr) auto; padding-inline-end: 14px; }
     .task-song-heading > .resource-count { display: none; }
     .resource-song-row { padding-inline-start: 14px; }

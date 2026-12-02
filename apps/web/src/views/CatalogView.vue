@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {computed, ref, useTemplateRef, watch} from 'vue'
 import SearchField from '../components/ui/SearchField.vue'
 import FilterDrawer from '../components/ui/FilterDrawer.vue'
 import AtlasIcon from '../components/ui/AtlasIcon.vue'
@@ -28,15 +29,19 @@ const {
   saveOrder, preserveOrderFocus, moveByRank, queueTrack, queueVideo, queueSelection, drag,
 } = useCatalogPage(props, emit)
 const filterEditor = useSidebarTagEditor()
+const inlineFilters = computed(() => narrow.value && edit.active)
+const showTags = ref(false)
+const editPanelHost = useTemplateRef('editPanelHost')
+watch(inlineFilters, () => { showTags.value = false })
 defineExpose({resetAfterRestore})
 </script>
 
 <template>
   <main v-show="active" class="main-grid atlas-frame" :aria-label="favoritePage ? '收藏' : '曲库'">
     <div class="filter-sidebar">
-      <Teleport v-if="drawer?.panelHost" :to="drawer.panelHost" :disabled="!narrow">
+      <Teleport v-if="drawer?.panelHost && editPanelHost" :to="inlineFilters ? editPanelHost : drawer.panelHost" :disabled="!narrow">
         <FilterPanel v-model="tagQuery" :dimension="dimension" :counts="dimensionCounts" :groups="currentGroups"
-          :selected="selected" :in-drawer="narrow" :editor="filterEditor" @dimension="chooseDimension" @toggle="chooseTag" @clear="clearFilters">
+          :selected="selected" :in-drawer="narrow && !inlineFilters" :editor="filterEditor" @dimension="chooseDimension" @toggle="chooseTag" @clear="clearFilters">
           <template #creator="{created}"><TagCreator @created="created" /></template>
         </FilterPanel>
       </Teleport>
@@ -50,10 +55,11 @@ defineExpose({resetAfterRestore})
       <div class="catalog-header" :id="favoritePage ? 'favorite-catalog-panel' : undefined"
         :role="favoritePage ? 'tabpanel' : undefined" :aria-label="favoritePage ? favorites.active.name : undefined">
         <div class="catalog-search-row">
-          <button type="button" class="filter-trigger" data-open-filters="catalog" aria-controls="filter-drawer"
-            :aria-expanded="drawerOpen" @click="openDrawer"><AtlasIcon name="filter" />筛选{{ selected.size ? ' · ' + selected.size : '' }}</button>
+          <button type="button" class="filter-trigger" data-open-filters="catalog" :aria-controls="inlineFilters ? 'filter-panel' : 'filter-drawer'"
+            :aria-expanded="inlineFilters ? showTags : drawerOpen" @click="inlineFilters ? showTags = !showTags : openDrawer($event)"><AtlasIcon name="filter" />{{ inlineFilters ? (showTags ? '收起标签' : '展开标签') : '筛选' }}{{ selected.size ? ' · ' + selected.size : '' }}</button>
           <SearchField v-model="query" label="搜索歌曲或资源" input-id="search" variant="catalog" />
         </div>
+        <div v-show="inlineFilters && showTags" ref="editPanelHost"></div>
         <div v-if="chips.length" class="selected-box" aria-label="已选筛选条件">
           <button v-for="chip in chips" :key="chip.id" type="button" class="filter-chip"
             :aria-label="'移除筛选：' + chip.name" @click="chooseTag(chip.id, false)">{{ chip.name }} <span aria-hidden="true">×</span></button>
@@ -100,7 +106,7 @@ defineExpose({resetAfterRestore})
       </div>
       <AtlasPager :page="currentPage" :page-count="pageCount" @navigate="goToPage" />
     </section>
-    <FilterDrawer ref="drawer" :enabled="narrow && active" :result-count="totals.songs" @expanded="drawerOpen = $event" @clear="clearFilters" />
+    <FilterDrawer ref="drawer" :enabled="narrow && active && !edit.active" :result-count="totals.songs" @expanded="drawerOpen = $event" @clear="clearFilters" />
   </main>
   <FavoriteDialogs ref="favoriteDialogs" />
 </template>

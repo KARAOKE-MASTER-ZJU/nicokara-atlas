@@ -66,24 +66,37 @@ function identity(video?: Resource) {
 
 export const ktvEligible = (video?: Resource) => Boolean(identity(video))
 
-export function buildKtvChoices(results: readonly CatalogResult[], picks: readonly CatalogPick[] | null,
+// Collections can contain a whole song, one version, or individual video parts.
+export function buildKtvChoices(results: readonly CatalogResult[], picks: readonly CatalogPick[] | readonly string[],
   preferences: ReadonlyMap<string, string>, time: number, rejected: ReadonlySet<string> = new Set()): KtvChoice[] {
-  const songs = new Map<string, KtvCandidate>(), videos = new Map<string, KtvCandidate>()
-  for (const entry of results) {
-    const resources = entry.versions.flatMap(version => version.resources).filter(ktvEligible)
-    const chosen = preferredResource(sortedResources(resources.filter(video => !rejected.has(video.id)), time), preferences.get(entry.song.id))
-    if (chosen) songs.set(entry.song.id, {video: chosen, trackTitle: entry.song.title})
-    if (picks) for (const video of resources) videos.set(video.id, {video, trackTitle: entry.song.title})
+  const wanted = new Set(picks.map(pick => typeof pick === 'string' ? pick : pick.id))
+  const candidates = new Map<string, KtvCandidate>()
+  for (const {song, versions} of results) {
+    const selectPreferred = (id: string, resources: readonly Resource[]) => {
+      if (!wanted.has(id)) return
+      const usable = resources.filter(video => ktvEligible(video) && !rejected.has(video.id))
+      const video = preferredResource(sortedResources(usable, time), preferences.get(song.id))
+      if (video) candidates.set(id, {video, trackTitle: song.title})
+    }
+    if (wanted.has(song.id)) selectPreferred(song.id, versions.flatMap(entry => entry.resources))
+    for (const {version, resources} of versions) {
+      selectPreferred(version.id, resources)
+      for (const video of resources) {
+        if (wanted.has(video.id) && ktvEligible(video)) candidates.set(video.id, {video, trackTitle: song.title})
+      }
+    }
   }
-  const orderedPicks = picks ?? results.map(({song}) => ({kind: 'track' as const, id: song.id}))
   const choices = new Map<string, KtvCandidate & {picks: CatalogPick[]}>()
-  for (const pick of orderedPicks) {
-    const candidate = (pick.kind === 'track' ? songs : videos).get(pick.id)
+  for (const pick of picks) {
+    const candidate = candidates.get(typeof pick === 'string' ? pick : pick.id)
     if (!candidate) continue
     const key = identity(candidate.video)
-    const existing = choices.get(key)
-    if (existing) existing.picks.push(pick)
-    else choices.set(key, {...candidate, picks: [pick]})
+    let choice = choices.get(key)
+    if (!choice) {
+      choice = {...candidate, picks: []}
+      choices.set(key, choice)
+    }
+    if (typeof pick !== 'string') choice.picks.push(pick)
   }
   return [...choices.values()]
 }

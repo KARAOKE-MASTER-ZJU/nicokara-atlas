@@ -194,8 +194,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
   }
   function queueSelection(all: boolean) {
     const choices = all
-      ? buildKtvChoices(projectFavorites(searchCatalog(catalog.index, '', []), favorites.activeIds, confirmedOrder.value),
-        null, favorites.preferences, time, ktv.rejected).map(choice => ({...choice, picks: []}))
+      ? buildKtvChoices(searchCatalog(catalog.index, '', []), favorites.active.itemIds, favorites.preferences, time, ktv.rejected)
       : batchChoices.value
     const start = () => { void ktv.queueBatch(choices) }
     if (ktv.room?.username) start()

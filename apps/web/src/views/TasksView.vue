@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {nextTick, ref, useTemplateRef} from 'vue'
+import {nextTick, useTemplateRef, watch} from 'vue'
 import SongEntryPanel from '../features/entry/SongEntryPanel.vue'
 import SourceImportPanel from '../features/imports/SourceImportPanel.vue'
 import ResourceReviewPanel from '../features/imports/ResourceReviewPanel.vue'
@@ -8,41 +8,37 @@ import SchedulesPanel from '../features/schedules/SchedulesPanel.vue'
 import {useTaskQueues} from '../features/tasks/use-task-queues.ts'
 import {useCatalogStore} from '../features/catalog/catalog-store.ts'
 import ResourceWorkspace from '../features/tasks/ResourceWorkspace.vue'
+import {taskSections as sections} from '../features/tasks/task-history.ts'
+import type {TaskSection} from '../features/tasks/task-history.ts'
 
-const props = defineProps<{active: boolean}>()
-const emit = defineEmits<{review: []; libraryChanged: []}>()
+const props = defineProps<{active: boolean; current: TaskSection}>()
+const emit = defineEmits<{review: []; libraryChanged: []; select: [section: TaskSection]}>()
 const catalog = useCatalogStore()
-const sections = [
-  {id: 'resources', label: '资源操作'}, {id: 'add', label: '添加歌曲'},
-  {id: 'import', label: '链接导入与待核对'}, {id: 'schedules', label: '定时任务与订阅'},
-] as const
-type Section = typeof sections[number]['id']
-const current = ref<Section>('resources')
 const tabs = useTemplateRef('tabs')
-const queues = useTaskQueues(() => props.active && current.value === 'resources')
-const reviews = useResourceReviews(() => props.active,() => current.value === 'import',() => emit('libraryChanged'))
+const queues = useTaskQueues(() => props.active && props.current === 'resources')
+const reviews = useResourceReviews(() => props.active,() => props.current === 'import',() => emit('libraryChanged'))
 const {state: reviewState} = reviews
 
-function select(section: Section, focus = false) {
-  current.value = section
+function revealTab() {
   void nextTick(() => {
     const list = tabs.value, button = list?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
     if (!list || !button) return
-    if (focus) button.focus({preventScroll: true})
+    button.focus({preventScroll: true})
     const row = list.getBoundingClientRect(), tab = button.getBoundingClientRect()
     if (tab.left < row.left) list.scrollLeft += tab.left - row.left
     else if (tab.right > row.right) list.scrollLeft += tab.right - row.right
   })
 }
 function onKey(event: KeyboardEvent) {
-  const index = sections.findIndex(item => item.id === current.value), total = sections.length
+  const index = sections.findIndex(item => item.id === props.current), total = sections.length
   const next = event.key === 'ArrowLeft' ? (index + total - 1) % total : event.key === 'ArrowRight' ? (index + 1) % total
     : event.key === 'Home' ? 0 : event.key === 'End' ? total - 1 : -1
   const section = sections[next]
   if (!section) return
   event.preventDefault()
-  select(section.id, true)
+  emit('select', section.id)
 }
+watch(() => props.current, revealTab)
 </script>
 
 <template>
@@ -54,7 +50,7 @@ function onKey(event: KeyboardEvent) {
     <div ref="tabs" class="task-page-nav" role="tablist" aria-label="任务分区" @keydown="onKey">
       <button v-for="section in sections" :id="'task-tab-' + section.id" :key="section.id" :data-task-tab="section.id" type="button" role="tab"
         :aria-selected="current === section.id" :aria-controls="'task-section-' + section.id"
-        :tabindex="current === section.id ? 0 : -1" @click="select(section.id, true)">{{ section.label }}<span
+        :tabindex="current === section.id ? 0 : -1" @click="emit('select', section.id)">{{ section.label }}<span
           v-if="section.id === 'import' && reviewState.total" id="task-review-count" class="task-review-count" aria-hidden="true">({{ reviewState.total }})</span></button>
     </div>
     <section id="task-section-resources" class="task-tab-panel" role="tabpanel" aria-labelledby="task-tab-resources" :hidden="current !== 'resources'">

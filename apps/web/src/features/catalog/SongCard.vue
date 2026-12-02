@@ -128,7 +128,7 @@ function focusEditorTrigger() {
             :disabled="ktv.activeId === preferred.id" @click="emit('queueTrack', song.id)"><AtlasIcon name="mic" /></button>
           <button v-else-if="!ktv && preferredUrl" type="button" class="icon-button song-action-icon" aria-label="复制优先资源链接"
             title="复制优先资源链接" @click="emit('copy', preferredUrl, false)"><AtlasIcon name="copy" /></button>
-          <button type="button" class="icon-button song-action-icon" :class="{liked: favorite}" :data-fav="song.id"
+          <button v-if="!ordering" type="button" class="icon-button song-action-icon" :class="{liked: favorite}" :data-fav="song.id"
             :aria-pressed="favorite" :title="favoriteLabel" :aria-label="favoriteLabel" :disabled="favoriteBusy"
             @click="emit('favorite', song.id)"><AtlasIcon name="heart" /></button>
           </template>

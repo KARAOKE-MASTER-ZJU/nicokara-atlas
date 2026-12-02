@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import {computed, onMounted, ref, useTemplateRef, watch} from 'vue'
+import {computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch} from 'vue'
 import AppHeader from './components/AppHeader.vue'
 import ActionToast from './components/ui/ActionToast.vue'
 import CatalogView from './views/CatalogView.vue'
+import {readTaskLocation, writeTaskLocation} from './features/tasks/task-history.ts'
+import type {TaskSection} from './features/tasks/task-history.ts'
 import TasksView from './views/TasksView.vue'
 import AccountDialogs from './features/account/AccountDialogs.vue'
 import KtvDialogs from './features/ktv/KtvDialogs.vue'
@@ -48,11 +50,37 @@ function leaveEditing(next: () => void) {
   if (edit.active || edit.busy) coordinator.value?.exit(next)
   else next()
 }
+const taskSection = ref<TaskSection>('resources')
+
+function selectSection(section: TaskSection) {
+  const owner = account.profile?.username
+  if (!owner || section === taskSection.value) return
+  writeTaskLocation({owner, section}, true)
+  taskSection.value = section
+}
+
+function restoreNavigation() {
+  const location = readTaskLocation(account.profile?.username)
+  if (location && !account.profile?.mustChangePassword && !edit.active && !edit.busy) {
+    taskSection.value = location.section
+    visitedTasks.value = true
+    view.value = 'tasks'
+  } else if (view.value === 'tasks') {
+    view.value = catalogTab.value
+  }
+}
+
 function navigate(next: 'library' | 'favorites' | 'tasks') {
   leaveEditing(() => {
     if (next !== 'library' && !accountDialogs.value?.requireAccount()) return
-    if (next === 'tasks') visitedTasks.value = true
-    else catalogTab.value = next
+    if (next === view.value) return
+    if (next === 'tasks' && account.profile) {
+      visitedTasks.value = true
+      writeTaskLocation({owner: account.profile.username, section: taskSection.value}, true)
+    } else if (next !== 'tasks') {
+      if (view.value === 'tasks') writeTaskLocation(null)
+      catalogTab.value = next
+    }
     view.value = next
   })
 }
@@ -60,6 +88,7 @@ function toggleEditing() {
   if (edit.active) { coordinator.value?.exit(); return }
   if (!accountDialogs.value?.requireAccount()) return
   if (!catalogReady()) return
+  if (view.value === 'tasks') writeTaskLocation(null)
   view.value = catalogTab.value = 'library'
   void coordinator.value?.enter()
 }
@@ -80,7 +109,11 @@ function showAccount() {
 }
 
 watch(() => account.profile, value => {
-  if (!value || value.mustChangePassword) view.value = catalogTab.value = 'library'
+  if (!value || value.mustChangePassword) {
+    if (view.value === 'tasks') writeTaskLocation(null)
+    taskSection.value = 'resources'
+    view.value = catalogTab.value = 'library'
+  }
 })
 watch(() => account.restoreError, value => { if (value) notify(value) })
 
@@ -89,9 +122,11 @@ onMounted(async () => {
   const enabled = config.mode === 'ecs'
   sync.configured.value = enabled
   ktv.initialize(enabled, code => ktvDialogs.value?.askToSkip(code) ?? Promise.resolve(false), notify)
-  void account.initialize(enabled)
+  window.addEventListener('popstate', restoreNavigation)
+  void account.initialize(enabled).then(restoreNavigation)
   void catalog.initialize()
 })
+onBeforeUnmount(() => window.removeEventListener('popstate', restoreNavigation))
 </script>
 
 <template>
@@ -110,7 +145,7 @@ onMounted(async () => {
   </div>
   <CatalogView ref="catalogView" :active="view !== 'tasks'" :view="catalogTab" :loading="catalog.state === 'loading' && !catalog.snapshot.tracks.length"
     @require-account="showAccount" @connect-ktv="after => ktvDialogs?.showRoom(after)" />
-  <TasksView v-if="visitedTasks" v-show="view === 'tasks'" :key="account.epoch" :active="view === 'tasks'"
+  <TasksView v-if="visitedTasks" v-show="view === 'tasks'" :key="account.epoch" :active="view === 'tasks'" :current="taskSection" @select="selectSection"
     @review="review?.show()" @library-changed="sync.retry()" />
   <AccountDialogs ref="accountDialogs" :skin="skin" @set-skin="setSkin" @signed-out="view = 'library'" />
   <KtvDialogs ref="ktvDialogs" />
