@@ -23,3 +23,13 @@ export function equal(a: unknown, b: unknown): boolean
 export function diff(base: LibraryRecords, next: LibraryRecords): LibraryChange[]
 export function apply<T extends LibraryRecords>(current: T, changes: readonly LibraryChange[]): {data: T; conflicts: LibraryConflict[]}
 export function applyDelta<T extends LibraryRecords>(base: T, delta: unknown): T
+
+export type LibraryDelta = {
+  [Group in LibraryGroup]: {
+    upsert: LibraryRecords[Group][number][]
+    remove: string[]
+    order?: string[]
+  }
+}
+export function validate(changes: unknown): asserts changes is readonly LibraryChange[]
+export function delta(base: LibraryRecords, next: LibraryRecords): LibraryDelta

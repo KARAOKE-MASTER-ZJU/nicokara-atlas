@@ -1,6 +1,7 @@
 import {readdirSync, readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
+import {buildServer} from './build-server.mjs';
 
 // Only source directories are searched: outputs/ can contain entire old checkouts.
 const manualChecks = new Map([
@@ -12,7 +13,7 @@ const manualChecks = new Map([
 function discover(directory) {
   return readdirSync(directory, {withFileTypes:true}).flatMap(entry => {
     const file = path.posix.join(directory, entry.name);
-    if (entry.isDirectory()) return entry.name === 'legacy' ? [] : discover(file);
+    if (entry.isDirectory()) return ['legacy','dist','node_modules'].includes(entry.name) ? [] : discover(file);
     return entry.name.endsWith('.check.mjs') && !manualChecks.has(file) ? [file] : [];
   });
 }
@@ -25,6 +26,7 @@ for (const file of files) {
 console.log(`Running ${files.length} offline test files from source directories.`);
 if (process.argv.includes('--list')) console.log(files.join('\n'));
 else {
+  buildServer();
   const result = spawnSync(process.execPath, ['--test', '--test-timeout=30000', ...files], {stdio:'inherit'});
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;

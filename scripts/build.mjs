@@ -4,6 +4,7 @@ import process from 'node:process';
 const root = fileURLToPath(new URL('../', import.meta.url));
 process.chdir(root);
 const steps = [
+  ['scripts/build-server.mjs'],
   ['node_modules/typescript/bin/tsc', '-b'],
   ['apps/web/node_modules/vue-tsc/bin/vue-tsc.js', '--noEmit', '-p', 'apps/web/tsconfig.app.json'],
   ['apps/web/node_modules/vite/bin/vite.js', 'build', 'apps/web'],

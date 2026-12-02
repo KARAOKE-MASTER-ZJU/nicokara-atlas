@@ -13,7 +13,7 @@ test('release manifest keeps runtime imports and operational assets while exclud
     assert.ok(existsSync(file),file);
     if(!/\.(?:js|mjs)$/.test(file))continue;
     const source=ts.createSourceFile(file,readFileSync(file,'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
-    const validate=specifier=>{if(!specifier.startsWith('.'))return;const resolved=path.posix.normalize(path.posix.join(path.posix.dirname(file),specifier));assert.ok(included.has(resolved)||resolved.startsWith('dist/')&&existsSync(resolved),`${file} needs ${resolved}`);};
+    const validate=specifier=>{if(!specifier.startsWith('.'))return;const resolved=path.posix.normalize(path.posix.join(path.posix.dirname(file),specifier));assert.ok(included.has(resolved)||/^(?:server\/)?dist\//.test(resolved)&&existsSync(resolved),`${file} needs ${resolved}`);};
     const visit=node=>{
       if((ts.isImportDeclaration(node)||ts.isExportDeclaration(node))&&node.moduleSpecifier&&ts.isStringLiteral(node.moduleSpecifier))validate(node.moduleSpecifier.text);
       if(ts.isNewExpression(node)&&node.expression.getText(source)==='URL'&&node.arguments?.length===2&&ts.isStringLiteral(node.arguments[0])&&node.arguments[1].getText(source)==='import.meta.url'){

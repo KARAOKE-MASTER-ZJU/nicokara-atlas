@@ -19,8 +19,6 @@
     ]
   },
   "include": [
-    "src/types.ts",
-    "src/metadata-types.ts",
-    "server/library/performer-tags.mjs"
+    "src/metadata-types.ts"
   ]
 }

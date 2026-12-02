@@ -12,7 +12,9 @@
 | 选择、匹配、备份和并发合并等规则 | [apps/web/src/frontend/domain](../apps/web/src/frontend/domain/)、[shared/rules](../shared/rules/) |
 | HTTP、IndexedDB、云端同步和轮询 | [apps/web/src/frontend/services](../apps/web/src/frontend/services/) |
 | 通用间距、配色和控件样式 | [apps/web/src/frontend/styles](../apps/web/src/frontend/styles/) |
-| API、后台任务、数据库与备份 | [server](../server/README.md) |
+| 原生 HTTP 与核心域路由 | [server/src/http](../server/src/http/) |
+| 账户、收藏和曲库规则与数据访问 | [server/src/domains](../server/src/domains/) |
+| 其他后台任务与运维入口 | [server](../server/README.md) |
 | B 站搜索、来源、视频与访问策略 | [packages/bilibili](../packages/bilibili/src/) |
 | Cloudflare 绑定与旧站跳转 | [worker](../worker/README.md) |
 | 构建、本地代理与打包 | [scripts](../scripts/README.md)、[config/runtime-files.json](../config/runtime-files.json) |

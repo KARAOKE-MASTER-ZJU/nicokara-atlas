@@ -58,7 +58,7 @@ pnpm run dev:backend
 
 ## 构建与检查包
 
-`pnpm run build` 从 `apps/web/index.html` 构建到仓库根 `dist/`。需要直接运行已有构建时用 `pnpm run start:server`。开发和构建产物都通过 HTTP 使用，不直接打开本地 HTML。
+`pnpm run build` 将前端构建到根 `dist/`，并将服务端 TypeScript 编译到 `server/dist/`。开发和检查命令会按需编译。直接用 Node 运行服务端入口、运维脚本或独立 PG 检查前，先执行 `pnpm run build:server`。需要直接运行已有构建时用 `pnpm run start:server`。开发和构建产物都通过 HTTP 使用，不直接打开本地 HTML。
 
 安装依赖并构建后，运行 `node scripts/build/package-ecs.mjs outputs/ecs-check` 在本机打包。目标必须是新目录。打包替换独立运行时配置，不改哈希资源或账户数据，也不会发布。
 
@@ -192,7 +192,7 @@ pnpm run deploy
 
 也可直接执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1`。脚本构建并打包，上传新 release，原子切换 `current`，执行健康检查，失败自动回滚旧代码；正常发布不覆盖生产配置和数据库。不要使用账户重置参数。发布后检查 <https://nicokara-atlas.com/api/health> 及本次变更的实际线上资产。更详细的服务、备份恢复和数据库说明见 [ECS 运维说明](server/README.md)。
 
-`config/runtime-files.json` 明确列出发布所需的服务端、采集和共享源码，测试、历史报告与一次性修复不会打入生产包。添加运行时模块或文件依赖时同步更新清单，`pnpm test` 会校验静态依赖。发布打包用 pnpm 的内建 deploy 从 `@atlas/server` 取生产依赖（包括 `@atlas/bilibili`，不含 Worker 入口和 Wrangler），服务器启动不需要 pnpm 或 workspace。打包目录必须是新目录。公开 JSON 单独替换，`/assets/` 中的哈希文件保持不变。
+`config/runtime-files.json` 明确列出发布所需的服务端、采集和共享源码，测试、历史报告与一次性修复不会打入生产包。添加运行时模块或文件依赖时同步更新清单，`pnpm test` 会校验静态依赖。发布包包含编译后的 `server/dist/`，不需要 TypeScript 编译器或 loader。打包用 pnpm 的内建 deploy 从 `@atlas/server` 取生产依赖（包括 `@atlas/bilibili`，不含 Worker 入口和 Wrangler），服务器启动不需要 pnpm 或 workspace。打包目录必须是新目录。公开 JSON 单独替换，`/assets/` 中的哈希文件保持不变。
 
 ## 项目结构
 

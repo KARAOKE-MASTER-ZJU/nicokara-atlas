@@ -83,7 +83,7 @@ IP 证书有效期较短，`nicokara-certbot.timer` 每日检查两次续期；�
 
 ## 验证
 
-`npm test` 包含浏览器 ECS 适配器与旧同步状态机回归。`server/tests/integration.check.mjs` 需要真实 PostgreSQL，使用 `ATLAS_TEST_SCHEMA=atlas_test_...` 在独立 schema 测试并发保存、错误关联、跨站写入、用户名收藏、管理员登录与会话、备份加密完整性，最后清理测试 schema。
+`pnpm test` 会先编译服务端。直接运行 Node 入口或 PostgreSQL 检查前，请先在仓库根执行 `pnpm run build:server`。ECS 发布包已编译，仍由 Node 运行原有 `server/index.mjs`、调度和 Vocal 入口。`server/tests/integration.check.mjs` 需要真实 PostgreSQL，使用 `ATLAS_TEST_SCHEMA=atlas_test_...` 在独立 schema 测试并发保存、错误关联、跨站写入、用户名收藏、管理员登录与会话、备份加密完整性，最后清理测试 schema。
 # 搜索请求动态限速
 
 搜索采用普通接口 `/x/web-interface/search/type`（无需 WBI 密钥或签名）、全局单并发及收藏排序，每个查询词最多 5 页。最近 20 次搜索请求的拒绝率决定间隔：0% 为 1–2 秒、至多 5% 为 2–3 秒、至多 15% 为 3–5 秒、至多 25% 为 5–8 秒、更高为 8–12 秒。不足 20 次按已有样本计算。
