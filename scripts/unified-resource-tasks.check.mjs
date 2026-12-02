@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
 function fixture(){
- const c=vm.createContext({tracks:[{id:'a',title:'A'},{id:'b',title:'B'}],versionsByTrack:new Map([['a',[{id:'va'}]],['b',[{id:'vb'}]]]),videosByVersion:new Map([['va',[{id:'1',title:'Resource one',url:'https://example.com/1'},{id:'2',title:'Resource two',url:'https://example.com/2'}]],['vb',[{id:'3',title:'Resource three',url:'https://example.com/3'}]]]),singerDisplay:()=>({short:'Singer',full:'Singer'}),esc:s=>String(s).replaceAll('<','&lt;')});
+ const c=vm.createContext({tracks:[{id:'a',title:'A'},{id:'b',title:'B'}],versionsByTrack:new Map([['a',[{id:'va'}]],['b',[{id:'vb'}]]]),videosByVersion:new Map([['va',[{id:'1',title:'Resource one',url:'https://example.com/1'},{id:'2',title:'Resource two',url:'https://example.com/2'}]],['vb',[{id:'3',title:'Resource three',url:'https://example.com/3'}]]]),esc:s=>String(s).replaceAll('<','&lt;')});
+ vm.runInContext(fs.readFileSync('src/app/core/view.js','utf8'),c);
  vm.runInContext(fs.readFileSync('src/app/tasks/resource-search.js','utf8'),c);return c;
 }
 test('songs and individual resources resolve to deduplicated task targets',()=>{

@@ -28,14 +28,17 @@ function showMoveResource(videoId){
  if(!video||!source){showEditNotice('资源已不存在，请刷新后重试');return;}
  const originalsByTrack=new Map();
  for(const original of versions){if(!originalsByTrack.has(original.trackId))originalsByTrack.set(original.trackId,[]);originalsByTrack.get(original.trackId).push(original);}
- document.querySelector('[data-resource-move-dialog]')?.remove();
- const dialog=document.createElement('dialog');dialog.className='edit-exit-dialog resource-move-dialog';dialog.setAttribute('data-resource-move-dialog','');dialog.setAttribute('aria-labelledby','resource-move-heading');
- dialog.innerHTML=`<form data-resource-move-form><h2 id="resource-move-heading">移动资源到其他歌曲</h2><p class="resource-move-caption">${esc(video.title)}</p><label for="resource-move-search">搜索目标歌曲<input id="resource-move-search" type="search" placeholder="输入歌名、别名或原唱" autocomplete="off"></label><label for="resource-move-track">目标歌曲<select id="resource-move-track" required></select></label><small data-resource-move-count></small><label for="resource-move-version">目标原唱<select id="resource-move-version" required disabled><option value="">请先选择歌曲</option></select></label><p>保留资源链接、标签、备注和收藏。移动先保存在编辑草稿中，可撤回；点击“保存编辑”后生效。</p><p data-resource-move-error role="status"></p><div class="edit-exit-actions"><button type="button" data-resource-move-cancel>取消</button><button type="submit" class="save-edit-button">移动到目标歌曲</button></div></form>`;
- const previous=document.activeElement;
- const close=()=>{dialog.close();dialog.remove();previous?.isConnected&&previous.focus();};
- dialog.querySelector('[data-resource-move-cancel]').onclick=close;
- dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
- dialog.addEventListener('close',()=>{dialog.remove();});
+ const dialog=modal('移动资源到其他歌曲', `
+   <p class="dialog-hint">${esc(video.title)}</p>
+   <label>搜索目标歌曲<input id="resource-move-search" type="search" placeholder="输入歌名、别名或原唱" autocomplete="off"></label>
+   <label>目标歌曲<select id="resource-move-track" aria-describedby="resource-move-count" required></select></label>
+   <small class="dialog-hint" id="resource-move-count" data-resource-move-count></small>
+   <label>目标原唱<select id="resource-move-version" required disabled><option value="">请先选择歌曲</option></select></label>
+   <p class="dialog-hint">保留资源链接、标签、备注和收藏。保存编辑后生效。</p>
+   <p class="auth-error" data-resource-move-error role="status"></p>
+ `, {form:true, initialFocus:'#resource-move-search', actions:'<button type="button" data-auth-close data-resource-move-cancel>取消</button><button type="submit">移动到目标歌曲</button>'});
+ dialog.setAttribute('data-resource-move-dialog','');
+ dialog.querySelector('form').setAttribute('data-resource-move-form','');
  const search=dialog.querySelector('input'),select=dialog.querySelector('#resource-move-track'),versionSelect=dialog.querySelector('#resource-move-version'),error=dialog.querySelector('[data-resource-move-error]');
  const fillVersions=()=>{
   error.textContent='';const target=tracks.find(t=>t.id===select.value),choices=versions.filter(v=>v.trackId===target?.id);
@@ -51,6 +54,5 @@ function showMoveResource(videoId){
   fillVersions();
  };
  search.oninput=fillTracks;select.onchange=fillVersions;fillTracks();
- dialog.querySelector('form').onsubmit=event=>{event.preventDefault();try{const moved=moveResourceInEdit(videoId,select.value,versionSelect.value);close();showEditNotice(`已移动到「${moved.track.title}」· ${moved.version.displayName}，请保存编辑。`);}catch(failure){error.textContent=failure.message;}};
- document.body.appendChild(dialog);dialog.showModal();search.focus();
+ dialog.querySelector('form').onsubmit=event=>{event.preventDefault();try{const moved=moveResourceInEdit(videoId,select.value,versionSelect.value);dialog.remove();showEditNotice(`已移动到「${moved.track.title}」· ${moved.version.displayName}，请保存编辑。`);}catch(failure){error.textContent=failure.message;}};
 }

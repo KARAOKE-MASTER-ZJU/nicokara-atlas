@@ -1,5 +1,14 @@
 // Browser application: interactions. See src/app/README.md.
-function showEditNotice(message) { document.querySelector('.edit-notice')?.remove(); const notice = document.createElement('div'); notice.className = 'edit-notice'; notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite'); document.body.appendChild(notice); notice.textContent = message; setTimeout(() => notice.remove(), 2400); }
+function showEditNotice(message) {
+    document.querySelector('.edit-notice')?.remove();
+    const notice = document.createElement('div');
+    notice.className = 'edit-notice';
+    notice.setAttribute('role', 'status');
+    notice.textContent = message;
+    const host = document.querySelector('.auth-overlay[open]') || document.querySelector('.filter-drawer[open]') || document.body;
+    host.append(notice);
+    setTimeout(() => notice.remove(), 2400);
+}
 
 const bilibiliShareSource = 'f24ffc9e4564ac2b880b273e635c6610';
 
@@ -61,15 +70,14 @@ function bindCopyButtons() { document.querySelectorAll('[data-copy-video]').forE
 
 function bindNewMarkers() {}
 
-function bindEditEnhancements() { bindSidebarTagEditing(); bindSongNameEditing(); const undoButton = document.querySelector('[data-undo-edit]'); if (undoButton) { undoButton.disabled = !editUndoHistory.length || researching; undoButton.addEventListener('click', undoEditOperation); } if (!editMode)
-    return; document.querySelector('[data-new-custom-scope]')?.remove(); document.querySelector('[data-create-custom-tag]')?.addEventListener('click', () => { const input = document.querySelector('[data-new-custom-tag]'), name = input?.value.trim(); if (!name) {
-    input?.focus();
-    showEditNotice('请输入标签名称');
-    return;
-} const existing = tags.find(item => norm(item.name) === norm(name)); if (existing) {
-    showEditNotice('该标签已经存在');
-    return;
-} const created = { id: `custom-${Date.now()}-${tags.length}`, name, scope: 'custom', userEdited: true }; tags.push(created); newCustomTagIds.push(created.id); const place=tagPlacement(created),peers=tags.filter(t=>tagPlacement(t).scope===place.scope&&tagPlacement(t).group===place.group).sort(compareSidebarTags);tagGroupPages.set(place.scope+':'+place.group,Math.floor(peers.findIndex(t=>t.id===created.id)/10)+1);render(); showEditNotice(`已创建“${name}”，可拖到歌曲或视频上`); }); }
+function bindEditEnhancements() {
+    bindSongNameEditing();
+    const undo = document.querySelector('[data-undo-edit]');
+    if (undo) {
+        undo.disabled = !editUndoHistory.length || researching;
+        undo.onclick = undoEditOperation;
+    }
+}
 
 function applyVideoTag(videoId, id) { if(id.startsWith('uploader-')) return; if (id === 'pending-review' && !videos.find(video => video.id === videoId)?.reviewEligible) { showEditNotice('待审核标签只能用于新加入的资源'); return; } const video = videos.find(v => v.id === videoId), target = tag(id); if (!video) {
     showEditNotice('没有找到目标视频');
@@ -90,27 +98,17 @@ function deleteVideo(videoId) { const index = videos.findIndex(v => v.id === vid
 
 function bindEditModeDnD() {
     if (!editMode) return;
-    const clearDropHints = () => document.querySelectorAll('.drag-over, .tag-drop-preview').forEach(el => el.classList.remove('drag-over','tag-drop-preview'));
     const showDropHints = el => {
-        clearDropHints();
-        const affected=droppedTagTargets(el.dataset.dropVideo||el.dataset.dropTrack,draggedTagId,el.hasAttribute('data-drop-video')?'video':'track');
-        const songIds=new Set(affected.filter(item=>tracks.includes(item)).map(item=>item.id));
-        for(const item of affected.filter(item=>versions.includes(item)))songIds.add(item.trackId);
-        const videoIds=new Set(affected.filter(item=>videos.includes(item)).map(item=>item.id));
-        document.querySelectorAll('[data-drop-track], [data-drop-video]').forEach(target=>{
-            if(target.hasAttribute('data-drop-video')?videoIds.has(target.dataset.dropVideo):songIds.has(target.dataset.dropTrack))target.classList.add('tag-drop-preview');
+        clearTagDropHints();
+        const affected = droppedTagTargets(el.dataset.dropVideo || el.dataset.dropTrack, draggedTagId, el.hasAttribute('data-drop-video') ? 'video' : 'track');
+        const songIds = new Set(affected.filter(item => tracks.includes(item)).map(item => item.id));
+        for (const item of affected.filter(item => versions.includes(item))) songIds.add(item.trackId);
+        const videoIds = new Set(affected.filter(item => videos.includes(item)).map(item => item.id));
+        document.querySelectorAll('[data-drop-track], [data-drop-video]').forEach(target => {
+            if (target.hasAttribute('data-drop-video') ? videoIds.has(target.dataset.dropVideo) : songIds.has(target.dataset.dropTrack)) target.classList.add('tag-drop-preview');
         });
         el.classList.add('drag-over');
     };
-    document.querySelectorAll('[data-drag-tag]').forEach(el => {
-        el.addEventListener('dragstart', event => {
-            draggedTagId = el.dataset.dragTag;
-            event.dataTransfer.setData('text/plain', draggedTagId);
-            event.dataTransfer.effectAllowed = 'copyMove';
-            el.classList.add('dragging');
-        });
-        el.addEventListener('dragend', () => { el.classList.remove('dragging'); clearDropHints(); draggedTagId = ''; });
-    });
     document.querySelectorAll('[data-drop-track], [data-drop-video]').forEach(el => {
         el.addEventListener('dragover', event => {
             if (!draggedTagId || !tag(draggedTagId)) return;
@@ -119,33 +117,15 @@ function bindEditModeDnD() {
         });
         el.addEventListener('dragleave', event => {
             event.stopPropagation();
-            if (!el.contains(event.relatedTarget)) clearDropHints();
+            if (!el.contains(event.relatedTarget)) clearTagDropHints();
         });
         el.addEventListener('drop', event => {
             event.preventDefault(); event.stopPropagation();
             const id = event.dataTransfer.getData('text/plain') || draggedTagId;
-            clearDropHints(); draggedTagId = '';
+            clearTagDropHints(); draggedTagId = '';
             if (id && tag(id)) applyDroppedTag(el.dataset.dropVideo || el.dataset.dropTrack, id, el.hasAttribute('data-drop-video') ? 'video' : 'track');
         });
     }); document.querySelectorAll('[data-delete-track]').forEach(el => el.onclick = () => deleteTrack(el.dataset.deleteTrack)); document.querySelectorAll('[data-remove-song-tag]').forEach(el => el.onclick = event => { event.stopPropagation(); removeSongTag(el.dataset.trackId, el.dataset.removeSongTag); }); document.querySelectorAll('[data-move-video]').forEach(el=>el.onclick=event=>{event.preventDefault();event.stopPropagation();showMoveResource(el.dataset.moveVideo);}); document.querySelectorAll('[data-delete-video]').forEach(el => el.onclick = event => { event.stopPropagation(); deleteVideo(el.dataset.deleteVideo); }); document.querySelectorAll('[data-remove-video-tag]').forEach(el => el.onclick = event => { event.stopPropagation(); removeVideoTag(el.dataset.videoId, el.dataset.removeVideoTag); }); }
-
-function bindEditor() { document.querySelectorAll('[data-edit]').forEach(x => x.onclick = () => { editTrackId = x.dataset.edit; render(); }); document.querySelectorAll('[data-edit-close]').forEach(x => x.onclick = () => { editTrackId = ''; render(); }); document.querySelectorAll('[data-edit-add]').forEach(x => x.onclick = () => { const id = document.getElementById(`editAdd-${x.dataset.editAdd}`).value; if (id) {
-    applyTag(x.dataset.editAdd, id);
-    persistLibrary();
-    render();
-} }); document.querySelectorAll('[data-edit-new]').forEach(x => x.onclick = () => { const trackId = x.dataset.editNew, name = document.getElementById(`editNew-${trackId}`).value.trim(), scope = document.getElementById(`editScope-${trackId}`).value; if (!name)
-    return; let found = tags.find(t => norm(t.name) === norm(name) && t.scope === scope); if (!found) {
-    found = { id: `custom-${Date.now()}`, name, scope };
-    tags.push(found);
-} applyTag(trackId, found.id); persistLibrary(); rebuildIndexes(); render(); }); document.querySelectorAll('[data-edit-replace]').forEach(x => x.onclick = () => { const trackId = x.dataset.editReplace, oldId = document.getElementById(`editOld-${trackId}`).value, newId = document.getElementById(`editReplace-${trackId}`).value; if (!oldId || !newId || oldId === newId)
-    return; const track = tracks.find(t => t.id === trackId), vs = versionsByTrack.get(trackId) || [], items = [track, ...vs, ...vs.flatMap(v => videosByVersion.get(v.id) || [])]; items.forEach(item => { if (!item)
-    return; item.tagIds = item.tagIds.map(id => id === oldId ? newId : id).filter((id, index, all) => all.indexOf(id) === index); }); persistLibrary(); rebuildIndexes(); render(); }); document.querySelectorAll('[data-edit-delete]').forEach(x => x.onclick = () => { const trackId = x.dataset.editDelete, track = tracks.find(t => t.id === trackId); if (!track || !confirm(`确定删除「${track.title}」及其全部视频吗？`))
-    return; const versionIds = new Set(versions.filter(v => v.trackId === trackId).map(v => v.id)); for (let i = videos.length - 1; i >= 0; i--)
-    if (versionIds.has(videos[i].songVersionId))
-        videos.splice(i, 1); for (let i = versions.length - 1; i >= 0; i--)
-    if (versions[i].trackId === trackId)
-        versions.splice(i, 1); const index = tracks.findIndex(t => t.id === trackId); if (index >= 0)
-    tracks.splice(index, 1); favorites = favorites.filter(id => id !== trackId); localStorage.setItem('nicokara-favorites', JSON.stringify(favorites)); editTrackId = ''; persistLibrary(); rebuildIndexes(); render(); }); }
 
 function restoreSearchFocus(input, selection) {
     input?.focus({preventScroll:true});
@@ -172,23 +152,236 @@ function bindImeSearch(input, commit) {
 
 
 function exitBatchSelection() { batchMode=false; batchSelectedTrackIds.clear(); batchSelectedVideoIds.clear(); }
-function bindFilterPanel() {
-    document.querySelector('[data-filter-toggle]')?.addEventListener('click', () => {
-        filterPanelCollapsed = !filterPanelCollapsed;
-        localStorage.setItem('nicokara-filter-collapsed', String(filterPanelCollapsed)); render();
-        document.querySelector('[data-filter-toggle]')?.focus({preventScroll:true});
-    });
-
+function bindTabKeys(tablist) {
+    tablist.onkeydown = event => {
+        const tabs = [...tablist.querySelectorAll('[role="tab"]:not(:disabled)')];
+        const index = tabs.indexOf(event.target);
+        if (index < 0) return;
+        const target = ({
+            ArrowRight: tabs[(index + 1) % tabs.length],
+            ArrowLeft: tabs[(index - 1 + tabs.length) % tabs.length],
+            Home: tabs[0],
+            End: tabs.at(-1)
+        })[event.key];
+        if (!target) return;
+        event.preventDefault();
+        target.click();
+    };
 }
+
+function focusTab(tab) {
+    if (!tab) return;
+    tab.focus({preventScroll: true});
+    const list = tab.parentElement, inner = list.getBoundingClientRect(), outer = tab.getBoundingClientRect();
+    if (outer.left < inner.left) list.scrollLeft += outer.left - inner.left;
+    else if (outer.right > inner.right) list.scrollLeft += outer.right - inner.right;
+}
+
+const filterControls = ['data-filter-dimension', 'data-filter-query', 'data-tag', 'data-resource-filter', 'data-edit-tag', 'data-clear-filters', 'data-new-custom-tag'];
+const filterPanelFor = kind => document.querySelector(`[data-filter-context="${kind}"]`);
+
+function captureFilterPanel() {
+    const panel = document.querySelector('[data-filter-context]');
+    if (!panel) return null;
+    const active = document.activeElement;
+    const key = panel.contains(active) ? filterControls.find(key => active.hasAttribute(key)) : null;
+    return {
+        kind: panel.dataset.filterContext,
+        scroll: panel.querySelector('.filter-options').scrollTop,
+        tabScroll: panel.querySelector('.filter-tabs').scrollLeft,
+        key, value: key ? active.getAttribute(key) : null,
+        selection: key === 'data-filter-query' ? {start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection} : null
+    };
+}
+
+function restoreFilterPanel(state) {
+    const panel = state && filterPanelFor(state.kind);
+    if (!panel) return;
+    panel.querySelector('.filter-options').scrollTop = state.scroll;
+    panel.querySelector('.filter-tabs').scrollLeft = state.tabScroll;
+    if (!state.key) return;
+    const target = [...panel.querySelectorAll(`[${state.key}]`)].find(control => control.getAttribute(state.key) === state.value && !control.disabled);
+    if (state.key === 'data-filter-dimension') focusTab(target);
+    else restoreSearchFocus(target || panel.querySelector('[data-filter-query]'), state.selection);
+}
+
+let mobileFilterDrawer = null, drawerObserver, drawerKind = '', drawerSeen = false, drawerClosing = false;
+let filterDrawerMedia;
+function filterDrawer() {
+    if (mobileFilterDrawer) return mobileFilterDrawer;
+    const dialog = document.createElement('dialog');
+    dialog.id = 'filter-drawer';
+    dialog.className = 'filter-drawer';
+    dialog.setAttribute('aria-labelledby', 'filter-drawer-title');
+    dialog.innerHTML = `<div class="filter-drawer-scroll"><div class="filter-drawer-sheet">
+      <header><h2 id="filter-drawer-title">筛选</h2><button type="button" class="icon-button" data-close-filters autofocus aria-label="关闭筛选">${atlasIcon('close')}</button></header>
+      <div data-drawer-content></div>
+      <footer><button type="button" data-drawer-reset>重置</button><button type="button" class="primary-button" data-drawer-results>查看歌曲</button></footer>
+    </div></div>`;
+    const scroll = dialog.querySelector('.filter-drawer-scroll'), sheet = dialog.querySelector('.filter-drawer-sheet');
+    drawerObserver = new IntersectionObserver(entries => {
+        const ratio = entries.at(-1).intersectionRatio;
+        if (ratio > 0.01) drawerSeen = true;
+        else if (dialog.open && (drawerSeen || drawerClosing)) dialog.close();
+    }, {root: scroll, threshold: [0.01]});
+    const closeDrawer = () => {
+        if (!dialog.open) return;
+        drawerClosing = true;
+        if (scroll.scrollLeft >= sheet.offsetWidth - 1) dialog.close();
+        else scroll.scrollTo({left: sheet.offsetWidth, behavior: 'auto'});
+    };
+    dialog.querySelector('[data-close-filters]').onclick = closeDrawer;
+    dialog.querySelector('[data-drawer-results]').onclick = closeDrawer;
+    dialog.querySelector('[data-drawer-reset]').onclick = () => clearFilters(drawerKind);
+    dialog.onclick = event => {
+        if (!event.composedPath().includes(sheet)) closeDrawer();
+    };
+    dialog.addEventListener('cancel', event => {
+        if (event.cancelable) { event.preventDefault(); closeDrawer(); }
+    });
+    dialog.addEventListener('close', () => {
+        drawerObserver.unobserve(sheet);
+        const kind = drawerKind;
+        drawerKind = '';
+        drawerSeen = drawerClosing = false;
+        const panel = dialog.querySelector('[data-filter-context]'), home = root.querySelector(`[data-filter-home="${kind}"]`);
+        if (panel && home && !home.firstElementChild) home.append(panel);
+        dialog.querySelector('[data-drawer-content]').replaceChildren();
+        const trigger = root.querySelector(`[data-open-filters="${kind}"]`);
+        trigger?.setAttribute('aria-expanded', 'false');
+        if (filterDrawerMedia.matches && (document.activeElement === document.body || dialog.contains(document.activeElement))) trigger?.focus({preventScroll: true});
+    });
+    if (!CSS.supports('(animation-timeline: scroll()) and (timeline-scope: --drawer-scroll)')) {
+        scroll.addEventListener('scroll', () => {
+            dialog.style.setProperty('--drawer-backdrop', Math.max(0, 1 - scroll.scrollLeft / sheet.offsetWidth));
+        }, {passive: true});
+    }
+    filterDrawerMedia = matchMedia('(max-width: 960px)');
+    filterDrawerMedia.addEventListener('change', event => { if (!event.matches && dialog.open) dialog.close(); });
+    document.body.append(dialog);
+    mobileFilterDrawer = dialog;
+    return dialog;
+}
+
+async function showFilterDrawer(kind) {
+    const dialog = filterDrawer(), panel = filterPanelFor(kind);
+    if (dialog.open || !panel || !filterDrawerMedia.matches) return;
+    drawerKind = kind;
+    drawerSeen = drawerClosing = false;
+    mountDrawerPanel();
+    const scroll = dialog.querySelector('.filter-drawer-scroll'), sheet = dialog.querySelector('.filter-drawer-sheet');
+    dialog.showModal();
+    root.querySelector(`[data-open-filters="${kind}"]`)?.setAttribute('aria-expanded', 'true');
+    if (!CSS.supports('scroll-initial-target: nearest')) {
+        scroll.scrollTo({left: sheet.offsetWidth, behavior: 'instant'});
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+    if (!dialog.open || drawerKind !== kind || drawerClosing) return;
+    scroll.scrollTo({left: 0, behavior: 'auto'});
+    // Observe after the start position is set, including when reduced motion skips the slide.
+    const original = sheet.getBoundingClientRect();
+    if (original.right > 0 && original.left >= -1) drawerSeen = true;
+    drawerObserver.observe(sheet);
+}
+
+function mountDrawerPanel() {
+    if (!drawerKind) return;
+    const dialog = mobileFilterDrawer;
+    const panel = root.querySelector(`[data-filter-home="${drawerKind}"] [data-filter-context]`) || dialog.querySelector('[data-filter-context]');
+    if (!panel || !root.querySelector(`[data-filter-home="${drawerKind}"]`)) {
+        if (dialog.open) dialog.close();
+        return;
+    }
+    const host = dialog.querySelector('[data-drawer-content]');
+    if (panel.parentElement !== host) host.replaceChildren(panel);
+    dialog.querySelector('h2').textContent = drawerKind === 'catalog' ? '曲库筛选' : '任务筛选';
+    dialog.querySelector('[data-drawer-results]').textContent = `查看 ${Number(panel.dataset.resultCount).toLocaleString('zh-CN')} 首歌曲`;
+    root.querySelector(`[data-open-filters="${drawerKind}"]`)?.setAttribute('aria-expanded', String(dialog.open));
+}
+
+function refreshFilterOptions(kind, state) {
+    const panel = filterPanelFor(kind);
+    if (!panel) return;
+    const template = document.createElement('template'), total = Number(panel.dataset.resultCount);
+    template.innerHTML = kind === 'catalog' ? catalogFilterPanel(total) : taskFilterPanel(resourceSearchResults());
+    const next = template.content.firstElementChild;
+    panel.replaceWith(next);
+    bindFilterPanel(next);
+    restoreFilterPanel(state);
+}
+
+function commitFilter(kind, id, checked) {
+    if (kind === 'catalog') {
+        selected = checked ? [...new Set([...selected, id])] : selected.filter(value => value !== id);
+        songPage = 1;
+        render();
+    } else {
+        checked ? resourceSearchTags.add(id) : resourceSearchTags.delete(id);
+        resourceSearchPageNumber = 1;
+        refreshResourceSongList({resetListScroll: true});
+    }
+}
+
+function clearFilters(kind) {
+    if (kind === 'catalog') {
+        selected = [];
+        tagQuery = '';
+        songPage = 1;
+        render();
+    } else if (kind === 'tasks') {
+        resourceSearchTags.clear();
+        resourceTagQuery = '';
+        resourceSearchPageNumber = 1;
+        refreshResourceSongList({resetListScroll: true});
+    }
+}
+
+function bindFilterPanel(panel = document.querySelector('[data-filter-context]')) {
+    if (!panel) return;
+    const kind = panel.dataset.filterContext, tabs = panel.querySelector('.filter-tabs');
+    bindTabKeys(tabs);
+    tabs.querySelectorAll('[data-filter-dimension]').forEach(button => button.onclick = () => {
+        const dimension = button.dataset.filterDimension;
+        if (kind === 'catalog') catalogFilterDimensionChosen = true;
+        if (activeFilterDimension[kind] === dimension) { focusTab(button); return; }
+        activeFilterDimension[kind] = dimension;
+        if (kind === 'catalog') tagQuery = ''; else resourceTagQuery = '';
+        const state = captureFilterPanel();
+        refreshFilterOptions(kind, {...state, scroll: 0, key: 'data-filter-dimension', value: dimension});
+    });
+    bindImeSearch(panel.querySelector('[data-filter-query]'), (value, selection) => {
+        if (kind === 'catalog') tagQuery = value; else resourceTagQuery = value;
+        refreshFilterOptions(kind, {...captureFilterPanel(), scroll: 0, key: 'data-filter-query', value: '', selection});
+    });
+    panel.querySelectorAll('input[data-tag], input[data-resource-filter]').forEach(input => input.onchange = () => {
+        commitFilter(kind, input.dataset.tag || input.dataset.resourceFilter, input.checked);
+    });
+    panel.querySelector('[data-clear-filters]').onclick = () => clearFilters(kind);
+    if (kind === 'catalog' && editMode) bindSidebarTagEditing(panel);
+}
+
+function bindFilterActions(scope) {
+    scope.querySelectorAll('[data-open-filters]').forEach(button => button.onclick = () => void showFilterDrawer(button.dataset.openFilters));
+    scope.querySelectorAll('[data-remove-filter]').forEach(button => button.onclick = () => commitFilter(button.dataset.filterKind, button.dataset.removeFilter, false));
+    scope.querySelectorAll('[data-clear-filters][data-filter-kind]').forEach(button => button.onclick = () => clearFilters(button.dataset.filterKind));
+}
+
+function setSkin(skin) {
+    const selectedSkin = window.NicokaraSkin?.set(skin);
+    document.querySelectorAll('[data-set-skin], [data-skin-choice]').forEach(button => {
+        button.setAttribute('aria-pressed', String((button.dataset.setSkin || button.dataset.skinChoice) === selectedSkin));
+    });
+}
+
 function bindCardClickSelection() {
     if (batchMode) return;
 
 }
 function bind() {
- document.querySelectorAll('[data-tag-group-page]').forEach(button=>button.onclick=()=>{const name=button.dataset.tagGroupPage,position=window.scrollY;tagGroupPages.set(name,Number(button.dataset.targetPage));render();revealTagGroup(name,'.filter-panel',position);});
-
     bindResourcePreferences();
     bindFilterPanel();
+    bindFilterActions(root);
+    root.querySelectorAll('[data-set-skin]').forEach(button => button.onclick = () => setSkin(button.dataset.setSkin));
     bindCardClickSelection();
     document.querySelector('.topbar')?.addEventListener('click', event => {
         const button = event.target.closest('button');
@@ -197,23 +390,22 @@ function bind() {
     showUserLogin();
     return;
 } page = x.dataset.page; render(); })); document.querySelector('[data-admin-page]')?.addEventListener('click', () => requestEditExit(() => { if(!requireUserLogin())return;page = 'resource-search'; })); document.querySelector('[data-edit-mode]')?.addEventListener('click', () => { if (editMode) requestEditExit(); else
-    toggleEditMode(); }); document.querySelector('[data-account]')?.addEventListener('click', () => requestEditExit(showAccount)); document.querySelectorAll('[data-tag]').forEach(x => x.onclick = () => { const id = x.dataset.tag; selected = selected.includes(id) ? selected.filter(y => y !== id) : [...selected, id]; render(); }); document.querySelectorAll('[data-expand]').forEach(x => x.onclick = e => { const fav = e.target.closest('[data-fav]'); if (fav) {
+    toggleEditMode(); }); document.querySelector('[data-account]')?.addEventListener('click', () => requestEditExit(showAccount)); document.querySelectorAll('[data-expand]').forEach(x => x.onclick = e => { const fav = e.target.closest('[data-fav]'); if (fav) {
     e.stopPropagation(); void toggleFav(fav.dataset.fav, fav);
     return;
 } const id = x.dataset.expand; expanded = expanded.includes(id) ? expanded.filter(y => y !== id) : [...expanded, id]; render(); }); document.querySelectorAll('[data-fav]').forEach(x => { if (!x.closest('[data-expand]'))
     x.onclick = event => { event.stopPropagation(); void toggleFav(x.dataset.fav, x); }; }); document.querySelectorAll('[data-singer-more]').forEach(x => x.onclick = () => { singerExpanded = x.dataset.singerMore === 'true'; singerPage = 1; render(); }); document.querySelectorAll('[data-singer-page]').forEach(x => x.onclick = () => { if (x.disabled)
-    return; singerPage = Number(x.dataset.singerPage); render(); }); bindImeSearch(document.getElementById('search'), (value, selection) => { query = value; render(); restoreSearchFocus(document.getElementById('search'), selection); }); bindImeSearch(document.getElementById('tagQuery'), (value, selection) => { tagQuery = value; tagGroupPages.clear(); singerPage = 1; render(); restoreSearchFocus(document.getElementById('tagQuery'), selection); }); const clear = document.getElementById('clear'); if (clear)
-    clear.onclick = () => { selected = []; render(); }; const random = document.getElementById('random'); if (random)
+    return; singerPage = Number(x.dataset.singerPage); render(); }); bindImeSearch(document.getElementById('search'), (value, selection) => { query = value; render(); restoreSearchFocus(document.getElementById('search'), selection); }); const random = document.getElementById('random'); if (random)
     random.onclick = () => { const all = filter().flatMap(r => r.versions.map(v => ({ r, v }))); const pick = all[Math.floor(Math.random() * all.length)]; if (pick) {
         query = pick.r.track.title;
         expanded = [pick.v.version.id];
         render();
-    } }; bindCopyButtons(); bindEditor(); bindSongEntry(); bindCollectionImport(); bindSourceImport(); bindScheduledTasks(); }
+    } }; bindCopyButtons(); bindSongEntry(); bindCollectionImport(); bindSourceImport(); bindScheduledTasks(); }
 
 function moveSidebarTag(id,scope,group,beforeId){
  if(!editMode||!Object.hasOwn(sidebarTagGroups,scope)||!group.trim())return;
  const item=tag(id);if(!item||id===beforeId)return;
- const peers=tags.filter(t=>t.id!==id&&tagPlacement(t).scope===scope&&tagPlacement(t).group===group).sort(compareSidebarTags);
+ const peers=tags.filter(t=>t.id!==id&&tagPlacement(t).scope===scope&&tagPlacement(t).group===group).sort((a,b)=>(a.sidebarOrder??Infinity)-(b.sidebarOrder??Infinity)||compareSidebarTags(a,b));
  const index=peers.findIndex(t=>t.id===beforeId);peers.splice(index<0?peers.length:index,0,item);
  item.sidebarScope=scope;item.sidebarGroup=group;item.category=group;item.userEdited=true;
  peers.forEach((t,i)=>{t.sidebarOrder=i;});
@@ -221,8 +413,13 @@ function moveSidebarTag(id,scope,group,beforeId){
 }
 function showTagEditor(id){
  if(!editMode)return;const item=tag(id);if(!item)return;const place=tagPlacement(item);
- const position={x:window.scrollX,y:window.scrollY,panelTop:document.querySelector('.filter-panel')?.scrollTop||0,panelLeft:document.querySelector('.filter-panel')?.scrollLeft||0};
- const overlay=modal(`<button class="auth-close" data-auth-close aria-label="关闭">×</button><h2>编辑标签</h2><form><label>标签文字<input name="tagName" value="${esc(item.name)}" required maxlength="120"></label><div class="tag-group-field"><label for="tagGroupSelect">分组</label><select id="tagGroupSelect" name="sidebarGroup" aria-controls="tagNewGroup"></select><label id="tagNewGroup" class="tag-new-group" hidden>新分组名称<input name="newGroup" maxlength="120" placeholder="输入新分组名称"></label></div><label>搜索别名（每行一个）<textarea name="aliases" rows="3">${esc((item.aliases||[]).join('\n'))}</textarea></label><span class="auth-error" role="status"></span><button type="submit">应用修改</button></form>`);
+ const overlay=modal('编辑标签', `
+   <label>标签文字<input name="tagName" value="${esc(item.name)}" required maxlength="120"></label>
+   <label>分组<select id="tagGroupSelect" name="sidebarGroup" aria-controls="tagNewGroup"></select></label>
+   <label id="tagNewGroup" hidden>新分组名称<input name="newGroup" maxlength="120" placeholder="输入新分组名称"></label>
+   <label>搜索别名（每行一个）<textarea name="aliases" rows="3">${esc((item.aliases||[]).join('\n'))}</textarea></label>
+   <span class="auth-error" role="status"></span>
+ `, {form:true, actions:'<button type="button" data-auth-close>取消</button><button type="submit">应用修改</button>'});
  const form=overlay.querySelector('form');
  const groups=[...new Set([place.group,...availableSidebarGroups(place.scope),...tags.filter(t=>tagPlacement(t).scope===place.scope).map(t=>tagPlacement(t).group)])];
  const groupSelect=form.elements.sidebarGroup;
@@ -233,29 +430,88 @@ function showTagEditor(id){
   const name=form.elements.tagName.value.trim(),group=groupSelect.value==='new'?form.elements.newGroup.value.trim():groups[Number(groupSelect.value)];if(!name||!group){form.querySelector('.auth-error').textContent='请填写标签文字和分组';return;}
   const aliases=[...new Set(form.elements.aliases.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))];
   const existing=tags.find(t=>t.id!==id&&!t.mergedInto&&t.id!=='settings-sidebar-groups'&&norm(t.name)===norm(name));
-  if(existing){mergeLibraryTag(id,existing.id,aliases);overlay.remove();render();const panel=document.querySelector('.filter-panel');if(panel){panel.scrollTop=position.panelTop;panel.scrollLeft=position.panelLeft;}window.scrollTo({left:position.x,top:position.y,behavior:'instant'});showEditNotice('标签已合并，关联已迁移，保存后生效');return;}
+  if(existing){mergeLibraryTag(id,existing.id,aliases);overlay.remove();render();showEditNotice('标签已合并，关联已迁移，保存后生效');return;}
   const changedPlace=place.group!==group;
   item.name=name;item.category=group;item.aliases=[...new Set(form.elements.aliases.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))];item.userEdited=true;
   overlay.remove();if(changedPlace)moveSidebarTag(id,place.scope,group);else{item.sidebarScope=place.scope;item.sidebarGroup=group;render();}
-  const panel=document.querySelector('.filter-panel');if(panel){panel.scrollTop=position.panelTop;panel.scrollLeft=position.panelLeft;}window.scrollTo({left:position.x,top:position.y,behavior:'instant'});
+
  };
 }
-function bindSidebarTagEditing(){
- if(!editMode)return;
- document.querySelectorAll('[data-delete-tag-group]').forEach(button=>button.onclick=()=>showDeleteTagGroup(button.dataset.deleteGroupScope,button.dataset.deleteTagGroup));
- document.querySelectorAll('[data-edit-tag]').forEach(button=>button.onclick=event=>{event.stopPropagation();showTagEditor(button.dataset.editTag);});
- document.querySelectorAll('.filter-panel [data-sidebar-group]').forEach(section=>{
-  section.addEventListener('dragover',event=>{if(!draggedTagId)return;event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect='move';section.classList.add('tag-group-drop');});
-  section.addEventListener('dragleave',event=>{if(!section.contains(event.relatedTarget))section.classList.remove('tag-group-drop');});
-  section.addEventListener('drop',event=>{event.preventDefault();event.stopPropagation();section.classList.remove('tag-group-drop');const id=event.dataTransfer.getData('text/plain')||draggedTagId;const target=event.target.closest('[data-tag]');moveSidebarTag(id,section.dataset.sidebarScope,section.dataset.sidebarGroup,target?.dataset.tag);draggedTagId='';});
- });
+function clearTagDropHints() {
+    document.querySelectorAll('.drag-over, .tag-drop-preview, .tag-group-drop').forEach(element => {
+        element.classList.remove('drag-over', 'tag-drop-preview', 'tag-group-drop');
+    });
+}
+
+function bindSidebarTagEditing(panel) {
+    panel.querySelector('.custom-tag-creator').onsubmit = event => {
+        event.preventDefault();
+        const name = event.currentTarget.querySelector('input').value.trim();
+        if (!name) return;
+        if (tags.some(item => norm(item.name) === norm(name))) { showEditNotice('该标签已经存在'); return; }
+        const created = {id: `custom-${Date.now()}-${tags.length}`, name, scope: 'custom', userEdited: true};
+        tags.push(created);
+        newCustomTagIds.push(created.id);
+        activeFilterDimension.catalog = 'attributes';
+        tagQuery = '';
+        render();
+        const row = [...filterPanelFor('catalog').querySelectorAll('[data-edit-tag]')].find(button => button.dataset.editTag === created.id);
+        row?.focus();
+    };
+    panel.querySelectorAll('[data-delete-tag-group]').forEach(button => button.onclick = () => showDeleteTagGroup(button.dataset.deleteGroupScope, button.dataset.deleteTagGroup));
+    panel.querySelectorAll('[data-edit-tag]').forEach(button => button.onclick = () => showTagEditor(button.dataset.editTag));
+    panel.querySelectorAll('[data-drag-tag]').forEach(label => {
+        label.ondragstart = event => {
+            draggedTagId = label.dataset.dragTag;
+            event.dataTransfer.setData('text/plain', draggedTagId);
+            event.dataTransfer.effectAllowed = 'copyMove';
+        };
+        label.ondragend = () => { clearTagDropHints(); draggedTagId = ''; };
+    });
+    const bindDrop = (element, place) => {
+        element.ondragover = event => {
+            if (!draggedTagId) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+            element.classList.add('tag-group-drop');
+        };
+        element.ondragleave = event => {
+            if (!element.contains(event.relatedTarget)) element.classList.remove('tag-group-drop');
+        };
+        element.ondrop = event => {
+            if (!draggedTagId) return;
+            event.preventDefault();
+            const id = event.dataTransfer.getData('text/plain') || draggedTagId;
+            draggedTagId = '';
+            clearTagDropHints();
+            const {scope, group} = place();
+            if (!group) return;
+            const target = event.target.closest('.filter-row')?.querySelector('[data-tag]');
+            const dimension = filterDimension(scope, group);
+            if (dimension !== activeFilterDimension.catalog) {
+                activeFilterDimension.catalog = dimension;
+                tagQuery = '';
+            }
+            moveSidebarTag(id, scope, group, target?.dataset.tag);
+        };
+    };
+    panel.querySelectorAll('[data-sidebar-group]').forEach(section => bindDrop(section, () => ({scope: section.dataset.sidebarScope, group: section.dataset.sidebarGroup})));
+    panel.querySelectorAll('[data-filter-dimension]').forEach(tab => bindDrop(tab, () => {
+        const dimension = tab.dataset.filterDimension;
+        const scope = {attributes: 'shared', uploaders: 'resource'}[dimension] || 'song';
+        const group = availableSidebarGroups(scope).find(name => filterDimension(scope, name) === dimension);
+        return {scope, group};
+    }));
 }
 
 function showDeleteTagGroup(scope,group){
  if(!editMode)return;
  const members=tags.filter(t=>t.id!=='settings-sidebar-groups'&&tagPlacement(t).scope===scope&&tagPlacement(t).group===group);
  const destinations=[...new Set([...availableSidebarGroups(scope),...tags.filter(t=>t.id!=='settings-sidebar-groups'&&tagPlacement(t).scope===scope).map(t=>tagPlacement(t).group),'其他标签'])].filter(name=>name!==group&&!deletedSidebarGroups(scope).includes(name));
- const overlay=modal(`<button class="auth-close" data-auth-close aria-label="关闭">×</button><h2>删除分组</h2><p>删除“${esc(group)}”，保留其中的 ${members.length} 个标签及其关联。保存后生效。</p><form>${members.length?`<label>标签移至<select name="destination">${destinations.map((name,i)=>`<option value="${i}">${esc(name)}</option>`).join('')}</select></label>`:''}<button type="submit">删除分组</button></form>`);
+ const overlay=modal('删除分组', `
+   <p>删除「${esc(group)}」，保留其中的 ${members.length} 个标签及其关联。保存后生效。</p>
+   ${members.length?`<label>标签移至<select name="destination">${destinations.map((name,i)=>`<option value="${i}">${esc(name)}</option>`).join('')}</select></label>`:''}
+ `, {form:true, initialFocus:'[data-cancel-group-delete]', actions:'<button type="button" data-auth-close data-cancel-group-delete>取消</button><button type="submit">删除分组</button>'});
  overlay.querySelector('form').onsubmit=event=>{event.preventDefault();if(!editMode){overlay.remove();return;}
   const destination=members.length?destinations[Number(event.currentTarget.elements.destination.value)]:null;
   for(const item of members){item.sidebarGroup=destination;item.category=destination;item.sidebarScope=scope;item.userEdited=true;}
@@ -304,19 +560,66 @@ function applySongNameChanges(trackId,title,performerNames,versionNames=[],syncR
  }
  return true;
 }
-function bindSongNameEditing(){
- if(!editMode)return;
- document.querySelectorAll('[data-edit-song-name]').forEach(button=>button.onclick=()=>showSongNameEditor(button.dataset.editSongName));
+function openInlineEditor(button, markup, save) {
+    const row = button.closest('.track-card'), current = root.querySelector('[data-inline-editor]');
+    const alreadyOpen = button.getAttribute('aria-expanded') === 'true';
+    current?.remove();
+    root.querySelectorAll('[data-inline-tag], [data-edit-song-name]').forEach(trigger => trigger.setAttribute('aria-expanded', 'false'));
+    if (alreadyOpen) return;
+    const form = document.createElement('form');
+    form.className = 'inline-editor';
+    form.dataset.inlineEditor = '';
+    form.innerHTML = markup + '<div class="inline-editor-actions"><span class="auth-error" role="status"></span><button type="button" data-close-inline>取消</button><button type="submit" class="primary-button">应用</button></div>';
+    button.setAttribute('aria-expanded', 'true');
+    row.querySelector('.track-head').after(form);
+    const close = () => {
+        form.remove();
+        button.setAttribute('aria-expanded', 'false');
+        button.focus({preventScroll: true});
+    };
+    form.querySelector('[data-close-inline]').onclick = close;
+    form.onkeydown = event => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+    form.onsubmit = event => {
+        event.preventDefault();
+        if (!editMode || !save(form)) return;
+        const trackId = row.dataset.trackId, selector = button.hasAttribute('data-inline-tag') ? '[data-inline-tag]' : '[data-edit-song-name]';
+        render();
+        [...root.querySelectorAll(selector)].find(control => control.getAttribute(selector.slice(1, -1)) === trackId)?.focus({preventScroll: true});
+    };
+    form.querySelector('input, select')?.focus();
 }
-function showSongNameEditor(id){
- if(!editMode)return;const track=tracks.find(t=>t.id===id);if(!track)return;
- const songVersions=versions.filter(v=>v.trackId===id);
- const performerIds=[...new Set(songVersions.flatMap(v=>v.tagIds||[]))].filter(id=>id.startsWith('performer-')&&id!=='performer-unadded'&&tag(id));
- const freeVersions=songVersions.filter(v=>!(v.tagIds||[]).some(id=>performerIds.includes(id)));
- const overlay=modal('<button class="auth-close" data-auth-close aria-label="关闭">×</button><h2>修改歌曲与歌手名称</h2><form><label>歌曲名称<input name="songTitle" value="'+esc(track.title)+'" required maxlength="300"></label>'+performerIds.map((id,i)=>'<label>歌手／乐队名称<input name="performer'+i+'" value="'+esc(tag(id).name)+'" required maxlength="120"></label>').join('')+freeVersions.map((v,i)=>'<label>歌手／乐队显示名称'+(freeVersions.length>1?'（版本 '+(i+1)+'）':'')+'<input name="version'+i+'" value="'+esc(v.displayName||'')+'" maxlength="300"></label>').join('')+(performerIds.length?'<label class="sync-related-option"><input type="checkbox" name="syncRelated">同步修改使用同一歌手／乐队标签的关联歌曲</label><p>不勾选时，只修改当前歌曲。</p>':'')+'<span class="auth-error" role="status"></span><button type="submit">应用修改</button></form>');
- const form=overlay.querySelector('form');form.onsubmit=event=>{event.preventDefault();
- const performers=performerIds.map((id,i)=>({id,name:form.elements['performer'+i].value}));
- const displays=freeVersions.map((v,i)=>({id:v.id,name:form.elements['version'+i].value}));
- if(!applySongNameChanges(id,form.elements.songTitle.value,performers,displays,!!form.elements.syncRelated?.checked)){form.querySelector('.auth-error').textContent='请填写有效的歌曲和歌手名称';return;}
- overlay.remove();render();showEditNotice('名称已修改，点击保存后生效');};
+function bindSongNameEditing() {
+    if (!editMode) return;
+    root.querySelectorAll('[data-edit-song-name]').forEach(button => button.onclick = () => showSongNameEditor(button));
+    root.querySelectorAll('[data-inline-tag]').forEach(button => button.onclick = () => {
+        const id = button.dataset.inlineTag, track = tracks.find(item => item.id === id);
+        if (!track) return;
+        const assigned = new Set(relatedTagIds(track));
+        const options = tags.filter(item => item.id !== 'settings-sidebar-groups' && !item.mergedInto &&
+            !item.id.startsWith('performer-') && !item.id.startsWith('uploader-') && item.scope !== 'video' && !assigned.has(item.id))
+            .sort((a,b) => a.name.localeCompare(b.name));
+        openInlineEditor(button, `<label>添加标签<select name="tagId" required><option value="">选择标签</option>${options.map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('')}</select></label>`, form => {
+            applyTag(id, form.elements.tagId.value);
+            return true;
+        });
+    });
+}
+function showSongNameEditor(button) {
+    const id = button.dataset.editSongName, track = tracks.find(item => item.id === id);
+    if (!track) return;
+    const songVersions = versions.filter(version => version.trackId === id);
+    const performerIds = [...new Set(songVersions.flatMap(version => version.tagIds || []))]
+        .filter(tagId => tagId.startsWith('performer-') && tagId !== 'performer-unadded' && tag(tagId));
+    const freeVersions = songVersions.filter(version => !(version.tagIds || []).some(tagId => performerIds.includes(tagId)));
+    const fields = `<div class="inline-editor-fields"><label>歌名<input name="songTitle" value="${esc(track.title)}" required maxlength="300"></label>
+        ${performerIds.map((tagId,i) => `<label>歌手 / 乐队<input name="performer${i}" value="${esc(tag(tagId).name)}" required maxlength="120"></label>`).join('')}
+        ${freeVersions.map((version,i) => `<label>歌手${freeVersions.length > 1 ? '（版本 ' + (i + 1) + '）' : ''}<input name="version${i}" value="${esc(version.displayName || '')}" maxlength="300"></label>`).join('')}</div>
+        ${performerIds.length ? '<label class="sync-related-option"><input type="checkbox" name="syncRelated">同步修改其他使用同一歌手标签的歌曲</label>' : ''}`;
+    openInlineEditor(button, fields, form => {
+        const performers = performerIds.map((tagId,i) => ({id: tagId, name: form.elements['performer' + i].value}));
+        const displays = freeVersions.map((version,i) => ({id: version.id, name: form.elements['version' + i].value}));
+        const saved = applySongNameChanges(id, form.elements.songTitle.value, performers, displays, !!form.elements.syncRelated?.checked);
+        if (!saved) form.querySelector('.auth-error').textContent = '请填写歌名和歌手名称';
+        return saved;
+    });
 }

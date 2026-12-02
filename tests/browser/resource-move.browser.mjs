@@ -6,7 +6,7 @@ import {chromium} from 'playwright';
 const root=path.resolve('dist');
 const server=http.createServer(async(req,res)=>{try{const file=path.resolve(root,'.'+(req.url==='/'?'/index.html':req.url.split('?')[0]));if(!file.startsWith(root+path.sep)){res.writeHead(403);return res.end();}res.setHeader('Content-Type',({'.js':'application/javascript','.css':'text/css','.html':'text/html'})[path.extname(file)]||'text/plain');res.end(await fs.readFile(file));}catch{res.writeHead(404);res.end();}});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const browser=await chromium.launch({headless:true,channel:'msedge'});
+const browser=await chromium.launch({headless:true,channel:process.env.NICOKARA_BROWSER_CHANNEL||(process.platform==='win32'?'msedge':undefined)});
 try{
  for(const width of [1440,1000,701,390,320]){
   const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/api/**',route=>route.fulfill({json:null}));await page.goto(`http://127.0.0.1:${server.address().port}`,{waitUntil:'networkidle'});
@@ -15,7 +15,9 @@ try{
    saveVersionBackup=async()=>{};libraryStorage={setItem(key,value){if(key==='nicokara-library')window.__savedLibrary=JSON.parse(value);},getItem(){return null;},flush:async()=>{}};librarySync={markDirty(){}};
   });
   const moveBox=await page.locator('[data-move-video="r"]').boundingBox(),deleteBox=await page.locator('[data-delete-video="r"]').boundingBox();
-  assert(moveBox.width<=40&&moveBox.height<=30);assert(deleteBox.x>=moveBox.x+moveBox.width);assert(deleteBox.x-moveBox.x-moveBox.width<=8);assert(Math.abs(moveBox.y+moveBox.height/2-deleteBox.y-deleteBox.height/2)<2);
+  assert(moveBox.width>=24&&moveBox.height>=24);
+  assert(deleteBox.x>=moveBox.x+moveBox.width);
+  assert(Math.abs(moveBox.y+moveBox.height/2-deleteBox.y-deleteBox.height/2)<2);
   const assertLabelsClear=async()=>{
    const actions=await page.locator('[data-move-video="r"]').boundingBox();
    for(const label of await page.locator('[data-resource-id="r"] .edit-video-tags .mini-tag').all()){

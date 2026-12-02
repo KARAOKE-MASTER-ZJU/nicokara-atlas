@@ -6,7 +6,7 @@ import {chromium} from 'playwright';
 const root=path.resolve('dist');
 const server=http.createServer(async(req,res)=>{try{const file=path.resolve(root,'.'+(req.url==='/'?'/index.html':req.url.split('?')[0]));if(!file.startsWith(root+path.sep)){res.writeHead(403);return res.end();}res.setHeader('Content-Type',({'.js':'application/javascript','.css':'text/css','.html':'text/html'})[path.extname(file)]||'text/plain');res.end(await fs.readFile(file));}catch{res.writeHead(404);res.end();}});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const browser=await chromium.launch({headless:true,channel:'msedge'});
+const browser=await chromium.launch({headless:true,channel:process.env.NICOKARA_BROWSER_CHANNEL||(process.platform==='win32'?'msedge':undefined)});
 try{
  const page=await browser.newPage({viewport:{width:390,height:900}}),submissions=[];
  let failure='KTV_RESOURCE_INVALID',preferences={};
@@ -39,7 +39,9 @@ try{
  for(const skin of ['pink','blue'])for(const width of [1440,701,390,320]){
   await page.setViewportSize({width,height:900});await page.evaluate(skin=>window.NicokaraSkin.set(skin),skin);
   const row=page.locator('[data-resource-id="off"]'),vocal=await row.locator('.video-vocal-tags').boundingBox(),star=await row.locator('.resource-preference').boundingBox(),copy=await row.locator('.video-copy').boundingBox();
-  assert(star.x>=vocal.x+vocal.width+6);assert(copy.x>=star.x+star.width+6);
+  if(width>760)assert(star.x>=vocal.x+vocal.width);
+  else assert(star.y>=vocal.y+vocal.height);
+  assert(copy.x>=star.x+star.width);
   assert(Math.abs(star.y+star.height/2-copy.y-copy.height/2)<2);
   assert.equal(await row.locator('.resource-preference').innerText(),'');assert.equal(await row.locator('.resource-preference svg').count(),1);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);

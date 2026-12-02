@@ -18,14 +18,14 @@ test('manual video imports omit single-page captions and retain multipart captio
  }
 });
 test('collection import appears under resource search',()=>{
- const context=vm.createContext({vocalProgressPanel:()=>'',resourceCheckProgressPanel:()=>'',importReviewPanel:()=>'',scheduledTasksPanel:()=>'',tracks:[],versionsByTrack:new Map(),resourceSearchJob:null,resourceSearchSubmitting:false,tags:[],norm:String,esc:String,searchTerms:()=>[],sortSongSearchResults:rows=>rows});
+ const context=vm.createContext({vocalProgressPanel:()=>'',resourceCheckProgressPanel:()=>'',importReviewPanel:()=>'',scheduledTasksPanel:()=>'',tracks:[],videos:[],versionsByTrack:new Map(),resourceSearchJob:null,resourceSearchSubmitting:false,tags:[],norm:String,esc:String,searchTerms:()=>[],sortSongSearchResults:rows=>rows});
  vm.runInContext(fs.readFileSync('src/app/imports/collection-import.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/imports/source-import.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/tasks/manual-resource-import.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/tasks/resource-search.js','utf8'),context);
  vm.runInContext(fs.readFileSync('src/app/core/view.js','utf8'),context);
  const markup=context.resourceSearchPage();
- assert.match(markup,/<h1>任务<\/h1>/);
+ assert.match(markup,/<h1>任务中心<\/h1>/);
  assert.match(markup,/id="sourceImportStart"/);
  assert.match(markup,/链接导入/);
  assert.doesNotMatch(markup,/id="collectionRead"/);

@@ -32,21 +32,21 @@ test('task song filters share library version matching, custom placement and con
  assert.equal(vm.runInContext('resourceFilterCounts().songs.get("performer-band")',c),1);
  assert.equal(vm.runInContext('resourceFilterCounts().resources.get("performer-band")',c),2);
  assert.equal(vm.runInContext('resourceFilterCounts().songs.get("performer-other")||0',c),0);
- const html=vm.runInContext('resourceSearchFilters()',c);
+ const html=vm.runInContext('taskFilterPanel(resourceSearchResults())',c);
  assert.match(html,/data-label-group="自定企划"/);assert.match(html,/data-label-group="其他标签"/);assert.match(html,/1 \/ 2<\/small>/);
  assert.doesNotMatch(html,/data-resource-filter="merged"|data-resource-filter="off"|data-label-group="已删除"/);
  vm.runInContext("resourceSearchTags.add('performer-other')",c);
- c.selected.push('performer-other');assert.equal(vm.runInContext('resourceSearchMatches().length',c),0);assert.equal(vm.runInContext('filter().length',c),0);
+ c.selected.push('performer-other');assert.equal(vm.runInContext('resourceSearchMatches().length',c),1);assert.equal(vm.runInContext('filter()[0].versions.length',c),2);
  vm.runInContext("resourceSearchTags.clear();resourceSearchTags.add('custom-song')",c);
  assert.equal(vm.runInContext('resourceSearchMatches().map(t=>t.id).join()',c),'song');
  vm.runInContext("resourceSearchTags.clear();resourceSearchTags.add('project')",c);
  assert.equal(vm.runInContext('resourceSearchMatches().length',c),2);
 });
 test('editing can search zero-count tags by aliases and fullwidth terms',()=>{
- const c=setup();c.editMode=true;c.query='missing';c.tagQuery=' 别名 ';
- assert.match(vm.runInContext('tagGroups()',c),/Hidden Name/);
+ const c=setup();c.editMode=true;c.batchMode=false;c.query='missing';c.tagQuery=' 别名 ';vm.runInContext("activeFilterDimension.catalog='attributes'",c);
+ assert.match(vm.runInContext('catalogFilterPanel(0)',c),/Hidden Name/);
  c.tagQuery=' ＨＩＤＤＥＮ　ｎａｍｅ ';
- assert.match(vm.runInContext('tagGroups()',c),/Hidden Name/);
+ assert.match(vm.runInContext('catalogFilterPanel(0)',c),/Hidden Name/);
  assert.equal(vm.runInContext('filter().length',c),0);
 });
 test('title search preserves resource and custom tag filters',()=>{

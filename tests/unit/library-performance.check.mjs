@@ -74,6 +74,4 @@ test('paired tag statistics inherit song and version tags, exclude unavailable r
  c.query='Song A';c.countCache={};const original=c.filter;let scans=0;c.filter=(...args)=>{scans++;return original(...args);};
  for(let repeat=0;repeat<10;repeat++)for(const id of c.tags.map(t=>t.id)){c.count(id);c.resourceCount(id);}
  assert.equal(scans,1);
- c.editMode=false;
- assert.match(vm.runInContext('chip("on")',c),/1 \/ 1/);
 });

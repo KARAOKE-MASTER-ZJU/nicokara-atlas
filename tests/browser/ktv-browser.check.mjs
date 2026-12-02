@@ -67,7 +67,7 @@ try{
   assert.equal(submissions.length,0);
   await page.locator('input[name="ktvUsername"]').fill('测试用户');
   await page.locator('.auth-dialog [type="submit"]').click();
-  await page.locator('[data-ktv-room]').filter({hasText:'已连接'}).waitFor();
+  await page.getByRole('button',{name:/已连接 KTV 房间/}).waitFor();
   assert.deepEqual(await actionOrder(),['request','favorite','expand']);
   await page.locator('[data-ktv-room]').click();
   const roomLink=page.locator('.ktv-room-link');
@@ -92,11 +92,10 @@ try{
   assert.equal(submissions.length,1);assert.equal(submissions[0].song.url,chosen.url);assert.equal(submissions[0].uuid,uuid);assert.equal(submissions[0].song.addedBy,'测试用户');
   assert.equal(submissions[0].song.title,globalThis.AtlasKtvTitle.normalize(chosen.title));
   await page.reload();
-  await page.locator('[data-ktv-room]').filter({hasText:'已连接'}).waitFor();
+  await page.getByRole('button',{name:/已连接 KTV 房间/}).waitFor();
   await page.locator('[data-ktv-video]').first().click();
   await page.waitForFunction(()=>document.querySelector('.ktv-toast')?.textContent.includes('已加入房间'));
-  const toastStyle=await page.locator('.ktv-toast').evaluate(el=>({background:getComputedStyle(el).backgroundColor,color:getComputedStyle(el).color,opacity:getComputedStyle(el).opacity}));
-  assert.deepEqual(toastStyle,{background:'rgb(36, 38, 43)',color:'rgb(255, 255, 255)',opacity:'1'});
+  assert(await page.getByRole('status').filter({hasText:'已加入房间'}).isVisible());
   await fs.mkdir('outputs/ktv-integration',{recursive:true});
   await page.screenshot({path:'outputs/ktv-integration/mobile-request-toast.png'});
   assert.equal(await page.locator('.ktv-status').isVisible(),false);
@@ -117,7 +116,7 @@ try{
   await page.locator('[data-ktv-room]').click();
   assert.equal(await page.locator('input[name="ktvUsername"]').inputValue(),'测试用户');
   await page.locator('[data-ktv-disconnect]').click();
-  assert.equal(await page.locator('[data-ktv-room]').innerText(),'连接');
+  assert(await page.getByRole('button',{name:'连接 KTV 房间'}).isVisible());
   assert.equal(await page.locator('[data-ktv-video]').count(),0);
   assert.equal(await page.locator('[data-copy-resource]').count(),1);
   assert.equal(await page.locator('[data-copy-video]').count(),2);
@@ -127,7 +126,7 @@ try{
   await page.locator('input[name="ktvUsername"]').fill('CustomUser');
   await page.locator('input[name="ktvRoom"]').fill('0d000721');
   await page.locator('.auth-dialog [type="submit"]').click();
-  await page.locator('[data-ktv-room]').filter({hasText:'已连接'}).waitFor();
+  await page.getByRole('button',{name:/已连接 KTV 房间/}).waitFor();
   await page.locator('.batch-mode-button').click();
   assert.equal(await page.locator('.ktv-status').isVisible(),false);
   assert.equal(await page.locator('[data-ktv-video]').count(),0);

@@ -307,5 +307,3 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const norm = s => s.normalize('NFKC').toLowerCase().replace(/[\s·・—_\-/()（）「」『』,，.。]/g, '');
 
 const tag = id => tagsById.get(id) || tags.find(t => t.id === id);
-
-let filterPanelCollapsed = localStorage.getItem('nicokara-filter-collapsed') === null ? !!globalThis.matchMedia?.('(max-width: 700px)').matches : localStorage.getItem('nicokara-filter-collapsed') === 'true';

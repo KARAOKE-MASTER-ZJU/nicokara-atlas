@@ -26,6 +26,7 @@ try{
    cloud.saveSchedule=async input=>{window.submissions.push(structuredClone(input));if(input.sharedTiming){window.savedSubscriptions.forEach(task=>Object.assign(task.config,{cadence:input.config.cadence,time:input.config.time,weekday:input.config.weekday}));return;}if(input.config.input.includes('/4?')&&window.failOnce){window.failOnce=false;throw Error('测试保存失败');}window.savedSubscriptions.push({...input,id:'new-'+window.submissions.length,enabled:true});};
    scheduledTasks=structuredClone([...window.fixedSchedules,...window.savedSubscriptions]);scheduleLoaded=true;render();
   });
+  await page.getByRole('tab',{name:'定时任务与订阅'}).click();
   assert.equal(await page.locator('.schedule-subscriptions').count(),1);assert.equal(await page.locator('.subscription-row').count(),2);
   assert.equal(await page.locator('#subscription-list').isHidden(),true);
   assert.equal(await page.locator('.subscription-row [data-schedule-action=delete]').count(),2);
