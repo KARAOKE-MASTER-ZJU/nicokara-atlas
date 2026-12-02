@@ -1,31 +1,13 @@
 import type {CatalogIndex} from './index.ts'
-import type {Resource, Song, SongVersion, Tag, TagScope} from './model.ts'
+import type {Resource, Song, SongVersion, TagScope} from './model.ts'
 import {foldText, matchesTerms, searchTerms} from './text.ts'
-import {isAlternativeDimension, placeTag} from './facets.ts'
-import type {FilterCounts, FilterDimension} from './facets.ts'
+import {groupFilterSelections} from './facets.ts'
+import type {FilterCounts} from './facets.ts'
 import {resourceUnavailable} from './resources.ts'
 
 export interface CatalogResult {
   readonly song: Song
   readonly versions: readonly {readonly version: SongVersion; readonly resources: readonly Resource[]}[]
-}
-
-function constraints(index: CatalogIndex, selected: readonly string[]) {
-  const deleted = index.tags.get('settings-sidebar-groups')?.deletedGroups
-  const required: Tag[][] = []
-  const alternatives = new Map<FilterDimension, Tag[]>()
-  for (const id of selected) {
-    const tag = index.tags.get(id)
-    if (!tag) continue
-    const {dimension} = placeTag(tag, deleted)
-    if (!isAlternativeDimension(dimension)) {
-      required.push([tag])
-      continue
-    }
-    if (!alternatives.has(dimension)) alternatives.set(dimension, [])
-    alternatives.get(dimension)?.push(tag)
-  }
-  return required.concat([...alternatives.values()])
 }
 
 function rankTitle(title: string, terms: readonly string[], phrase: string): readonly number[] {
@@ -41,7 +23,7 @@ function rankTitle(title: string, terms: readonly string[], phrase: string): rea
 export function searchCatalog(index: CatalogIndex, query: string, selected: readonly string[],
   {includeVersionless = false}: {includeVersionless?: boolean} = {}): CatalogResult[] {
   const terms = searchTerms(query)
-  const required = constraints(index, selected)
+  const required = [...groupFilterSelections(index.tags, selected).values()]
   const results: CatalogResult[] = []
 
   for (const song of index.snapshot.tracks) {

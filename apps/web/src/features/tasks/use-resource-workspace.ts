@@ -1,7 +1,7 @@
 import {computed, ref, shallowRef, watch} from 'vue'
 import type {CatalogIndex} from '../../domain/catalog/index.ts'
 import type {FilterDimension} from '../../domain/catalog/facets.ts'
-import {isAlternativeDimension, makeFilterGroups, placeTag} from '../../domain/catalog/facets.ts'
+import {countFilterOptions, makeFilterGroups, placeTag} from '../../domain/catalog/facets.ts'
 import {countCatalogTags, searchCatalog} from '../../domain/catalog/search.ts'
 import {chooseTaskResource, chooseTaskSongs, emptyTaskSelection, taskTargets} from '../../domain/tasks/selection.ts'
 
@@ -18,13 +18,18 @@ export function useResourceWorkspace(index: () => CatalogIndex, resetScroll: () 
   const deleted = computed(() => index().tags.get('settings-sidebar-groups')?.deletedGroups)
   const tags = computed(() => new Map([...index().tags]
     .filter(([,tag]) => {
+      if (tag.id === 'settings-sidebar-groups') return true
       const place = placeTag(tag, deleted.value)
-      return tag.id !== 'settings-sidebar-groups' && !tag.mergedInto && (place.scope === 'song' || place.dimension === 'uploaders')
+      return !tag.mergedInto && (place.scope === 'song' || place.dimension === 'uploaders')
     })))
   const chosen = computed(() => [...filters.value].filter(id => tags.value.has(id)))
 
+  const unfiltered = computed(() => searchCatalog(index(), '', [], {includeVersionless: true}))
+  const baseline = computed(() => countCatalogTags(index(), unfiltered.value, true))
+
   function filter(ids: readonly string[]) {
-    const results = searchCatalog(index(), query.value, ids, {includeVersionless: true})
+    const results = ids.length || query.value.trim()
+      ? searchCatalog(index(), query.value, ids, {includeVersionless: true}) : unfiltered.value
     return onlySelected.value ? results.filter(row => targets.value.songs.has(row.song.id)) : results
   }
 
@@ -42,14 +47,15 @@ export function useResourceWorkspace(index: () => CatalogIndex, resetScroll: () 
     }
     return selected
   })
-  const groups = computed(() => {
-    const ids = isAlternativeDimension(dimension.value) ? chosen.value.filter(id => {
-      const tag = tags.value.get(id)
-      return tag && placeTag(tag, deleted.value).dimension !== dimension.value
-    }) : chosen.value
-    const active = ids.length === chosen.value.length ? results.value : filter(ids)
-    return makeFilterGroups(tags.value, filters.value, tagQuery.value, dimension.value, countCatalogTags(index(), active, true))
-  })
+  function countsFor(rows: typeof unfiltered.value) {
+    return rows === unfiltered.value ? baseline.value : countCatalogTags(index(), rows, true)
+  }
+  const countsForGroup = computed(() => countFilterOptions(
+    tags.value, chosen.value, countsFor(results.value), ids => countsFor(filter(ids)),
+  ))
+  const groups = computed(() => makeFilterGroups(
+    tags.value, filters.value, tagQuery.value, dimension.value, baseline.value, {countsForGroup: countsForGroup.value},
+  ))
   const chips = computed(() => chosen.value.map(id => ({id, name: tags.value.get(id)?.name ?? id})))
   const manualTarget = computed(() => selection.value.songs.size === 1 && targets.value.songs.size === 1
     ? selection.value.songs.values().next().value : undefined)

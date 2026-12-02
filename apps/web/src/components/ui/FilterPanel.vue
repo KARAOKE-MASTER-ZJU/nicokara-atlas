@@ -87,7 +87,7 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
           <div v-for="label in group.labels" :key="label.id" class="filter-row" :data-sidebar-tag="label.id">
             <label class="filter-option" :title="label.name" :draggable="editing || undefined" :data-drag-tag="editing ? label.id : undefined"
               @dragstart="editor?.start($event, label.id)" @dragend="editor?.finish()">
-              <input type="checkbox" :aria-label="label.name + '，' + label.songs + ' 首曲目，' + label.resources + ' 个资源'" :data-tag="tasks ? undefined : label.id" :data-resource-filter="tasks ? label.id : undefined" :checked="selected.has(label.id)" @change="choose($event, label.id)" />
+              <input type="checkbox" :aria-label="label.name + '，' + label.songs + ' 首曲目，' + label.resources + ' 个资源'" :data-tag="tasks ? undefined : label.id" :data-resource-filter="tasks ? label.id : undefined" :checked="selected.has(label.id)" :disabled="!label.songs && !selected.has(label.id)" @change="choose($event, label.id)" />
               <span class="filter-name">{{ label.name }}</span>
               <small aria-hidden="true">{{ label.songs }} / {{ label.resources }}</small>
             </label>
@@ -186,7 +186,9 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
     font-size: var(--text-small);
     cursor: pointer;
   }
-  .filter-option:hover { background: var(--hover); }
+  .filter-option:hover:not(:has(:disabled)) { background: var(--hover); }
+  .filter-option:has(:disabled) { color: color-mix(in srgb, var(--muted) 78%, var(--surface)); cursor: not-allowed; }
+  .filter-option input:disabled { opacity: .48; }
   .filter-option[draggable="true"] { cursor: grab; }
   .tag-group-drop { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
   .filter-option input[type="checkbox"] {
@@ -205,7 +207,7 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
   .filter-option:has(:checked) { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .filter-option:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
   .filter-option small { min-inline-size: 4ch; text-align: end; color: var(--muted); white-space: nowrap; }
-  .filter-option:has(:checked) small { color: inherit; }
+  .filter-option:has(:checked, :disabled) small { color: inherit; }
   .filter-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .task-panel:not(.in-drawer) { block-size: auto; max-block-size: min(560px, max(225px, calc(100svh - 96px))); }
   .filter-panel.in-drawer { block-size: 100%; border: 0; border-radius: 0; grid-template-rows: auto minmax(0, 1fr); }

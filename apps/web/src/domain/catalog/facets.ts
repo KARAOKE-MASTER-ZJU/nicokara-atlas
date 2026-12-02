@@ -42,16 +42,30 @@ export function dimensionFor(scope: SidebarScope, group: string): FilterDimensio
   return 'attributes'
 }
 
+const sidebarGroupKey = (scope: SidebarScope, group: string) => scope + ':' + group
+
 export function placeTag(tag: Tag, deleted?: SidebarGroups) {
   const fallback = defaultPlacement(tag)
   const scope = tag.sidebarScope && Object.hasOwn(sidebarGroups, tag.sidebarScope) ? tag.sidebarScope : fallback.scope
   const requested = tag.sidebarGroup || fallback.group
   const group = deleted?.[scope]?.includes(requested) ? '其他标签' : requested
-  return {scope, group, dimension: dimensionFor(scope, group)}
+  const dimension = dimensionFor(scope, group)
+  const filterKey = dimension === 'series' ? dimension : sidebarGroupKey(scope, group)
+  return {scope, group, dimension, filterKey}
 }
 
-export function isAlternativeDimension(dimension: FilterDimension) {
-  return dimension === 'series' || dimension === 'performers'
+export function groupFilterSelections(tags: ReadonlyMap<string, Tag>, selected: readonly string[]) {
+  const deleted = tags.get('settings-sidebar-groups')?.deletedGroups
+  const groups = new Map<string, Tag[]>()
+  for (const id of selected) {
+    const tag = tags.get(id)
+    if (!tag) continue
+    const {filterKey} = placeTag(tag, deleted)
+    const members = groups.get(filterKey)
+    if (members) members.push(tag)
+    else groups.set(filterKey, [tag])
+  }
+  return groups
 }
 
 export interface FilterCounts {
@@ -73,13 +87,34 @@ export interface FilterOptionGroup {
   readonly labels: FilterOption[]
 }
 
+export function countFilterOptions(tags: ReadonlyMap<string, Tag>, selected: readonly string[],
+  current: FilterCounts, countWith: (ids: readonly string[]) => FilterCounts) {
+  const groups = groupFilterSelections(tags, selected)
+  const counts = new Map<string, FilterCounts>()
+  return (key: string) => {
+    const group = groups.get(key)
+    if (!group) return current
+    const cached = counts.get(key)
+    if (cached) return cached
+    const excluded = new Set(group.map(tag => tag.id))
+    const count = countWith(selected.filter(id => !excluded.has(id)))
+    counts.set(key, count)
+    return count
+  }
+}
+
 export function makeFilterGroups(tags: ReadonlyMap<string, Tag>, chosen: ReadonlySet<string>, query: string,
-  dimension: FilterDimension, count: FilterCounts, editing = false, manualOrder = editing) {
+  dimension: FilterDimension, baseline: FilterCounts,
+  {countsForGroup = () => baseline, editing = false, manualOrder = editing}: {
+    countsForGroup?: (key: string) => FilterCounts
+    editing?: boolean
+    manualOrder?: boolean
+  } = {}) {
   const deleted = tags.get('settings-sidebar-groups')?.deletedGroups
   const groups = new Map<string, FilterOptionGroup>()
   const terms = searchTerms(query)
   function groupFor(scope: SidebarScope, name: string) {
-    const key = scope + ':' + name
+    const key = sidebarGroupKey(scope, name)
     const group = groups.get(key) ?? {key, name, scope, labels: []}
     if (!groups.has(key)) groups.set(key, group)
     return group
@@ -91,16 +126,20 @@ export function makeFilterGroups(tags: ReadonlyMap<string, Tag>, chosen: Readonl
   }
   for (const tag of tags.values()) {
     if (tag.id === 'settings-sidebar-groups' || tag.mergedInto) continue
-    const songs = count.songs.get(tag.id) ?? 0
-    if (!editing && !songs && !chosen.has(tag.id)) continue
+    if (!editing && !baseline.songs.get(tag.id) && !chosen.has(tag.id)) continue
     const placement = placeTag(tag, deleted)
     if (placement.dimension !== dimension || !matchesTerms([tag.name, ...(tag.aliases ?? [])].map(foldText), terms)) continue
-    groupFor(placement.scope, placement.group).labels.push({id: tag.id, name: tag.name, songs, resources: count.resources.get(tag.id) ?? 0})
+    const count = countsForGroup(placement.filterKey)
+    const songs = count.songs.get(tag.id) ?? 0
+    if (!editing && dimension !== 'attributes' && !songs) continue
+    groupFor(placement.scope, placement.group).labels.push({
+      id: tag.id, name: tag.name, songs, resources: count.resources.get(tag.id) ?? 0,
+    })
   }
   const visible = [...groups.values()].filter(group => group.labels.length || (editing && !terms.length))
   if (dimension === 'attributes') visible.sort((a, b) => Number(b.name === '人声') - Number(a.name === '人声'))
   for (const group of visible) group.labels.sort((a, b) =>
     (manualOrder ? (tags.get(a.id)?.sidebarOrder ?? Infinity) - (tags.get(b.id)?.sidebarOrder ?? Infinity) : 0) ||
-    b.songs - a.songs || a.name.localeCompare(b.name))
+    (baseline.songs.get(b.id) ?? 0) - (baseline.songs.get(a.id) ?? 0) || a.name.localeCompare(b.name))
   return visible
 }

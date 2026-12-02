@@ -1,5 +1,5 @@
 import {computed, ref, watch, watchEffect} from 'vue'
-import {filterDimensions, isAlternativeDimension, makeFilterGroups, placeTag} from '../../domain/catalog/facets.ts'
+import {countFilterOptions, filterDimensions, makeFilterGroups, placeTag} from '../../domain/catalog/facets.ts'
 import type {FilterDimension} from '../../domain/catalog/facets.ts'
 import {countCatalogTags, searchCatalog} from '../../domain/catalog/search.ts'
 import type {CatalogResult} from '../../domain/catalog/search.ts'
@@ -22,7 +22,18 @@ export function useCatalogBrowse(project: (results: CatalogResult[]) => CatalogR
   const pageSize = ref(pageSizes.includes(storedSize) ? storedSize : 50)
   const expanded = ref(new Set<string>())
 
-  const results = computed(() => project(searchCatalog(index(), query.value, selection.value)))
+  const unfiltered = computed(() => project(searchCatalog(index(), '', [])))
+  const baseline = computed(() => countCatalogTags(index(), unfiltered.value, false))
+  const hasQuery = computed(() => Boolean(query.value.trim()))
+
+  function findResults(ids: readonly string[]) {
+    return ids.length || hasQuery.value ? project(searchCatalog(index(), query.value, ids)) : unfiltered.value
+  }
+  function countsFor(results: readonly CatalogResult[]) {
+    return results === unfiltered.value ? baseline.value : countCatalogTags(index(), results, true)
+  }
+
+  const results = computed(() => findResults(selection.value))
   const totals = computed(() => ({
     songs: results.value.length,
     resources: results.value.reduce((sum, item) => sum + item.versions.reduce((versionSum, version) =>
@@ -44,29 +55,19 @@ export function useCatalogBrowse(project: (results: CatalogResult[]) => CatalogR
     }
     return counts
   })
-  const baseCounts = computed(() => countCatalogTags(index(), results.value, selection.value.length > 0 || Boolean(query.value.trim())))
-  const activeCounts = computed(() => countsFor(dimension.value))
+  const countsForGroup = computed(() => countFilterOptions(
+    index().tags, selection.value, countsFor(results.value), ids => countsFor(findResults(ids)),
+  ))
   const currentGroups = computed(() => makeFilterGroups(
-    index().tags, selected.value, tagQuery.value, dimension.value, activeCounts.value, editing(), manualOrder(),
+    index().tags, selected.value, tagQuery.value, dimension.value, baseline.value,
+    {countsForGroup: countsForGroup.value, editing: editing(), manualOrder: manualOrder()},
   ))
   const chips = computed(() => selection.value.map(id => ({id, name: index().tags.get(id)?.name ?? id})))
 
-  function countsFor(dimension: FilterDimension) {
-    const ids = isAlternativeDimension(dimension)
-      ? selection.value.filter(id => {
-        const tag = index().tags.get(id)
-        return tag && placeTag(tag, deletedGroups.value).dimension !== dimension
-      })
-      : selection.value
-    if (ids.length === selection.value.length) return baseCounts.value
-    const scopeResults = project(searchCatalog(index(), query.value, ids))
-    return countCatalogTags(index(), scopeResults, ids.length > 0 || Boolean(query.value.trim()))
-  }
-
   watchEffect(() => {
-    if (editing() || dimensionChosen || tagQuery.value.trim() || query.value.trim() || currentGroups.value.length) return
+    if (editing() || dimensionChosen || selection.value.length || tagQuery.value.trim() || hasQuery.value || currentGroups.value.length) return
     const available = filterDimensions.find(item => item.id !== dimension.value &&
-      makeFilterGroups(index().tags, selected.value, tagQuery.value, item.id, countsFor(item.id)).length)
+      makeFilterGroups(index().tags, selected.value, tagQuery.value, item.id, baseline.value).length)
     if (available) dimension.value = available.id
   })
   watch(query, () => { page.value = 1 })
