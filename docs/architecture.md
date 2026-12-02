@@ -1,6 +1,6 @@
 # 目录与开发入口
 
-在仓库根运行 `pnpm install --frozen-lockfile`。各应用和共享包声明自己的依赖，根 `pnpm-lock.yaml` 锁定整个工作区。[启动、检查和打包命令](../README.md)
+在仓库根运行 `pnpm install --frozen-lockfile`。各应用和共享包声明自己的依赖，根 `pnpm-lock.yaml` 锁定整个工作区。[启动、检查和打包命令](../DEVELOP.md)
 
 ```text
 apps/

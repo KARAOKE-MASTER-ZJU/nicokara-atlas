@@ -8,7 +8,7 @@ interface WorkflowEvent {
 
 // Only prose is eligible: operational docs, skills and runtime manifests stay full.
 export function isDocumentationOnly(files: readonly string[]) {
-  return files.length > 0 && files.every((file) => file === 'README.md' || /^docs\/.*\.md$/i.test(file));
+  return files.length > 0 && files.every((file) => file === 'README.md' || file === 'DEVELOP.md' || /^docs\/.*\.md$/i.test(file));
 }
 
 export function changedFiles(

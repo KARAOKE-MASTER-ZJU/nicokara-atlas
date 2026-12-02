@@ -1,6 +1,6 @@
 # ECS 后端与运维
 
-本机开发入口见[根 README](../../README.md#本机后端与配置)。修改 API 看 [Fastify 路由](src/http/routes/)，业务与数据库访问看 [领域模块](src/domains/)。直接用 Node 运行仓库中的服务端命令前执行 `pnpm run build:server`。仓库编译输出为 `apps/server/dist/`。ECS 保留下面的包内入口路径，发布包已编译，可直接启动。
+本机开发入口见[开发说明](../../DEVELOP.md#本机后端与配置)。修改 API 看 [Fastify 路由](src/http/routes/)，业务与数据库访问看 [领域模块](src/domains/)。直接用 Node 运行仓库中的服务端命令前执行 `pnpm run build:server`。仓库编译输出为 `apps/server/dist/`。ECS 保留下面的包内入口路径，发布包已编译，可直接启动。
 
 | 运行项 | ECS 包内入口 | 源码 |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 
 ## 发布与回滚
 
-Windows PowerShell 的 `pnpm run deploy:check` 只在本机构建和打包。其他平台可按[根 README 的本机打包命令](../../README.md#本机打包与发布)生成同形态产物。独立验包在仓库和 pnpm store 外解包，使用测试数据库。Node 24.19.0 可用 `node --no-experimental-strip-types server/index.mjs` 核对编译产物，无须带 TS 编译器。
+Windows PowerShell 的 `pnpm run deploy:check` 只在本机构建和打包。其他平台可按[开发说明的本地打包命令](../../DEVELOP.md#本地验证-ecs-打包)生成同形态产物。独立验包在仓库和 pnpm store 外解包，使用测试数据库。Node 24.19.0 可用 `node --no-experimental-strip-types server/index.mjs` 核对编译产物，无须带 TS 编译器。
 
 获准发布后使用现有 `pnpm run deploy`。它把包解到 `/opt/nicokara-atlas/releases/`，原子切换 `/opt/nicokara-atlas/current`，检查 `/api/health`。失败时恢复旧链接与服务。常规发布不重置账户，也不覆盖环境文件或数据库。回滚代码只切版本，不恢复数据库快照。演练请使用独立 PostgreSQL、合成账号和两份已解包的版本，分别检查切换、回滚后的读写和 schema。
 
