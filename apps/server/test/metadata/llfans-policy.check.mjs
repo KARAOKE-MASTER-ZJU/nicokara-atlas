@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mergeLlFansLibrary} from '../../dist/domains/metadata/llfans-library.js';
 import {mergeFujiLibrary} from '../../dist/domains/metadata/fuji-library.js';
 import {remapLlPolicyReferences} from '../../dist/domains/metadata/llfans-policy.js';
-import {jointSong} from '../../metadata/llfans-policy.mjs';
+import {jointSong} from '../../dist/domains/metadata/rules/llfans-policy.js';
 const source=id=>({song_id:String(id),title:id===594?jointSong.title:'Song '+id,performer:{name:id===594?jointSong.performers.join('、'):'Singer'},series:[{id:'1',name:'LL'}]});
 const fixture=()=>({tracks:[{id:'llfans:track:594',title:jointSong.title,aliases:['LL alias'],note:'LL note',tagIds:[]},{id:'fujiwarahaji:music:5841',title:jointSong.title,aliases:['Fuji alias'],note:'Fuji note',tagIds:[]},{id:'llfans:track:625',title:'广播体操',aliases:[],note:'',tagIds:[]},{id:'unrelated',title:jointSong.title,aliases:[],note:'manual',tagIds:[]}],versions:[{id:'llfans:selected:594',trackId:'llfans:track:594',displayName:jointSong.performers.join('、'),note:'LL version note',tagIds:[]},{id:'fujiwarahaji:associated:5841',trackId:'fujiwarahaji:music:5841',displayName:jointSong.performers.slice(0,3).join('、'),note:'Fuji version note',tagIds:[]},{id:'llfans:selected:625',trackId:'llfans:track:625',displayName:'高咲侑',note:'',tagIds:[]}],tags:[],videos:[{id:'ll-video',songVersionId:'llfans:selected:594',title:'LL resource',url:'https://example.com/ll',note:'keep',tagIds:[]},{id:'fuji-video',songVersionId:'fujiwarahaji:associated:5841',title:'Fuji resource',url:'https://example.com/fuji',note:'keep too',tagIds:[]}]});
 test('exclusions apply even to old importer inputs; joint song merges without losing resources',()=>{

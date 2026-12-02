@@ -4,9 +4,9 @@ import {mkdtemp,readFile,writeFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
-import {encryptBackup,uploadBackupFile} from '../../backup.mjs';
-import {withBackupDump} from '../../db/backup-restore.mjs';
-import {restoreCheck} from '../../restore-check.mjs';
+import {encryptBackup,uploadBackupFile} from '../../dist/operations/backup/backup.js';
+import {withBackupDump} from '../../dist/operations/backup/backup-restore.js';
+import {restoreCheck} from '../../dist/operations/backup/restore-check.js';
 
 async function fixture(operation) {
   const root=path.resolve(tmpdir()),directory=await mkdtemp(path.join(root,'atlas-restore-test-'));

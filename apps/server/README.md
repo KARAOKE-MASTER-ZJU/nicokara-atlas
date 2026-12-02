@@ -2,12 +2,12 @@
 
 本机开发入口见[根 README](../../README.md#本机后端与配置)。修改 API 看 [Fastify 路由](src/http/routes/)，业务与数据库访问看 [领域模块](src/domains/)。直接用 Node 运行仓库中的服务端命令前执行 `pnpm run build:server`。仓库编译输出为 `apps/server/dist/`。ECS 保留下面的包内入口路径，发布包已编译，可直接启动。
 
-| 运行项 | 稳定入口 |
-| --- | --- |
-| 主 API，Nginx 转发至回环端口 8788 | [server/index.mjs](index.mjs)，服务 `nicokara-ecs` |
-| 定时任务与元数据子进程 | [server/schedule-worker.mjs](schedule-worker.mjs)，服务 `nicokara-scheduler` |
-| Vocal 处理 | [server/vocal-worker.mjs](vocal-worker.mjs)，服务 `nicokara-vocal` |
-| PostgreSQL 加密备份与恢复验证 | [server/backup.mjs](backup.mjs)、[server/restore-check.mjs](restore-check.mjs) |
+| 运行项 | ECS 包内入口 | 源码 |
+| --- | --- | --- |
+| 主 API，Nginx 转发至回环端口 8788 | `server/index.mjs`，服务 `nicokara-ecs` | [main.ts](src/main.ts) |
+| 定时任务与元数据子进程 | `server/schedule-worker.mjs`，服务 `nicokara-scheduler` | [schedule.ts](src/workers/schedule.ts) |
+| Vocal 处理 | `server/vocal-worker.mjs`，服务 `nicokara-vocal` | [vocal.ts](src/workers/vocal.ts) |
+| PostgreSQL 加密备份与恢复验证 | `server/backup.mjs`、`server/restore-check.mjs` | [备份与恢复命令](src/operations/backup/) |
 
 定时任务以调度服务和数据库里的任务配置为准。不要同时启用旧的同来源 timer。查看任务与运行记录的入口见[自动更新说明](../../scripts/metadata/automatic-updates.md)，Vocal 的本地环境和模型见[人声检测说明](../../scripts/vocal-detect/README.md)。
 

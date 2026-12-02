@@ -24,7 +24,9 @@ docs/         开发、运维与历史记录
 | 浏览器 API、IndexedDB、同步与轮询 | [前端 services](../apps/web/src/services/) |
 | 内置离线曲库 | [imported-data.json](../apps/web/data/imported-data.json) |
 | Fastify 路由、业务与数据访问 | [HTTP 路由](../apps/server/src/http/routes/)、[领域模块](../apps/server/src/domains/) |
-| 独立进程、CLI 与 PostgreSQL SQL | [服务端](../apps/server/README.md)、[SQL 资源](../apps/server/resources/) |
+| 定时调度与 Vocal 进程 | [进程入口](../apps/server/src/workers/)、[ECS 包内路径](../apps/server/README.md) |
+| 元数据采集、审核与入库 | [采集命令](../apps/server/src/metadata/)、[入库规则](../apps/server/src/domains/metadata/) |
+| 维护命令、备份与 PostgreSQL SQL | [维护命令](../apps/server/src/cli/)、[备份与恢复](../apps/server/src/operations/backup/)、[SQL 资源](../apps/server/resources/) |
 | B 站搜索、来源、视频与访问策略 | [B 站包](../packages/bilibili/src/) |
 | 通用业务规则和 Node 请求体处理 | [共享包](../packages/shared/README.md) |
 | 云端入口、部署与运维 | [Worker](../apps/worker/README.md)、[ECS](../apps/server/README.md)、[备份说明](ecs-backups.md) |

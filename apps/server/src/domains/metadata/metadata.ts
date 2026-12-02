@@ -2,7 +2,7 @@ import type {Pool, PoolClient} from 'pg';
 import type {LibraryData} from '../library/model.js';
 import type {MetadataCatalog, MetadataReview} from './catalog.js';
 import * as repository from './repository.js';
-import {key, review} from '../../../metadata/model.mjs';
+import {key, review} from './rules/model.js';
 import {transaction} from '../../db/database.js';
 import {splitBandoriPerformerCredits} from './metadata-performers.js';
 import {appendImportedTrack,findSourceTrack} from './import-review.js';

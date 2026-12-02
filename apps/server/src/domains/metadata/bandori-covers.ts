@@ -6,7 +6,7 @@ import * as libraryRepository from '../library/task-repository.js';
 import * as repository from './repository.js';
 import {saveHistorySnapshot} from '../library/history.js';
 import {queueImportedSongs} from './metadata-resource-search.js';
-import {excludeTaggedBandoriTracks} from '../../../metadata/bandori-title.mjs';
+import {excludeTaggedBandoriTracks} from './rules/bandori-title.js';
 import {randomUUID,createHash} from 'node:crypto';
 import {transaction} from '../../db/database.js';
 import {validateLibrary} from '../library/model.js';

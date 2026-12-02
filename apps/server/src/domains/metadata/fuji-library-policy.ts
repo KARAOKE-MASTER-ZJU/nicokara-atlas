@@ -1,5 +1,5 @@
 import type {LibraryData} from '../library/model.js';
-import {excludedFujiSongIds} from '../../../metadata/fuji-policy.mjs';
+import {excludedFujiSongIds} from './rules/fuji-policy.js';
 export function applyFujiLibraryPolicy(library: LibraryData){
  const excluded=new Set([...excludedFujiSongIds].map(id=>'fujiwarahaji:music:'+id));
  const removedTracks=library.tracks.filter(track=>excluded.has(track.id)).map(track=>track.id);

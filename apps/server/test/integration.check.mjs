@@ -8,7 +8,7 @@ import {createTestApp} from '../../../tests/helpers/server-api.mjs';
 import {hashPassword, verifyPassword} from '../dist/domains/accounts/credentials.js';
 import {favoriteCollectionSchema} from '../dist/domains/favorites/repository.js';
 import bcrypt from 'bcryptjs';
-import {encryptBackup,decryptBackup} from '../backup.mjs';
+import {encryptBackup,decryptBackup} from '../dist/operations/backup/backup.js';
 const pool=createPool();
 const schema=process.env.ATLAS_TEST_SCHEMA;
 if(!/^atlas_test_[a-z0-9_]+$/.test(schema||''))throw new Error('ATLAS_TEST_SCHEMA must identify an isolated test schema');

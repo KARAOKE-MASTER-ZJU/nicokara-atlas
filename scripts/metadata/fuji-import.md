@@ -5,7 +5,7 @@
 ```powershell
 pnpm run metadata:idolmaster-originals
 node --test scripts/metadata/fuji.check.mjs scripts/metadata/fuji-output.check.mjs
-node scripts/metadata/import.mjs --catalog=outputs/idolmaster-originals/catalog.json
+pnpm run metadata:import --catalog=outputs/idolmaster-originals/catalog.json
 ```
 
 默认串行，启动请求间隔 1000ms。`--interval-ms=1500` 可配置；`--out=目录` 设置输出；`--ttl-hours=168` 控制成功缓存有效期；`--offline` 仅重放有效缓存；`--retry-failures` 明确重试已记录失败；403/验证码写 STOP.json 并立即停止新请求，后续默认仅重放缓存，确认来源恢复后才用 `--retry-access --retry-failures`。429 完整等待 Retry-After（秒数或 HTTP 日期），网络错误、非空损坏 JSON 和 5xx 最多三次尝试；空 HTTP 200 正文记录失败，不重试。
@@ -27,6 +27,6 @@ node scripts/metadata/import.mjs --catalog=outputs/idolmaster-originals/catalog.
 - `raw/`、`http-events.jsonl`、`failures.json`、`checkpoint.json`：原始响应、请求日志、失败和进度。
 - `plan.json`、`report.json`、`report-时间戳.json`、`REPORT.md`、`SOURCE.md`：抽样/成本假设、实际统计、历史报告、署名和许可。
 
-可直接沿用 `scripts/metadata/import.mjs --catalog=... --apply` 导入项目附加元数据表（要求已有数据库配置/迁移）。当前任务实际验证了 JSON 和网页曲库预览，没有发布或写入远程数据库。候选覆盖仅指本站目录及已列唱片关联，不等于游戏/数字发行全部版本，更不等于全企划绝对完整。
+可直接沿用 `pnpm run metadata:import --catalog=... --apply` 导入项目附加元数据表（要求已有数据库配置/迁移）。当前任务实际验证了 JSON 和网页曲库预览，没有发布或写入远程数据库。候选覆盖仅指本站目录及已列唱片关联，不等于游戏/数字发行全部版本，更不等于全企划绝对完整。
 
 数据来源：[アイマス楽曲DB ふじわらはじめ](https://fujiwarahaji.me/)。[API v4 文档](https://api.fujiwarahaji.me/doc/v4)，[许可说明](https://api.fujiwarahaji.me/doc/)：[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)。输出为经结构化整理及版本选择的数据；展示时保留来源与许可链接。

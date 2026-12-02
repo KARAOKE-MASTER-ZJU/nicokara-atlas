@@ -9,9 +9,9 @@ import {randomUUID} from 'node:crypto';
 import {transaction} from '../../db/database.js';
 import {validateLibrary} from '../library/model.js';
 import {enforceRecordingStatus,cleanupUnusedLibraryTags} from '../library/tags.js';
-import {splitLlFansSingers,llFansSingerKey} from '../../../metadata/llfans-singers.mjs';
+import {splitLlFansSingers,llFansSingerKey} from './rules/llfans-singers.js';
 import {appendImportedTrack,findSourceTrack} from './import-review.js';
-import {excludedLlSongs} from '../../../metadata/llfans-policy.mjs';
+import {excludedLlSongs} from './rules/llfans-policy.js';
 import {applyLlLibraryPolicy,remapLlPolicyReferences} from './llfans-policy.js';
 import {finalImportUpdates} from './library-import-stats.js';
 export function mergeLlFansLibrary(current: LibraryData,selected: LlSong[],previous: LlSong[]=[]) {
@@ -26,7 +26,7 @@ export function mergeLlFansLibrary(current: LibraryData,selected: LlSong[],previ
  for(const r of [...selected].sort((a,b)=>Number(a.song_id)-Number(b.song_id))) {
   if(excludedLlSongs.has(String(r.song_id)))continue;
   const id=`llfans:track:${r.song_id}`,previousSource=old.get(r.song_id);
-  const seriesIds=r.series.map(s=>tag(`llfans:series:${s.id}`,s.name,'系列与组合','track'));
+  const seriesIds=r.series.map(s=>tag(`llfans:series:${s.id}`,s.name!,'系列与组合','track'));
   let track=findSourceTrack(library,id);
   if(!track){track=appendImportedTrack(library,{id,title:r.title,aliases:[],note:'',tagIds:[project,...seriesIds]});report.addedTracks++;}
   else {

@@ -15,9 +15,6 @@ importers:
       '@atlas/shared':
         specifier: workspace:*
         version: link:packages/shared
-      parse5:
-        specifier: 7.3.0
-        version: 7.3.0
     devDependencies:
       '@eslint/js':
         specifier: 10.0.1

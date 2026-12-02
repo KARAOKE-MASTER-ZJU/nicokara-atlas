@@ -19,7 +19,9 @@ test('ECS projection keeps operational entrypoints and their imports without pub
   const included=new Set(files.map(entry=>entry.releasePath));
   assert.equal(included.size,files.length);
   for(const required of ['server/index.mjs','server/backup.mjs','server/restore-check.mjs','server/vocal-worker.mjs','server/schedule-worker.mjs','server/schema.sql','scripts/vocal-detect/try_panns.py'])assert.ok(included.has(required),required);
-  const runtime=new Map([...files,...builtServer()].map(entry=>[entry.releasePath,entry.source]));
+  const compiled=builtServer();
+  for(const {entrypoint} of files.filter(entry=>entry.entrypoint))assert.ok(compiled.some(file=>file.releasePath===entrypoint),entrypoint);
+  const runtime=new Map([...files.filter(entry=>entry.source),...compiled].map(entry=>[entry.releasePath,entry.source]));
   for(const [projected,source] of runtime){
     assert.ok(!/(?:\.check|\.pg-check|\.integration)\.mjs$|\.md$|\/legacy\/|\/reviews\//.test(projected),projected);
     assert.ok(existsSync(source),source);

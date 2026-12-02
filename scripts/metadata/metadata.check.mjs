@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {addTrack, addDisc, emptyCatalog, projects} from '#atlas-server/metadata/model.mjs';
-import {robotsPolicy} from './http.mjs';
-import {HttpClient} from './http.mjs';
+import {addTrack, addDisc, emptyCatalog, projects} from '#atlas-server/dist/domains/metadata/rules/model.js';
+import {robotsPolicy} from '#atlas-server/dist/metadata/http.js';
+import {HttpClient} from '#atlas-server/dist/metadata/http.js';
 import {mkdir, mkdtemp, rm} from 'node:fs/promises';
 import {join, resolve,relative,sep} from 'node:path';
 import {validateCatalog, previewLibrary, importMetadata} from '#atlas-server/dist/domains/metadata/metadata.js';

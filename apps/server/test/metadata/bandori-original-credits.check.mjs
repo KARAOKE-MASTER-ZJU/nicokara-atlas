@@ -33,7 +33,7 @@ test('changed identity, missing cover label and ambiguous singer tags defer with
  }
 });
 test('reviewed manifest contains 19 unique identities with explicit original credits and section URLs',()=>{
- const data=JSON.parse(readFileSync(new URL('../../../../scripts/metadata/bandori-moegirl-original-credits.json',import.meta.url),'utf8'));
+ const data=JSON.parse(readFileSync(new URL('../../resources/bandori-moegirl-original-credits.json',import.meta.url),'utf8'));
  assert.equal(data.entries.length,19);assert.equal(new Set(data.entries.map(e=>e.versionId)).size,19);
  for(const row of data.entries){assert(row.trackId&&row.title&&row.sourceTitle&&row.sourceCredit&&row.artistNames.length);assert(row.sourceUrl.includes('%E9%A2%9D%E5%A4%96%E6%AD%8C%E6%9B%B2#'));}
 });

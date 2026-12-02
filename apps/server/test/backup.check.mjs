@@ -4,7 +4,7 @@ import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
-import {encryptBackupFile,decryptBackup,uploadBackupFile,pruneRemoteBackups} from '../backup.mjs';
+import {encryptBackupFile,decryptBackup,uploadBackupFile,pruneRemoteBackups} from '../dist/operations/backup/backup.js';
 
 test('streamed encryption preserves NKA1 format and authenticates plaintext',async()=>{
   const dir=await mkdtemp(path.join(os.tmpdir(),'atlas-backup-'));

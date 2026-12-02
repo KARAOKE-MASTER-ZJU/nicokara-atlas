@@ -1,6 +1,5 @@
 import {spawn} from 'node:child_process';
-import {join} from 'node:path';
-import {resolveRuntimePaths} from '../../runtime-paths.js';
+import {metadataEntrypoint,resolveRuntimePaths} from '../../runtime-paths.js';
 import type {MetadataSource} from './model.js';
 
 interface ImportStats {
@@ -13,12 +12,12 @@ interface ImportStats {
   resourceSearch?: {songs?: number};
 }
 
-const metadataScripts={bandori:'bandori-server-update.mjs',llfans:'llfans-server-update.mjs',fuji:'fuji-server-update.mjs'};
+const metadataScripts={bandori:'bandori-server-update',llfans:'llfans-server-update',fuji:'fuji-server-update'};
 export function executeMetadata(source: MetadataSource,paths=resolveRuntimePaths()): Promise<ReturnType<typeof metadataUpdateResult>>{
  const script=metadataScripts[source];if(!script)throw Error('未知元数据来源');
  return new Promise((resolve,reject)=>{
   let output='';
-  const child=spawn(process.execPath,[join(paths.metadataDirectory,script)],{cwd:paths.root,stdio:['ignore','pipe','inherit'],env:{...process.env,BANDORI_OUTPUT_ROOT:process.env.BANDORI_OUTPUT_ROOT||'/var/lib/nicokara-atlas/metadata',LLFANS_OUT:process.env.LLFANS_OUT||'/var/lib/nicokara-atlas/metadata/llfans',FUJI_OUT:process.env.FUJI_OUT||'/var/lib/nicokara-atlas/metadata/idolmaster-originals'}});
+  const child=spawn(process.execPath,[metadataEntrypoint(script,paths)],{cwd:paths.root,stdio:['ignore','pipe','inherit'],env:{...process.env,BANDORI_OUTPUT_ROOT:process.env.BANDORI_OUTPUT_ROOT||'/var/lib/nicokara-atlas/metadata',LLFANS_OUT:process.env.LLFANS_OUT||'/var/lib/nicokara-atlas/metadata/llfans',FUJI_OUT:process.env.FUJI_OUT||'/var/lib/nicokara-atlas/metadata/idolmaster-originals'}});
   child.stdout.setEncoding('utf8');
   child.stdout.on('data',chunk=>{process.stdout.write(chunk);output=(output+chunk).slice(-2*1024*1024);});
   const timeout=setTimeout(()=>{child.kill('SIGTERM');reject(Error('来源更新超时，请检查来源后重试'));},4*3600000);

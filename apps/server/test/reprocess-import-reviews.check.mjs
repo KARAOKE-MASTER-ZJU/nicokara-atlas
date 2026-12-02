@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,readdir,unlink,rmdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {planImportReviewReprocessing,reprocessImportReviews} from '../reprocess-import-reviews.mjs';
+import {planImportReviewReprocessing,reprocessImportReviews} from '../dist/cli/reprocess-import-reviews.js';
 
 const ids=['BV1fpv6BaEHD','BV1qs411Z7KX','BV11brvByEZM'];
 async function cleanup(directory){

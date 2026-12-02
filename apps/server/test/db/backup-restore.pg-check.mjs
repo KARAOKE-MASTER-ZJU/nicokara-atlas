@@ -6,8 +6,8 @@ import {randomBytes} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createPool} from '../../dist/db/database.js';
-import {databaseEnvironment,encryptBackupFile,uploadBackupFile} from '../../backup.mjs';
-import {restoreCheck} from '../../restore-check.mjs';
+import {databaseEnvironment,encryptBackupFile,uploadBackupFile} from '../../dist/operations/backup/backup.js';
+import {restoreCheck} from '../../dist/operations/backup/restore-check.js';
 
 // Supply two precreated, empty disposable databases owned by the test role.
 // The shared guard refuses production DATABASE_URL and non-loopback sources.

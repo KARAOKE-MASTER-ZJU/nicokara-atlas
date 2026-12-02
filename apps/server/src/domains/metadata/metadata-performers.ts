@@ -1,5 +1,5 @@
 import type {MetadataCatalog} from './catalog.js';
-import {key} from '../../../metadata/model.mjs';
+import {key} from './rules/model.js';
 
 // Preserve the source ensemble credit; split only the explicit multiplication separator.
 // Component names are source tokens, not inferred expansions of nicknames.

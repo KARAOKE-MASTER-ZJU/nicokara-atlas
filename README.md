@@ -42,7 +42,7 @@ pnpm run dev:backend
 
 ## 构建与检查
 
-`pnpm run build` 将 Vue 构建到根 `dist/`，将服务端 TypeScript 编译到 `apps/server/dist/`。只构建网页用 `pnpm --filter=@atlas/web run build`。直接用 Node 运行服务端命令、元数据写入或独立数据库检查前，先执行 `pnpm run build:server`。
+`pnpm run build` 将 Vue 构建到根 `dist/`，将服务端 TypeScript 编译到 `apps/server/dist/`。只构建网页用 `pnpm --filter=@atlas/web run build`。根目录的 `pnpm run server:backup` 等维护命令会先编译服务端。直接执行编译产物或独立数据库检查前，先运行 `pnpm run build:server`。
 
 ```bash
 pnpm run lint

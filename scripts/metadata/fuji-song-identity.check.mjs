@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planDirectory,duplicateWorks} from './fuji-song-identity.mjs';
+import {planDirectory,duplicateWorks} from '#atlas-server/dist/metadata/fuji-song-identity.js';
 const row=(song_id,name,music_type='as')=>({song_id,name,music_type});
 test('reviewed same works merge but distinct same-title compositions survive',()=>{
  const rows=duplicateWorks.flatMap(r=>[row(r.canonical,r.title,r.musicType),row(r.duplicate,r.title,r.musicType)]);

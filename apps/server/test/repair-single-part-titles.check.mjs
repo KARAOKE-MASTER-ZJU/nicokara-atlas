@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {duplicateTitleCandidates,singlePartTitleChanges} from '../repair-single-part-titles.mjs';
+import {duplicateTitleCandidates,singlePartTitleChanges} from '../dist/cli/repair-single-part-titles.js';
 test('historical repair requires confirmed single-page metadata and preserves edited or multipart titles',()=>{
  const video=(id)=>({id,title:'Title / Title',sourceTitle:'Title',sourcePartTitle:'Title',url:`https://www.bilibili.com/video/${id}/?p=1`,note:'keep',tagIds:['off']});
  const videos=[video('single'),video('multi'),video('failed'),{...video('edited'),title:'Custom title'}];

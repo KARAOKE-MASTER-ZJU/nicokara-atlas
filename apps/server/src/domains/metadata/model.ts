@@ -10,7 +10,7 @@ export interface FujiSong {
 export interface LlSong {
   song_id: string;
   title: string;
-  series: {id: string | number; name: string}[];
+  series: {id: string | number; name: string | null}[];
   performer: {name: string};
 }
 export interface LibraryPolicyReport {

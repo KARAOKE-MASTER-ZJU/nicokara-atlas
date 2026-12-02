@@ -8,12 +8,12 @@ import {queueImportedSongs} from './metadata-resource-search.js';
 import {randomUUID} from 'node:crypto';
 import {validateLibrary} from '../library/model.js';
 import {enforceRecordingStatus,cleanupUnusedLibraryTags} from '../library/tags.js';
-import {key} from '../../../metadata/model.mjs';
-import {labels} from '../../../metadata/fuji-labels.mjs';
+import {key} from './rules/model.js';
+import {labels} from './rules/fuji-labels.js';
 import {appendImportedTrack,findSourceTrack} from './import-review.js';
 import {applyLlLibraryPolicy,remapLlPolicyReferences} from './llfans-policy.js';
 import {finalImportUpdates} from './library-import-stats.js';
-import {excludedFujiSongIds} from '../../../metadata/fuji-policy.mjs';
+import {excludedFujiSongIds} from './rules/fuji-policy.js';
 import {applyFujiLibraryPolicy} from './fuji-library-policy.js';
 export function mergeFujiLibrary(current: LibraryData,songs: FujiSong[],previous: FujiSong[]=[]){
  const library=structuredClone(current),old=new Map(previous.map(s=>[String(s.songId),s])),report: {

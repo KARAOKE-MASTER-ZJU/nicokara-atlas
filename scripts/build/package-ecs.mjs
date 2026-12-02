@@ -35,12 +35,17 @@ try {
   cpSync(path.join(deps,'dist'),path.join(release,'server/dist'),{recursive:true});
   const runtimeFiles=JSON.parse(readFileSync('ops/ecs/release-files.json','utf8'));
   const safePath=file=>typeof file==='string'&&file.length>0&&!path.posix.isAbsolute(file)&&!path.win32.isAbsolute(file)&&!file.split(/[\\/]/).some(part=>!part||part==='.'||part==='..');
-  for(const {source,releasePath} of runtimeFiles){
-    if(!safePath(source)||!safePath(releasePath))throw new Error('Invalid release mapping: '+source+' → '+releasePath);
+  for(const {source,entrypoint,releasePath} of runtimeFiles){
+    if(!safePath(entrypoint??source)||!safePath(releasePath))throw new Error('Invalid release mapping: '+source+' → '+releasePath);
     const destination=path.join(release,releasePath);
     if(existsSync(destination))throw new Error('Duplicate release path: '+releasePath);
     mkdirSync(path.dirname(destination),{recursive:true});
-    cpSync(source,destination);
+    if(entrypoint){
+      if(!existsSync(path.join(release,entrypoint)))throw new Error('Missing compiled entrypoint: '+entrypoint);
+      const relative=path.posix.relative(path.posix.dirname(releasePath),entrypoint);
+      const specifier=relative.startsWith('.')?relative:'./'+relative;
+      writeFileSync(destination,`import {main} from ${JSON.stringify(specifier)};\nawait main(process.argv.slice(2));\n`);
+    }else cpSync(source,destination);
   }
   writeFileSync(path.join(release,runtimePath),JSON.stringify(runtimeConfig('ecs'))+'\n');
   const server=JSON.parse(readFileSync('apps/server/package.json','utf8'));

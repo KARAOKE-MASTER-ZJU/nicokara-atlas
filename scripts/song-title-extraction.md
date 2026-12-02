@@ -44,9 +44,8 @@
 先通过既有视频读取接口取得完整目录，保存为 JSON 数组（每项含 `bvid`、`metadataComplete: true`、完整 `parts`），再执行下列命令。以下为仓库命令。ECS 发布包已编译，入口仍为 `server/reprocess-import-reviews.mjs`。
 
 ```sh
-pnpm run build:server
-node apps/server/reprocess-import-reviews.mjs --directories=/path/to/directories.json
-node apps/server/reprocess-import-reviews.mjs --directories=/path/to/directories.json --apply --expect=<上一步的token>
+pnpm run server:reprocess-import-reviews --directories=/path/to/directories.json
+pnpm run server:reprocess-import-reviews --directories=/path/to/directories.json --apply --expect=<上一步的token>
 ```
 
 唯一确定歌曲和原唱的记录按新规则入库；无候选且无需人工判别的记录进入“未归类”；模糊候选和版本歧义继续核对。新增资源保留“待审核”标签，自动归类不等同于人工听审。剩余记录更新当前候选，不保留旧的短歌名误候选。

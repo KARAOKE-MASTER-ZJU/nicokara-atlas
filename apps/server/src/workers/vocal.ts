@@ -8,7 +8,7 @@ import {resolveRuntimePaths} from '../runtime-paths.js';
 
 const sleep=(ms: number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 
-export async function startVocalWorker(){
+export async function main(_args: readonly string[]){
  const {vocalEntrypoint}=resolveRuntimePaths();
  const shutdown=new AbortController();
  for(const name of ['SIGTERM','SIGINT'] as const)process.once(name,()=>shutdown.abort());
@@ -16,3 +16,5 @@ export async function startVocalWorker(){
  while(!shutdown.signal.aborted){try{await runVocalQueue(pool,{signal:shutdown.signal,modelFactory:()=>new Model(vocalEntrypoint)});}catch(error){console.error('Vocal worker:',(error as Error).message);}if(!shutdown.signal.aborted)await sleep(5000);}
  await pool.end();
 }
+
+if (import.meta.main) await main(process.argv.slice(2));

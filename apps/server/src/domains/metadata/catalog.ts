@@ -13,12 +13,12 @@ export interface MetadataTrack extends SourcedMetadata {
 }
 export interface MetadataPerformer extends SourcedMetadata {
   id: string; projectId: string; name: string; kind: 'person' | 'group' | null;
-  aliases?: string[] | null;
+  aliases?: string[] | null; cv?: string | null;
   sourceEnsembleId?: string;
 }
 export interface MetadataVersion {
   id: string; trackId: string; projectId: string; performerIds: string[];
-  variant: string[]; language: string | null; songType: 'original' | 'cover' | null;
+  variant: string[]; language?: string | null; songType: 'original' | 'cover' | null;
   sources: MetadataSource[];
   source?: MetadataSource;
   vocalistIds?: string[];

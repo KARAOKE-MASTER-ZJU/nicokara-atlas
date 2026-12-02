@@ -11,7 +11,7 @@ import {previewLibrary} from './metadata.js';
 import {validateLibrary} from '../library/model.js';
 import {enforceRecordingStatus} from '../library/tags.js';
 import {splitBandoriPerformerCredits} from './metadata-performers.js';
-import {key} from '../../../metadata/model.mjs';
+import {key} from './rules/model.js';
 
 export function repairMetadataSingerTags(library: LibraryData,catalog: MetadataCatalog) {
   const data=structuredClone(library),remap=new Map<string,string>();

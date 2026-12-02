@@ -8,7 +8,7 @@
 | [dev](<dev/>) | 本地配置、API 代理和 npm 启动兼容工具 |
 | [diagnostics](<diagnostics/>) | 诊断、性能实验和上游探测 |
 | [maintenance](<maintenance/>) | 曲库审计、导出和人工维护；先核对输入与写入范围 |
-| [metadata](<metadata/README.md>) | 元数据采集、审计、本地预览及服务器更新 |
+| [metadata](<metadata/README.md>) | 元数据操作指南、测试和历史工具。现役采集与更新命令见[服务端元数据目录](../apps/server/src/metadata/) |
 | [vocal-detect](<vocal-detect/README.md>) | 人声检测依赖与实验工具 |
 | [legacy](<legacy/README.md>) | 一次性历史迁移与修复，不作为当前开发入口 |
 
