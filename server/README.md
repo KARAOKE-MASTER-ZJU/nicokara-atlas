@@ -11,7 +11,7 @@
 | [schedules](<schedules/>)、[tasks](<tasks/>)、[vocal](<vocal/>) | 定时与订阅调度；任务历史；人声任务、音频与文件管理 |
 | [tests](<tests/>) | 跨模块 PostgreSQL 集成检查；领域回归测试仍与各模块相邻 |
 
-顶层 31 个文件原位保留，包括 [index.mjs](<index.mjs>)、[schedule-worker.mjs](<schedule-worker.mjs>)、[vocal-worker.mjs](<vocal-worker.mjs>)、备份恢复/人工维护脚本、SQL、服务与 Nginx 配置及说明，避免改变既有启动、运维与部署路径。目录重组不更改 npm 命令、接口或数据库行为。完整速查见[架构导航](<../docs/architecture.md>)，检查边界见[测试说明](<../tests/README.md>)；以下历史运维记录原样保留，带日期的状态以相应后续记录为准。
+顶层 31 个文件原位保留，包括 [index.mjs](<index.mjs>)、[schedule-worker.mjs](<schedule-worker.mjs>)、[vocal-worker.mjs](<vocal-worker.mjs>)、备份恢复/人工维护脚本、SQL、服务与 Nginx 配置及说明，避免改变既有启动、运维与部署路径。目录重组保留原有命令入口、接口或数据库行为。完整速查见[架构导航](<../docs/architecture.md>)，检查边界见[测试说明](<../tests/README.md>)；以下历史运维记录原样保留，带日期的状态以相应后续记录为准。
 
 > 当前开发入口与配置隔离规则以[根目录 README](../README.md)为准。新克隆默认本地模式；生产仍使用本机 `/etc/nicokara-atlas/app.env`。下文带日期的迁移记录保留历史事实，不作为新电脑启动步骤。生产当前入口为 https://nicokara-atlas.com 。
 
@@ -63,7 +63,7 @@
 
 ## 发布
 
-执行 `npm run deploy:check` 检查 ECS 发布包，`npm run deploy` 发布至 ECS。发布脚本保留历史目录、原子切换 `current`，应用健康检查失败时恢复旧代码。它不覆盖数据库。服务启动时会执行已审阅的 CREATE TABLE IF NOT EXISTS / ADD COLUMN IF NOT EXISTS 兼容结构升级；涉及结构升级的发布前先备份。
+执行 `pnpm run deploy:check` 检查 ECS 发布包，`pnpm run deploy` 发布至 ECS。发布脚本保留历史目录、原子切换 `current`，应用健康检查失败时恢复旧代码。它不覆盖数据库。服务启动时会执行已审阅的 CREATE TABLE IF NOT EXISTS / ADD COLUMN IF NOT EXISTS 兼容结构升级；涉及结构升级的发布前先备份。
 
 Cloudflare 的旧入口只用于迁移期间的回退或跳转；不要再向旧 Supabase 曲库写入。切换时使用 `supabase/freeze-after-ecs-migration.sql` 冻结旧端写入。回退前必须先导出 ECS 后续修改；仅恢复旧代码或执行解冻 SQL 不会自动合并两边数据。
 

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdir,mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,realpath,rm} from 'node:fs/promises';
+import {createRequire} from 'node:module';
 import http from 'node:http';
 import path from 'node:path';
 
@@ -87,6 +88,14 @@ try{
  const result=spawnSync(process.execPath,['scripts/build/package-ecs.mjs',release],{encoding:'utf8'});
  if(result.error)throw result.error;
  assert.equal(result.status,0,result.stderr);
+ const releaseRoot=await realpath(release);
+ const resolve=createRequire(path.resolve(release,'package.json')).resolve;
+ const {dependencies}=JSON.parse(await readFile(path.join(release,'package.json'),'utf8'));
+ for(const name of Object.keys(dependencies)){
+  const entry=await realpath(resolve(name));
+  const relative=path.relative(path.join(releaseRoot,'node_modules'),entry);
+  assert(!path.isAbsolute(relative)&&!relative.startsWith('..'),`${name} must resolve from the release, not the workspace`);
+ }
  const built=await readFile(path.join('dist',configPath),'utf8');
  const deployed=await readFile(path.join(release,'dist',configPath),'utf8');
  assert.deepEqual(JSON.parse(built),{mode:'isolated',apiBase:'/api'});

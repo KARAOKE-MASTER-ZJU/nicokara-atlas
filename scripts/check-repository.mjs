@@ -3,7 +3,7 @@ import {readFileSync,lstatSync,readlinkSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
 const maximumFileBytes=50*1024*1024;
-const forbidden=/(?:^|\/)(?:node_modules|dist|outputs|archives|backups|credentials|secrets|\.tools|\.cache|\.codex|\.agents|\.aws|\.workbench|\.ssh)(?:\/|$)|(?:\.pem|\.key|\.pfx|\.p12|\.dpapi|\.dump|\.backup|\.sqlite\d*|\.db|\.log|\.zip|\.tar\.gz)$/i;
+const forbidden=/(?:^|\/)(?:node_modules|dist|outputs|archives|backups|credentials|secrets|\.pnpm-store|\.tools|\.cache|\.codex|\.agents|\.aws|\.workbench|\.ssh)(?:\/|$)|(?:\.pem|\.key|\.pfx|\.p12|\.dpapi|\.dump|\.backup|\.sqlite\d*|\.db|\.log|\.zip|\.tar\.gz)$/i;
 const privateDataFiles=new Set(['src/imported-data.json','tests/fixtures/published-library.json']);
 const patterns=[
   ['private key',/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/],

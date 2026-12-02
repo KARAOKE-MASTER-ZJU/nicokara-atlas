@@ -1,6 +1,6 @@
 # 歌曲元数据采集
 
-当前可自动更新的曲库范围、每周定时配置及无数据库的本地效果预览见 [automatic-updates.md](automatic-updates.md)。先运行 `npm run metadata:preview` 检查差异；`*-server-update.mjs` 是生产写入入口，不用于预览。
+当前可自动更新的曲库范围、每周定时配置及无数据库的本地效果预览见 [automatic-updates.md](automatic-updates.md)。先运行 `pnpm run metadata:preview` 检查差异；`*-server-update.mjs` 是生产写入入口，不用于预览。
 
 2026-10-12 LL-Fans 已改用官网当前的 `https://ll-fans.jp/api/graphql`，旧 `api.ll-fans.jp/graphql` 返回503。当前接口完整分页实测为917首、3,329个版本。歌曲来源增量、来源内同名及当前曲库跨企划同名核对使用 `npm run metadata:llfans:audit`，示例见下文。
 

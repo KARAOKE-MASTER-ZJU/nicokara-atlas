@@ -1,6 +1,8 @@
 # 目录与开发入口
 
-网页从根 [index.html](../index.html) 进入 [src/frontend/main.ts](../src/frontend/main.ts)。`npm run dev`、`npm start` 和 ECS 使用同一套 Vue 代码。启动与本机后端配置见[根 README](../README.md)。
+网页从根 [index.html](../index.html) 进入 [src/frontend/main.ts](../src/frontend/main.ts)。`pnpm run dev`、`pnpm start` 和 ECS 使用同一套 Vue 代码。启动与本机后端配置见[根 README](../README.md)。
+
+依赖由各 workspace 包声明。前端和项目级工具在根 `package.json`，ECS 生产依赖在 `server/package.json`，Wrangler 在 `worker/package.json`，共享规则在 `shared/`。在仓库根运行 `pnpm install --frozen-lockfile`。
 
 | 要改什么 | 去哪里 |
 | --- | --- |

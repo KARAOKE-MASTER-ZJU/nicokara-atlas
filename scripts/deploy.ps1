@@ -12,8 +12,8 @@ try {
     }
     $env:PATH = "$(Split-Path -Parent $nodeCommand.Source);$env:PATH"
     $env:WRANGLER_SEND_METRICS = 'false'
-    $wranglerEntry = Join-Path $workspacePath 'node_modules\wrangler\bin\wrangler.js'
-    if (-not (Test-Path -LiteralPath $wranglerEntry)) { throw 'Wrangler is missing. Run .\npm.cmd ci, then retry.' }
+    $wranglerEntry = Join-Path $workspacePath 'worker\node_modules\wrangler\bin\wrangler.js'
+    if (-not (Test-Path -LiteralPath $wranglerEntry)) { throw 'Wrangler is missing. Run pnpm install --frozen-lockfile, then retry.' }
 
     # Honor an explicit shell proxy first; otherwise use the enabled Windows HTTPS proxy.
     if (-not $env:HTTPS_PROXY -and -not $env:https_proxy) {
@@ -47,7 +47,7 @@ try {
 
     Write-Host '[2/3] Verifying Cloudflare account and the existing Worker...'
     $accountJson = (& $nodeCommand.Source $wranglerEntry whoami --json | Out-String)
-    if ($LASTEXITCODE -ne 0) { throw 'Cloudflare account verification failed. Run .\npm.cmd run cloudflare:login and retry.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Cloudflare account verification failed. Run pnpm run cloudflare:login and retry.' }
     $account = $accountJson | ConvertFrom-Json
     $configuration = Get-Content -LiteralPath (Join-Path $workspacePath 'wrangler.jsonc') -Raw | ConvertFrom-Json
     if (-not $account.loggedIn -or $configuration.account_id -notin @($account.accounts.id)) {

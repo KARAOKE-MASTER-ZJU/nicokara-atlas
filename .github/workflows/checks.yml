@@ -57,15 +57,16 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-          cache: npm
-      - run: npm install --global npm@11.17.0
-      - run: npm ci
-      - run: npm run check:repository
-      - run: npm test
-      - run: npm run lint
-      - run: npm run build
-      - run: npm run test:local
-      - run: npx playwright install --with-deps chromium
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check:repository
+      - run: pnpm test
+      - run: pnpm run lint
+      - run: pnpm run build
+      - run: pnpm run test:local
+      - run: pnpm exec playwright install --with-deps chromium
         if: runner.os == 'Linux'
-      - run: npm run test:browser
+      - run: pnpm run test:browser
         if: runner.os == 'Linux'

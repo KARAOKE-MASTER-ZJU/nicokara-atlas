@@ -12,7 +12,7 @@
 
 ## 新电脑：克隆到启动
 
-1. 安装 Git、Node.js **24.19.0**（含 npm；项目验证版本 **11.17.0**）。`.node-version`、`package.json` 和 `package-lock.json` 固定版本要求。使用同一个 GitHub 账户登录 GitHub CLI / Git Credential Manager；凭据由每台电脑单独保管。
+1. 安装 Git、Node.js **24.19.0** 和 [pnpm](https://pnpm.io/installation) **11.13.1**。`.node-version`、`package.json` 和 `pnpm-lock.yaml` 固定版本。使用同一个 GitHub 账户登录 GitHub CLI / Git Credential Manager；凭据由每台电脑单独保管。
 2. 同一 NSH1RO 账户的每台电脑独立克隆[个人私有 fork](https://github.com/NSH1RO/nicokara-atlas)，再添加组织主仓；不要通过网盘同步整个工作目录。其他贡献者先创建自己的私有 fork，并替换下列 `NSH1RO`：
 
    ```bash
@@ -23,14 +23,14 @@
    git config --local push.default current
    git fetch upstream
    node --version
-   npm --version
-   npm ci
-   npm start
+   pnpm --version
+   pnpm install --frozen-lockfile
+   pnpm start
    ```
 
-3. 打开 <http://127.0.0.1:8787>。`npm start` 构建并启动本机服务，`npm run dev` 在同一地址提供 Vite 热更新。两者按 Ctrl+C 停止。Windows 也可双击 `start-local.bat`，它会在后台启动服务，日志位于 `outputs/local-server/`。已有旧服务或配置不一致时，先停止旧进程再启动；启动器不会复用不明配置的旧代理。
+3. 打开 <http://127.0.0.1:8787>。`pnpm start` 构建并启动本机服务，`pnpm run dev` 在同一地址提供 Vite 热更新。两者按 Ctrl+C 停止。Windows 也可双击 `start-local.bat`，它会在后台启动服务，日志位于 `outputs/local-server/`。已有旧服务或配置不一致时，先停止旧进程再启动；启动器不会复用不明配置的旧代理。
 
-标准 Node/npm 安装不依赖 Codex。根目录 `npm.cmd` 优先使用 Node 自带 npm，保留 `.tools/npm` 与旧运行库作为这台电脑的兼容回退。PowerShell 遇到 `npm.ps1` 执行策略限制时使用 `npm.cmd`（或 `./npm.cmd`）。不要同步 `node_modules`；依赖变更时同时提交 `package.json` 和锁文件，其余电脑重新 `npm ci`。
+在仓库根目录安装依赖。Windows 的 `start-local.bat` 仍直接调用 Node 启动器。安装完成后，已有的 `npm start` 和 `npm run …` 命令也可继续用。不要同步 `node_modules`，依赖变更时更新所属包的 `package.json` 和根 `pnpm-lock.yaml`。
 
 ## 开发配置与数据隔离
 
@@ -38,7 +38,7 @@
 
 | 文件 / 环境变量 | 用途 |
 | --- | --- |
-| `.env.local.example` → `.env.local` | 可选本地 API 代理配置；默认留空，`npm start` 和 `npm run dev` 均读取 |
+| `.env.local.example` → `.env.local` | 可选本地 API 代理配置；默认留空，`pnpm start` 和 `pnpm run dev` 均读取 |
 | `.env.server.example` → `.env.server.local` | 可选本机 PostgreSQL 后端配置 |
 | `.env.test.example` → `.env.test.local` | 可选一次性测试数据库配置 |
 | `config/deploy.example.ps1` → `config/deploy.local.ps1` | 可选本机 Workbench 路径和 ECS 实例覆盖 |
@@ -49,7 +49,7 @@
 需要完整账户 / 后台功能时，安装 PostgreSQL 17，在**本机**创建独立角色与 `atlas_dev` 数据库，角色只拥有该库权限。复制并编辑 `.env.server.local`，将 `server/schema.sql` 应用到这个开发数据库，然后：
 
 ```bash
-npm run dev:backend
+pnpm run dev:backend
 ```
 
 在 `.env.local` 设置 `NICOKARA_API_UPSTREAM=http://127.0.0.1:8788`，重启前端。后端启动会创建兼容附加表。不要把生产备份导入 Git 或测试环境；本地使用仓库曲库和合成账户。该开发入口仅接受 loopback 地址的 `atlas_dev` 数据库。
@@ -58,24 +58,24 @@ npm run dev:backend
 
 ## 构建与检查包
 
-`npm run build` 从根入口构建 `dist/`。需要直接运行已有构建时用 `npm run start:server`。开发和构建产物都通过 HTTP 使用，不直接打开本地 HTML。
+`pnpm run build` 从根入口构建 `dist/`。需要直接运行已有构建时用 `pnpm run start:server`。开发和构建产物都通过 HTTP 使用，不直接打开本地 HTML。
 
-本机检查 ECS 包可运行 `node scripts/build/package-ecs.mjs outputs/ecs-check`，目标必须是新目录。打包替换独立运行时配置，不改哈希资源或账户数据，也不会发布。
+安装依赖并构建后，运行 `node scripts/build/package-ecs.mjs outputs/ecs-check` 在本机打包。目标必须是新目录。打包替换独立运行时配置，不改哈希资源或账户数据，也不会发布。
 
 ## 检查
 
 ```bash
-npm run typecheck
-npm test
-npm run lint
-npm run build
-npm run test:local
-npm run check:repository
+pnpm run typecheck
+pnpm test
+pnpm run lint
+pnpm run build
+pnpm run test:local
+pnpm run check:repository
 ```
 
-`check:repository` 默认分别检查工作区和 Git 暂存区的实际内容；可用 `-- --staged` 或 `-- --worktree` 单独检查。提交后、推送前运行 `npm run check:push`，检查 `origin/main..HEAD` 中每个提交的文件快照，包含后来被删除或修正的内容及合并提交。先同步 `origin/main`；需要不同基准时运行 `npm run check:repository -- --range <base>..<head>`。缺失引用或浅克隆会检查失败，不会跳过。CI 使用事件的提交范围；新分支和手动运行扫描完整可达历史。输出只报告位置和敏感信息类型，不打印值；规则覆盖之外的数据仍需人工审阅。
+`check:repository` 默认分别检查工作区和 Git 暂存区的实际内容；可用 `pnpm run check:repository --staged` 或 `pnpm run check:repository --worktree` 单独检查。提交后、推送前运行 `pnpm run check:push`，检查 `origin/main..HEAD` 中每个提交的文件快照，包含后来被删除或修正的内容及合并提交。先同步 `origin/main`；需要不同基准时运行 `pnpm run check:repository --range <base>..<head>`。缺失引用或浅克隆会检查失败，不会跳过。CI 使用事件的提交范围；新分支和手动运行扫描完整可达历史。输出只报告位置和敏感信息类型，不打印值；规则覆盖之外的数据仍需人工审阅。
 
-`npm test` 使用 Node 测试运行器，递归发现 [scripts](<scripts/README.md>)、[server](<server/README.md>)、[worker](<worker/README.md>)、[tests](<tests/README.md>) 下的自动化 `*.check.mjs`，不会扫描 `outputs/` 中的旧副本。浏览器、数据库、启动集成检查和依赖历史输出的工具明确排除；可用 `npm run test:list` 查看实际清单。默认测试使用固定快照 / 模拟接口，不需要数据库和生产凭据。`typecheck` 检查 Vue 单文件组件、TypeScript、构建配置和已接入检查的服务端模块。
+`pnpm test` 使用 Node 测试运行器，递归发现 [scripts](<scripts/README.md>)、[server](<server/README.md>)、[worker](<worker/README.md>)、[tests](<tests/README.md>) 下的自动化 `*.check.mjs`，不会扫描 `outputs/` 中的旧副本。浏览器、数据库、启动集成检查和依赖历史输出的工具明确排除；可用 `pnpm run test:list` 查看实际清单。默认测试使用固定快照 / 模拟接口，不需要数据库和生产凭据。`typecheck` 检查 Vue 单文件组件、TypeScript、构建配置和已接入检查的服务端模块。
 
 修改前端直接编辑 [src/frontend](src/frontend/)。客户端、服务端和 Worker 共用 [shared/rules](shared/README.md)。[内置曲库 JSON](src/imported-data.json) 是默认离线数据，构建不会覆盖 ECS 数据库。
 
@@ -92,8 +92,8 @@ GitHub Actions 的完整检查在 Windows 和 Linux 上运行锁文件安装、�
 可选浏览器检查：
 
 ```bash
-npx playwright install chromium
-npm run test:browser
+pnpm exec playwright install chromium
+pnpm run test:browser
 ```
 
 浏览器契约以实际交互结果为准。其他一次性功能与视觉验证留在验收环境，见[测试入口](tests/README.md)。
@@ -143,7 +143,7 @@ git fetch upstream
 git merge --ff-only upstream/main
 git push origin main
 git switch -c codex/my-task
-npm ci
+pnpm install --frozen-lockfile
 ```
 
 结束工作、换电脑之前，先完成检查，再：
@@ -153,9 +153,9 @@ git status --short
 git diff
 git add <本次需要提交的文件>
 git diff --cached --stat
-npm run check:repository
+pnpm run check:repository
 git commit -m "说明本次修改"
-npm run check:push
+pnpm run check:push
 git push -u origin codex/my-task
 ```
 
@@ -168,7 +168,7 @@ git push -u origin codex/my-task
 ```bash
 git fetch origin
 git switch --track origin/codex/my-task
-npm ci
+pnpm install --frozen-lockfile
 ```
 
 如果该电脑已存在同名本地分支，改用 `git switch codex/my-task`、`git pull --ff-only origin codex/my-task`。不要重新创建同一任务分支，避免两台电脑同时推送同一分支。新建分支前及换电脑前都要确认需要同步的修改已提交并推送。
@@ -186,13 +186,13 @@ Git **只同步已提交且推送的文件**。未提交修改、stash、浏览�
 在 Windows PowerShell 安装并独立认证阿里云 Workbench CLI，凭据保留在该电脑的 `~/.workbench/config.json`。CLI 从 PATH / `NICOKARA_WORKBENCH_CLI` 查找，兼容旧 `.tools/workbench/` 路径。需要覆盖配置时先 `. ./config/deploy.local.ps1`。然后：
 
 ```bash
-npm run deploy:check
-npm run deploy
+pnpm run deploy:check
+pnpm run deploy
 ```
 
 也可直接执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1`。脚本构建并打包，上传新 release，原子切换 `current`，执行健康检查，失败自动回滚旧代码；正常发布不覆盖生产配置和数据库。不要使用账户重置参数。发布后检查 <https://nicokara-atlas.com/api/health> 及本次变更的实际线上资产。更详细的服务、备份恢复和数据库说明见 [ECS 运维说明](server/README.md)。
 
-`config/runtime-files.json` 明确列出发布所需的服务端、采集和共享源码，测试、历史报告与一次性修复不会打入生产包。添加运行时模块或文件依赖时同步更新清单，`npm test` 会校验静态依赖。运行依赖保留 npm 实际安装的嵌套版本与解析路径。打包目录必须是新目录。公开 JSON 单独替换，`/assets/` 中的哈希文件保持不变。
+`config/runtime-files.json` 明确列出发布所需的服务端、采集和共享源码，测试、历史报告与一次性修复不会打入生产包。添加运行时模块或文件依赖时同步更新清单，`pnpm test` 会校验静态依赖。发布打包用 pnpm 的内建 deploy 从 `@atlas/server` 取生产依赖，服务器启动不需要 pnpm 或 workspace。打包目录必须是新目录。公开 JSON 单独替换，`/assets/` 中的哈希文件保持不变。
 
 ## 项目结构
 

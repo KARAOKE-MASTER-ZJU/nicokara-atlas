@@ -5,7 +5,7 @@ import path from 'node:path';
 // Only source directories are searched: outputs/ can contain entire old checkouts.
 const manualChecks = new Map([
   ['server/tests/integration.check.mjs', 'Dedicated PostgreSQL integration database'],
-  ['tests/integration/local-start.check.mjs', 'npm run test:local'],
+  ['tests/integration/local-start.check.mjs', 'pnpm run test:local'],
   ['scripts/metadata/fuji-output.check.mjs', 'Locally collected historical metadata output'],
   ['scripts/metadata/fuji-original-credits.check.mjs', 'Locally collected historical metadata output'],
 ]);

@@ -22,8 +22,8 @@ LL 的最小 ID 是当前收录约定，不是来源认证的原创/原唱事实
 先安装依赖。`--library` 接受曲库 JSON，或只读 `/api/library` 响应的 `{data,version}`。默认基线是仓库测试快照；线上当前曲库应另下载到被忽略的 `outputs/`，不包含账号与收藏。
 
 ```powershell
-npm run metadata:preview -- --library=tests/fixtures/published-library.json --bandori-root=outputs --out=outputs/local-preview
-npm run metadata:preview:test
+pnpm run metadata:preview --library=tests/fixtures/published-library.json --bandori-root=outputs --out=outputs/local-preview
+pnpm run metadata:preview:test
 ```
 
 预览复用服务器导入的合并函数。`--bandori-root` 下必须有成功且相互对应的 `bang-dream-originals/latest-run.json`、原创 catalog 和 `bang-dream-jp` 来源报告/catalog。获取新数据使用独立输出目录：
@@ -45,7 +45,7 @@ node scripts/metadata/fuji-song-sync.mjs
 这些采集命令只写本地元数据，不调用 `*-server-update.mjs`。失败目录不能作为成功更新；需要展示旧快照时显式传入旧目录，并检查报告中的来源时间。
 
 ```powershell
-npm run metadata:preview -- --library=outputs/current-library.json --provenance=outputs/previous-source-data.json --bandori-root=outputs/local-sources --llfans-root=outputs/local-sources/llfans --fuji-root=outputs/local-sources/idolmaster --out=outputs/local-preview
+pnpm run metadata:preview --library=outputs/current-library.json --provenance=outputs/previous-source-data.json --bandori-root=outputs/local-sources --llfans-root=outputs/local-sources/llfans --fuji-root=outputs/local-sources/idolmaster --out=outputs/local-preview
 ```
 
 `--provenance` 是上次已导入 `metadata_entities` 中 track 的 `source_data` 数组，仅供可信维护者通过只读方式导出。已有 LL 曲库必须提供它，否则预览拒绝 LL 阶段，避免没有人工修改基线时覆盖曲名/歌手。偶像大师没有该基线时不更新已有曲名/成员。来源字段和完整曲库都不提交 Git。

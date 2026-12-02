@@ -1,6 +1,6 @@
 # 脚本导航
 
-日常继续使用[根 README](<../README.md>) 的 npm 命令；顶层启动、构建、测试和部署入口保留原路径，分类目录承载内部实现或专项工具。
+日常继续使用[根 README](<../README.md>) 的 pnpm 命令；顶层启动、构建、测试和部署入口保留原路径，分类目录承载内部实现或专项工具。
 
 | 目录 | 用途 |
 | --- | --- |
@@ -15,7 +15,7 @@
 - [build.mjs](build.mjs) 检查类型后从根入口构建 Vite。ECS 发布文件见[运行时清单](../config/runtime-files.json)。
 - 默认测试集中到 [tests/unit](<../tests/unit/>)，浏览器与启动检查见[测试导航](<../tests/README.md>)；采集领域检查仍与采集脚本相邻。
 - 运行验证、诊断和维护前先读脚本的目标地址、输入、模拟范围及写入开关；所在分类不保证只读或离线，不使用生产凭据运行自动化测试。
-- 新增工具按职责归类，若属于运行时依赖须更新发布清单；不要无故改动已有 npm/运维命令。详见[新增模块步骤](<../docs/architecture.md#新增模块步骤>)。
+- 新增工具按职责归类，若属于运行时依赖须更新发布清单；不要无故改动已有启动与运维命令。详见[新增模块步骤](<../docs/architecture.md#新增模块步骤>)。
 
 恢复资源检查误覆盖的人声标注使用 [recover-vocal-labels.mjs](<maintenance/recover-vocal-labels.mjs>)：先提供事故前曲库的私有 JSON（`observedAt`、`sourceBackup`、`videos`，资源保留 URL、标题、sourceTitle/sourcePartTitle、CID 和标签），执行 `node scripts/maintenance/recover-vocal-labels.mjs --reference REFERENCE --plan NEW_PLAN` 生成清单。核对后以相同参数加 `--apply --backup-directory PRIVATE_DIR` 写入。脚本保留备份之后的人工/音频检测决定，跳过已删除、不可用、URL/CID 或真实标题变化的资源；清单变化即中止。写入前备份锁定的当前曲库，仅恢复 vocal 标签，并在同一数据库事务保存历史与审计。备份、清单和恢复输出不得纳入 Git。
 

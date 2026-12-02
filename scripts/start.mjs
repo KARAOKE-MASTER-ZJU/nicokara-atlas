@@ -16,6 +16,6 @@ try {
   alreadyRunning = health.service === 'nicokara-atlas';
 } catch { /* No local server yet. */ }
 if(alreadyRunning&&(health.frontend!=='vue'||health.serving!=='build'||health.localMode!==(localUpstream?'proxy':'isolated')||health.apiOrigin!==localUpstream))
-  throw new Error('An older service or different configuration is using '+origin+'. Stop that service, then run npm start again.');
+  throw new Error('An older service or different configuration is using '+origin+'. Stop that service, then run pnpm start again.');
 if (alreadyRunning) console.log('Local service already running: '+origin);
 else await import('./local-server.mjs');
