@@ -16,7 +16,7 @@
     "metadata:collect": "node scripts/metadata/collect.mjs",
     "metadata:import": "node scripts/build-server.mjs && node scripts/metadata/import.mjs",
     "metadata:test": "node scripts/build-server.mjs && node --test scripts/metadata/metadata.check.mjs scripts/metadata/bandori-original.check.mjs scripts/metadata/bandori-title.check.mjs",
-    "dev": "node scripts/build-server.mjs && node apps/web/node_modules/vite/bin/vite.js apps/web",
+    "dev": "node apps/web/node_modules/vite/bin/vite.js apps/web",
     "build": "node scripts/build.mjs",
     "lint": "eslint .",
     "test": "node scripts/run-tests.mjs",
@@ -27,7 +27,7 @@
     "deploy:check": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1 -DryRun",
     "cloudflare:login": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1 -Login",
     "dev:backend": "node scripts/local-backend.mjs",
-    "test:browser": "node scripts/build-server.mjs && node apps/web/tests/browser/frontend.browser.mjs",
+    "test:browser": "node apps/web/tests/browser/frontend.browser.mjs",
     "check:repository": "node scripts/check-repository.mjs",
     "check:push": "node scripts/check-repository.mjs --range origin/main..HEAD",
     "test:local": "node tests/integration/local-start.check.mjs",
@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@atlas/bilibili": "workspace:*",
+    "@atlas/shared": "workspace:*",
     "parse5": "7.3.0"
   },
   "devDependencies": {

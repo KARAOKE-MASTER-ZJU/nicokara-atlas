@@ -1,25 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {calculateVideoWeight,createBilibiliClient} from '@atlas/bilibili';
-import {collectionWeightChanges} from '../../server/resources/collection-weights.mjs';
+import {collectionWeightChanges} from '../../server/dist/domains/resources/collection-weights.js';
 
 const {readCollection}=createBilibiliClient();
 
 test('collection endpoint validates links and preserves pages',async()=>{
  let called=0;
  const fetcher=async url=>{called++;assert.equal(url,'https://api.bilibili.com/x/web-interface/view?bvid=BV1qs411Z7KX');return Response.json({code:0,data:{bvid:'BV1qs411Z7KX',title:'合集',owner:{name:'UP',mid:123},pages:[{page:1,part:'Song',duration:120},{page:2,part:'Other',duration:130}]}});};
- const response=await readCollection(new Request('https://atlas/api/bilibili-collection?url='+encodeURIComponent('https://www.bilibili.com/video/BV1qs411Z7KX/?p=2')),fetcher);
- assert.equal(response.status,200);assert.equal((await response.json()).item.parts.length,2);
- assert.equal((await readCollection(new Request('https://atlas/api/bilibili-collection?url=https://evil.com/video/BV1qs411Z7KX/'),fetcher)).status,400);assert.equal(called,1);
- assert.equal((await readCollection(new Request('https://atlas/api/bilibili-collection?url='+encodeURIComponent('https://www.bilibili.com/video/BV1qs411Z7KX/')),async()=>Response.json({code:-404}))).status,502);
+ const response=await readCollection({url:'https://www.bilibili.com/video/BV1qs411Z7KX/?p=2'},fetcher);
+ assert.equal(response.status,200);assert.equal(response.body.item.parts.length,2);
+ assert.equal((await readCollection({url:'https://evil.com/video/BV1qs411Z7KX/'},fetcher)).status,400);assert.equal(called,1);
+ assert.equal((await readCollection({url:'https://www.bilibili.com/video/BV1qs411Z7KX/'},async()=>Response.json({code:-404}))).status,502);
 });
 
 test('shared weighting uses favorites, time and collection statistics',async()=>{
  const now=1800000000,published=now-86400*70;
  assert.equal(calculateVideoWeight(1000,50,published,now),46.89);
  assert.equal(calculateVideoWeight(1000,50,0,now),0);
- const response=await readCollection(new Request('http://localhost/api/bilibili-collection?url=https://www.bilibili.com/video/BV1qs411Z7KX/'),async()=>Response.json({code:0,data:{bvid:'BV1qs411Z7KX',title:'合集',pubdate:published,stat:{view:1000,favorite:50},pages:[{page:1,part:'Song',duration:123}]}}));
- const item=(await response.json()).item;
+ const response=await readCollection({url:'https://www.bilibili.com/video/BV1qs411Z7KX/'},async()=>Response.json({code:0,data:{bvid:'BV1qs411Z7KX',title:'合集',pubdate:published,stat:{view:1000,favorite:50},pages:[{page:1,part:'Song',duration:123}]}}));
+ const item=response.body.item;
  assert.equal(item.play,1000);assert.equal(item.favorites,50);assert.equal(item.videoWeight,calculateVideoWeight(1000,50,published));
 });
 
@@ -48,9 +48,9 @@ test('blocked video details use a signed anonymous session and preserve all page
  };
  let admissions=0;
  const policy={run:async operation=>{admissions++;return operation();}};
- const request=()=>new Request('http://localhost/api/bilibili-collection?bulk=1&url=https://www.bilibili.com/video/'+id+'/');
+ const request=()=>({bulk:true,url:'https://www.bilibili.com/video/'+id+'/'});
  for(let i=0;i<2;i++){
-  const response=await readCollection(request(),fetcher,{policy});assert.equal(response.status,200);const {item}=await response.json();assert.equal(item.metadataComplete,true);assert.equal(item.parts.length,2);assert.equal(item.uploaderId,'123');assert.deepEqual(item.tags,['ニコカラ']);assert.equal(item.favorites,10);
+  const response=await readCollection(request(),fetcher,{policy});assert.equal(response.status,200);const {item}=response.body;assert.equal(item.metadataComplete,true);assert.equal(item.parts.length,2);assert.equal(item.uploaderId,'123');assert.deepEqual(item.tags,['ニコカラ']);assert.equal(item.favorites,10);
  }
  assert.equal(calls.filter(u=>u.pathname==='/x/web-interface/nav').length,1);assert.equal(admissions,calls.length);
 });
@@ -62,16 +62,16 @@ test('signed video details never import incomplete or mismatched metadata and ta
    if(u.pathname==='/x/tag/archive/tags')return new Response('blocked',{status:412});
    return Response.json({code:0,data:{bvid:mode==='identity'?'BV1qs411Z7KX':'BV1gDpu6zEDg',title:'Song',videos:mode==='pages'?2:1,pages:[{page:1,part:'Song',duration:120}]}});
   };
-  const result=await readCollection(new Request('http://localhost/api/bilibili-collection?bulk=1&url=https://www.bilibili.com/video/BV1gDpu6zEDg/'),fetcher,{policy:{run:operation=>operation()}});
-  assert.equal(result.status,502);const body=await result.json();assert(!body.item);assert.equal(body.code,mode==='tags'?'BILIBILI_REQUEST_REJECTED':'VIDEO_METADATA_INCOMPLETE');if(mode==='tags')assert.equal(body.stage,'视频标签');
+  const result=await readCollection({bulk:true,url:'https://www.bilibili.com/video/BV1gDpu6zEDg/'},fetcher,{policy:{run:operation=>operation()}});
+  assert.equal(result.status,502);const body=result.body;assert(!body.item);assert.equal(body.code,mode==='tags'?'BILIBILI_REQUEST_REJECTED':'VIDEO_METADATA_INCOMPLETE');if(mode==='tags')assert.equal(body.stage,'视频标签');
  }
  const controller=new AbortController();
- await assert.rejects(readCollection(new Request('http://localhost/api/bilibili-collection?url=https://www.bilibili.com/video/BV1gDpu6zEDg/',{signal:controller.signal}),async()=>{controller.abort();throw Error('cancelled');}),{name:'AbortError'});
+ await assert.rejects(readCollection({url:'https://www.bilibili.com/video/BV1gDpu6zEDg/',signal:controller.signal},async()=>{controller.abort();throw Error('cancelled');}),{name:'AbortError'});
 });
 
 test('manual video reading bypasses tag discovery while keeping complete part metadata',async()=>{
- const calls=[];const response=await readCollection(new Request('http://localhost/api/bilibili-collection?bulk=1&manual=1&url=https://www.bilibili.com/video/BV1gDpu6zEDg/'),async url=>{calls.push(url);return Response.json({code:0,data:{bvid:'BV1gDpu6zEDg',title:'普通视频',videos:2,pages:[{page:1,part:'On Vocal',duration:5},{page:2,part:'Off Vocal',duration:5}]}});},{policy:{run:operation=>operation()}});
- assert.equal(response.status,200);const {item}=await response.json();assert.equal(calls.length,1);assert.equal(item.parts.length,2);assert.deepEqual(item.tags,[]);assert.equal(item.metadataComplete,true);
+ const calls=[];const response=await readCollection({bulk:true,manual:true,url:'https://www.bilibili.com/video/BV1gDpu6zEDg/'},async url=>{calls.push(url);return Response.json({code:0,data:{bvid:'BV1gDpu6zEDg',title:'普通视频',videos:2,pages:[{page:1,part:'On Vocal',duration:5},{page:2,part:'Off Vocal',duration:5}]}});},{policy:{run:operation=>operation()}});
+ assert.equal(response.status,200);const {item}=response.body;assert.equal(calls.length,1);assert.equal(item.parts.length,2);assert.deepEqual(item.tags,[]);assert.equal(item.metadataComplete,true);
 });
 
 test('an explicitly calculated zero-favorite weight does not need a backfill',async()=>{

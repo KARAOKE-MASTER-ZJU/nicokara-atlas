@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {apiRequest} from '../../apps/web/src/frontend/services/api/http.ts';
 import {Readable} from 'node:stream';
 import {gzipSync} from 'node:zlib';
-import {registerUser,loginUser} from '../accounts/users.mjs';
-import {verifyPassword,hashPassword} from '../accounts/auth.mjs';
-import {setFavoritesBatch} from '../accounts/favorites.mjs';
-import {createApi} from '../../tests/helpers/server-api.mjs';
-import {readRequestBody,requestLimits} from './request-body.mjs';
+import {registerUser, loginUser} from '../dist/domains/accounts/service.js';
+import {verifyPassword, hashPassword} from '../dist/domains/accounts/credentials.js';
+import {setFavoritesBatch} from '../dist/domains/favorites/service.js';
+import {createTestApp} from '../../tests/helpers/server-api.mjs';
+import {readRequestBody,requestLimits} from '@atlas/shared/node/request-body.mjs';
 
 test('registration requires an explicit password and never modifies existing profiles',async()=>{
   const queries=[];let savedHash;
@@ -44,16 +44,16 @@ test('batch favorites validate, deduplicate and update memberships in one transa
 
 test('batch endpoint requires a session, derives its owner and supports credentialed allowed origins',async()=>{
   const calls=[],query=async(sql,args)=>{calls.push({sql,args});return {rows:sql.includes('JOIN profiles')?[{id:'verified',username:'Alice'}]:sql.startsWith('SELECT id,name,item_ids')?[{id:'default',name:'默认收藏夹',item_ids:[]}]:[]};},pool={query,connect:async()=>({query,release(){}})};
-  const api=createApi(pool,{allowedOrigins:['http://127.0.0.1:8787']});
-  const make=token=>new Request('https://atlas.test/api/favorites/batch',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({itemIds:['a','b'],enabled:true,username:'Other'})});
-  assert.equal((await api(make(''))).status,401);assert.equal((await api(make('test'))).status,200);
+  const api=createTestApp(pool,{allowedOrigins:['http://127.0.0.1:8787']});
+  const make=token=>({url:'https://atlas.test/api/favorites/batch',method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},payload:JSON.stringify({itemIds:['a','b'],enabled:true,username:'Other'})});
+  assert.equal((await api.inject(make(''))).statusCode,401);assert.equal((await api.inject(make('test'))).statusCode,200);
   assert.equal(calls.find(item=>item.sql.startsWith('INSERT INTO user_favorites')).args[0],'verified');
   for(const method of ['GET','OPTIONS']){
-    const response=await api(new Request('https://atlas.test/api/health',{method,headers:{Origin:'http://127.0.0.1:8787'}}));
-    assert.equal(response.headers.get('Access-Control-Allow-Credentials'),'true');
+    const response=await api.inject({url:'https://atlas.test/api/health',method,headers:{host:'atlas.test','x-forwarded-proto':'https',Origin:'http://127.0.0.1:8787'}});
+    assert.equal((response.headers['access-control-allow-credentials']??null),'true');
   }
-  const denied=await api(new Request('https://atlas.test/api/health',{method:'OPTIONS',headers:{Origin:'https://other.test'}}));
-  assert.equal(denied.status,403);assert.equal(denied.headers.get('Access-Control-Allow-Origin'),null);
+  const denied=await api.inject({url:'https://atlas.test/api/health',method:'OPTIONS',headers:{host:'atlas.test','x-forwarded-proto':'https',Origin:'https://other.test'}});
+  assert.equal(denied.statusCode,403);assert.equal((denied.headers['access-control-allow-origin']??null),null);
 });
 
 function incoming(body,encoding='gzip'){

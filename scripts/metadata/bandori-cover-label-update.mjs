@@ -1,10 +1,10 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {createPool,transaction} from '../../server/db/database.mjs';
-import {applyBandoriCoverLabels} from '../../server/metadata/bandori-covers.mjs';
-import {validateLibrary} from '../../server/library/library.mjs';
-import {saveHistorySnapshot} from '../../server/library/history.mjs';
+import {createPool, transaction} from '../../server/dist/db/database.js';
+import {applyBandoriCoverLabels} from '../../server/dist/domains/metadata/bandori-covers.js';
+import {validateLibrary} from '../../server/dist/domains/library/model.js';
+import {saveHistorySnapshot} from '../../server/dist/domains/library/history.js';
 
 const pool=createPool();
 try{

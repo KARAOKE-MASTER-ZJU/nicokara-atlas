@@ -1,13 +1,13 @@
-import {favoriteCollectionSchema} from '../accounts/favorite-collections.mjs';
+import {favoriteCollectionSchema} from '../dist/domains/favorites/repository.js';
 import '../../tests/helpers/test-database-env.mjs';
 // No persistent fixtures: all writes are isolated in this connection's temporary tables.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {createPool} from '../db/database.mjs';
-import {hashPassword,tokenHash} from '../accounts/auth.mjs';
-import {registerUser,loginUser} from '../accounts/users.mjs';
-import {setFavoritesBatch} from '../accounts/favorites.mjs';
-import {createApi} from '../../tests/helpers/server-api.mjs';
+import {createPool} from '../dist/db/database.js';
+import {hashPassword, tokenHash} from '../dist/domains/accounts/credentials.js';
+import {registerUser, loginUser} from '../dist/domains/accounts/service.js';
+import {setFavoritesBatch} from '../dist/domains/favorites/service.js';
+import {createTestApp} from '../../tests/helpers/server-api.mjs';
 const pool=createPool(),client=await pool.connect(),query=client.query.bind(client),db={query,connect:async()=>({query,release(){}})};
 try{
  await query('CREATE TEMP TABLE profiles(id uuid PRIMARY KEY,username text,password_hash text,must_change_password boolean);CREATE UNIQUE INDEX test_review_username ON profiles(lower(username));CREATE TEMP TABLE user_sessions(token_hash text PRIMARY KEY,profile_id uuid,expires_at timestamptz);CREATE TEMP TABLE user_favorites(profile_id uuid,item_id text,created_at timestamptz DEFAULT now(),PRIMARY KEY(profile_id,item_id))');
@@ -29,9 +29,9 @@ try{
  const ids=Array.from({length:500},(_,i)=>'track-'+i);
  await setFavoritesBatch(db,newId,ids,true);await setFavoritesBatch(db,newId,ids,true);
  assert.equal(Number((await query('SELECT count(*) FROM user_favorites WHERE profile_id=$1',[newId])).rows[0].count),500);
- const api=createApi(db,{allowedOrigins:['http://127.0.0.1:8787']});
- const res=await api(new Request('https://test.local/api/favorites/batch',{method:'POST',headers:{Cookie:'__Host-atlas_session='+created.access_token,'Content-Type':'application/json'},body:JSON.stringify({itemIds:ids,enabled:false,username:'Existing User',profile_id:id})}));
- assert.equal(res.status,200);
+ const api=createTestApp(db,{allowedOrigins:['http://127.0.0.1:8787']});
+ const res=await api.inject({url:'https://test.local/api/favorites/batch',method:'POST',headers:{Cookie:'__Host-atlas_session='+created.access_token,'Content-Type':'application/json'},payload:JSON.stringify({itemIds:ids,enabled:false,username:'Existing User',profile_id:id})});
+ assert.equal(res.statusCode,200);
  assert.equal(Number((await query('SELECT count(*) FROM user_favorites WHERE profile_id=$1',[newId])).rows[0].count),0);
  assert.equal((await query('SELECT item_id FROM user_favorites WHERE profile_id=$1',[id])).rows[0].item_id,'existing-favorite');
  assert.equal((await query('SELECT password_hash FROM profiles WHERE id=$1',[id])).rows[0].password_hash,passwordHash);

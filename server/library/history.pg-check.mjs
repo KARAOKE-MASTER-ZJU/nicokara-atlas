@@ -1,7 +1,7 @@
 import '../../tests/helpers/test-database-env.mjs';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import {saveHistorySnapshot,pruneHistory,historyPolicy} from './history.mjs';
+import {saveHistorySnapshot, pruneHistory, historyPolicy} from '../dist/domains/library/history.js';
 
 // Temporary tables on one dedicated connection never touch production history.
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:1});

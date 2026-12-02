@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appendImportedTrack,findSourceTrack,resolveImportReview} from './import-review.mjs';
-import {appendBandoriCovers} from './bandori-covers.mjs';
-import {validateLibrary} from '../library/library.mjs';
+import {appendImportedTrack, findSourceTrack, resolveImportReview} from '../dist/domains/metadata/import-review.js';
+import {appendBandoriCovers} from '../dist/domains/metadata/bandori-covers.js';
+import {validateLibrary} from '../dist/domains/library/model.js';
 const data=()=>({tags:[],tracks:[{id:'old',title:'ALIVE',aliases:[],note:'manual',tagIds:[]}],versions:[{id:'old-v',trackId:'old',displayName:'Old Singer',note:'',tagIds:[]}],videos:[]});
 const incoming=()=>({id:'new',title:'ＡＬＩＶＥ',aliases:[],note:'source',tagIds:[]});
 test('normalized same title queues review without changing original',()=>{

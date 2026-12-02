@@ -1,6 +1,6 @@
 import {readFile, writeFile} from 'node:fs/promises';
-import {createPool} from '../../server/db/database.mjs';
-import {importMetadata, previewLibrary, validateCatalog} from '../../server/metadata/metadata.mjs';
+import {createPool} from '../../server/dist/db/database.js';
+import {importMetadata, previewLibrary, validateCatalog} from '../../server/dist/domains/metadata/metadata.js';
 
 const args = process.argv.slice(2);
 const value = name => args.find(a => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=');

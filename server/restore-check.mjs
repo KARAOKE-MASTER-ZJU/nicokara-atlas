@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {pathToFileURL} from 'node:url';
-import {createPool} from './db/database.mjs';
+import {createPool} from './dist/db/database.js';
 import {databaseEnvironment,storageRequest} from './backup.mjs';
 import {withBackupDump} from './db/backup-restore.mjs';
 

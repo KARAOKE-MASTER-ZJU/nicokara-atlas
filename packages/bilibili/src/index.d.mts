@@ -43,15 +43,44 @@ export interface SearchStorage {
   put(key: string, data: unknown): Promise<void>;
   delete(key: string): Promise<void>;
 }
-export interface ResponseCache {
-  match(request: Request): Promise<Response | undefined>;
-  put(request: Request, response: Response): Promise<void>;
+export interface BilibiliResult<T> {
+  status: number;
+  headers: Record<string, string>;
+  body: T;
+}
+export interface SearchCache {
+  match(key: string): Promise<SearchResult | null | undefined>;
+  put(key: string, result: BilibiliResult<SearchResult>): Promise<void>;
 }
 export interface SearchIo {
-  cache: ResponseCache;
+  cache: SearchCache;
   waitUntil(promise: Promise<unknown>): void;
 }
-export function createResponseCache(options?: {maxEntries?: number; pruneExpired?: boolean}): ResponseCache;
+export function createSearchCache(options?: {maxEntries?: number; pruneExpired?: boolean}): SearchCache;
+export function toResponse(result: BilibiliResult<unknown>): Response;
+export function searchCacheKey(url: URL): string;
+export const searchPreflightHeaders: Record<string, string>;
+
+export interface SearchQuery {
+  keyword?: string | null;
+  refresh?: boolean;
+  cacheKey?: string;
+  signal?: AbortSignal;
+}
+export interface CollectionQuery {
+  url?: string | null;
+  bulk?: boolean;
+  manual?: boolean;
+  signal?: AbortSignal;
+}
+export interface SourceQuery {
+  kind?: string | null;
+  input?: string | null;
+  page?: number | string | null;
+  after?: string;
+  metadata?: boolean;
+  signal?: AbortSignal;
+}
 
 export interface BilibiliPart {
   page: number;
@@ -127,6 +156,9 @@ export interface SourcePage {
   total: number | null;
   nextSourceCursor?: string;
 }
+export interface SourceResult extends Partial<SourcePage>, BilibiliFailure {
+  sourceInfo?: {title: string; ownerName: string; ownerId: string; kind: SourceKind; count: number | null; collectedAt: string};
+}
 export interface VideoView {
   state?: number;
   title?: string;
@@ -151,8 +183,9 @@ export function createVideoReader(options?: ReaderOptions): {
 };
 export interface BilibiliClient {
   policy: AdaptiveSearchPolicy;
-  readCollection(request: Request, fetcher?: Fetcher, options?: {policy?: SearchAdmission}): Promise<Response>;
-  readSourcePage(request: Request, options?: {fetcher?: Fetcher; policy?: SearchAdmission}): Promise<Response>;
+  search(input: SearchQuery, io: SearchIo): Promise<BilibiliResult<SearchResult>>;
+  readCollection(input: CollectionQuery, fetcher?: Fetcher, options?: {policy?: SearchAdmission}): Promise<BilibiliResult<CollectionResult>>;
+  readSourcePage(input: SourceQuery, options?: {fetcher?: Fetcher; policy?: SearchAdmission}): Promise<BilibiliResult<SourceResult>>;
   enrichSearchCandidate(item: BilibiliVideo, cookie?: string, signal?: AbortSignal): Promise<BilibiliVideo>;
   fetch(request: Request, io: SearchIo): Promise<Response | null>;
 }

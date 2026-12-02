@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createResourceJob,latestResourceJob,cancelResourceJob,startResourceJobRunner,resourceJobSchema} from './resource-jobs.mjs';
+import {createResourceJob, latestResourceJob, cancelResourceJob, resourceJobSchema} from '../dist/domains/resources/search-service.js';
+import {startResourceJobRunner} from '../dist/domains/resources/search-runner.js';
 
 function queuePool(initial=[]){
  const jobs=structuredClone(initial),starts=[],activities=[];

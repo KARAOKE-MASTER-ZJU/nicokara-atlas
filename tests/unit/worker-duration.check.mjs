@@ -60,7 +60,7 @@ for(const host of ['http://localhost:8787','https://nicokara-atlas.nsh1ro.worker
 test('primary scans at most five pages per modifier and ignores old fallback cache keys',async()=>{
  const originalFetch=globalThis.fetch;
  const bilibili=createBilibiliClient({policy});const pages=[];let cacheKey='';
- const cache={match:async request=>{cacheKey=request.url;return null;},put:async()=>{}};
+ const cache={match:async key=>{cacheKey=key;return null;},put:async()=>{}};
  globalThis.fetch=async url=>{
   const parsed=new URL(url);
   if(parsed.pathname==='/')return new Response('',{headers:{'set-cookie':'buvid3=test'}});

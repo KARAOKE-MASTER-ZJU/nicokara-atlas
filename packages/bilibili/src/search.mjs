@@ -1,3 +1,4 @@
+import {jsonResult} from './result.mjs';
 import {searchCandidateGate,songSearchVariants} from '@atlas/shared/rules/search-rules.mjs';
 import {calculateVideoWeight,applyVideoWeight} from './video-weight.mjs';
 import {buildVisitorCookie} from './visitor-session.mjs';
@@ -24,10 +25,7 @@ export async function waitForNextSearchPage(signal,{random=Math.random,sleep=(ms
  return ms;
 }
 
-const json = (body, status = 200, extraHeaders = {}) => new Response(JSON.stringify(body), {
-  status,
-  headers: {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':'*',...extraHeaders},
-});
+const json = (body,status=200,headers={})=>jsonResult(body,status,{'Content-Type':'application/json; charset=utf-8',...headers});
 
 function stripHtml(value = '') {
   return String(value)
@@ -209,20 +207,24 @@ export async function enrichVideoDuration(item, cookie = '', signal) {
   return {...item, uploaderId, duration:totalDuration, parts};
 }
 
-async function handleSearch(request, io, runtime) {
+export function searchCacheKey(url){
+  const key=new URL(url);
+  key.searchParams.set('_cache','search-adaptive-v7-attribution');
+  key.searchParams.delete('refresh');
+  return key.href;
+}
+
+async function handleSearch({keyword:input,refresh=false,cacheKey,signal=new AbortController().signal}, io, runtime) {
   const {searchPolicy,searchStorage}=runtime;
-  const signal=request.signal;
   const started=Date.now();
   signal.throwIfAborted();
-  const url = new URL(request.url), keyword = (url.searchParams.get('keyword') || '').trim();
+  const keyword=(input||'').trim();
   if (keyword.length < 1 || keyword.length > 80) return json({success:false,message:'歌曲名称须为 1–80 个字符'},400);
-  const cache = io.cache, cacheUrl = new URL(url.toString());
-  cacheUrl.searchParams.set('_cache', 'search-adaptive-v7-attribution');
-  cacheUrl.searchParams.delete('refresh');
-  const cacheKey = new Request(cacheUrl.toString(), {method:'GET'}), cached = url.searchParams.get('refresh')==='1' ? null : await cache.match(cacheKey);
-  if (cached) { const body=await cached.json(); console.info('Search cache:',JSON.stringify({keyword,source:'memory',elapsedMs:Date.now()-started})); return json({...body,items:(body.items||[]).map(item=>applyVideoWeight(item)).sort((a,b)=>b.videoWeight-a.videoWeight)}); }
+  const cache=io.cache,key=cacheKey??'queue:'+input;
+  const cached=refresh?null:await cache.match(key);
+  if (cached) { console.info('Search cache:',JSON.stringify({keyword,source:'memory',elapsedMs:Date.now()-started})); return json({...cached,items:(cached.items||[]).map(item=>applyVideoWeight(item)).sort((a,b)=>b.videoWeight-a.videoWeight)}); }
   const persistentKey='result-v7-attribution:'+keyword;
-  const persistent=url.searchParams.get('refresh')==='1'?null:await searchStorage.get(persistentKey);
+  const persistent=refresh?null:await searchStorage.get(persistentKey);
   if(persistent?.expires>Date.now()){console.info('Search cache:',JSON.stringify({keyword,source:'persistent',elapsedMs:Date.now()-started}));return json({...persistent.body,items:(persistent.body.items||[]).map(item=>applyVideoWeight(item)).sort((a,b)=>b.videoWeight-a.videoWeight)},200);}
   const respond = (items, source, maxAge) => {
     signal.throwIfAborted();
@@ -231,7 +233,7 @@ async function handleSearch(request, io, runtime) {
     console.info('Search summary:',JSON.stringify({keyword,success:true,items:items.length,elapsedMs:Date.now()-started,source}));
     const response = json({success:true,keyword,items,source},200,{'Cache-Control':`public, max-age=${maxAge}`});
     io.waitUntil(searchStorage.put(persistentKey,{body:{success:true,keyword,items,source},expires:Date.now()+maxAge*1000}));
-    io.waitUntil(cache.put(cacheKey,response.clone()));
+    io.waitUntil(cache.put(key,response));
     return response;
   };
   try {
@@ -250,7 +252,7 @@ async function handleSearch(request, io, runtime) {
 export function createSearch({policy,storage}){
  const runtime={searchPolicy:policy,searchStorage:storage,visitor:{session:null}};
  return {
-  handleSearch:(request,io)=>handleSearch(request,io,runtime),
+  run:(input,io)=>handleSearch(input,io,runtime),
   enrichSearchCandidate:(item,cookie='',signal)=>enrichSearchCandidate(item,cookie,signal,storage)
  };
 }

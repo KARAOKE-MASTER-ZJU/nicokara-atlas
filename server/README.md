@@ -1,17 +1,10 @@
 # ECS 后端与运维
 
-## 目录导航
+## 开发入口
 
-| 目录 | 查找内容 |
-| --- | --- |
-| [http](<http/>)、[db](<db/>) | API 路由、请求体处理；数据库连接与结构初始化 |
-| [accounts](<accounts/>)、[library](<library/>) | 登录、用户、收藏、审计；曲库、历史和标签 |
-| [resources](<resources/>)、[metadata](<metadata/>) | 搜索/来源导入、资源检查与队列；来源曲库、元数据和歌曲核对 |
-| [originals](<originals/>)、[ktv](<ktv/>) | 网易云/QQ 原唱候选；房间点歌、资源和批次 |
-| [schedules](<schedules/>)、[tasks](<tasks/>)、[vocal](<vocal/>) | 定时与订阅调度；任务历史；人声任务、音频与文件管理 |
-| [tests](<tests/>) | 跨模块 PostgreSQL 集成检查；领域回归测试仍与各模块相邻 |
+API 路由在 [src/http/routes](src/http/routes/)，按领域找服务和数据访问代码使用 [src/domains](src/domains/)。调度和 Vocal 进程入口在 [src/workers](src/workers/)。
 
-顶层 31 个文件原位保留，包括 [index.mjs](<index.mjs>)、[schedule-worker.mjs](<schedule-worker.mjs>)、[vocal-worker.mjs](<vocal-worker.mjs>)、备份恢复/人工维护脚本、SQL、服务与 Nginx 配置及说明，避免改变既有启动、运维与部署路径。目录重组保留原有命令入口、接口或数据库行为。完整速查见[架构导航](<../docs/architecture.md>)，检查边界见[测试说明](<../tests/README.md>)；以下历史运维记录原样保留，带日期的状态以相应后续记录为准。
+本地调试先执行 `pnpm run build:server`，再运行所需 Node 命令。ECS 包已预编译，继续使用 [index.mjs](index.mjs)、[schedule-worker.mjs](schedule-worker.mjs) 和 [vocal-worker.mjs](vocal-worker.mjs)。数据库回归命令见[测试说明](../tests/README.md)。以下带日期的运维记录用于追溯。
 
 > 当前开发入口与配置隔离规则以[根目录 README](../README.md)为准。新克隆默认本地模式；生产仍使用本机 `/etc/nicokara-atlas/app.env`。下文带日期的迁移记录保留历史事实，不作为新电脑启动步骤。生产当前入口为 https://nicokara-atlas.com 。
 

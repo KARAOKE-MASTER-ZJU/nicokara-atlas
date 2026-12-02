@@ -1,8 +1,8 @@
 import '../../tests/helpers/test-database-env.mjs';
 import assert from 'node:assert/strict';
-import {createPool} from '../db/database.mjs';
-import {vocalJobSchema,setVocalJobPaused,cancelVocalJob} from '../vocal/vocal-jobs.mjs';
-import {resourceCheckSchema,setResourceCheckPaused,cancelResourceCheck} from '../resources/resource-check.mjs';
+import {createPool} from '../dist/db/database.js';
+import {vocalJobSchema, setVocalJobPaused, cancelVocalJob} from '../dist/domains/vocal/service.js';
+import {resourceCheckSchema, setResourceCheckPaused, cancelResourceCheck} from '../dist/domains/resources/check-service.js';
 const pool=createPool(),client=await pool.connect(),temporary={query:client.query.bind(client)};
 try{
  for(const [schema,table,pause,cancel,items] of [[vocalJobSchema,'vocal_jobs',setVocalJobPaused,cancelVocalJob,[{videoId:'test'}]],[resourceCheckSchema,'resource_check_jobs',setResourceCheckPaused,cancelResourceCheck,[{resources:[{videoId:'test'}]}]]]){

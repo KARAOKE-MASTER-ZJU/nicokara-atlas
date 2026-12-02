@@ -1,17 +1,16 @@
 import type {BilibiliClient, BilibiliFailure} from '@atlas/bilibili';
 import type {DatabaseQuery} from '../../db/database.js';
-import type {ScheduleRow, SourceInfo} from './model.js';
+import type {ScheduleRow} from './model.js';
 import * as repository from './repository.js';
 import {detectImportSource} from '@atlas/bilibili';
 import {bilibili} from '../resources/search-runtime.js';
 export async function resolveSubscriptionInfo(input: string,{read=bilibili.readSourcePage,signal}: {read?: BilibiliClient['readSourcePage']; signal?: AbortSignal}={}){
  const source=detectImportSource(input);
  if(!['favorite','season','series','uploader'].includes(source.kind))throw Error('订阅仅支持收藏夹、合集或 UP 主全部视频');
- const url='https://atlas.local/api/bilibili-source?'+new URLSearchParams({kind:source.kind,input:source.input,metadata:'1'});
  // Queue admission and rate-limit cooldowns can legitimately exceed 20s.
  // fetchUpstream bounds each actual network request to 15s instead.
- const response=await read(new Request(url,{signal})),body=await response.json() as BilibiliFailure & {sourceInfo?: SourceInfo};
- if(!response.ok)throw Object.assign(Error(body.message||'订阅来源信息解析失败'),{code:body.code,retryable:body.retryable,upstreamCode:body.upstreamCode});
+ const {status,body}=await read({...source,metadata:true,signal});
+ if(status!==200)throw Object.assign(Error(body.message||'订阅来源信息解析失败'),{code:body.code,retryable:body.retryable,upstreamCode:body.upstreamCode});
  if(!body.sourceInfo?.title)throw Error('订阅来源信息缺少名称');
  return body.sourceInfo;
 }

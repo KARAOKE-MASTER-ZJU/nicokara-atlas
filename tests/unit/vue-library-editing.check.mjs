@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {create,parse,validateLibrary} from '../../shared/rules/backup-data.mjs';
+import {create,parse,validateLibrary} from '@atlas/shared/rules/backup-data.mjs';
 import {draftFrom,favoritesForOwner} from '../../apps/web/src/frontend/domain/library/document.ts';
 import {deletionFor,deleteCatalogItems,renameSong} from '../../apps/web/src/frontend/domain/library/edit-songs.ts';
 import {moveResource} from '../../apps/web/src/frontend/domain/library/move-resource.ts';

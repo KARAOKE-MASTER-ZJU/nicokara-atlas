@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import {createPool,transaction} from '../../server/db/database.mjs';
-import {importFujiLibrary} from '../../server/metadata/fuji-library.mjs';
+import {createPool, transaction} from '../../server/dist/db/database.js';
+import {importFujiLibrary} from '../../server/dist/domains/metadata/fuji-library.js';
 import {labels} from './fuji-labels.mjs';
 const root=process.env.FUJI_OUT??'/var/lib/nicokara-atlas/metadata/idolmaster-originals';
 const songs=JSON.parse(await fs.readFile(`${root}/selected-songs.json`,'utf8'));

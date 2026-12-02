@@ -1,11 +1,12 @@
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {mergeFujiLibrary} from '../../server/metadata/fuji-library.mjs';
-import {mergeLlFansLibrary} from '../../server/metadata/llfans-library.mjs';
-import {mergeMetadataLibrary} from '../../server/metadata/metadata-library.mjs';
-import {appendBandoriCovers} from '../../server/metadata/bandori-covers.mjs';
-import {validateLibrary,enforceRecordingStatus} from '../../server/library/library.mjs';
+import {mergeFujiLibrary} from '../../server/dist/domains/metadata/fuji-library.js';
+import {mergeLlFansLibrary} from '../../server/dist/domains/metadata/llfans-library.js';
+import {mergeMetadataLibrary} from '../../server/dist/domains/metadata/metadata-library.js';
+import {appendBandoriCovers} from '../../server/dist/domains/metadata/bandori-covers.js';
+import {validateLibrary} from '../../server/dist/domains/library/model.js';
+import {enforceRecordingStatus} from '../../server/dist/domains/library/tags.js';
 import {selectLlFans} from './llfans-select.mjs';
 
 export function libraryDiff(before,after) {

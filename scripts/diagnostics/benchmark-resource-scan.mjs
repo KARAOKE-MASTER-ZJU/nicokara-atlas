@@ -1,11 +1,14 @@
 import '../../tests/helpers/test-database-env.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
-import {createPool} from '../../server/db/database.mjs';
+import {createPool} from '../../server/dist/db/database.js';
 import {AdaptiveSearchPolicy} from '@atlas/bilibili';
-import * as candidate from '../../server/resources/resource-check.mjs';
+import {resourceCheckSchema, createResourceCheck} from '../../server/dist/domains/resources/check-service.js';
+import {startResourceCheckRunner} from '../../server/dist/domains/resources/check-runner.js';
+import {checkIdentity, inspectVideo} from '../../server/dist/domains/resources/inspection.js';
 import * as legacy from '../../server/resource-check-legacy.mjs';
 // Upload to an isolated test checkout, where resource-check-legacy.mjs is the
 // deployed baseline. Online library access is GET only; all writes use TEMP tables.
+const candidate={resourceCheckSchema,createResourceCheck,startResourceCheckRunner,checkIdentity,inspectVideo};
 const pool=createPool(),client=await pool.connect();
 const sampleCount=Number(process.env.SCAN_BENCHMARK_SAMPLE||20),report=[];
 let phase=null;

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
-import {createPool} from './db/database.mjs';
-import {saveLibrary,readLibrary} from './library/library.mjs';
-import {inferVideoTags} from '../shared/rules/tag-rules.mjs';
+import {createPool} from './dist/db/database.js';
+import {saveLibrary, readLibrary} from './dist/domains/library/service.js';
+import {inferVideoTags} from '@atlas/shared/rules/tag-rules.mjs';
 const plan=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const ids=new Set(plan.rows.map(r=>r.id));
 const pool=createPool();

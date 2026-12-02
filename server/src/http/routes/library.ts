@@ -1,21 +1,25 @@
+import type {FastifyPluginAsync} from 'fastify';
 import {readLibrary, readLibraryUpdate, readLibraryVersion, saveLibrary, saveLibraryChanges} from '../../domains/library/service.js';
-import type {Routes} from '../context.js';
-import {json} from '../response.js';
+import {account, queryValue} from '../request.js';
+import type {ApiOptions, JsonRoute, QueryRoute} from '../request.js';
 
-export const libraryRoutes: Routes = {
-  '/api/library': async ({pool, request, url, account, body}) => {
-    if (request.method === 'GET') {
-      if (url.searchParams.has('version')) {
-        await account();
-        return json(await readLibraryVersion(pool, url.searchParams.get('version')));
-      }
-      return json(url.searchParams.has('since') ? await readLibraryUpdate(pool, url.searchParams.get('since')) : await readLibrary(pool));
+export const libraryRoutes: FastifyPluginAsync<ApiOptions>=async (app,{pool})=>{
+  app.get<QueryRoute>('/api/library',async request=>{
+    const version=queryValue(request.query,'version');
+    if(version!==undefined){
+      await account(pool,request);
+      return readLibraryVersion(pool,version);
     }
-    if (request.method === 'PUT' || request.method === 'PATCH') {
-      const actor = await account();
-      const input = await body(request);
-      if (request.method === 'PATCH') return json(await saveLibraryChanges(pool, input.changes, {compact:input.compact===true, baseVersion:input.baseVersion, actor}));
-      return json(await saveLibrary(pool, input.data, input.expectedVersion, actor));
-    }
-  }
+    const since=queryValue(request.query,'since');
+    return since!==undefined?readLibraryUpdate(pool,since):readLibrary(pool);
+  });
+  app.put<JsonRoute>('/api/library',async request=>{
+    const actor=await account(pool,request);
+    return saveLibrary(pool,request.body.data,request.body.expectedVersion,actor);
+  });
+  app.patch<JsonRoute>('/api/library',async request=>{
+    const actor=await account(pool,request);
+    const {changes,compact,baseVersion}=request.body;
+    return saveLibraryChanges(pool,changes,{compact:compact===true,baseVersion,actor});
+  });
 };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {enforceUploaderTags} from './uploader-tags.mjs';
+import {enforceUploaderTags} from '../dist/domains/library/tags.js';
 test('uploader tags use UID and cannot be changed or removed by editing',()=>{
  const old={tags:[],videos:[{id:'v',uploader:'Original',uploaderId:'123',tagIds:[]}]};enforceUploaderTags(old);
  const edited=structuredClone(old);edited.tags[0].name='Wrong';edited.videos[0].uploaderId='999';edited.videos[0].uploader='Wrong';edited.videos[0].tagIds=[];

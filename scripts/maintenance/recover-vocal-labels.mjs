@@ -2,11 +2,11 @@ import {createHash,randomUUID} from 'node:crypto';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {createPool,transaction} from '../../server/db/database.mjs';
-import {validateLibrary} from '../../server/library/library.mjs';
-import {saveHistorySnapshot} from '../../server/library/history.mjs';
-import {recordActivity} from '../../server/accounts/audit.mjs';
-import {resourceUnavailable} from '../../server/resources/resource-status.mjs';
+import {createPool, transaction} from '../../server/dist/db/database.js';
+import {validateLibrary} from '../../server/dist/domains/library/model.js';
+import {saveHistorySnapshot} from '../../server/dist/domains/library/history.js';
+import {recordActivity} from '../../server/dist/domains/accounts/repository.js';
+import {resourceUnavailable} from '../../server/dist/domains/resources/resource-status.js';
 
 const vocalIds=['on','off','vocal-unmarked','vocal-pending-confirmation'];
 const vocalNames={on:'On Vocal',off:'Off Vocal','vocal-unmarked':'未标注Vocal','vocal-pending-confirmation':'Vocal待确认'};

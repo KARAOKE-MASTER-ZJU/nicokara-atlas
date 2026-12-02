@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createKtvClient as realKtvClient} from './ktv.mjs';
-import {createKtvResourceVerifier} from './ktv-resource.mjs';
-import {normalizeKtvTitle as normalize} from '../../shared/rules/ktv-title.mjs';
+import {createKtvClient as realKtvClient} from '../dist/domains/ktv/client.js';
+import {createKtvResourceVerifier} from '../dist/domains/ktv/resource-verifier.js';
+import {normalizeKtvTitle as normalize} from '@atlas/shared/rules/ktv-title.mjs';
 test('risk-control responses never trigger invalid-resource fallback',async()=>{
   for(const status of [412,429,503])await assert.rejects(createKtvResourceVerifier(async()=>Response.json({code:-404},{status}))('https://www.bilibili.com/video/BV1fpv6BaEHD/'),error=>error.code==='KTV_RESOURCE_UNVERIFIED');
 });
 const createKtvClient=fetcher=>realKtvClient(fetcher,async()=>{});
-import {createApi} from '../../tests/helpers/server-api.mjs';
+import {createTestApp} from '../../tests/helpers/server-api.mjs';
 const uuid = 'd100892b-055b-469a-b370-10e14e514fde';
 const input = () => ({roomId:'0d000721',uuid,requestId:'d23c98fc-efca-4f63-8694-5f1e765b4322',song:{id:'ca9c69fd-7b7d-4fca-a917-242aa63f6740',title:'Song P3',addedBy:'自定义用户',url:'https://www.bilibili.com/video/BV1GyKm6gE5M/?p=3&share_source=copy'}});
 const list = (queued = []) => ({uuid,queued,sung:[],singing:null});
@@ -114,11 +114,11 @@ test('unconfirmed add remains retryable and cannot be presented as success',asyn
 });
 test('API exposes room and add without database writes and blocks cross-site mutations',async()=>{
   let writes=0;
-  const api=createApi({query(){throw Error('Unexpected database query');}},{ktv:{readRoom:async()=>({roomId:'0d000721',uuid,queuedCount:0}),add:async()=>{writes++;return {success:true};}}});
-  assert.equal((await api(new Request('https://atlas.test/api/ktv/room?roomId=0d000721'))).status,200);
-  const send=origin=>api(new Request('https://atlas.test/api/ktv/song',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(input())}));
-  assert.equal((await send('https://evil.test')).status,403);
-  assert.equal((await send('https://atlas.test')).status,200);
+  const api=createTestApp({query(){throw Error('Unexpected database query');}},{ktv:{readRoom:async()=>({roomId:'0d000721',uuid,queuedCount:0}),add:async()=>{writes++;return {success:true};}}});
+  assert.equal((await api.inject({url:'https://atlas.test/api/ktv/room?roomId=0d000721'})).statusCode,200);
+  const send=origin=>api.inject({url:'https://atlas.test/api/ktv/song',method:'POST',headers:{host:'atlas.test','x-forwarded-proto':'https','Content-Type':'application/json',Origin:origin},payload:JSON.stringify(input())});
+  assert.equal((await send('https://evil.test')).statusCode,403);
+  assert.equal((await send('https://atlas.test')).statusCode,200);
   assert.equal(writes,1);
 });
 test('unverified resources require explicit opt-in; invalid resources remain blocked',async()=>{

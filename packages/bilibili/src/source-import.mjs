@@ -1,3 +1,4 @@
+import {jsonResult as json} from './result.mjs';
 import {createHash} from 'node:crypto';
 import {fetchUpstream} from './upstream.mjs';
 
@@ -55,15 +56,15 @@ export function parseImportSource(kind,input){
  if(['season','series'].includes(kind)&&valid(mid)&&valid(id))return {mid,[kind==='season'?'season_id':'series_id']:id};
  throw Error(kind==='favorite'?'收藏夹链接需包含 fid；也可输入收藏夹 ID':'请粘贴对应的 UP 主空间或合集链接');
 }
-export async function readSourcePage(request,{fetcher=fetchUpstream,policy}){
- const url=new URL(request.url),kind=url.searchParams.get('kind'),pn=Number(url.searchParams.get('page')||1);
+export async function readSourcePage({kind,input,page,after,metadata=false,signal=new AbortController().signal},{fetcher=fetchUpstream,policy}){
+ const pn=Number(page||1);
  let source;
- try{source=parseImportSource(kind,url.searchParams.get('input'));if(!Number.isInteger(pn)||pn<1||pn>10000)throw Error('页码无效');}
+ try{source=parseImportSource(kind,input);if(!Number.isInteger(pn)||pn<1||pn>10000)throw Error('页码无效');}
  catch(error){return json({message:error.message},400);}
- if(url.searchParams.has('after')&&(kind!=='uploader'||pn===1||!/^[1-9]\d{0,19}$/.test(url.searchParams.get('after'))))return json({message:'来源分页游标无效'},400);
+ if(after!==undefined&&(kind!=='uploader'||pn===1||!/^[1-9]\d{0,19}$/.test(after)))return json({message:'来源分页游标无效'},400);
  const headers={Referer:kind==='uploader'?`https://space.bilibili.com/${source.mid}/upload/video`:'https://www.bilibili.com/','User-Agent':sourceUserAgent,Accept:'application/json, text/plain, */*'};
  const get=async(path,params)=>policy.run(async()=>{
-  const response=await fetcher('https://api.bilibili.com'+path+'?'+(typeof params==='string'?params:new URLSearchParams(params)),{signal:request.signal,headers});
+  const response=await fetcher('https://api.bilibili.com'+path+'?'+(typeof params==='string'?params:new URLSearchParams(params)),{signal,headers});
   if(!response.ok)throw Object.assign(Error('来源读取失败：HTTP '+response.status+'；请稍后继续'),{searchRejected:[412,429].includes(response.status)});
   const body=await response.json();
   // Only a missing source itself is terminal. A deleted member video or a
@@ -74,11 +75,10 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy}){
   }
   if(!response.ok||(body.code!==0&&!(path==='/x/web-interface/nav'&&body.code===-101&&body.data?.wbi_img))||body.data?.v_voucher||response.headers.get('x-bili-gaia-vvoucher'))throw Object.assign(Error('来源读取失败：'+(body.message||response.status)+'；请确认来源公开后稍后继续'),{searchRejected:[412,429].includes(response.status)||[-352,-412].includes(body.code)||!!body.data?.v_voucher||!!response.headers.get('x-bili-gaia-vvoucher')});
   return body.data;
- },request.signal);
+ },signal);
  try{
   let data,rows,total,hasMore,nextSourceCursor;
   if(kind==='uploader'){
-   const after=url.searchParams.get('after');
    const session=uploaderSessions.get(fetcher);
    let fallback=!!after||(session?.mid===source.mid&&session.expiresAt>Date.now());
    if(!fallback){
@@ -86,7 +86,7 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy}){
      const nav=await get('/x/web-interface/nav', '');
      data=await get('/x/space/wbi/arc/search',signSourceQuery({...source,pn,ps:30,order:'pubdate',platform:'web'},nav.wbi_img));
      rows=data.list?.vlist;total=Number(data.page?.count);
-    }catch(error){request.signal.throwIfAborted();if(!error.searchRejected)throw error;fallback=true;}
+    }catch(error){signal.throwIfAborted();if(!error.searchRejected)throw error;fallback=true;}
    }
    if(fallback){
     // The public playback list uses an archive ID cursor, not a page number.
@@ -123,7 +123,7 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy}){
   }else{
    data=await get('/x/series/archives',{...source,pn,ps:30,only_normal:true,sort:'desc'});rows=data.archives;total=Number(data.page?.total);
   }
-  if(url.searchParams.get('metadata')==='1'&&['favorite','season','series','uploader'].includes(kind)){
+  if(metadata&&['favorite','season','series','uploader'].includes(kind)){
    if(kind==='series')data={...data,...await get('/x/series/series',{series_id:source.series_id})};
    const info=data.info||data.meta||{},upper=info.upper||data.upper||{};
    let ownerId=String(upper.mid||info.mid||source.mid||''),ownerName=String(upper.name||'');
@@ -134,7 +134,7 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy}){
    if(!ownerName&&rows?.[0]?.bvid){
     // The collection metadata is already valid. An optional member lookup
     // must not turn its missing owner name into a failed collection refresh.
-    try{const view=await get('/x/web-interface/view',{bvid:rows[0].bvid});if(!ownerId||String(view.owner?.mid)===ownerId){ownerId=String(view.owner?.mid||ownerId);ownerName=String(view.owner?.name||'');}}catch{request.signal.throwIfAborted();}
+    try{const view=await get('/x/web-interface/view',{bvid:rows[0].bvid});if(!ownerId||String(view.owner?.mid)===ownerId){ownerId=String(view.owner?.mid||ownerId);ownerName=String(view.owner?.name||'');}}catch{signal.throwIfAborted();}
    }
    const title=kind==='uploader'?(ownerName||'UID '+ownerId)+' 的全部视频':String(info.title||info.name||'');
    if(!title)throw Error('来源未返回收藏集名称，请稍后重试');
@@ -146,6 +146,5 @@ export async function readSourcePage(request,{fetcher=fetchUpstream,policy}){
   const finished=typeof hasMore==='boolean'||hasMore===0||hasMore===1?!hasMore:Number.isFinite(total)?pn*size>=total:rows.length<size;
   if(!rows.length&&!finished)throw Error('分页结果不完整，请稍后继续');
   return json({...(nextSourceCursor?{nextSourceCursor}:{}),items:rows.map(row=>({bvid:row.bvid,title:row.title||'',sourceSignature:JSON.stringify([row.title||'',row.duration??(kind==='uploader'?row.length:null)??null,row.page??null,row.cid??null,row.pubdate??(kind==='uploader'?row.created:null)??null]),unavailable:!/^BV[0-9A-Za-z]{10}$/.test(row.bvid||'')||row.title==='已失效视频'})),page:pn,total:Number.isFinite(total)?total:null,finished});
- }catch(error){request.signal.throwIfAborted();return json({message:error.message,code:error.code,retryable:error.retryable!==false,upstreamCode:error.upstreamCode},error.code==='SOURCE_NOT_FOUND'?410:502);}
+ }catch(error){signal.throwIfAborted();return json({message:error.message,code:error.code,retryable:error.retryable!==false,upstreamCode:error.upstreamCode},error.code==='SOURCE_NOT_FOUND'?410:502);}
 }
-function json(body,status=200){return Response.json(body,{status,headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}});}

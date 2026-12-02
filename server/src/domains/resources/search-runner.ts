@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {abortableSleep} from '@atlas/bilibili';
-import type {SearchIo, SearchResult} from '@atlas/bilibili';
+import type {SearchIo, SearchQuery, SearchResult} from '@atlas/bilibili';
 import type {Pool, PoolClient} from 'pg';
 import {transaction} from '../../db/database.js';
 import {recordActivity} from '../accounts/repository.js';
@@ -12,7 +12,7 @@ import {runImportJob} from './import-runner.js';
 import {saveResourceReview} from './import-service.js';
 import type {ImportJob, JobFailure, ResourceCandidates, ResourceJob} from './model.js';
 import * as searchRepository from './search-repository.js';
-import {bilibili, fetchBilibili} from './search-runtime.js';
+import {bilibili, searchBilibili} from './search-runtime.js';
 import {appendSearchResources} from './search-service.js';
 
 async function persistSearchAttribution(client: PoolClient,job: ResourceJob,merged: ReturnType<typeof appendSearchResources>){
@@ -58,24 +58,23 @@ export function setSearchRetryTag(data: LibraryData,trackId: string,pending: boo
  return true;
 }
 export const RESOURCE_SEARCH_MAX_ATTEMPTS=3;
-export async function searchResources(request: Request,context: Omit<SearchIo,'cache'>,{wait=abortableSleep}={}){
+export async function searchResources(input: SearchQuery & {signal: AbortSignal},context: Omit<SearchIo,'cache'>,{wait=abortableSleep}={}){
  let partialResult: SearchResult | undefined;
  for(let attempt=1;attempt<=RESOURCE_SEARCH_MAX_ATTEMPTS;attempt++){
-  request.signal.throwIfAborted();
+  input.signal.throwIfAborted();
   try{
-   const response=(await fetchBilibili(request.clone(),context))!;
-   request.signal.throwIfAborted();
-   const result=await response.json() as SearchResult;
-   if(!response.ok||!result.success)throw Object.assign(new Error(result.message||'搜索失败'),{retryable:response.status>=500||response.status===429||!!result.searchRejected});
+   const {status,body:result}=await searchBilibili(input,context);
+   input.signal.throwIfAborted();
+   if(status!==200||!result.success)throw Object.assign(new Error(result.message||'搜索失败'),{retryable:status>=500||status===429||!!result.searchRejected});
    if(result.incomplete){partialResult=result;throw Object.assign(new Error('部分视频目录获取失败，将重试当前歌曲'),{retryable:true});}
    return result;
   }catch(cause){
    const error=cause as JobFailure;
-   request.signal.throwIfAborted();
+   input.signal.throwIfAborted();
    error.attempts=attempt;
    if(partialResult)error.partialResult=partialResult;
    if(error.retryable===false||attempt===RESOURCE_SEARCH_MAX_ATTEMPTS)throw error;
-   await wait(attempt*5000,request.signal);
+   await wait(attempt*5000,input.signal);
   }
  }
 }
@@ -120,7 +119,7 @@ export function startResourceJobRunner(pool: Pool,{now=Date.now,tickIntervalMs=3
 
      const started=await searchRepository.setRunningTitle(pool,[job.id,track.title]);
      if(!started.rows.length)return;
-     const result=(await searchResources(new Request(`http://127.0.0.1/api/bilibili-search?keyword=${encodeURIComponent(track.title)}`,{signal:controller.signal}),{waitUntil(p){p.catch(()=>{});}},{wait}))!;
+     const result=(await searchResources({keyword:track.title,signal:controller.signal},{waitUntil(p){p.catch(()=>{});}},{wait}))!;
      await transaction(pool,async client=>{
       const state=(await searchRepository.lockStatus(client,[job.id])).rows[0];
       if(state?.status!=='running')return;

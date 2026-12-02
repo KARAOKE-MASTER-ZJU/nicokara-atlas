@@ -1,11 +1,9 @@
-import type {CollectionResult} from '@atlas/bilibili';
 import type {LibraryVideo} from '../library/model.js';
 import {bilibili} from './search-runtime.js';
 
 export async function collectionWeightChanges(videos: LibraryVideo[], load = async (bvid: string) => {
-  const response = await bilibili.readCollection(new Request(`http://localhost/api/bilibili-collection?url=${encodeURIComponent(`https://www.bilibili.com/video/${bvid}/`)}`));
-  const result = await response.json() as CollectionResult;
-  if (!response.ok || !result.item) throw new Error(result.message || '合集读取失败');
+  const {status,body:result}=await bilibili.readCollection({url:`https://www.bilibili.com/video/${bvid}/`});
+  if (status!==200||!result.item) throw new Error(result.message || '合集读取失败');
   return result.item;
 }) {
   const groups = new Map<string, LibraryVideo[]>(), changes = [], failures = [];

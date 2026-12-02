@@ -2,9 +2,10 @@ import '../../tests/helpers/test-database-env.mjs';
 // All writes use session temporary tables, never production queues or real rooms.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {createPool} from '../db/database.mjs';
-import {createKtvClient} from './ktv.mjs';
-import {ktvBatchSchema,createKtvBatch,readKtvBatch,runKtvBatchStep,resumeKtvBatch} from './ktv-batches.mjs';
+import {createPool} from '../dist/db/database.js';
+import {createKtvClient} from '../dist/domains/ktv/client.js';
+import {ktvBatchSchema, createKtvBatch, readKtvBatch, resumeKtvBatch} from '../dist/domains/ktv/batch-service.js';
+import {runKtvBatchStep} from '../dist/domains/ktv/batch-runner.js';
 const pool=createPool(),client=await pool.connect();
 try{
  await client.query(ktvBatchSchema.replace('CREATE TABLE IF NOT EXISTS','CREATE TEMP TABLE'));

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {createPool} from '../db/database.mjs';
-import {favoriteCollectionSchema,listFavoriteCollections,changeFavoriteCollections,setDefaultFavorites} from './favorite-collections.mjs';
+import {createPool} from '../dist/db/database.js';
+import {favoriteCollectionSchema} from '../dist/domains/favorites/repository.js';
+import {listFavoriteCollections, changeFavoriteCollections, setDefaultFavorites} from '../dist/domains/favorites/service.js';
 
 // An explicitly supplied in-memory PostgreSQL engine, or the guarded local test DB.
 let pool,close;

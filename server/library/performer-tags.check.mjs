@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {enforcePerformerTags} from './library.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {enforcePerformerTags} from '../dist/domains/library/tags.js';
 test('indexed repair preserves existing credits, merged tags and tracks containing an uncredited version',()=>{
  const data={tags:[{id:'performer-unadded',name:'未添加',category:'performer'},{id:'performer-a',name:'Singer',category:'performer'},{id:'performer-old',name:'Old',mergedInto:'performer-a'},{id:'plain',name:'Ｓｉｎｇｅｒ',category:'performer'}],tracks:[{id:'a',tagIds:['performer-unadded']},{id:'b',tagIds:['performer-unadded']}],versions:[{id:'a1',trackId:'a',displayName:'Singer',tagIds:[]},{id:'a2',trackId:'a',displayName:'未知',tagIds:['performer-unadded']},{id:'b1',trackId:'b',displayName:'',tagIds:['performer-old']}]};
  enforcePerformerTags(data);assert.deepEqual(data.versions[0].tagIds,['performer-a']);assert.deepEqual(data.tracks[0].tagIds,['performer-unadded']);assert.deepEqual(data.tracks[1].tagIds,[]);assert.equal(data.tags.length,4);

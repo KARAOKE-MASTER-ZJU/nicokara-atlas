@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {applyBandoriOriginalCredits,applyAutomaticBandoriOriginalCredits} from './bandori-original-credits.mjs';
-import {appendBandoriCovers} from './bandori-covers.mjs';
+import {applyBandoriOriginalCredits, applyAutomaticBandoriOriginalCredits} from '../dist/domains/metadata/bandori-original-credits.js';
+import {appendBandoriCovers} from '../dist/domains/metadata/bandori-covers.js';
 const entry={trackId:'t',versionId:'v',title:'Song',artistNames:['Singer'],sourceTitle:'Song',sourceCredit:'Singer',sourceUrl:'https://zh.moegirl.org.cn/BanG_Dream!#Song'};
 const manifest={entries:[entry]};
 const full={tracks:[{id:'t',title:'Song',aliases:[],sources:[{id:'bestdori:music:8'}]}]};

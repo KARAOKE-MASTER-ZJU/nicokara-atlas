@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareNewResourceParts,tagNewResources,isExistingResource} from '../../shared/rules/new-resource-rules.mjs';
+import {prepareNewResourceParts,tagNewResources,isExistingResource} from '@atlas/shared/rules/new-resource-rules.mjs';
 
 test('letter resource with parenthesized metadata retains both vocal parts',()=>{
  const item={bvid:'BV1kNhq6pEgT',title:'【ニコカラ/ktv字幕】【蓝鸟】 (含分词) 未完成なラブレター  -  恋文乙女純情派 (Lovelive!) 【纯k自用】(On/Off Vocal))',parts:[{page:1,part:'on_vocal_live',duration:'4:04'},{page:2,part:'off_vocal_live',duration:'4:04'}]};

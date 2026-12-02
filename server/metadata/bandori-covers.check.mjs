@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appendBandoriCovers,isBandoriCover,applyBandoriCoverLabels} from './bandori-covers.mjs';
+import {appendBandoriCovers, isBandoriCover, applyBandoriCoverLabels} from '../dist/domains/metadata/bandori-covers.js';
 const source={source:'moenotes',id:'moenotes:1'};
 function catalog(){return {tracks:[{id:'new',title:'ALIVE',aliases:[],songType:null,sourceType:'アニメ',sources:[source]}],versions:[{id:'new-v',trackId:'new',songType:null,performerIds:[],vocalistIds:[]}],performers:[],reviews:[]};}
 function library(){return {tags:[{id:'performer-old',name:'日高愛',category:'performer',scope:'songVersion'}],tracks:[{id:'old',title:'ALIVE',aliases:[],note:'manual',tagIds:[]}],versions:[{id:'old-v',trackId:'old',displayName:'日高愛',tagIds:['performer-old'],note:''}],videos:[]};}
@@ -81,4 +81,3 @@ test('migrates pending singer into performer group and preserves later manual cr
  a.versions[1].tagIds=['performer-old'];a.versions[1].displayName='manual';
  const b=appendBandoriCovers(a,catalog()).library;assert.deepEqual(b.versions[1],a.versions[1]);
 });
-

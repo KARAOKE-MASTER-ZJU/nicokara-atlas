@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateSchedule,nextScheduleTime,saveSchedule,controlSchedule,seedMetadataSchedules} from './schedules.mjs';
-import {runScheduledTask,refreshSubmittedSchedules,scheduleTick} from './schedule-runner.mjs';
-import {createApi} from '../../tests/helpers/server-api.mjs';
+import {validateSchedule, nextScheduleTime, saveSchedule, controlSchedule, seedMetadataSchedules} from '../dist/domains/schedules/service.js';
+import {runScheduledTask, refreshSubmittedSchedules, scheduleTick} from '../dist/domains/schedules/dispatcher.js';
+import {createTestApp} from '../../tests/helpers/server-api.mjs';
 test('deleting a subscription only removes its scheduled configuration and preserves library data',async()=>{
  const queries=[],task={id:'sub',kind:'subscription',config:{},last_status:'completed'};
  const client={release(){},async query(sql,args){queries.push({sql,args});return {rows:sql.startsWith('SELECT * FROM scheduled_tasks')?[task]:[]};}};
@@ -108,9 +108,9 @@ test('metadata uses allowlisted executor; scans ignore unsupported URLs',async()
  assert.equal(unavailable.status,'completed');assert.match(unavailable.summary,/暂无/);
 });
 test('schedule API requires login and rejects cross-site mutation',async()=>{
- const api=createApi({query:async()=>({rows:[]})});
- for(const method of ['GET','POST'])assert.equal((await api(new Request('https://atlas.test/api/schedules',{method,...(method==='POST'?{headers:{'Content-Type':'application/json'},body:'{}'}:{})}))).status,401);
- assert.equal((await api(new Request('https://atlas.test/api/schedules',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://evil.example'},body:'{}'}))).status,403);
+ const api=createTestApp({query:async()=>({rows:[]})});
+ for(const method of ['GET','POST'])assert.equal((await api.inject({url:'https://atlas.test/api/schedules',method,...(method==='POST'?{headers:{'Content-Type':'application/json'},payload:'{}'}:{})})).statusCode,401);
+ assert.equal((await api.inject({url:'https://atlas.test/api/schedules',method:'POST',headers:{host:'atlas.test','x-forwarded-proto':'https','Content-Type':'application/json',Origin:'https://evil.example'},payload:'{}'})).statusCode,403);
 });
 
 test('scheduled scan queues public and owner-only resources but excludes other unavailable resources',async()=>{

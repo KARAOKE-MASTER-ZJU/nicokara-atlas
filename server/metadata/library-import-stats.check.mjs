@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {finalImportUpdates} from './library-import-stats.mjs';
+import {finalImportUpdates} from '../dist/domains/metadata/library-import-stats.js';
 test('tag ordering and temporary edits do not count, genuine title/tag/version edits do',()=>{
  const before={tracks:[{id:'a',title:'A',tagIds:['project','series']},{id:'b',title:'B',tagIds:[]}],versions:[{id:'v',displayName:'Old',tagIds:['one','two']}]};
  const after=structuredClone(before);after.tracks[0].tagIds.reverse();after.versions[0].tagIds.reverse();

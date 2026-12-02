@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {createPool} from './db/database.mjs';
+import {createPool} from './dist/db/database.js';
 const pool=createPool();
 const client=await pool.connect();
 try{

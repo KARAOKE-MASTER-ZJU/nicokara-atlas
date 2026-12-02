@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mergeLlFansLibrary} from '../../server/metadata/llfans-library.mjs';
+import {mergeLlFansLibrary} from '../../server/dist/domains/metadata/llfans-library.js';
 import {selectLlFans} from './llfans-select.mjs';
 import {splitLlFansSingers} from './llfans-singers.mjs';
 const selected=(id,name='歌手名')=>({song_id:String(id),title:`完整歌名 ${id}！`,performer:{name,variant_id:'1'},series:[{id:'1',name:'ラブライブ！'},{id:'2',name:'ラブライブ！サンシャイン!!'}]});

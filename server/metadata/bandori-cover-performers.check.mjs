@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyBandoriCoverPerformers} from './bandori-cover-performers.mjs';
+import {applyBandoriCoverPerformers} from '../dist/domains/metadata/bandori-cover-performers.js';
 function fixture(){return {
  data:{tags:[{id:'bandori-cover',name:'邦多利翻唱',scope:'track'}],tracks:[{id:'t',title:'Song',additionalIds:['source-t'],tagIds:['bandori-cover']}],versions:[{id:'original',trackId:'t',displayName:'Original',tagIds:[],originalArtistSource:{provider:'test'}}],videos:[{id:'video',songVersionId:'original'}]},
  full:{tracks:[{id:'source-t',songType:'cover'}],performers:[{id:'band',name:'MyGO!!!!!',aliases:[]}],versions:[{id:'source-v',trackId:'source-t',performerIds:['band'],sources:[{source:'bestdori',id:'bestdori:music:1',url:'https://bestdori.com/info/songs/1'}]}]}

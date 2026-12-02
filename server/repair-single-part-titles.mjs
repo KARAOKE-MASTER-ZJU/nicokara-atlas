@@ -1,10 +1,10 @@
 import {pathToFileURL} from 'node:url';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
-import {createPool,transaction} from './db/database.mjs';
-import {saveHistorySnapshot} from './library/history.mjs';
-import {recordActivity} from './accounts/audit.mjs';
-import {bilibili} from './resources/search-runtime.mjs';
+import {createPool, transaction} from './dist/db/database.js';
+import {saveHistorySnapshot} from './dist/domains/library/history.js';
+import {recordActivity} from './dist/domains/accounts/repository.js';
+import {bilibili} from './dist/domains/resources/search-runtime.js';
 
 // Only repair the exact generated duplicate; never overwrite an edited title.
 export function duplicateTitleCandidates(data){
@@ -22,9 +22,9 @@ export async function repairSinglePartTitles(pool,apply=false){
  for(const video of candidates){
   const url=new URL(video.url);url.search='';const key=url.href;
   if(!byVideo.has(key)){
-   const response=await bilibili.readCollection(new Request('http://localhost/api/bilibili-collection?'+new URLSearchParams({url:key})));
-   const body=await response.json();byVideo.set(key,response.ok?body.item:null);
-   if(!response.ok)failed++;
+   const {status,body}=await bilibili.readCollection({url:key});
+   byVideo.set(key,status===200?body.item:null);
+   if(status!==200)failed++;
    await new Promise(resolve=>setTimeout(resolve,400));
   }
   directories.set(video.url,byVideo.get(key));

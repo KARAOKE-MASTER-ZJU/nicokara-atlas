@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {createKtvBatch,readKtvBatch,publicKtvBatch,runKtvBatchStep,resumeKtvBatch,KTV_BATCH_CONCURRENCY} from './ktv-batches.mjs';
-import {createApi} from '../../tests/helpers/server-api.mjs';
+import {createKtvBatch, readKtvBatch, publicKtvBatch, resumeKtvBatch} from '../dist/domains/ktv/batch-service.js';
+import {runKtvBatchStep, KTV_BATCH_CONCURRENCY} from '../dist/domains/ktv/batch-runner.js';
+import {createTestApp} from '../../tests/helpers/server-api.mjs';
 const id='11111111-1111-4111-8111-111111111111',uuid='22222222-2222-4222-8222-222222222222';
 const item={roomId:'room',uuid,requestId:id,song:{id,title:'Song',addedBy:'User',url:'https://www.bilibili.com/video/BV1GyKm6gE5M/'}};
 test('batch validation rejects malformed items before database or upstream work',async()=>{
@@ -16,11 +17,11 @@ test('batch public progress contains outcomes, without upstream inputs',()=>{
  assert.equal(JSON.stringify(output).includes('addedBy'),false);
 });
 test('batch API validates IDs and rejects cross-site submission before querying',async()=>{
- const api=createApi({query(){throw Error('Unexpected query');},connect(){throw Error('Unexpected connection');}});
- const send=origin=>api(new Request('https://atlas.test/api/ktv/batches',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify({id,items:[]})}));
- assert.equal((await send('https://evil.test')).status,403);
- assert.equal((await send('https://atlas.test')).status,400);
- assert.equal((await api(new Request('https://atlas.test/api/ktv/batches?id=invalid'))).status,400);
+ const api=createTestApp({query(){throw Error('Unexpected query');},connect(){throw Error('Unexpected connection');}});
+ const send=origin=>api.inject({url:'https://atlas.test/api/ktv/batches',method:'POST',headers:{host:'atlas.test','x-forwarded-proto':'https','Content-Type':'application/json',Origin:origin},payload:JSON.stringify({id,items:[]})});
+ assert.equal((await send('https://evil.test')).statusCode,403);
+ assert.equal((await send('https://atlas.test')).statusCode,400);
+ assert.equal((await api.inject({url:'https://atlas.test/api/ktv/batches?id=invalid'})).statusCode,400);
 });
 
 function queueFixture(count=7){

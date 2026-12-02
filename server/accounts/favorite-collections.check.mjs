@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {changeFavoriteCollections,setDefaultFavorites} from './favorite-collections.mjs';
-import {createApi} from '../../tests/helpers/server-api.mjs';
+import {changeFavoriteCollections, setDefaultFavorites} from '../dist/domains/favorites/service.js';
+import {createTestApp} from '../../tests/helpers/server-api.mjs';
 
 test('invalid collection requests cannot begin database work',async()=>{
  const pool={connect(){throw Error('Unexpected database access');}},collectionId='11111111-1111-4111-8111-111111111111';
@@ -16,8 +16,8 @@ test('invalid collection requests cannot begin database work',async()=>{
  ])await assert.rejects(changeFavoriteCollections(pool,'owner',input),error=>error.status===400);
 });
 test('collection API requires the session owner and rejects cross-site writes',async()=>{
- const api=createApi({query(){throw Error('Unexpected database access');}});
- assert.equal((await api(new Request('https://atlas.test/api/favorite-collections'))).status,401);
- const response=await api(new Request('https://atlas.test/api/favorite-collections',{method:'POST',headers:{Origin:'https://evil.test','Content-Type':'application/json'},body:JSON.stringify({action:'create',name:'Private',username:'Other'})}));
- assert.equal(response.status,403);
+ const api=createTestApp({query(){throw Error('Unexpected database access');}});
+ assert.equal((await api.inject({url:'https://atlas.test/api/favorite-collections'})).statusCode,401);
+ const response=await api.inject({url:'https://atlas.test/api/favorite-collections',method:'POST',headers:{host:'atlas.test','x-forwarded-proto':'https',Origin:'https://evil.test','Content-Type':'application/json'},payload:JSON.stringify({action:'create',name:'Private',username:'Other'})});
+ assert.equal(response.statusCode,403);
 });

@@ -1,6 +1,12 @@
-import {createBilibiliClient} from '@atlas/bilibili';
+import {createBilibiliClient,toResponse} from '@atlas/bilibili';
 
 const bilibili=createBilibiliClient();
+
+/** @type {import('@atlas/bilibili').SearchCache} */
+const searchCache={
+ async match(key){return (await caches.default.match(new Request(key)))?.json();},
+ async put(key,result){await caches.default.put(new Request(key),toResponse(result));}
+};
 
 /** @type {import('./types.js').Handler} */
 export default {
@@ -11,7 +17,7 @@ export default {
    });
   }
   const response=await bilibili.fetch(request,{
-   get cache(){return caches.default;},
+   cache:searchCache,
    waitUntil(promise){context.waitUntil(promise);}
   });
   return response||env.ASSETS.fetch(request);

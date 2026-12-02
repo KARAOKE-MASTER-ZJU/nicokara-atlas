@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createImportJob,runImportJob,listImportReviews,resolveImportReview,readImportRequest,importItem,appendImportPart,createManualImportJob,importManualItem} from './import-jobs.mjs';
-import {createResourceJob,startResourceJobRunner,appendSearchResources} from './resource-jobs.mjs';
-import {createApi} from '../../tests/helpers/server-api.mjs';
-import {bilibili} from './search-runtime.mjs';
-import {importSourceKey,importItemFingerprint} from './import-incremental.mjs';
+import {createImportJob, listImportReviews, resolveImportReview, importItem, appendImportPart, createManualImportJob, importManualItem} from '../dist/domains/resources/import-service.js';
+import {runImportJob, readImportRequest} from '../dist/domains/resources/import-runner.js';
+import {createResourceJob, appendSearchResources} from '../dist/domains/resources/search-service.js';
+import {startResourceJobRunner} from '../dist/domains/resources/search-runner.js';
+import {createTestApp} from '../../tests/helpers/server-api.mjs';
+import {bilibili} from '../dist/domains/resources/search-runtime.js';
+import {importSourceKey, importItemFingerprint} from '../dist/domains/resources/import-incremental.js';
 import {createBilibiliClient} from '@atlas/bilibili';
 
 const {readSourcePage}=createBilibiliClient();
@@ -18,15 +20,14 @@ test('UP subscriptions filter ordinary uploads, accept karaoke tags and discover
  const byId=new Map([ordinary,tagged,later].map(item=>[item.bvid,item]));
  const run=async(input,pages)=>{
   const created=await createImportJob(pool,{input});store.jobs.get(created.id).status='running';
-  await runImportJob(pool,clone(store.jobs.get(created.id)),{wait:async()=>{},read:async path=>{
-   const url=new URL('http://test'+path);
-   if(url.pathname.endsWith('bilibili-source')){
-    assert.equal(url.searchParams.get('kind'),'uploader');
-    const page=Number(url.searchParams.get('page'));
+  await runImportJob(pool,clone(store.jobs.get(created.id)),{wait:async()=>{},read:async query=>{
+   if(query.type==='source'){
+    assert.equal(query.input.kind,'uploader');
+    const page=query.input.page;
     return {items:pages[page-1].map(item=>({bvid:item.bvid,title:item.title})),finished:page===pages.length,total:pages.flat().length};
    }
-   assert.equal(url.searchParams.get('bulk'),'1');
-   const id=url.searchParams.get('url').match(/BV[0-9A-Za-z]{10}/)[0];details.push(id);return {item:byId.get(id)};
+   assert.equal(query.input.bulk,true);
+   const id=query.input.url.match(/BV[0-9A-Za-z]{10}/)[0];details.push(id);return {item:byId.get(id)};
   }});
   return store.jobs.get(created.id);
  };
@@ -57,10 +58,9 @@ test('collection checkpoints skip unchanged videos across jobs but still scan la
  const details=[];
  const run=async pages=>{
   const created=await createImportJob(pool,source);store.jobs.get(created.id).status='running';
-  await runImportJob(pool,clone(store.jobs.get(created.id)),{wait:async()=>{},read:async path=>{
-   const url=new URL('http://test'+path);
-   if(url.pathname.endsWith('bilibili-source')){const n=Number(url.searchParams.get('page'));return {items:pages[n-1],finished:n===pages.length,total:pages.flat().length};}
-   const bvid=url.searchParams.get('url').match(/BV[0-9A-Za-z]{10}/)[0];details.push(bvid);return {item:{...video(bvid,'【ニコカラ】Song Alpha'),parts:[{page:1,part:'Song Alpha',duration:120}]}};
+  await runImportJob(pool,clone(store.jobs.get(created.id)),{wait:async()=>{},read:async query=>{
+   if(query.type==='source'){const n=query.input.page;return {items:pages[n-1],finished:n===pages.length,total:pages.flat().length};}
+   const bvid=query.input.url.match(/BV[0-9A-Za-z]{10}/)[0];details.push(bvid);return {item:{...video(bvid,'【ニコカラ】Song Alpha'),parts:[{page:1,part:'Song Alpha',duration:120}]}};
   }});return store.jobs.get(created.id);
  };
  await run([[first]]);assert.equal(store.seen.size,1);
@@ -75,7 +75,7 @@ test('collection seen checkpoint rolls back with resources when progress commit 
  const originalQuery=pool.query;let failed=false;
  pool.query=async(sql,values)=>{if(!failed&&sql.includes('completed=completed+1')){failed=true;throw Error('commit failed');}return originalQuery(sql,values);};
  pool.connect=async()=>({query:pool.query,release(){}});
- await runImportJob(pool,clone(store.jobs.get(created.id)),{wait:async()=>{},read:async path=>path.includes('bilibili-source')?{items:[{bvid:'BV1fpv6BaEHD',title:'Old'}],total:1,finished:true}:{item:{...video('BV1fpv6BaEHD','【ニコカラ】Song Alpha'),parts:[{page:1,part:'Song Alpha',duration:120}]}}});
+ await runImportJob(pool,clone(store.jobs.get(created.id)),{wait:async()=>{},read:async query=>query.type==='source'?{items:[{bvid:'BV1fpv6BaEHD',title:'Old'}],total:1,finished:true}:{item:{...video('BV1fpv6BaEHD','【ニコカラ】Song Alpha'),parts:[{page:1,part:'Song Alpha',duration:120}]}}});
  assert.equal(store.seen.size,0);assert.equal(store.library.videos.length,0);assert.equal(store.jobs.get(created.id).status,'paused');
 });
 function fixture(){
@@ -146,7 +146,7 @@ test('deleted source stops after one request and does not schedule retries or mu
  const {pool,store}=fixture(),job=await createImportJob(pool,{kind:'season',input:'https://space.bilibili.com/123/lists/456?type=season'});
  store.jobs.get(job.id).status='running';
  const before=clone(store.library);let requests=0;
- const read=(path,signal)=>readImportRequest(path,signal,{wait:async()=>{throw Error('must not retry deleted source');},fetcher:request=>readSourcePage(request,{policy:{run:op=>op()},fetcher:async()=>{requests++;return Response.json({code:-404,message:'啥都木有'});}})});
+ const read=(query,signal)=>readImportRequest(query,signal,{wait:async()=>{throw Error('must not retry deleted source');},lookup:({input},signal)=>readSourcePage({...input,signal},{policy:{run:op=>op()},fetcher:async()=>{requests++;return Response.json({code:-404,message:'啥都木有'});}})});
  await runImportJob(pool,clone(store.jobs.get(job.id)),{read});
  const failed=store.jobs.get(job.id);
  assert.equal(requests,1);assert.equal(failed.status,'failed');assert.equal(failed.retry_not_before,null);
@@ -178,14 +178,14 @@ test('source jobs share the queue and search submissions never merge across an i
 });
 
 test('partial search commits good pages and reviews, pauses current song, and respects earlier review choices',async()=>{
- const {pool,store}=fixture(),original=bilibili.fetch;
+ const {pool,store}=fixture(),original=bilibili.search;
  store.library.versions.push({id:'other',trackId:'a',displayName:'Other',tagIds:[]});
  const job=await createResourceJob(pool,['a']);
  const good={...video('BVgood','【ニコカラ】Song Alpha - Singer'),parts:[{page:1,part:'On Vocal',duration:180}]};
  const ambiguous={...video('BVambiguous','【ニコカラ】Song Alpha'),parts:[{page:1,part:'On Vocal',duration:180}]};
  store.reviews.set('BVignored#1',{id:'BVignored#1',status:'ignored',payload:{}});
  let partial=true;
- bilibili.fetch=async()=>Response.json({success:true,incomplete:partial,items:[good,ambiguous,{...good,bvid:'BVignored'},...(partial?[{bvid:'BVfailure',parts:[],metadataComplete:false}]:[])]});
+ bilibili.search=async()=>({status:200,body:{success:true,incomplete:partial,items:[good,ambiguous,{...good,bvid:'BVignored'},...(partial?[{bvid:'BVfailure',parts:[],metadataComplete:false}]:[])]}});
  const timer=startResourceJobRunner(pool,{tickIntervalMs:5,wait:async()=>{},now:()=>1000});
  const until=async predicate=>{const deadline=Date.now()+2000;while(!predicate()&&Date.now()<deadline)await new Promise(r=>setTimeout(r,5));assert.ok(predicate());};
  try{
@@ -197,16 +197,16 @@ test('partial search commits good pages and reviews, pauses current song, and re
   await until(()=>store.jobs.get(job.id).status==='completed');
   assert.equal(store.library.videos.length,1);assert.equal(store.jobs.get(job.id).added,1);assert.equal(store.jobs.get(job.id).pending,1);
   assert.ok(!store.library.tracks[0].tagIds.includes('pending-resource-search'));assert.equal(store.reviews.get('BVignored#1').status,'ignored');
- }finally{clearInterval(timer);bilibili.fetch=original;}
+ }finally{clearInterval(timer);bilibili.search=original;}
 });
 
 test('runner resumes the same video after exhaustion and reviews survive a fresh reader',async()=>{
  const {pool,store}=fixture();const id='import';
  store.jobs.set(id,{id,status:'running',job_type:'import',source:{kind:'uploader',input:'123'},cursor:{page:1,position:0,items:[{bvid:'BV1fpv6BaEHD'},{bvid:'BV1qs411Z7KX'}],finished:true},completed:0,added:0,pending:0,filtered:0});
  const calls=[];let fail=true;
- const read=(path,signal,options)=>readImportRequest(path,signal,{...options,fetcher:async request=>{
-  const second=request.url.includes('BV1qs411Z7KX');calls.push(second?'second':'first');
-  return second&&fail?Response.json({message:'temporary'},{status:502}):Response.json({item:video(second?'BV1qs411Z7KX':'BV1fpv6BaEHD')});
+ const read=(query,signal,options)=>readImportRequest(query,signal,{...options,lookup:async ({input})=>{
+  const second=input.url.includes('BV1qs411Z7KX');calls.push(second?'second':'first');
+  return second&&fail?{status:502,body:{message:'temporary'}}:{status:200,body:{item:video(second?'BV1qs411Z7KX':'BV1fpv6BaEHD')}};
  }});
  await runImportJob(pool,clone(store.jobs.get(id)),{read,wait:async()=>{},now:()=>1000});
  const paused=store.jobs.get(id);assert.equal(paused.status,'paused');assert.equal(paused.completed,1);assert.equal(paused.cursor.position,1);assert.equal(paused.retry_not_before,new Date(601000).toISOString());assert.deepEqual(calls,['first','second','second','second']);
@@ -233,20 +233,21 @@ test('part naming takes precedence in song search and mismatched parts are exclu
 });
 
 test('one runner serializes video import and resource search from the same persistent queue',async()=>{
- const {pool,store}=fixture();const old=bilibili.fetch,calls=[];
+ const {pool,store}=fixture();const oldSearch=bilibili.search,oldCollection=bilibili.readCollection,calls=[];
  await createImportJob(pool,{kind:'video',input:'https://www.bilibili.com/video/BV1fpv6BaEHD/'});await createResourceJob(pool,['a']);
- bilibili.fetch=async request=>{calls.push(new URL(request.url).pathname);return Response.json(request.url.includes('bilibili-collection')?{item:{...video('BV1fpv6BaEHD','【ニコカラ】Song Alpha'),parts:[{page:1,part:'Song Alpha',duration:120}]}}:{success:true,items:[video('BV1abcde1234')]});};
+ bilibili.readCollection=async ()=>{calls.push('collection');return {status:200,body:{item:{...video('BV1fpv6BaEHD','【ニコカラ】Song Alpha'),parts:[{page:1,part:'Song Alpha',duration:120}]}}};};
+ bilibili.search=async ()=>{calls.push('search');return {status:200,body:{success:true,items:[video('BV1abcde1234')]}};};
  const timer=startResourceJobRunner(pool,{tickIntervalMs:5,wait:async()=>{}});
- try{const deadline=Date.now()+1000;while([...store.jobs.values()].some(j=>j.status!=='completed')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,5));assert.ok([...store.jobs.values()].every(j=>j.status==='completed'));assert.deepEqual(calls,['/api/bilibili-collection','/api/bilibili-search']);assert.equal(store.reviews.size,0);}
- finally{clearInterval(timer);bilibili.fetch=old;}
+ try{const deadline=Date.now()+1000;while([...store.jobs.values()].some(j=>j.status!=='completed')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,5));assert.ok([...store.jobs.values()].every(j=>j.status==='completed'));assert.deepEqual(calls,['collection','search']);assert.equal(store.reviews.size,0);}
+ finally{clearInterval(timer);bilibili.search=oldSearch;bilibili.readCollection=oldCollection;}
 });
 
 test('source submission and manual resolutions enforce the existing server write authorization',async()=>{
- const {pool}=fixture();const api=createApi(pool,{allowPublicEdit:false});
+ const {pool}=fixture();const api=createTestApp(pool,{allowPublicEdit:false});
  for(const [path,body] of [['/api/resource-jobs',{source:{kind:'video',input:'https://www.bilibili.com/video/BV1fpv6BaEHD/'}}],['/api/import-reviews',{id:'BV1fpv6BaEHD#1',action:'ignore'}]]){
-  const response=await api(new Request('http://localhost'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));assert.equal(response.status,401);
+  const response=await api.inject({url:'http://localhost'+path,method:'POST',headers:{'Content-Type':'application/json'},payload:JSON.stringify(body)});assert.equal(response.statusCode,401);
  }
- assert.equal((await api(new Request('http://localhost/api/import-reviews'))).status,401);
+ assert.equal((await api.inject({url:'http://localhost/api/import-reviews'})).statusCode,401);
 });
 
 test('canceling an in-flight import does not advance its checkpoint or save results',async()=>{
@@ -278,15 +279,15 @@ test('manual selection supports multiple songs atomically, deduplicates and reje
 test('UP playback cursor is durable across a page failure and a fresh runner',async()=>{
  const {pool,store}=fixture(),created=await createImportJob(pool,{input:'123'});
  const job=store.jobs.get(created.id);job.status='running';
- await runImportJob(pool,clone(job),{read:async path=>{
-  const url=new URL('http://test'+path);
-  if(url.searchParams.get('page')==='1')return {items:[{bvid:'BV0000000001',unavailable:true}],finished:false,total:null,nextSourceCursor:'123456'};
-  assert.equal(url.searchParams.get('after'),'123456');throw Error('temporary page failure');
+ await runImportJob(pool,clone(job),{read:async query=>{
+
+  if(query.input.page===1)return {items:[{bvid:'BV0000000001',unavailable:true}],finished:false,total:null,nextSourceCursor:'123456'};
+  assert.equal(query.input.after,'123456');throw Error('temporary page failure');
  }});
  assert.equal(job.status,'paused');assert.equal(job.completed,1);assert.equal(job.cursor.page,2);assert.equal(job.cursor.sourceCursor,'123456');
  job.status='running';
- await runImportJob(pool,clone(job),{read:async path=>{
-  const url=new URL('http://test'+path);assert.equal(url.searchParams.get('page'),'2');assert.equal(url.searchParams.get('after'),'123456');
+ await runImportJob(pool,clone(job),{read:async query=>{
+ assert.equal(query.input.page,2);assert.equal(query.input.after,'123456');
   return {items:[{bvid:'BV0000000002',unavailable:true}],finished:true,total:null,nextSourceCursor:'789012'};
  }});
  assert.equal(job.status,'completed');assert.equal(job.completed,2);
@@ -296,7 +297,7 @@ test('video import errors persist the actual rejected endpoint and codes without
  const {pool,store}=fixture(),created=await createImportJob(pool,{input:'https://www.bilibili.com/video/BV1gDpu6zEDg/'});
  const job=store.jobs.get(created.id);job.status='running';
  const failure={message:'视频标签被 B 站风控拦截：HTTP 412',code:'BILIBILI_REQUEST_REJECTED',stage:'视频标签',httpStatus:412,upstreamCode:-412,retryable:true};
- await runImportJob(pool,clone(job),{now:()=>1000,wait:async()=>{},read:(path,signal,options)=>readImportRequest(path,signal,{...options,fetcher:async()=>Response.json(failure,{status:502})})});
+ await runImportJob(pool,clone(job),{now:()=>1000,wait:async()=>{},read:(query,signal,options)=>readImportRequest(query,signal,{...options,lookup:async()=>({status:502,body:failure})})});
  assert.equal(job.status,'paused');assert.equal(job.completed,0);assert.equal(job.cursor.position,0);assert.deepEqual(job.failures,[{...failure,attempts:3}]);assert.equal(store.library.videos.length,0);
 });
 
@@ -346,9 +347,9 @@ test('manual batch adds ordinary titles and short parts directly, bypasses revie
  const {pool,store}=fixture(),created=await createManualImportJob(pool,{trackId:'a',urls:['https://www.bilibili.com/video/BV1fpv6BaEHD/','https://www.bilibili.com/video/BV1qs411Z7KX/?p=2']});
  store.jobs.get(created.id).status='running';
  store.reviews.set('BV1fpv6BaEHD#1',{status:'ignored'});
- await runImportJob(pool,clone(store.jobs.get(created.id)),{read:async path=>{
-  const url=new URL('http://test'+path);assert.equal(url.searchParams.get('manual'),'1');
-  return {item:{bvid:url.searchParams.get('url').includes('BV1fpv')?'BV1fpv6BaEHD':'BV1qs411Z7KX',title:'普通视频，没有歌曲关键词',parts:[{page:1,part:'On Vocal',duration:5},{page:2,part:'Off Vocal',duration:5}]}};
+ await runImportJob(pool,clone(store.jobs.get(created.id)),{read:async query=>{
+ assert.equal(query.input.manual,true);
+  return {item:{bvid:query.input.url.includes('BV1fpv')?'BV1fpv6BaEHD':'BV1qs411Z7KX',title:'普通视频，没有歌曲关键词',parts:[{page:1,part:'On Vocal',duration:5},{page:2,part:'Off Vocal',duration:5}]}};
  }});
  const job=store.jobs.get(created.id);assert.equal(job.status,'completed');assert.equal(job.added,3);assert.equal(job.pending,0);assert.equal(job.filtered,0);
  assert.equal(store.reviews.size,1);assert.equal(store.reviews.get('BV1fpv6BaEHD#1').status,'ignored');assert(store.library.videos.every(v=>v.songVersionId==='v'));
@@ -363,6 +364,6 @@ test('manual imports do not redirect deleted songs or stale versions and retain 
 });
 
 test('manual import submission requires account authorization',async()=>{
- const {pool}=fixture(),api=createApi(pool,{allowPublicEdit:false});
- const response=await api(new Request('http://localhost/api/resource-jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({manualImport:{trackId:'a',urls:['https://www.bilibili.com/video/BV1fpv6BaEHD/']}})}));assert.equal(response.status,401);
+ const {pool}=fixture(),api=createTestApp(pool,{allowPublicEdit:false});
+ const response=await api.inject({url:'http://localhost/api/resource-jobs',method:'POST',headers:{'Content-Type':'application/json'},payload:JSON.stringify({manualImport:{trackId:'a',urls:['https://www.bilibili.com/video/BV1fpv6BaEHD/']}})});assert.equal(response.statusCode,401);
 });

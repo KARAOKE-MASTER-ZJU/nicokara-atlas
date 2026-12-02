@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {apply} from '../../shared/rules/library-changes.mjs';
+import {apply} from '@atlas/shared/rules/library-changes.mjs';
 import {conflictKey, libraryMerge, resolveLibraryMerge} from '../../apps/web/src/frontend/domain/library/sync-merge.ts';
 import {ApiError} from '../../apps/web/src/frontend/services/api/http.ts';
 import {createLibrarySync} from '../../apps/web/src/frontend/services/sync/library-sync.ts';

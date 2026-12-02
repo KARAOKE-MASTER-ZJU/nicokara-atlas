@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createScheduleDispatcher} from './schedule-runner.mjs';
+import {createScheduleDispatcher} from '../dist/domains/schedules/dispatcher.js';
 test('pending source lookup does not block schedule dispatch and only one lookup runs at once',async()=>{
  let release,calls=0;const gate=new Promise(resolve=>release=resolve);
  const dispatcher=createScheduleDispatcher({query:async()=>({rows:[]})},{refreshPendingInfo:async()=>{calls++;await gate;return true;}});

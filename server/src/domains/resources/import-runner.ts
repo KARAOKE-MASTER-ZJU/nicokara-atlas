@@ -1,6 +1,6 @@
 import type {Pool} from 'pg';
 import {abortableSleep, parseImportSource} from '@atlas/bilibili';
-import type {BilibiliFailure, CollectionResult, SourceInput, SourcePage} from '@atlas/bilibili';
+import type {BilibiliResult, CollectionQuery, CollectionResult, SourceInput, SourceQuery, SourceResult} from '@atlas/bilibili';
 import {transaction} from '../../db/database.js';
 import * as libraryRepository from '../library/task-repository.js';
 import {importItem, importManualItem} from './import-service.js';
@@ -8,16 +8,23 @@ import {importItemFingerprint, importSourceKey} from './import-incremental.js';
 import * as repository from './import-repository.js';
 import type {ImportCursor, ImportJob, JobFailure} from './model.js';
 import * as searchRepository from './search-repository.js';
-import {fetchBilibili} from './search-runtime.js';
+import {bilibili} from './search-runtime.js';
 
-export async function readImportRequest<T>(path: string,signal: AbortSignal,{wait=abortableSleep,fetcher=fetchBilibili}={}){
+type ImportLookup={type:'source';input:SourceQuery}|{type:'collection';input:CollectionQuery};
+type ImportResult<T extends ImportLookup>=T extends {type:'source'}?SourceResult:CollectionResult;
+
+function readImportSource(query: ImportLookup, signal: AbortSignal): Promise<BilibiliResult<SourceResult|CollectionResult>> {
+ return query.type==='source'?bilibili.readSourcePage({...query.input,signal}):bilibili.readCollection({...query.input,signal});
+}
+
+export async function readImportRequest<T extends ImportLookup>(query: T,signal: AbortSignal,{wait=abortableSleep,lookup=readImportSource}={}): Promise<ImportResult<T>|undefined>{
  for(let attempt=1;attempt<=3;attempt++){
   signal.throwIfAborted();
   try{
-   const response=(await fetcher(new Request('http://127.0.0.1'+path,{signal}),{waitUntil(p){p.catch(()=>{});}}))!;
-   signal.throwIfAborted();const body=await response.json() as BilibiliFailure;
-   if(!response.ok)throw Object.assign(Error(body.message||'读取失败'),{retryable:body.retryable??(response.status>=500||response.status===429),code:body.code,upstreamCode:body.upstreamCode,httpStatus:body.httpStatus,stage:body.stage});
-   return body as T;
+   const {status,body}=await lookup(query,signal);
+   signal.throwIfAborted();
+   if(status!==200)throw Object.assign(Error(body.message||'读取失败'),{retryable:body.retryable??(status>=500||status===429),code:body.code,upstreamCode:body.upstreamCode,httpStatus:body.httpStatus,stage:body.stage});
+   return body as ImportResult<T>;
   }catch(cause){const error=cause as JobFailure;signal.throwIfAborted();error.attempts=attempt;if(attempt===3||error.retryable===false)throw error;await wait(attempt*5000,signal);}
  }
 }
@@ -34,7 +41,7 @@ export async function runImportJob(pool: Pool,initial: ImportJob,{now=Date.now,w
     if(job.source.kind==='manual')cursor={...cursor,items:job.source.urls.map(url=>({url})),finished:true};
     else if(job.source.kind==='video')cursor={...cursor,items:[{url:parseImportSource('video',job.source.input).url}],finished:true};
     else{
-     const result=(await read<SourcePage>('/api/bilibili-source?'+new URLSearchParams({kind:job.source.kind,input:job.source.input,page:cursor.page as unknown as string,...(cursor.sourceCursor?{after:cursor.sourceCursor}:{})}),controller.signal,{wait}))!;
+     const result=(await read({type:'source',input:{kind:job.source.kind,input:job.source.input,page:cursor.page,after:cursor.sourceCursor||undefined}},controller.signal,{wait}))!;
      if(!Array.isArray(result.items)||typeof result.finished!=='boolean')throw Error('来源分页结果不完整');
      cursor={...cursor,items:result.items,finished:result.finished,position:0,nextSourceCursor:result.nextSourceCursor};
      job.total=result.total??(result.finished?Number(job.completed)+result.items.length:null);
@@ -52,7 +59,7 @@ export async function runImportJob(pool: Pool,initial: ImportJob,{now=Date.now,w
     const fingerprint=sourceKey?importItemFingerprint(item):null;
     const seen=sourceKey?(await repository.readFingerprint(pool,[sourceKey,item.bvid])).rows[0]:null;
     const skipped=!!sourceKey&&seen?.fingerprint===fingerprint;
-    const result=item.unavailable||skipped?null:await read<CollectionResult>('/api/bilibili-collection?'+new URLSearchParams({url:item.url||`https://www.bilibili.com/video/${item.bvid}/`,bulk:'1',...(job.source.kind==='manual'?{manual:'1'}:{})}),controller.signal,{wait});
+    const result=item.unavailable||skipped?null:await read({type:'collection',input:{url:item.url||`https://www.bilibili.com/video/${item.bvid}/`,bulk:true,manual:job.source.kind==='manual'}},controller.signal,{wait});
     if(result&&!result.item?.parts?.length)throw Error('视频分P列表不完整');
     cursor.position++;
     await transaction(pool,async client=>{

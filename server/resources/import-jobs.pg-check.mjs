@@ -1,9 +1,10 @@
 import '../../tests/helpers/test-database-env.mjs';
 // Exercise real PostgreSQL statements using session-local temporary tables only.
 import assert from 'node:assert/strict';
-import {createPool} from '../db/database.mjs';
-import {resourceJobSchema,createResourceJob} from './resource-jobs.mjs';
-import {importJobSchema,createImportJob,runImportJob,listImportReviews,resolveImportReview,importItem} from './import-jobs.mjs';
+import {createPool} from '../dist/db/database.js';
+import {resourceJobSchema, createResourceJob} from '../dist/domains/resources/search-service.js';
+import {importJobSchema, createImportJob, listImportReviews, resolveImportReview, importItem} from '../dist/domains/resources/import-service.js';
+import {runImportJob} from '../dist/domains/resources/import-runner.js';
 const pool=createPool();const client=await pool.connect();
 try{
  await client.query(resourceJobSchema.split('ALTER TABLE')[0].replace('CREATE TABLE IF NOT EXISTS','CREATE TEMP TABLE'));

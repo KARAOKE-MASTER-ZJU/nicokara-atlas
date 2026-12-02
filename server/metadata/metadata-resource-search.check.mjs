@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {queueImportedSongs} from './metadata-resource-search.mjs';
-import {metadataUpdateResult} from '../schedules/schedule-runner.mjs';
+import {queueImportedSongs} from '../dist/domains/metadata/metadata-resource-search.js';
+import {metadataUpdateResult} from '../dist/domains/schedules/metadata-process.js';
 
 test('imports queue only newly inserted songs on the import transaction',async()=>{
  const before={tracks:[{id:'old'}]},after={tracks:[{id:'old'},{id:'new'}]};

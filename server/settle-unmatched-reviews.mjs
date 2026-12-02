@@ -1,8 +1,8 @@
 import {pathToFileURL} from 'node:url';import {writeFile,mkdir} from 'node:fs/promises';
-import {createPool,transaction} from './db/database.mjs';
-import {sourceImportCandidates,sourceCandidateAllowed,sourceCandidateQuery} from '../shared/rules/new-resource-rules.mjs';
-import {unclassifiedTrack,appendImportPart,saveImportedLibrary} from './resources/import-jobs.mjs';
-import {recordActivity} from './accounts/audit.mjs';
+import {createPool, transaction} from './dist/db/database.js';
+import {sourceImportCandidates,sourceCandidateAllowed,sourceCandidateQuery} from '@atlas/shared/rules/new-resource-rules.mjs';
+import {unclassifiedTrack, appendImportPart, saveImportedLibrary} from './dist/domains/resources/import-service.js';
+import {recordActivity} from './dist/domains/accounts/repository.js';
 export async function settleUnmatchedReviews(pool,{apply=false}={}){
  return transaction(pool,async client=>{
   const reviews=(await client.query("SELECT r.* FROM resource_import_reviews r JOIN resource_search_jobs j ON j.id=r.job_id WHERE r.status='pending' AND j.job_type='import' ORDER BY r.id FOR UPDATE OF r")).rows;

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {enforceResourceStatus,resourceCheckEligible,resourceUnavailable} from './resource-status.mjs';
-import {applyResourceInspection} from './resource-check.mjs';
-import {vocalEligible} from '../vocal/vocal-jobs.mjs';
+import {enforceResourceStatus, resourceCheckEligible, resourceUnavailable} from '../dist/domains/resources/resource-status.js';
+import {applyResourceInspection} from '../dist/domains/resources/inspection.js';
+import {vocalEligible} from '../dist/domains/vocal/classification.js';
 const checked='2026-10-11T08:00:00.000Z';
 
 test('owner-only resources allow rechecks, other unavailable resources do not',()=>{

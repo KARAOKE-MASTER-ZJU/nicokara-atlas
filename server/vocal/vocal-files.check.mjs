@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,stat,rm,realpath} from 'node:fs/promises';
 import path from 'node:path';
-import {vocalAudioDirectory,cleanupVocalAudio} from './vocal-files.mjs';
-import {runVocalQueue} from '../vocal-worker.mjs';
+import {vocalAudioDirectory, cleanupVocalAudio} from '../dist/domains/vocal/files.js';
+import {runVocalQueue} from '../dist/domains/vocal/runner.js';
 
 const url='https://www.bilibili.com/video/BV1abc/?p=2';
 for(const outcome of ['success','download-failure','inference-failure','paused','skipped','write-failure','restart-download','restart-inference'])test(`audio directory is removed after ${outcome}`,async()=>{

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {runResourceCheckWindow,finishResourceCheckBatch,startResourceCheckRunner,publicResourceCheck,inspectVideo} from './resource-check.mjs';
+import {runResourceCheckWindow, startResourceCheckRunner} from '../dist/domains/resources/check-runner.js';
+import {finishResourceCheckBatch, publicResourceCheck} from '../dist/domains/resources/check-service.js';
+import {inspectVideo} from '../dist/domains/resources/inspection.js';
 import {AdaptiveSearchPolicy} from '@atlas/bilibili';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function fixture(size=20){

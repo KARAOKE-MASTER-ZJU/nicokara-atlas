@@ -1,11 +1,11 @@
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {createPool,transaction} from '../../server/db/database.mjs';
-import {applyAssociationReview} from '../../server/resources/resource-association-review.mjs';
-import {validateLibrary} from '../../server/library/library.mjs';
-import {saveHistorySnapshot} from '../../server/library/history.mjs';
-import {recordActivity} from '../../server/accounts/audit.mjs';
+import {createPool, transaction} from '../../server/dist/db/database.js';
+import {applyAssociationReview} from '../../server/dist/domains/resources/association-review.js';
+import {validateLibrary} from '../../server/dist/domains/library/model.js';
+import {saveHistorySnapshot} from '../../server/dist/domains/library/history.js';
+import {recordActivity} from '../../server/dist/domains/accounts/repository.js';
 
 const review=JSON.parse(await readFile(new URL('./reviews/fuji-resource-associations-20261013.json',import.meta.url),'utf8'));
 const apply=process.argv.includes('--apply');

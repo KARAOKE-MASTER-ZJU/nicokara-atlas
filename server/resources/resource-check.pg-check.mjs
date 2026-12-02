@@ -1,8 +1,10 @@
 import '../../tests/helpers/test-database-env.mjs';
 // Session-local temporary tables shadow production tables; no production rows are changed.
 import assert from 'node:assert/strict';
-import {createPool} from '../db/database.mjs';
-const {resourceCheckSchema,createResourceCheck,finishResourceCheck,finishResourceCheckBatch,cancelResourceCheck,startResourceCheckRunner,applyResourceInspection}=await import(process.env.RESOURCE_CHECK_TEST_MODULE||'./resource-check.mjs');
+import {createPool} from '../dist/db/database.js';
+import {resourceCheckSchema, createResourceCheck, cancelResourceCheck, finishResourceCheck, finishResourceCheckBatch} from '../dist/domains/resources/check-service.js';
+import {startResourceCheckRunner} from '../dist/domains/resources/check-runner.js';
+import {applyResourceInspection} from '../dist/domains/resources/inspection.js';
 const pool=createPool(),client=await pool.connect(),query=client.query.bind(client),temporary={query,connect:async()=>({query,release(){}})};
 const url='https://www.bilibili.com/video/BV1fpv6BaEHD/';
 const fixture={tags:[],tracks:[{id:'t',title:'Test',aliases:[],tagIds:[]}],versions:[{id:'v',trackId:'t',displayName:'',tagIds:[]}],videos:[{id:'a',songVersionId:'v',title:'P1',url,tagIds:[],priority:5},{id:'b',songVersionId:'v',title:'P2',url:url+'?p=2',tagIds:[],priority:9}]};

@@ -1,18 +1,21 @@
+import type {FastifyPluginAsync} from 'fastify';
 import {deleteFinishedTasks} from '../../domains/tasks/history.js';
 import {createVocalJob, listVocalJobs, cancelVocalJob, setVocalJobPaused} from '../../domains/vocal/service.js';
-import type {Routes} from '../context.js';
-import {json} from '../response.js';
+import {account} from '../request.js';
+import type {ApiOptions, JsonRoute} from '../request.js';
 
-export const vocalRoutes: Routes = {
-  '/api/vocal-jobs': async ({pool, request, account, body}) => {
-    const actor=await account();
-    if(request.method==='GET')return json(await listVocalJobs(pool));
-    if(request.method==='POST'){
-      const input=await body(request);
-      if(input.action==='dismiss')return json(await deleteFinishedTasks(pool,'vocal',input.ids||[input.id]));
-      if(input.action==='pause'||input.action==='resume')return json(await setVocalJobPaused(pool,input.id,input.action==='pause'));
-      if(input.action==='cancel')return json(await cancelVocalJob(pool,input.id));
-      return json(await createVocalJob(pool,input.videoIds,actor,{relabel:input.relabel===true,requestId:input.requestId}),202);
-    }
-  }
+export const vocalRoutes: FastifyPluginAsync<ApiOptions>=async (app,{pool})=>{
+  app.get('/api/vocal-jobs',async request=>{
+    await account(pool,request);
+    return listVocalJobs(pool);
+  });
+  app.post<JsonRoute>('/api/vocal-jobs',async (request,reply)=>{
+    const actor=await account(pool,request);
+    const input=request.body;
+    if(input.action==='dismiss')return deleteFinishedTasks(pool,'vocal',input.ids||[input.id]);
+    if(input.action==='pause'||input.action==='resume')return setVocalJobPaused(pool,input.id,input.action==='pause');
+    if(input.action==='cancel')return cancelVocalJob(pool,input.id);
+    reply.code(202);
+    return createVocalJob(pool,input.videoIds,actor,{relabel:input.relabel===true,requestId:input.requestId});
+  });
 };

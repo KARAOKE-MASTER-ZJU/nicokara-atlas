@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBilibiliClient,detectImportSource,parseImportSource,signSourceQuery} from '@atlas/bilibili';
-import {planSourceImport,sourceCandidateQuery} from '../../shared/rules/new-resource-rules.mjs';
+import {planSourceImport,sourceCandidateQuery} from '@atlas/shared/rules/new-resource-rules.mjs';
 const {readCollection,readSourcePage}=createBilibiliClient();
 
 const bvid='BV1fpv6BaEHD';
@@ -36,11 +36,11 @@ test('source input accepts UID and current/legacy collection and favorite links,
 
 test('UP video pages use signed parameters and an anonymous nav response',async()=>{
  const urls=[];
- const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123&page=2'),{policy,fetcher:async url=>{
+ const response=await readSourcePage({kind:'uploader',input:'123',page:2},{policy,fetcher:async url=>{
   urls.push(url);
   return Response.json(url.includes('/nav?')?{code:-101,data:{wbi_img:{img_url:'https://i.example/'+ 'a'.repeat(32)+'.png',sub_url:'https://i.example/'+'b'.repeat(32)+'.png'}}}:{code:0,data:{list:{vlist:[{bvid,title:'video'}]},page:{count:31}}});
  }});
- const body=await response.json();assert.equal(response.status,200);assert.equal(body.finished,true);assert.equal(body.items[0].bvid,bvid);
+ const body=response.body;assert.equal(response.status,200);assert.equal(body.finished,true);assert.equal(body.items[0].bvid,bvid);
  const query=new URL(urls[1]).searchParams;assert.equal(query.get('pn'),'2');assert.equal(query.get('mid'),'123');assert.match(query.get('w_rid'),/^[0-9a-f]{32}$/);
  assert.equal(signSourceQuery({mid:123},{img_url:'https://x/'+'a'.repeat(32)+'.png',sub_url:'https://x/'+'b'.repeat(32)+'.png'},1000),signSourceQuery({mid:123},{img_url:'https://x/'+'a'.repeat(32)+'.png',sub_url:'https://x/'+'b'.repeat(32)+'.png'},1000));
 });
@@ -48,8 +48,8 @@ test('UP video pages use signed parameters and an anonymous nav response',async(
 test('UP pagination covers all uploads and fingerprints include upload duration and publication time',async()=>{
  const results=[];
  for(const [page,length,created] of [[1,'02:00',100],[2,'03:00',200]]){
-  const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?'+new URLSearchParams({kind:'uploader',input:'123',page})),{policy,fetcher:async url=>Response.json(url.includes('/nav?')?{code:0,data:{wbi_img:{img_url:'https://i.example/'+'a'.repeat(32)+'.png',sub_url:'https://i.example/'+'b'.repeat(32)+'.png'}}}:{code:0,data:{list:{vlist:[{bvid,title:'普通标题',length,created}]},page:{count:31}}})});
-  assert.equal(response.status,200);const body=await response.json();assert.equal(body.finished,page===2);assert.equal(body.items.length,1);
+  const response=await readSourcePage({kind:'uploader',input:'123',page},{policy,fetcher:async url=>Response.json(url.includes('/nav?')?{code:0,data:{wbi_img:{img_url:'https://i.example/'+'a'.repeat(32)+'.png',sub_url:'https://i.example/'+'b'.repeat(32)+'.png'}}}:{code:0,data:{list:{vlist:[{bvid,title:'普通标题',length,created}]},page:{count:31}}})});
+  assert.equal(response.status,200);const body=response.body;assert.equal(body.finished,page===2);assert.equal(body.items.length,1);
   results.push(body.items[0]);assert.deepEqual(JSON.parse(body.items[0].sourceSignature),['普通标题',length,null,null,created]);
  }
  assert.notEqual(results[0].sourceSignature,results[1].sourceSignature);
@@ -57,18 +57,18 @@ test('UP pagination covers all uploads and fingerprints include upload duration 
 
 test('rejected and malformed source pages are errors, never successful empty imports',async()=>{
  for(const data of [{code:-352,message:'blocked'},{code:0,data:{page:{total:100}}},{code:0,data:{archives:[],page:{total:100}}}]){
-  const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=season&input='+encodeURIComponent('https://space.bilibili.com/123/lists/456')),{policy,fetcher:async()=>Response.json(data)});
-  assert.equal(response.status,502);assert.ok((await response.json()).message);
+  const response=await readSourcePage({kind:'season',input:'https://space.bilibili.com/123/lists/456'},{policy,fetcher:async()=>Response.json(data)});
+  assert.equal(response.status,502);assert.ok(response.body.message);
  }
 });
 
 test('deleted collections return a structured terminal error; temporary errors stay retryable',async()=>{
- const request=()=>new Request('http://localhost/api/bilibili-source?'+new URLSearchParams({kind:'season',input:'https://space.bilibili.com/123/lists/456'}));
+ const request=()=>({kind:'season',input:'https://space.bilibili.com/123/lists/456'});
  const missing=await readSourcePage(request(),{policy,fetcher:async()=>Response.json({code:-404,message:'啥都木有'})});
  assert.equal(missing.status,410);
- assert.deepEqual(await missing.json(),{message:'合集不存在或已删除，请移除该订阅或更换来源链接。',code:'SOURCE_NOT_FOUND',retryable:false,upstreamCode:-404});
+ assert.deepEqual(missing.body,{message:'合集不存在或已删除，请移除该订阅或更换来源链接。',code:'SOURCE_NOT_FOUND',retryable:false,upstreamCode:-404});
  for(const [body,status] of [[{code:-352,message:'blocked'},200],[{code:0,data:{v_voucher:'challenge'}},200],[{code:-404,data:{v_voucher:'challenge'}},200],[{code:-500,message:'temporary'},200],[{},429],[{},503]]){
-  const response=await readSourcePage(request(),{policy,fetcher:async()=>Response.json(body,{status})}),result=await response.json();
+  const response=await readSourcePage(request(),{policy,fetcher:async()=>Response.json(body,{status})}),result=response.body;
   assert.equal(response.status,502);assert.equal(result.retryable,true);assert.notEqual(result.code,'SOURCE_NOT_FOUND');
  }
 });
@@ -83,10 +83,10 @@ test('rules prefer part titles, use aliases, leave ambiguous matches unclassifie
 
 test('bulk video reading retrieves source tags and preserves page metadata',async()=>{
  const calls=[];
- const response=await readCollection(new Request('http://localhost/api/bilibili-collection?bulk=1&url=https://www.bilibili.com/video/'+bvid+'/'),async url=>{
+ const response=await readCollection({bulk:true,url:'https://www.bilibili.com/video/'+bvid+'/'},async url=>{
   calls.push(url);return Response.json({code:0,data:url.includes('/tags?')?[{tag_name:'ニコカラ'}]:{bvid,title:'Song',owner:{mid:123,name:'UP'},pages:[{page:1,part:'Song',duration:120}]}});
  },{policy});
- const item=(await response.json()).item;assert.equal(response.status,200);assert.deepEqual(item.tags,['ニコカラ']);assert.equal(item.parts[0].duration,120);assert.equal(calls.length,2);
+ const item=response.body.item;assert.equal(response.status,200);assert.deepEqual(item.tags,['ニコカラ']);assert.equal(item.parts[0].duration,120);assert.equal(calls.length,2);
 });
 
 test('vocal-only page titles use the main video title and Bandori resources match the existing song',()=>{
@@ -105,8 +105,8 @@ test('blocked UP listing uses public playback pagination and survives a new read
   return Response.json({code:0,data:{media_list:Array.from({length:next?1:30},(_,i)=>({bv_id:'BV'+String(next?31:i+1).padStart(10,'0'),title:'video '+i,id:next?31:i+1,upper:{mid:123,name:'UP'},duration:120,pubtime:100})),total_count:31,has_more:true}});
  };
  const read=async(page,after,reader=fetcher)=>{
-  const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?'+new URLSearchParams({kind:'uploader',input:'123',page,...(after?{after}:{})})),{policy,fetcher:reader});
-  assert.equal(response.status,200);return response.json();
+  const response=await readSourcePage({kind:'uploader',input:'123',page,after:after??undefined},{policy,fetcher:reader});
+  assert.equal(response.status,200);return response.body;
  };
  const first=await read(1);assert.equal(first.finished,false);assert.equal(first.nextSourceCursor,'30');assert.equal(first.items.length,30);
  const second=await read(2,first.nextSourceCursor,url=>fetcher(url,{headers:{}}));
@@ -121,12 +121,12 @@ test('blocked UP listing uses public playback pagination and survives a new read
 
 test('UP ordinary upstream errors and cancellation do not trigger alternate requests',async()=>{
  let calls=0;
- const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123'),{policy,fetcher:async()=>{calls++;return new Response('down',{status:503});}});
+ const response=await readSourcePage({kind:'uploader',input:'123'},{policy,fetcher:async()=>{calls++;return new Response('down',{status:503});}});
  assert.equal(response.status,502);assert.equal(calls,1);
  const controller=new AbortController();
- await assert.rejects(readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123',{signal:controller.signal}),{policy,fetcher:async()=>{controller.abort();throw Error('cancelled');}}),{name:'AbortError'});
- for(const query of ['page=1&after=30','page=2&after=bad','page=2&after=0']){
-  const invalid=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123&'+query),{policy,fetcher:()=>{throw Error('invalid cursor must not fetch');}});assert.equal(invalid.status,400);
+ await assert.rejects(readSourcePage({kind:'uploader',input:'123',signal:controller.signal},{policy,fetcher:async()=>{controller.abort();throw Error('cancelled');}}),{name:'AbortError'});
+ for(const query of [{page:1,after:'30'},{page:2,after:'bad'},{page:2,after:'0'}]){
+  const invalid=await readSourcePage({kind:'uploader',input:'123',...query},{policy,fetcher:()=>{throw Error('invalid cursor must not fetch');}});assert.equal(invalid.status,400);
  }
 });
 
@@ -141,16 +141,16 @@ test('UP short public pages include verified collaborations and stop only at exp
   return Response.json({code:0,data:{media_list:ids.length?ids.map(id=>({bv_id:'BV'+String(id).padStart(10,'0'),id,upper:{mid:id===1?456:123},title:'Video',duration:120,pubtime:100})):null,total_count:after?35:38,has_more:ids.length>0}});
  };
  for(const [page,after,count,finished] of [[1,null,8,false],[2,'8',2,false],[3,'10',0,true]]){
-  const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?'+new URLSearchParams({kind:'uploader',input:'123',page,...(after?{after}:{})})),{policy,fetcher});
-  assert.equal(response.status,200);const body=await response.json();assert.equal(body.items.length,count);assert.equal(body.finished,finished);assert.equal(body.total,null);
+  const response=await readSourcePage({kind:'uploader',input:'123',page,after:after??undefined},{policy,fetcher});
+  assert.equal(response.status,200);const body=response.body;assert.equal(body.items.length,count);assert.equal(body.finished,finished);assert.equal(body.total,null);
  }
  assert.equal(calls.filter(u=>u.pathname==='/x/web-interface/view').length,1);
 });
 
 test('UP empty end is explicit; missing lists and verification failures remain errors',async()=>{
  for(const data of [{has_more:false},{media_list:null,has_more:true},{media_list:[],has_more:true}]){
-  const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123&page=2&after=8'),{policy,fetcher:async()=>Response.json({code:0,data})});assert.equal(response.status,502);
+  const response=await readSourcePage({kind:'uploader',input:'123',page:2,after:'8'},{policy,fetcher:async()=>Response.json({code:0,data})});assert.equal(response.status,502);
  }
- const response=await readSourcePage(new Request('http://localhost/api/bilibili-source?kind=uploader&input=123'),{policy,fetcher:async url=>Response.json(new URL(url).pathname==='/x/web-interface/nav'?{code:-352}:{code:0,data:{media_list:null,has_more:false,total_count:38}})});
- assert.equal(response.status,200);const body=await response.json();assert.equal(body.total,0);assert.equal(body.finished,true);
+ const response=await readSourcePage({kind:'uploader',input:'123'},{policy,fetcher:async url=>Response.json(new URL(url).pathname==='/x/web-interface/nav'?{code:-352}:{code:0,data:{media_list:null,has_more:false,total_count:38}})});
+ assert.equal(response.status,200);const body=response.body;assert.equal(body.total,0);assert.equal(body.finished,true);
 });

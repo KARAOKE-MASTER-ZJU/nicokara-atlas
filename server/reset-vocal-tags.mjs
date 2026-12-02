@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import {createPool} from './db/database.mjs';
-import {readLibrary,saveLibrary} from './library/library.mjs';
+import {createPool} from './dist/db/database.js';
+import {readLibrary, saveLibrary} from './dist/domains/library/service.js';
 import {resetVocalTags} from '../scripts/maintenance/reset-vocal-tags.mjs';
 const pool=createPool();
 try {

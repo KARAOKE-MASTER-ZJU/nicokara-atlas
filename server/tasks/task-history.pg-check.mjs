@@ -1,7 +1,7 @@
 import '../../tests/helpers/test-database-env.mjs';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import {deleteFinishedTasks} from './task-history.mjs';
+import {deleteFinishedTasks} from '../dist/domains/tasks/history.js';
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:1});
 try {
  for(const [kind,table] of [['resource','resource_search_jobs'],['check','resource_check_jobs'],['vocal','vocal_jobs']]){

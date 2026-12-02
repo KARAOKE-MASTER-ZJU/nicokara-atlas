@@ -4,9 +4,11 @@
   "private": true,
   "type": "module",
   "files": [
-    "rules/"
+    "rules/",
+    "node/"
   ],
   "exports": {
-    "./rules/*": "./rules/*"
+    "./rules/*": "./rules/*",
+    "./node/*": "./node/*"
   }
 }

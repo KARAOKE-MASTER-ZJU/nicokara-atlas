@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyFujiLibraryPolicy} from './fuji-library-policy.mjs';
+import {applyFujiLibraryPolicy} from '../dist/domains/metadata/fuji-library-policy.js';
 import {planDirectory} from '../../scripts/metadata/fuji-song-identity.mjs';
 test('explicit Message exclusion preserves CG and all eleven resources',()=>{
  const data={tracks:[{id:'fujiwarahaji:music:194',title:'メッセージ'},{id:'fujiwarahaji:music:5728',title:'メッセージ'}],versions:[{id:'cg',trackId:'fujiwarahaji:music:194'},{id:'sc',trackId:'fujiwarahaji:music:5728'}],videos:Array.from({length:11},(_,i)=>({id:'v'+i,songVersionId:'cg'}))};

@@ -1,6 +1,6 @@
-import {createPool} from './db/database.mjs';
-import {readLibrary,saveLibraryChanges} from './library/library.mjs';
-import {collectionWeightChanges} from './resources/collection-weights.mjs';
+import {createPool} from './dist/db/database.js';
+import {readLibrary, saveLibraryChanges} from './dist/domains/library/service.js';
+import {collectionWeightChanges} from './dist/domains/resources/collection-weights.js';
 const pool = createPool();
 try {
   const current = await readLibrary(pool);

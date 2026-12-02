@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {listResourcePreferences,setResourcePreference} from './resource-preferences.mjs';
-import {createApi} from '../../tests/helpers/server-api.mjs';
+import {listResourcePreferences, setResourcePreference} from '../dist/domains/favorites/preferences.js';
+import {createTestApp} from '../../tests/helpers/server-api.mjs';
 
 test('resource preferences are scoped to the authenticated account, with safe parameterized membership checks',async()=>{
   const calls=[];
@@ -22,13 +22,13 @@ test('preferences reject invalid input and moved or missing resources',async()=>
   await assert.rejects(setResourcePreference(pool,'owner',{trackId:'s',videoId:'moved'}),error=>error.status===409);
 });
 test('preferences endpoint requires authentication and rejects cross-site writes',async()=>{
-  const api=createApi({query:async()=>({rows:[]})});
-  assert.equal((await api(new Request('https://atlas.test/api/resource-preferences'))).status,401);
-  assert.equal((await api(new Request('https://atlas.test/api/resource-preferences',{method:'POST',headers:{Origin:'https://other.test','Content-Type':'application/json'},body:'{}'}))).status,403);
+  const api=createTestApp({query:async()=>({rows:[]})});
+  assert.equal((await api.inject({url:'https://atlas.test/api/resource-preferences'})).statusCode,401);
+  assert.equal((await api.inject({url:'https://atlas.test/api/resource-preferences',method:'POST',headers:{host:'atlas.test','x-forwarded-proto':'https',Origin:'https://other.test','Content-Type':'application/json'},payload:'{}'})).statusCode,403);
 });
 test('API derives preference owner from the session rather than the submitted account',async()=>{
   const calls=[];
   const pool={async query(sql,args){calls.push({sql,args});return {rows:sql.includes('FROM user_sessions')?[{id:'session-owner',username:'Alice'}]:[{video_id:'video'}]};}};
-  const response=await createApi(pool)(new Request('https://atlas.test/api/resource-preferences',{method:'POST',headers:{Authorization:'Bearer session-token','Content-Type':'application/json'},body:JSON.stringify({userId:'other-owner',trackId:'song',videoId:'video'})}));
-  assert.equal(response.status,200);assert.deepEqual(calls.at(-1).args,['session-owner','song','video']);
+  const response=await createTestApp(pool).inject({url:'https://atlas.test/api/resource-preferences',method:'POST',headers:{Authorization:'Bearer session-token','Content-Type':'application/json'},payload:JSON.stringify({userId:'other-owner',trackId:'song',videoId:'video'})});
+  assert.equal(response.statusCode,200);assert.deepEqual(calls.at(-1).args,['session-owner','song','video']);
 });

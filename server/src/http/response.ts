@@ -1,32 +1,34 @@
+import type {FastifyReply} from 'fastify';
+import {bodyError} from '@atlas/shared/node/request-body.mjs';
+
 interface Failure {
   status?: number;
+  statusCode?: number;
   message?: string;
   code?: string;
-  name?: string;
   conflicts?: unknown;
 }
 
-export const json = (body: unknown, status=200, headers: Record<string, string>={}) => new Response(JSON.stringify(body), {
-  status, headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers}
-});
-export const badRequest = (message: string) => Object.assign(new Error(message), {status:400});
+export const badRequest=(message: string)=>Object.assign(Error(message),{status:400});
 
-export async function readJson(request: Request): Promise<Record<string, unknown>> {
-  try { return await request.json() as Record<string, unknown>; }
-  catch { throw badRequest('请求必须是 JSON'); }
-}
-
-export function apiError(cause: unknown, reportError: (error: unknown) => void) {
-  const error = cause as Failure;
-  if (!error.status) reportError(cause);
-  return json({
-    message:error.status ? error.message : '服务器暂时无法处理请求',
-    code:error.status ? error.code : undefined,
-    conflicts:error.status === 409 ? error.conflicts : undefined
-  }, error.status || 500);
-}
-
-export function requestError(cause: unknown) {
-  const error = cause as Failure;
-  return json({message:error.status ? error.message : '服务器暂时无法处理请求', code:error.code}, error.status || 500);
+export function sendError(reply: FastifyReply, cause: unknown, report: (error: unknown) => void) {
+  if(reply.raw.destroyed)return;
+  const error=(bodyError(cause)??{}) as Failure;
+  let status=error.status;
+  let message=error.message;
+  let code=status?error.code:undefined;
+  if(!status&&typeof error.code==='string'&&error.code.startsWith('FST_ERR_CTP_')){
+    status=400;
+    message=error.code==='FST_ERR_CTP_INVALID_MEDIA_TYPE'?'请求必须使用 application/json':'请求必须是 JSON';
+  }else if(!status&&error.statusCode&&error.statusCode<500){
+    status=error.statusCode;
+  }
+  if(!status||status>=500){
+    if(!status)message='服务器暂时无法处理请求';
+    if(!status)code=undefined;
+    report(cause);
+  }
+  return reply.header('Cache-Control','no-store').code(status||500).send({
+    message,code,conflicts:status===409?error.conflicts:undefined
+  });
 }

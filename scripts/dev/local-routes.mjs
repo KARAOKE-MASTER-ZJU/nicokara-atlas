@@ -1,6 +1,6 @@
 import {gzipSync} from 'node:zlib';
-import {createBilibiliClient,createResponseCache} from '@atlas/bilibili';
-import {readRequestBody} from '../../server/http/request-body.mjs';
+import {createBilibiliClient,createSearchCache} from '@atlas/bilibili';
+import {readRequestBody} from '@atlas/shared/node/request-body.mjs';
 import {proxyLocalApi} from './local-api-proxy.mjs';
 import {publicRuntimeConfigPath,runtimeConfig} from './runtime-config.ts';
 
@@ -11,7 +11,7 @@ const bilibili=createBilibiliClient();
 
 export function localRoutes({upstream, serving}){
   const runtime=runtimeConfig(upstream?'ecs':'isolated');
-  const cache=createResponseCache({pruneExpired:true});
+  const cache=createSearchCache({pruneExpired:true});
 
   return async function route(incoming){
     const url=new URL(incoming.url,'http://'+(incoming.headers.host||'127.0.0.1'));

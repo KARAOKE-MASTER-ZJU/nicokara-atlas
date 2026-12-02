@@ -1,9 +1,9 @@
 import '../../tests/helpers/test-database-env.mjs';
 // Real queue and library transactions, isolated from production by temporary tables.
 import assert from 'node:assert/strict';
-import {createPool} from '../db/database.mjs';
-import {vocalJobSchema,createVocalJob,finishVocalItem,cancelVocalJob} from './vocal-jobs.mjs';
-import {runVocalQueue} from '../vocal-worker.mjs';
+import {createPool} from '../dist/db/database.js';
+import {vocalJobSchema, createVocalJob, finishVocalItem, cancelVocalJob} from '../dist/domains/vocal/service.js';
+import {runVocalQueue} from '../dist/domains/vocal/runner.js';
 const pool=createPool(),client=await pool.connect();
 try{
  await client.query(vocalJobSchema.replace('CREATE TABLE IF NOT EXISTS','CREATE TEMP TABLE'));

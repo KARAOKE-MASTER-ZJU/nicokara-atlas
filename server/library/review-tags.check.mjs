@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {enforceReviewTags} from './library.mjs';
+import {enforceReviewTags} from '../dist/domains/library/tags.js';
 const make = videos => ({tags:[{id:'pending-review',name:'待审核',scope:'video'}],tracks:[],versions:[],videos});
 test('existing resources cannot acquire review status or forge eligibility',()=>{
  const previous=make([{id:'old',url:'old',tagIds:[]}]);

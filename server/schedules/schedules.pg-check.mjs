@@ -1,10 +1,10 @@
 import '../../tests/helpers/test-database-env.mjs';
 // All tables are connection-local TEMP tables in a guarded disposable database.
 import assert from 'node:assert/strict';
-import {createPool} from '../db/database.mjs';
-import {scheduleSchema,saveSchedule,controlSchedule,listSchedules,seedMetadataSchedules} from './schedules.mjs';
-import {scheduleTick,refreshSubmittedSchedules,runScheduledTask} from './schedule-runner.mjs';
-import {resourceCheckSchema} from '../resources/resource-check.mjs';
+import {createPool} from '../dist/db/database.js';
+import {scheduleSchema, saveSchedule, controlSchedule, listSchedules, seedMetadataSchedules} from '../dist/domains/schedules/service.js';
+import {scheduleTick, refreshSubmittedSchedules, runScheduledTask} from '../dist/domains/schedules/dispatcher.js';
+import {resourceCheckSchema} from '../dist/domains/resources/check-service.js';
 const pool=createPool(),client=await pool.connect();
 try{
  await client.query(scheduleSchema.replaceAll('CREATE TABLE IF NOT EXISTS','CREATE TEMP TABLE'));

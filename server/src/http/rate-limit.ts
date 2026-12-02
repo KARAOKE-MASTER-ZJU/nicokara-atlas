@@ -1,7 +1,9 @@
+import type {IncomingHttpHeaders} from 'node:http';
+
 export function createRateLimit() {
   const limits = new Map<string, {count: number; until: number}>();
-  return (request: Request, bucket: string, max: number) => {
-    const ip = request.headers.get('X-Real-IP') || 'local';
+  return (headers: IncomingHttpHeaders, bucket: string, max: number) => {
+    const ip = headers['x-real-ip'] || 'local';
     const key = `${bucket}:${ip}`;
     const now = Date.now();
     let row = limits.get(key);

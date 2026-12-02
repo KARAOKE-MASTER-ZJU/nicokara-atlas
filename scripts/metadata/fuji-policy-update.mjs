@@ -1,10 +1,10 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {createPool,transaction} from '../../server/db/database.mjs';
-import {applyFujiLibraryPolicy} from '../../server/metadata/fuji-library-policy.mjs';
-import {validateLibrary} from '../../server/library/library.mjs';
-import {saveHistorySnapshot} from '../../server/library/history.mjs';
+import {createPool, transaction} from '../../server/dist/db/database.js';
+import {applyFujiLibraryPolicy} from '../../server/dist/domains/metadata/fuji-library-policy.js';
+import {validateLibrary} from '../../server/dist/domains/library/model.js';
+import {saveHistorySnapshot} from '../../server/dist/domains/library/history.js';
 const pool=createPool(),apply=process.argv.includes('--apply'),out=resolve(process.env.FUJI_POLICY_BACKUP_OUT??'outputs/fuji-policy-backups');
 try{
  const result=await transaction(pool,async client=>{

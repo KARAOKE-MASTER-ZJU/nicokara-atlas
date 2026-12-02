@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appendSearchResources} from './resource-jobs.mjs';
+import {appendSearchResources} from '../dist/domains/resources/search-service.js';
 test('same-name songs are not automatically shared; credited singer selects one song',()=>{
  const library={tags:[],tracks:[{id:'a',title:'FIRE BIRD',aliases:[],tagIds:[]},{id:'b',title:'Fire Bird',aliases:[],tagIds:[]}],versions:[{id:'va',trackId:'a',displayName:'Roselia',tagIds:[]},{id:'vb',trackId:'b',displayName:'朝香果林',tagIds:[]}],videos:[]};
  assert.equal(appendSearchResources(library,'a',[{title:'【ニコカラ】FIRE BIRD',bvid:'BV1cVmKYLEn3'}]).added,0);

@@ -1,11 +1,11 @@
 import {spawn} from 'node:child_process';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {performance} from 'node:perf_hooks';
-import {createPool,transaction} from '../../server/db/database.mjs';
-import {importMetadata} from '../../server/metadata/metadata.mjs';
-import {importLlFansLibrary} from '../../server/metadata/llfans-library.mjs';
+import {createPool, transaction} from '../../server/dist/db/database.js';
+import {importMetadata} from '../../server/dist/domains/metadata/metadata.js';
+import {importLlFansLibrary} from '../../server/dist/domains/metadata/llfans-library.js';
 import {selectLlFans} from './llfans-select.mjs';
-import {findSourceTrack} from '../../server/metadata/import-review.mjs';
+import {findSourceTrack} from '../../server/dist/domains/metadata/import-review.js';
 const root=process.env.LLFANS_OUT||'outputs/llfans',start=performance.now();
 await mkdir(root,{recursive:true});
 const pool=createPool(),lock=await pool.connect(),run={startedAt:new Date().toISOString(),status:'running',rule:'user_requested_smallest_version_id'};

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import {createPool} from './db/database.mjs';
-import {readLibrary,saveLibrary} from './library/library.mjs';
+import {createPool} from './dist/db/database.js';
+import {readLibrary, saveLibrary} from './dist/domains/library/service.js';
 import {relabelVocals} from '../scripts/maintenance/relabel-vocals.mjs';
 const pool=createPool();
 try{

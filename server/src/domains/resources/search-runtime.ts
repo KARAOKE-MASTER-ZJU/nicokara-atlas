@@ -1,12 +1,12 @@
 import * as repository from './search-runtime-repository.js';
-import type {BilibiliClient, SearchIo, SearchPolicyOptions} from '@atlas/bilibili';
+import type {BilibiliClient, SearchQuery, SearchIo, SearchPolicyOptions} from '@atlas/bilibili';
 import type {DatabaseQuery} from '../../db/database.js';
-import {AdaptiveSearchPolicy,createBilibiliClient,createResponseCache} from '@atlas/bilibili';
+import {AdaptiveSearchPolicy,createBilibiliClient,createSearchCache} from '@atlas/bilibili';
 
-const cache=createResponseCache({maxEntries:100});
+const cache=createSearchCache({maxEntries:100});
 export let bilibili: BilibiliClient=createBilibiliClient();
 export const searchPolicyStatus=()=>bilibili.policy.snapshot();
-export const fetchBilibili=(request: Request, io: Omit<SearchIo, 'cache'> & Partial<Pick<SearchIo, 'cache'>>)=>bilibili.fetch(request,{cache,...io});
+export const searchBilibili=(input: SearchQuery, io: Omit<SearchIo,'cache'>)=>bilibili.search(input,{cache,...io});
 // Upstream descriptions can contain NUL; PostgreSQL jsonb rejects it.
 // Keep valid Unicode, including supplementary characters and literal escapes.
 export function serializeSearchJson(data: unknown){

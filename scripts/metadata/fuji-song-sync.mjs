@@ -4,7 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {FujiClient} from './fuji-client.mjs';
 import {atomicJson} from './http.mjs';
 import {emptyCatalog,projects,addTrack,key,sourceRef} from './model.mjs';
-import {validateCatalog} from '../../server/metadata/metadata.mjs';
+import {validateCatalog} from '../../server/dist/domains/metadata/metadata.js';
 import {labels} from './fuji-labels.mjs';
 import {planDirectory} from './fuji-song-identity.mjs';
 export {labels} from './fuji-labels.mjs';

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchesSongTitle, acceptsSearchRow, classifyResource, createPublishedBaseline, filterSearchRows } from '../../shared/rules/search-rules.mjs';
-import { inferVideoTags, inferSiblingVocalTags, addExclusiveVideoTag, screenVideoDurations } from '../../shared/rules/tag-rules.mjs';
+import { matchesSongTitle, acceptsSearchRow, classifyResource, createPublishedBaseline, filterSearchRows } from '@atlas/shared/rules/search-rules.mjs';
+import { inferVideoTags, inferSiblingVocalTags, addExclusiveVideoTag, screenVideoDurations } from '@atlas/shared/rules/tag-rules.mjs';
 
 test('short names occupy a complete song-name segment without performer matching', () => {
   for (const [title, song, expected] of [
