@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {validateCatalog, previewLibrary} from '../../server/dist/domains/metadata/metadata.js';
-import {validateLibrary} from '../../server/dist/domains/library/model.js';
+import {validateCatalog, previewLibrary} from '#atlas-server/dist/domains/metadata/metadata.js';
+import {validateLibrary} from '#atlas-server/dist/domains/library/model.js';
 const read=name=>readFile(`outputs/idolmaster-originals/${name}`,'utf8').then(JSON.parse);
 const [report,imported,catalog,listing,evaluations,pending,excluded,preview]=await Promise.all(['report.json','import.json','catalog.json','raw/list-music.json','candidates.json','pending-review.json','excluded.json','library-preview.json'].map(read));
 test('real directory is fully partitioned, with no title-based merging',()=>{

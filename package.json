@@ -16,11 +16,11 @@
     "metadata:collect": "node scripts/metadata/collect.mjs",
     "metadata:import": "node scripts/build-server.mjs && node scripts/metadata/import.mjs",
     "metadata:test": "node scripts/build-server.mjs && node --test scripts/metadata/metadata.check.mjs scripts/metadata/bandori-original.check.mjs scripts/metadata/bandori-title.check.mjs",
-    "dev": "node apps/web/node_modules/vite/bin/vite.js apps/web",
+    "dev": "node scripts/dev/start-vite.mjs",
     "build": "node scripts/build.mjs",
     "lint": "eslint .",
     "test": "node scripts/run-tests.mjs",
-    "typecheck": "tsc -b && node scripts/build-server.mjs --check && tsc -p worker/tsconfig.json && node apps/web/node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p apps/web/tsconfig.app.json",
+    "typecheck": "node scripts/dev/workspace-deps.mjs && tsc -b && node scripts/build-server.mjs --check && tsc -p apps/worker/tsconfig.json && node apps/web/node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p apps/web/tsconfig.app.json",
     "start": "node scripts/start.mjs",
     "start:server": "node scripts/local-server.mjs",
     "deploy": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1",
@@ -51,5 +51,8 @@
   "engines": {
     "node": "^24.19.0"
   },
-  "packageManager": "pnpm@11.13.1"
+  "packageManager": "pnpm@11.13.1",
+  "imports": {
+    "#atlas-server/*": "./apps/server/*"
+  }
 }

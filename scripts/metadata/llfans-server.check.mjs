@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mergeLlFansLibrary} from '../../server/dist/domains/metadata/llfans-library.js';
+import {mergeLlFansLibrary} from '#atlas-server/dist/domains/metadata/llfans-library.js';
 import {selectLlFans} from './llfans-select.mjs';
-import {splitLlFansSingers} from './llfans-singers.mjs';
+import {splitLlFansSingers} from '#atlas-server/metadata/llfans-singers.mjs';
 const selected=(id,name='歌手名')=>({song_id:String(id),title:`完整歌名 ${id}！`,performer:{name,variant_id:'1'},series:[{id:'1',name:'ラブライブ！'},{id:'2',name:'ラブライブ！サンシャイン!!'}]});
 const empty=()=>({tracks:[],versions:[],videos:[],tags:[]});
 test('LL singer tags split Japanese comma only; × stays part of the name; reimport migrates old combined tag',()=>{

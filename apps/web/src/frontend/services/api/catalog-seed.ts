@@ -1,4 +1,4 @@
-import seedUrl from '../../../../../../src/imported-data.json?url'
+import seedUrl from '../../../data/imported-data.json?url'
 import {parseCatalog} from '../../domain/catalog/snapshot.ts'
 
 export async function loadCatalogSeed() {

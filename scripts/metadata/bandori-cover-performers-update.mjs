@@ -1,10 +1,10 @@
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {resolve,join} from 'node:path';
-import {createPool, transaction} from '../../server/dist/db/database.js';
-import {validateLibrary} from '../../server/dist/domains/library/model.js';
-import {saveHistorySnapshot} from '../../server/dist/domains/library/history.js';
-import {applyBandoriCoverPerformers} from '../../server/dist/domains/metadata/bandori-cover-performers.js';
+import {createPool, transaction} from '#atlas-server/dist/db/database.js';
+import {validateLibrary} from '#atlas-server/dist/domains/library/model.js';
+import {saveHistorySnapshot} from '#atlas-server/dist/domains/library/history.js';
+import {applyBandoriCoverPerformers} from '#atlas-server/dist/domains/metadata/bandori-cover-performers.js';
 
 const root=process.env.BANDORI_OUTPUT_ROOT||'outputs';
 const full=JSON.parse(await readFile(join(root,'bang-dream-jp/catalog.json'),'utf8'));

@@ -4,8 +4,8 @@ import {resolve,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {atomicJson,readJson} from './http.mjs';
 import {originalCatalog,reconcileIds,originalDelta} from './bandori-original-model.mjs';
-import {validateCatalog} from '../../server/dist/domains/metadata/metadata.js';
-import {cleanedOriginalRows,excludeTaggedBandoriTracks} from './bandori-title.mjs';
+import {validateCatalog} from '#atlas-server/dist/domains/metadata/metadata.js';
+import {cleanedOriginalRows,excludeTaggedBandoriTracks} from '#atlas-server/metadata/bandori-title.mjs';
 
 const workspace=resolve(fileURLToPath(new URL('../../',import.meta.url)));
 const outputRoot=process.env.BANDORI_OUTPUT_ROOT||join(workspace,'outputs');

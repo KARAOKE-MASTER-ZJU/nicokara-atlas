@@ -17,6 +17,8 @@ pnpm run dev
 
 打开 <http://127.0.0.1:8787>。开发命令启动 Vite，支持热更新，不需要预先编译服务端。`pnpm start` 构建并启动本机服务。`pnpm run start:server` 直接启动已有构建。Windows 也可双击 `start-local.bat`，日志在 `outputs/local-server/`。
 
+布局或锁文件更新后，首次启动会提示并执行一次 `pnpm install --frozen-lockfile`。已同步时跳过，失败时退出并保留当前锁文件。原有根目录 `.env` 配置不用迁移。
+
 默认模式读取仓库曲库，将草稿保存在当前浏览器。无需生产凭据。B 站搜索可能访问公开上游，账户、云端收藏和后台任务需另接后端。
 
 ## 本机后端与配置
@@ -26,9 +28,9 @@ pnpm run dev
 | `.env.local.example` → `.env.local` | 可选本地代理。开发与本机服务都从根目录读取 |
 | `.env.server.example` → `.env.server.local` | 可选本机 API 与 PostgreSQL 连接 |
 | `.env.test.example` → `.env.test.local` | 独立 PostgreSQL 检查 |
-| `config/deploy.example.ps1` → `config/deploy.local.ps1` | 可选 Workbench 路径和 ECS 实例覆盖 |
+| `ops/ecs/deploy.example.ps1` → `config/deploy.local.ps1` | 可选 Workbench 路径和 ECS 实例覆盖 |
 
-需要完整功能时，在本机 PostgreSQL 17 创建专用角色和它拥有的 `atlas_dev` 数据库，应用 [server/schema.sql](server/schema.sql)。复制示例配置，将 `.env.server.local` 的 `DATABASE_URL` 指向该库，再运行：
+需要完整功能时，在本机 PostgreSQL 17 创建专用角色和它拥有的 `atlas_dev` 数据库，应用 [schema.sql](apps/server/resources/schema.sql)。复制示例配置，将 `.env.server.local` 的 `DATABASE_URL` 指向该库，再运行：
 
 ```bash
 pnpm run dev:backend
@@ -40,7 +42,7 @@ pnpm run dev:backend
 
 ## 构建与检查
 
-`pnpm run build` 将 Vue 构建到根 `dist/`，将服务端 TypeScript 编译到 `server/dist/`。只构建网页用 `pnpm --filter=@atlas/web run build`。直接用 Node 运行服务端命令、元数据写入或独立数据库检查前，先执行 `pnpm run build:server`。
+`pnpm run build` 将 Vue 构建到根 `dist/`，将服务端 TypeScript 编译到 `apps/server/dist/`。只构建网页用 `pnpm --filter=@atlas/web run build`。直接用 Node 运行服务端命令、元数据写入或独立数据库检查前，先执行 `pnpm run build:server`。
 
 ```bash
 pnpm run lint
@@ -66,9 +68,9 @@ node scripts/build/package-ecs.mjs outputs/ecs-check
 tar -czf outputs/ecs-check.tar.gz -C outputs/ecs-check .
 ```
 
-Windows PowerShell 也可用 `pnpm run deploy:check` 完成构建与打包。以上命令不会上传。ECS 包包含网页、编译后的服务端、`@atlas/server` 的生产依赖和[运行时清单](config/runtime-files.json)列出的运维文件。解包后由 Node 直接启动，不需要仓库、pnpm store、TS 编译器或 loader。共享库由 workspace 生产包携带，不另抄一份。
+Windows PowerShell 也可用 `pnpm run deploy:check` 完成构建与打包。以上命令不会上传。ECS 包包含网页、编译后的服务端、`@atlas/server` 的生产依赖和[运行时清单](ops/ecs/release-files.json)列出的运维文件。解包后由 Node 直接启动，不需要仓库、pnpm store、TS 编译器或 loader。共享库由 workspace 生产包携带，不另抄一份。
 
-获准发布时，在具备 Workbench CLI 和 ECS 权限的 Windows PowerShell 执行 `pnpm run deploy`。脚本上传 release，切换 `current`，检查健康并在失败时恢复旧代码。生产配置和数据库留在原位。日常发布不使用账户重置参数。发布前后检查、备份与回滚见 [ECS 运维](server/README.md)；Cloudflare 原始配置 dry-run 见 [Worker](worker/README.md)。
+获准发布时，在具备 Workbench CLI 和 ECS 权限的 Windows PowerShell 执行 `pnpm run deploy`。脚本上传 release，切换 `current`，检查健康并在失败时恢复旧代码。生产配置和数据库留在原位。日常发布不使用账户重置参数。发布前后检查、备份与回滚见 [ECS 运维](apps/server/README.md)；Cloudflare 原始配置 dry-run 见 [Worker](apps/worker/README.md)。
 
 ## 跨电脑协作
 
@@ -86,4 +88,4 @@ git switch --no-track -c refactor/my-task upstream/main
 
 其他贡献者将示例中的个人 fork 换成自己的地址。任务分支按工作命名。需要跨电脑接续时，在获准推送后，用 `git fetch origin` 和 `git switch --track origin/<任务分支>` 获取。已有同名分支时先核对差异，再快进同步。需要主仓 PR 检查而组织禁用了 fork Actions 时，由有权限的维护者按内部流程发起主仓内 PR。Git 不同步本地配置、浏览器数据、数据库、备份或凭据。
 
-从[架构导航](docs/architecture.md)定位模块。专项说明见[元数据采集](scripts/metadata/README.md)、[点歌](server/KTV.md)与[人声检测](scripts/vocal-detect/README.md)。
+从[架构导航](docs/architecture.md)定位模块。专项说明见[元数据采集](scripts/metadata/README.md)、[点歌](apps/server/KTV.md)与[人声检测](scripts/vocal-detect/README.md)。

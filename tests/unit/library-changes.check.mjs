@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as api from '@atlas/shared/rules/library-changes.mjs';
-import {saveLibraryChanges} from '../../server/dist/domains/library/service.js';
+import {saveLibraryChanges} from '#atlas-server/dist/domains/library/service.js';
 const clone=structuredClone;
 const library=()=>({tags:[{id:'on',name:'On Vocal',scope:'video'}],tracks:[{id:'t',title:'Song',aliases:[],tagIds:[]}],versions:[{id:'v',trackId:'t',displayName:'Singer',tagIds:[]}],videos:[{id:'r',songVersionId:'v',title:'Video',url:'https://www.bilibili.com/video/BVtest/',tagIds:['on']}]});
 

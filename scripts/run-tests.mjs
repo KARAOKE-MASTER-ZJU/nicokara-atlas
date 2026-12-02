@@ -5,7 +5,7 @@ import {buildServer} from './build-server.mjs';
 
 // Only source directories are searched: outputs/ can contain entire old checkouts.
 const manualChecks = new Map([
-  ['server/tests/integration.check.mjs', 'Dedicated PostgreSQL integration database'],
+  ['apps/server/test/integration.check.mjs', 'Dedicated PostgreSQL integration database'],
   ['tests/integration/local-start.check.mjs', 'pnpm run test:local'],
   ['scripts/metadata/fuji-output.check.mjs', 'Locally collected historical metadata output'],
   ['scripts/metadata/fuji-original-credits.check.mjs', 'Locally collected historical metadata output'],
@@ -17,7 +17,7 @@ function discover(directory) {
     return entry.name.endsWith('.check.mjs') && !manualChecks.has(file) ? [file] : [];
   });
 }
-const files = ['scripts', 'server', 'worker', 'packages/bilibili/test', 'tests'].flatMap(discover).sort();
+const files = ['scripts', 'apps/server/test', 'apps/worker', 'packages/bilibili/test', 'tests'].flatMap(discover).sort();
 for (const file of files) {
   if (!/from ['"]node:test['"]/.test(readFileSync(file, 'utf8'))) {
     throw new Error(`Classify standalone check before running it automatically: ${file}`);

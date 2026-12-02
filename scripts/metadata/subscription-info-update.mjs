@@ -1,5 +1,5 @@
-import {createPool} from '../../server/dist/db/database.js';
-import {refreshSubscriptionInfo} from '../../server/dist/domains/schedules/subscription-info.js';
+import {createPool} from '#atlas-server/dist/db/database.js';
+import {refreshSubscriptionInfo} from '#atlas-server/dist/domains/schedules/subscription-info.js';
 const pool=createPool();
 try{
  const rows=(await pool.query("SELECT id,config FROM scheduled_tasks WHERE kind='subscription' ORDER BY created_at")).rows;

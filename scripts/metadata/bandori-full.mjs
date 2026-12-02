@@ -1,6 +1,6 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import {HttpClient,atomicJson,robotsPolicy} from './http.mjs';
-import {key,review} from './model.mjs';
+import {key,review} from '#atlas-server/metadata/model.mjs';
 const jpOnly=process.argv.includes('--jp-only');
 const outputRoot=process.env.BANDORI_OUTPUT_ROOT||'outputs';
 const out=outputRoot+(jpOnly?'/bang-dream-jp':'/bang-dream');await mkdir(out,{recursive:true});

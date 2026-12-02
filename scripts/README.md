@@ -12,7 +12,7 @@
 | [vocal-detect](<vocal-detect/README.md>) | 人声检测依赖与实验工具 |
 | [legacy](<legacy/README.md>) | 一次性历史迁移与修复，不作为当前开发入口 |
 
-- [build.mjs](build.mjs) 编译 `server/dist/`，并从 `apps/web/` 构建根 `dist/`。ECS 发布文件见[运行时清单](../config/runtime-files.json)。
+- [build.mjs](build.mjs) 编译 `apps/server/dist/`，并从 `apps/web/` 构建根 `dist/`。ECS 发布文件见[运行时清单](../ops/ecs/release-files.json)。
 - 离线检查放在领域或 [tests/unit](../tests/unit/) 中。浏览器和启动检查见[测试导航](../tests/README.md)。
 - 运行验证、诊断和维护前先读脚本的目标地址、输入、模拟范围及写入开关；所在分类不保证只读或离线，不使用生产凭据运行自动化测试。
 - 新增工具按职责归类，若属于运行时依赖须更新发布清单；不要无故改动已有启动与运维命令。详见[新增模块步骤](<../docs/architecture.md#新增模块步骤>)。

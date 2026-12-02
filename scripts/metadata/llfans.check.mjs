@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cleanSongs,toCatalog} from './llfans-clean.mjs';
-import {validateCatalog} from '../../server/dist/domains/metadata/metadata.js';
+import {validateCatalog} from '#atlas-server/dist/domains/metadata/metadata.js';
 
 const artist=(id,count)=>({id,displayName:`Group ${id}`,artistConfigurationCastSet:{id,characterCasts:Array.from({length:count},(_,i)=>({id:`${id}-${i}`,characterId:String(i),title:'CV',cast:{id:String(i),fullName:`CV ${i}`}})),artistConfiguration:{id,artist:{id,name:`Group ${id}`},characters:Array.from({length:count+2},(_,i)=>({id:String(i),fullName:`Member ${i}`,member:{id:String(i)}})),supportingCasts:[]}}});
 const dictionary={artistVariants:[artist('a',3),artist('b',1)],seriesList:[{id:'1',name:'Series'}]};

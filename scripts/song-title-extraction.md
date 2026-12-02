@@ -41,12 +41,12 @@
 
 `server/reprocess-import-reviews.mjs` 默认只试算导入任务中仍为 `pending` 的记录，不处理已解决、已忽略或歌曲查找任务的记录。旧记录可能只保留所选分 P，必须补齐完整目录后才能应用；缺失目录、分 P 名称已变化或已有其他歌曲关联的记录继续保留。
 
-先通过既有视频读取接口取得完整目录，保存为 JSON 数组（每项含 `bvid`、`metadataComplete: true`、完整 `parts`），再执行下列命令。在仓库中运行时先编译服务端，ECS 发布包已编译。
+先通过既有视频读取接口取得完整目录，保存为 JSON 数组（每项含 `bvid`、`metadataComplete: true`、完整 `parts`），再执行下列命令。以下为仓库命令。ECS 发布包已编译，入口仍为 `server/reprocess-import-reviews.mjs`。
 
 ```sh
 pnpm run build:server
-node server/reprocess-import-reviews.mjs --directories=/path/to/directories.json
-node server/reprocess-import-reviews.mjs --directories=/path/to/directories.json --apply --expect=<上一步的token>
+node apps/server/reprocess-import-reviews.mjs --directories=/path/to/directories.json
+node apps/server/reprocess-import-reviews.mjs --directories=/path/to/directories.json --apply --expect=<上一步的token>
 ```
 
 唯一确定歌曲和原唱的记录按新规则入库；无候选且无需人工判别的记录进入“未归类”；模糊候选和版本歧义继续核对。新增资源保留“待审核”标签，自动归类不等同于人工听审。剩余记录更新当前候选，不保留旧的短歌名误候选。

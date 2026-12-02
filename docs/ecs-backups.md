@@ -1,22 +1,22 @@
 # ECS PostgreSQL 备份与恢复
 
-`nicokara-backup.timer` 每日运行 [server/backup.mjs](../server/backup.mjs)。备份凭据和 AES-256-GCM 密钥留在 ECS，Supabase 使用私有 bucket。手动启动时执行 `systemctl start --no-block nicokara-backup.service`，查看 `journalctl -u nicokara-backup.service` 和 `/var/lib/nicokara-atlas/backups/status.json`。
+`nicokara-backup.timer` 每日运行 [server/backup.mjs](../apps/server/backup.mjs)。备份凭据和 AES-256-GCM 密钥留在 ECS，Supabase 使用私有 bucket。手动启动时执行 `systemctl start --no-block nicokara-backup.service`，查看 `journalctl -u nicokara-backup.service` 和 `/var/lib/nicokara-atlas/backups/status.json`。
 
 成功状态的 `checkedAt` 应对应本次备份。`verified:true` 表示本机解密可验证，远端分片和清单已下载并校验，不代表已恢复数据库。
 
 ## 验证恢复
 
-[server/restore-check.mjs](../server/restore-check.mjs) 会用 `status.json` 找到备份，验证清单顺序、大小、SHA-256 和 NKA1 加密认证，再调用 `pg_restore`。支持分片清单和旧单对象备份。临时密文和明文不留在恢复目录。
+[server/restore-check.mjs](../apps/server/restore-check.mjs) 会用 `status.json` 找到备份，验证清单顺序、大小、SHA-256 和 NKA1 加密认证，再调用 `pg_restore`。支持分片清单和旧单对象备份。临时密文和明文不留在恢复目录。
 
 1. 在源库所在的 PostgreSQL 实例预建一个与源库不同的空库，将 `RESTORE_DATABASE` 指向 `atlas_restore_...`。需要做逐表一致性校验时，备份和恢复验证期间停止对源库写入。
-2. 运行 `node server/restore-check.mjs`。从发布目录执行时使用现有备份环境。若在仓库中运行，先执行 `pnpm run build:server`。可通过 `PG_RESTORE` 指定兼容的 PostgreSQL 客户端。
+2. 运行 `node server/restore-check.mjs`。发布包入口沿用原路径。若在仓库中运行，先执行 `pnpm run build:server`，再运行 `node apps/server/restore-check.mjs`。可通过 `PG_RESTORE` 指定兼容的 PostgreSQL 客户端。
 3. 检查结果的 `identical:true`。命令比较六张表，只写入恢复目标，不切换应用连接。完成验证后按运维流程处理测试库。
 
 本机演练另建两个空的回环库，分别配置 `ATLAS_TEST_DATABASE_URL`（`atlas_test_...`）和 `RESTORE_DATABASE`（`atlas_restore_test_...`）。需要时指定 `PG_DUMP`、`PG_RESTORE`。
 
 ```sh
 pnpm run build:server
-node --env-file=.env.test.local server/db/backup-restore.pg-check.mjs
+node --env-file=.env.test.local apps/server/test/db/backup-restore.pg-check.mjs
 ```
 
 该检查使用合成数据和模拟对象存储，执行真正的 dump、加密、恢复及六表比较，不读取继承的生产 `DATABASE_URL`。

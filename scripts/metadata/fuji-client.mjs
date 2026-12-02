@@ -1,7 +1,7 @@
 import {mkdir, readFile, appendFile} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {atomicJson} from './http.mjs';
-import {key} from './model.mjs';
+import {key} from '#atlas-server/metadata/model.mjs';
 
 export const API='https://api.fujiwarahaji.me/v4/';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));

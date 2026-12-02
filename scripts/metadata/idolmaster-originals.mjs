@@ -4,9 +4,9 @@ import {pathToFileURL} from 'node:url';
 import {FujiClient,API} from './fuji-client.mjs';
 import {discCandidates,selectSong} from './fuji-select.mjs';
 import {atomicJson,readJson} from './http.mjs';
-import {projects,sourceRef,key,addTrack,emptyCatalog} from './model.mjs';
-import {validateCatalog, previewLibrary} from '../../server/dist/domains/metadata/metadata.js';
-import {validateLibrary} from '../../server/dist/domains/library/model.js';
+import {projects,sourceRef,key,addTrack,emptyCatalog} from '#atlas-server/metadata/model.mjs';
+import {validateCatalog, previewLibrary} from '#atlas-server/dist/domains/metadata/metadata.js';
+import {validateLibrary} from '#atlas-server/dist/domains/library/model.js';
 
 export async function run(args=process.argv.slice(2)) {
   const val=(name,fallback)=>args.find(a=>a.startsWith(`--${name}=`))?.slice(name.length+3)??fallback;

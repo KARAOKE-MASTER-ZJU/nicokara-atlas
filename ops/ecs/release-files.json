@@ -1,0 +1,342 @@
+[
+  {
+    "source": "scripts/metadata/bandori-cover-label-update.mjs",
+    "releasePath": "scripts/metadata/bandori-cover-label-update.mjs"
+  },
+  {
+    "source": "scripts/metadata/bandori-cover-performers-update.mjs",
+    "releasePath": "scripts/metadata/bandori-cover-performers-update.mjs"
+  },
+  {
+    "source": "scripts/metadata/bandori-full.mjs",
+    "releasePath": "scripts/metadata/bandori-full.mjs"
+  },
+  {
+    "source": "scripts/metadata/bandori-moegirl-original-credits.json",
+    "releasePath": "scripts/metadata/bandori-moegirl-original-credits.json"
+  },
+  {
+    "source": "scripts/metadata/bandori-original-credits-update.mjs",
+    "releasePath": "scripts/metadata/bandori-original-credits-update.mjs"
+  },
+  {
+    "source": "scripts/metadata/bandori-original-model.mjs",
+    "releasePath": "scripts/metadata/bandori-original-model.mjs"
+  },
+  {
+    "source": "scripts/metadata/bandori-original-sync.mjs",
+    "releasePath": "scripts/metadata/bandori-original-sync.mjs"
+  },
+  {
+    "source": "scripts/metadata/bandori-server-update.mjs",
+    "releasePath": "scripts/metadata/bandori-server-update.mjs"
+  },
+  {
+    "source": "apps/server/metadata/bandori-title.mjs",
+    "releasePath": "server/metadata/bandori-title.mjs"
+  },
+  {
+    "source": "scripts/metadata/collect.mjs",
+    "releasePath": "scripts/metadata/collect.mjs"
+  },
+  {
+    "source": "scripts/metadata/fuji-audit.mjs",
+    "releasePath": "scripts/metadata/fuji-audit.mjs"
+  },
+  {
+    "source": "scripts/metadata/fuji-client.mjs",
+    "releasePath": "scripts/metadata/fuji-client.mjs"
+  },
+  {
+    "source": "scripts/metadata/fuji-label-migrate.mjs",
+    "releasePath": "scripts/metadata/fuji-label-migrate.mjs"
+  },
+  {
+    "source": "apps/server/metadata/fuji-labels.mjs",
+    "releasePath": "server/metadata/fuji-labels.mjs"
+  },
+  {
+    "source": "scripts/metadata/fuji-missing-members.mjs",
+    "releasePath": "scripts/metadata/fuji-missing-members.mjs"
+  },
+  {
+    "source": "scripts/metadata/fuji-original-credits.mjs",
+    "releasePath": "scripts/metadata/fuji-original-credits.mjs"
+  },
+  {
+    "source": "scripts/metadata/fuji-page-units.mjs",
+    "releasePath": "scripts/metadata/fuji-page-units.mjs"
+  },
+  {
+    "source": "scripts/metadata/fuji-policy-update.mjs",
+    "releasePath": "scripts/metadata/fuji-policy-update.mjs"
+  },
+  {
+    "source": "apps/server/metadata/fuji-policy.mjs",
+    "releasePath": "server/metadata/fuji-policy.mjs"
+  },
+  {
+    "source": "scripts/metadata/fuji-select.mjs",
+    "releasePath": "scripts/metadata/fuji-select.mjs"
+  },
+  {
+    "source": "scripts/metadata/fuji-server-update.mjs",
+    "releasePath": "scripts/metadata/fuji-server-update.mjs"
+  },
+  {
+    "source": "scripts/metadata/fuji-song-identity.mjs",
+    "releasePath": "scripts/metadata/fuji-song-identity.mjs"
+  },
+  {
+    "source": "scripts/metadata/fuji-song-sync.mjs",
+    "releasePath": "scripts/metadata/fuji-song-sync.mjs"
+  },
+  {
+    "source": "scripts/metadata/http.mjs",
+    "releasePath": "scripts/metadata/http.mjs"
+  },
+  {
+    "source": "scripts/metadata/idolmaster-full.mjs",
+    "releasePath": "scripts/metadata/idolmaster-full.mjs"
+  },
+  {
+    "source": "scripts/metadata/idolmaster-originals.mjs",
+    "releasePath": "scripts/metadata/idolmaster-originals.mjs"
+  },
+  {
+    "source": "scripts/metadata/import.mjs",
+    "releasePath": "scripts/metadata/import.mjs"
+  },
+  {
+    "source": "scripts/metadata/llfans-audit.mjs",
+    "releasePath": "scripts/metadata/llfans-audit.mjs"
+  },
+  {
+    "source": "scripts/metadata/llfans-clean.mjs",
+    "releasePath": "scripts/metadata/llfans-clean.mjs"
+  },
+  {
+    "source": "scripts/metadata/llfans-download.mjs",
+    "releasePath": "scripts/metadata/llfans-download.mjs"
+  },
+  {
+    "source": "apps/server/metadata/llfans-policy.mjs",
+    "releasePath": "server/metadata/llfans-policy.mjs"
+  },
+  {
+    "source": "scripts/metadata/llfans-select.mjs",
+    "releasePath": "scripts/metadata/llfans-select.mjs"
+  },
+  {
+    "source": "scripts/metadata/llfans-server-update.mjs",
+    "releasePath": "scripts/metadata/llfans-server-update.mjs"
+  },
+  {
+    "source": "apps/server/metadata/llfans-singers.mjs",
+    "releasePath": "server/metadata/llfans-singers.mjs"
+  },
+  {
+    "source": "scripts/metadata/llfans/client.mjs",
+    "releasePath": "scripts/metadata/llfans/client.mjs"
+  },
+  {
+    "source": "scripts/metadata/llfans/endpoint.mjs",
+    "releasePath": "scripts/metadata/llfans/endpoint.mjs"
+  },
+  {
+    "source": "scripts/metadata/llfans/extract-queries.mjs",
+    "releasePath": "scripts/metadata/llfans/extract-queries.mjs"
+  },
+  {
+    "source": "scripts/metadata/llfans/inspect.mjs",
+    "releasePath": "scripts/metadata/llfans/inspect.mjs"
+  },
+  {
+    "source": "scripts/metadata/llfans/reference-download.mjs",
+    "releasePath": "scripts/metadata/llfans/reference-download.mjs"
+  },
+  {
+    "source": "scripts/metadata/local-preview.mjs",
+    "releasePath": "scripts/metadata/local-preview.mjs"
+  },
+  {
+    "source": "apps/server/metadata/model.mjs",
+    "releasePath": "server/metadata/model.mjs"
+  },
+  {
+    "source": "scripts/metadata/moegirl-bandori.mjs",
+    "releasePath": "scripts/metadata/moegirl-bandori.mjs"
+  },
+  {
+    "source": "ops/ecs/systemd/metadata/nicokara-bandori.service",
+    "releasePath": "scripts/metadata/nicokara-bandori.service"
+  },
+  {
+    "source": "ops/ecs/systemd/metadata/nicokara-bandori.timer",
+    "releasePath": "scripts/metadata/nicokara-bandori.timer"
+  },
+  {
+    "source": "ops/ecs/systemd/metadata/nicokara-fuji.service",
+    "releasePath": "scripts/metadata/nicokara-fuji.service"
+  },
+  {
+    "source": "ops/ecs/systemd/metadata/nicokara-fuji.timer",
+    "releasePath": "scripts/metadata/nicokara-fuji.timer"
+  },
+  {
+    "source": "ops/ecs/systemd/metadata/nicokara-llfans.service",
+    "releasePath": "scripts/metadata/nicokara-llfans.service"
+  },
+  {
+    "source": "ops/ecs/systemd/metadata/nicokara-llfans.timer",
+    "releasePath": "scripts/metadata/nicokara-llfans.timer"
+  },
+  {
+    "source": "scripts/metadata/stellar-original-only.mjs",
+    "releasePath": "scripts/metadata/stellar-original-only.mjs"
+  },
+  {
+    "source": "scripts/metadata/subscription-info-update.mjs",
+    "releasePath": "scripts/metadata/subscription-info-update.mjs"
+  },
+  {
+    "source": "apps/server/maintenance/relabel-vocals.mjs",
+    "releasePath": "server/maintenance/relabel-vocals.mjs"
+  },
+  {
+    "source": "scripts/maintenance/recover-vocal-labels.mjs",
+    "releasePath": "scripts/maintenance/recover-vocal-labels.mjs"
+  },
+  {
+    "source": "apps/server/maintenance/reset-vocal-tags.mjs",
+    "releasePath": "server/maintenance/reset-vocal-tags.mjs"
+  },
+  {
+    "source": "scripts/vocal-detect/panns-class-labels.csv",
+    "releasePath": "scripts/vocal-detect/panns-class-labels.csv"
+  },
+  {
+    "source": "scripts/vocal-detect/panns-policy.json",
+    "releasePath": "scripts/vocal-detect/panns-policy.json"
+  },
+  {
+    "source": "scripts/vocal-detect/panns_policy.py",
+    "releasePath": "scripts/vocal-detect/panns_policy.py"
+  },
+  {
+    "source": "scripts/vocal-detect/try_panns.py",
+    "releasePath": "scripts/vocal-detect/try_panns.py"
+  },
+  {
+    "source": "apps/server/backfill-collection-weights.mjs",
+    "releasePath": "server/backfill-collection-weights.mjs"
+  },
+  {
+    "source": "apps/server/backfill-vocal-tags.mjs",
+    "releasePath": "server/backfill-vocal-tags.mjs"
+  },
+  {
+    "source": "apps/server/backup.mjs",
+    "releasePath": "server/backup.mjs"
+  },
+  {
+    "source": "apps/server/db/backup-restore.mjs",
+    "releasePath": "server/db/backup-restore.mjs"
+  },
+  {
+    "source": "apps/server/cleanup-search-reviews.mjs",
+    "releasePath": "server/cleanup-search-reviews.mjs"
+  },
+  {
+    "source": "ops/ecs/nginx/domain-http.conf",
+    "releasePath": "server/domain-http.conf"
+  },
+  {
+    "source": "ops/ecs/nginx/domain-https.conf",
+    "releasePath": "server/domain-https.conf"
+  },
+  {
+    "source": "ops/ecs/nginx/domain-top-http.conf",
+    "releasePath": "server/domain-top-http.conf"
+  },
+  {
+    "source": "ops/ecs/nginx/domain-top-https.conf",
+    "releasePath": "server/domain-top-https.conf"
+  },
+  {
+    "source": "apps/server/finalize-import.mjs",
+    "releasePath": "server/finalize-import.mjs"
+  },
+  {
+    "source": "apps/server/import.mjs",
+    "releasePath": "server/import.mjs"
+  },
+  {
+    "source": "apps/server/index.mjs",
+    "releasePath": "server/index.mjs"
+  },
+  {
+    "source": "ops/ecs/nginx/legacy-entry-redirect.conf",
+    "releasePath": "server/legacy-entry-redirect.conf"
+  },
+  {
+    "source": "apps/server/resources/metadata-schema.sql",
+    "releasePath": "server/metadata-schema.sql"
+  },
+  {
+    "source": "apps/server/reprocess-import-reviews.mjs",
+    "releasePath": "server/reprocess-import-reviews.mjs"
+  },
+  {
+    "source": "ops/ecs/systemd/nicokara-scheduler.service",
+    "releasePath": "server/nicokara-scheduler.service"
+  },
+  {
+    "source": "ops/ecs/systemd/nicokara-vocal.service",
+    "releasePath": "server/nicokara-vocal.service"
+  },
+  {
+    "source": "apps/server/refresh-video-weights.mjs",
+    "releasePath": "server/refresh-video-weights.mjs"
+  },
+  {
+    "source": "apps/server/relabel-vocals.mjs",
+    "releasePath": "server/relabel-vocals.mjs"
+  },
+  {
+    "source": "apps/server/repair-bandori-resource.mjs",
+    "releasePath": "server/repair-bandori-resource.mjs"
+  },
+  {
+    "source": "apps/server/reset-legacy-users.mjs",
+    "releasePath": "server/reset-legacy-users.mjs"
+  },
+  {
+    "source": "apps/server/reset-vocal-tags.mjs",
+    "releasePath": "server/reset-vocal-tags.mjs"
+  },
+  {
+    "source": "apps/server/restore-check.mjs",
+    "releasePath": "server/restore-check.mjs"
+  },
+  {
+    "source": "apps/server/schedule-worker.mjs",
+    "releasePath": "server/schedule-worker.mjs"
+  },
+  {
+    "source": "apps/server/resources/schema.sql",
+    "releasePath": "server/schema.sql"
+  },
+  {
+    "source": "apps/server/settle-unmatched-reviews.mjs",
+    "releasePath": "server/settle-unmatched-reviews.mjs"
+  },
+  {
+    "source": "apps/server/repair-single-part-titles.mjs",
+    "releasePath": "server/repair-single-part-titles.mjs"
+  },
+  {
+    "source": "apps/server/vocal-worker.mjs",
+    "releasePath": "server/vocal-worker.mjs"
+  }
+]

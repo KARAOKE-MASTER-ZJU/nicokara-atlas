@@ -2,7 +2,7 @@ import {mkdir, writeFile} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {HttpClient, atomicJson, readJson} from './http.mjs';
-import {projects, emptyCatalog, addTrack, addDisc, review, report, formatReport} from './model.mjs';
+import {projects, emptyCatalog, addTrack, addDisc, review, report, formatReport} from '#atlas-server/metadata/model.mjs';
 
 export async function collect({out = 'outputs/song-metadata', limit = Infinity, ttl = 86400000, refresh = false} = {}) {
   out = resolve(out);

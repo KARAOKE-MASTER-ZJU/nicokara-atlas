@@ -1,5 +1,5 @@
-import {labels} from './fuji-labels.mjs';
-import {excludedFujiSongIds} from './fuji-policy.mjs';
+import {labels} from '#atlas-server/metadata/fuji-labels.mjs';
+import {excludedFujiSongIds} from '#atlas-server/metadata/fuji-policy.mjs';
 
 // Reviewed against /music credits and shared releases on 2026-10-13.
 // Titles alone are never evidence that two source IDs represent one work.

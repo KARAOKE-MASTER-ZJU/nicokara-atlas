@@ -2,9 +2,9 @@ import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {selectLlFans} from './llfans-select.mjs';
-import {findSourceTrack} from '../../server/dist/domains/metadata/import-review.js';
+import {findSourceTrack} from '#atlas-server/dist/domains/metadata/import-review.js';
 import {ENDPOINT} from './llfans/endpoint.mjs';
-import {excludedLlSongs} from './llfans-policy.mjs';
+import {excludedLlSongs} from '#atlas-server/metadata/llfans-policy.mjs';
 
 export function duplicateTitles(items,titleOf=item=>item.title) {
  const exact=new Map(),normalized=new Map();

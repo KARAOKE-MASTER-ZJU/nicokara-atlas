@@ -8,6 +8,6 @@
 | `pnpm run build` 后运行 `pnpm run test:local` | 默认隔离启动、显式回环代理、ECS 包公开配置与哈希资产 |
 | `node --env-file=.env.test.local <脚本>` | PostgreSQL 领域与集成检查 |
 
-直接运行 Node 的 PostgreSQL 检查前执行 `pnpm run build:server`。检查只读取 `ATLAS_TEST_DATABASE_URL`，使用回环的 `atlas_test` 或 `atlas_test_*` 数据库。[跨模块集成](../server/tests/integration.check.mjs)和[曲库变更集成](../server/library/library-changes.integration.mjs)还要求唯一的 `ATLAS_TEST_SCHEMA=atlas_test_...`。[加密备份和恢复检查](../docs/ecs-backups.md)另需一个空的恢复目标库。
+直接运行 Node 的 PostgreSQL 检查前执行 `pnpm run build:server`。检查只读取 `ATLAS_TEST_DATABASE_URL`，使用回环的 `atlas_test` 或 `atlas_test_*` 数据库。[跨模块集成](../apps/server/test/integration.check.mjs)和[曲库变更集成](../apps/server/test/library/library-changes.integration.mjs)还要求唯一的 `ATLAS_TEST_SCHEMA=atlas_test_...`。[加密备份和恢复检查](../docs/ecs-backups.md)另需一个空的恢复目标库。
 
 长期测试使用 `*.check.mjs` 和 `node:test`。API 契约用 Fastify `app.inject()` 或真实本机连接，断言状态、响应和外部行为。夹具使用[合成快照](fixtures/README.md)或公开数据，临时回放、截图和日志留在仓库外。

@@ -3,11 +3,11 @@ import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {FujiClient} from './fuji-client.mjs';
 import {atomicJson} from './http.mjs';
-import {emptyCatalog,projects,addTrack,key,sourceRef} from './model.mjs';
-import {validateCatalog} from '../../server/dist/domains/metadata/metadata.js';
-import {labels} from './fuji-labels.mjs';
+import {emptyCatalog,projects,addTrack,key,sourceRef} from '#atlas-server/metadata/model.mjs';
+import {validateCatalog} from '#atlas-server/dist/domains/metadata/metadata.js';
+import {labels} from '#atlas-server/metadata/fuji-labels.mjs';
 import {planDirectory} from './fuji-song-identity.mjs';
-export {labels} from './fuji-labels.mjs';
+export {labels} from '#atlas-server/metadata/fuji-labels.mjs';
 export function selectDirectory(list,excluded=[]){
  return planDirectory(list,excluded).directory;
 }

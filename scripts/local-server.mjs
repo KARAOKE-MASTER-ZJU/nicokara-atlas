@@ -3,7 +3,10 @@ import {readFile,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {localPort,localUpstream} from './dev/local-config.mjs';
-import {localRouteError,localRoutes,sendLocalResponse} from './dev/local-routes.mjs';
+import {ensureWorkspaceDependencies} from './dev/workspace-deps.mjs';
+
+ensureWorkspaceDependencies();
+const {localRouteError,localRoutes,sendLocalResponse}=await import('./dev/local-routes.mjs');
 
 const root=fileURLToPath(new URL('../dist/',import.meta.url));
 const route=localRoutes({upstream:localUpstream,serving:'build'});

@@ -1,10 +1,10 @@
 import '../../tests/helpers/test-database-env.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
-import {createPool} from '../../server/dist/db/database.js';
+import {createPool} from '../../apps/server/dist/db/database.js';
 import {AdaptiveSearchPolicy} from '@atlas/bilibili';
-import {resourceCheckSchema, createResourceCheck} from '../../server/dist/domains/resources/check-service.js';
-import {startResourceCheckRunner} from '../../server/dist/domains/resources/check-runner.js';
-import {checkIdentity, inspectVideo} from '../../server/dist/domains/resources/inspection.js';
+import {resourceCheckSchema, createResourceCheck} from '../../apps/server/dist/domains/resources/check-service.js';
+import {startResourceCheckRunner} from '../../apps/server/dist/domains/resources/check-runner.js';
+import {checkIdentity, inspectVideo} from '../../apps/server/dist/domains/resources/inspection.js';
 import * as legacy from '../../server/resource-check-legacy.mjs';
 // Upload to an isolated test checkout, where resource-check-legacy.mjs is the
 // deployed baseline. Online library access is GET only; all writes use TEMP tables.

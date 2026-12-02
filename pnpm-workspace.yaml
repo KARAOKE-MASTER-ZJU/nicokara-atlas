@@ -1,12 +1,10 @@
 packages:
-  - apps/web
-  - packages/bilibili
-  - server
-  - shared
-  - worker
+  - apps/*
+  - packages/*
 
 injectWorkspacePackages: true
 saveExact: true
+verifyDepsBeforeRun: false
 
 allowBuilds:
   esbuild: true

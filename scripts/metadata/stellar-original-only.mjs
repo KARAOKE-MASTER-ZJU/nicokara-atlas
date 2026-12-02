@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
-import {createPool, transaction} from '../../server/dist/db/database.js';
-import {validateLibrary} from '../../server/dist/domains/library/model.js';
-import {saveHistorySnapshot} from '../../server/dist/domains/library/history.js';
+import {createPool, transaction} from '#atlas-server/dist/db/database.js';
+import {validateLibrary} from '#atlas-server/dist/domains/library/model.js';
+import {saveHistorySnapshot} from '#atlas-server/dist/domains/library/history.js';
 
 const pool=createPool();
 try {

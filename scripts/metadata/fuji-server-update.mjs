@@ -1,8 +1,9 @@
+import {resolveRuntimePaths} from '#atlas-server/dist/runtime-paths.js';
 import {mkdir,readFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
-import {createPool, transaction} from '../../server/dist/db/database.js';
-import {importMetadata} from '../../server/dist/domains/metadata/metadata.js';
-import {importFujiLibrary} from '../../server/dist/domains/metadata/fuji-library.js';
+import {createPool, transaction} from '#atlas-server/dist/db/database.js';
+import {importMetadata} from '#atlas-server/dist/domains/metadata/metadata.js';
+import {importFujiLibrary} from '#atlas-server/dist/domains/metadata/fuji-library.js';
 import {atomicJson} from './http.mjs';
 import {sync} from './fuji-song-sync.mjs';
 const out=resolve(process.env.FUJI_OUT??'outputs/idolmaster-originals');await mkdir(out,{recursive:true});
@@ -13,7 +14,7 @@ try{
  const result=await sync({out,mode:process.argv.includes('--full')?'full':'incremental'});run.download=result.report;
  const previous=JSON.parse(await readFile(join(out,'last-success.json'),'utf8').catch(()=>'null'));
  if(previous&&result.songs.length<previous.retained*.9)throw Error('Unexpected source shrinkage >10%; review required, production unchanged');
- await pool.query(await readFile('server/metadata-schema.sql','utf8'));
+ await pool.query(await readFile(resolveRuntimePaths().metadataSchema,'utf8'));
  await transaction(pool,async client=>{run.libraryImport=await importFujiLibrary(client,result.songs);run.metadataImport=await importMetadata(pool,result.catalog,client);});
  run.status='success';run.retained=result.songs.length;await atomicJson(join(out,'last-success.json'),run);
 }catch(e){run.status='failed';run.error=e.message;process.exitCode=1;console.error(e.stack);}

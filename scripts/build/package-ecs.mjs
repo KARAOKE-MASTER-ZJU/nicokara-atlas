@@ -8,7 +8,7 @@ if(extra.length||!target||!path.resolve(target).startsWith(path.resolve('outputs
 if(existsSync(target))throw new Error('Package destination must be new to avoid stale release files');
 const runtimePath=path.join('dist',publicRuntimeConfigPath);
 if(!existsSync(runtimePath)||!existsSync('dist/index.html'))throw new Error('Run pnpm run build before packaging the ECS frontend');
-if(!existsSync('server/dist/main.js'))throw new Error('Run pnpm run build before packaging the ECS server');
+if(!existsSync('apps/server/dist/main.js'))throw new Error('Run pnpm run build before packaging the ECS server');
 mkdirSync('outputs',{recursive:true});
 const scratch=mkdtempSync(path.join('outputs','.ecs-deps-'));
 try {
@@ -32,18 +32,20 @@ try {
     rmSync(path.join(modules,entry),{recursive:true,force:true});
   }
   cpSync('dist',path.join(release,'dist'),{recursive:true});
-  cpSync('server/dist',path.join(release,'server/dist'),{recursive:true});
-  const runtimeFiles=JSON.parse(readFileSync('config/runtime-files.json','utf8'));
-  for(const file of runtimeFiles){
-    if(path.isAbsolute(file)||file.split(/[\\/]/).includes('..'))throw new Error('Invalid runtime file: '+file);
-    const destination=path.join(release,file);
+  cpSync(path.join(deps,'dist'),path.join(release,'server/dist'),{recursive:true});
+  const runtimeFiles=JSON.parse(readFileSync('ops/ecs/release-files.json','utf8'));
+  const safePath=file=>typeof file==='string'&&file.length>0&&!path.posix.isAbsolute(file)&&!path.win32.isAbsolute(file)&&!file.split(/[\\/]/).some(part=>!part||part==='.'||part==='..');
+  for(const {source,releasePath} of runtimeFiles){
+    if(!safePath(source)||!safePath(releasePath))throw new Error('Invalid release mapping: '+source+' → '+releasePath);
+    const destination=path.join(release,releasePath);
+    if(existsSync(destination))throw new Error('Duplicate release path: '+releasePath);
     mkdirSync(path.dirname(destination),{recursive:true});
-    cpSync(file,destination);
+    cpSync(source,destination);
   }
   writeFileSync(path.join(release,runtimePath),JSON.stringify(runtimeConfig('ecs'))+'\n');
-  const server=JSON.parse(readFileSync('server/package.json','utf8'));
+  const server=JSON.parse(readFileSync('apps/server/package.json','utf8'));
   const dependencies=Object.fromEntries(Object.entries(server.dependencies).filter(([,version])=>!version.startsWith('workspace:')));
-  writeFileSync(path.join(release,'package.json'),JSON.stringify({name:'nicokara-atlas-ecs',version:server.version,private:true,type:'module',dependencies},null,2));
+  writeFileSync(path.join(release,'package.json'),JSON.stringify({name:'nicokara-atlas-ecs',version:server.version,private:true,type:'module',imports:{'#atlas-server/*':'./server/*'},dependencies},null,2));
   mkdirSync(path.dirname(target),{recursive:true});
   renameSync(release,target);
   console.log(JSON.stringify({target}));

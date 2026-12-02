@@ -12,7 +12,9 @@ try {
     }
     $env:PATH = "$(Split-Path -Parent $nodeCommand.Source);$env:PATH"
     $env:WRANGLER_SEND_METRICS = 'false'
-    $wranglerEntry = Join-Path $workspacePath 'worker\node_modules\wrangler\bin\wrangler.js'
+    & $nodeCommand.Source scripts/dev/workspace-deps.mjs
+    if ($LASTEXITCODE -ne 0) { throw 'Workspace dependency update failed.' }
+    $wranglerEntry = Join-Path $workspacePath 'apps\worker\node_modules\wrangler\bin\wrangler.js'
     if (-not (Test-Path -LiteralPath $wranglerEntry)) { throw 'Wrangler is missing. Run pnpm install --frozen-lockfile, then retry.' }
 
     # Honor an explicit shell proxy first; otherwise use the enabled Windows HTTPS proxy.

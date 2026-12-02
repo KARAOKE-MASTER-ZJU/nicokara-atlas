@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as changes from '@atlas/shared/rules/library-changes.mjs';
-import {readLibraryUpdate} from '../../server/dist/domains/library/service.js';
+import {readLibraryUpdate} from '#atlas-server/dist/domains/library/service.js';
 const data=()=>({tags:[],tracks:[{id:'a',title:'Song',tagIds:[]}],versions:[],videos:[]});
 
 test('requesting the current library version returns unchanged without a snapshot',async()=>{
@@ -24,7 +24,7 @@ test('expired history falls back to a complete snapshot',async()=>{
 });
 
 test('recent exact snapshots support deltas when throttled background history has no baseline',async()=>{
- const {readLibrary}=await import('../../server/dist/domains/library/service.js');
+ const {readLibrary}=await import('#atlas-server/dist/domains/library/service.js');
  const base=data();base.tracks.push({id:'stable',title:'Other',tagIds:[],note:'x'.repeat(10000)});let current={version:'recent-a',data:base};
  const pool={query:async sql=>{if(sql.includes('library_history'))return{rows:[]};return{rows:[sql.startsWith('SELECT version')?{version:current.version}:structuredClone(current)]};}};
  const exposed=await readLibrary(pool);exposed.data.tracks[0].title='Caller mutation';

@@ -14,7 +14,7 @@ importers:
         version: link:packages/bilibili
       '@atlas/shared':
         specifier: workspace:*
-        version: link:shared
+        version: link:packages/shared
       parse5:
         specifier: 7.3.0
         version: 7.3.0
@@ -38,11 +38,42 @@ importers:
         specifier: 8.71.0
         version: 8.71.0(eslint@10.11.0)(typescript@6.0.3)
 
+  apps/server:
+    dependencies:
+      '@atlas/bilibili':
+        specifier: workspace:*
+        version: link:../../packages/bilibili
+      '@atlas/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      bcryptjs:
+        specifier: 3.0.3
+        version: 3.0.3
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
+      parse5:
+        specifier: 7.3.0
+        version: 7.3.0
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.3
+        version: 26.6.3
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
   apps/web:
     dependencies:
       '@atlas/shared':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../packages/shared
       pinia:
         specifier: 3.0.4
         version: 3.0.4(typescript@6.0.3)(vue@3.5.46(typescript@6.0.3))
@@ -78,54 +109,23 @@ importers:
         specifier: 3.3.14
         version: 3.3.14(typescript@6.0.3)
 
-  packages/bilibili:
-    dependencies:
-      '@atlas/shared':
-        specifier: workspace:*
-        version: link:../../shared
-
-  server:
+  apps/worker:
     dependencies:
       '@atlas/bilibili':
         specifier: workspace:*
-        version: link:../packages/bilibili
-      '@atlas/shared':
-        specifier: workspace:*
-        version: link:../shared
-      bcryptjs:
-        specifier: 3.0.3
-        version: 3.0.3
-      fastify:
-        specifier: 5.12.8
-        version: 5.12.8
-      parse5:
-        specifier: 7.3.0
-        version: 7.3.0
-      pg:
-        specifier: 8.23.1
-        version: 8.23.1
-    devDependencies:
-      '@types/node':
-        specifier: 26.6.3
-        version: 26.6.3
-      '@types/pg':
-        specifier: 8.23.1
-        version: 8.23.1
-      typescript:
-        specifier: 6.0.3
-        version: 6.0.3
-
-  shared: {}
-
-  worker:
-    dependencies:
-      '@atlas/bilibili':
-        specifier: workspace:*
-        version: link:../packages/bilibili
+        version: link:../../packages/bilibili
     devDependencies:
       wrangler:
         specifier: 4.147.0
         version: 4.147.0(@types/node@26.6.3)
+
+  packages/bilibili:
+    dependencies:
+      '@atlas/shared':
+        specifier: workspace:*
+        version: link:../shared
+
+  packages/shared: {}
 
 packages:
 

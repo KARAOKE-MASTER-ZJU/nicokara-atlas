@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {addTrack, addDisc, emptyCatalog, projects} from './model.mjs';
+import {addTrack, addDisc, emptyCatalog, projects} from '#atlas-server/metadata/model.mjs';
 import {robotsPolicy} from './http.mjs';
 import {HttpClient} from './http.mjs';
 import {mkdir, mkdtemp, rm} from 'node:fs/promises';
 import {join, resolve,relative,sep} from 'node:path';
-import {validateCatalog, previewLibrary, importMetadata} from '../../server/dist/domains/metadata/metadata.js';
+import {validateCatalog, previewLibrary, importMetadata} from '#atlas-server/dist/domains/metadata/metadata.js';
 
 const p = projects[2], at = '2026-10-07T00:00:00Z';
 const song = {name: '原文♪', song_id: 1, music_type: 'cg', link: 'https://fujiwarahaji.me/music/cg/1'};

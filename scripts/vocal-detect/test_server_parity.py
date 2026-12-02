@@ -26,7 +26,7 @@ class ServerParity(unittest.TestCase):
         # Exercise the compiled production policy without DB or subprocess setup.
         script = r"""
 import fs from 'node:fs';
-import {classifyVocal, harmony, needsReviewDuration} from './server/dist/domains/vocal/classification.js';
+import {classifyVocal, harmony, needsReviewDuration} from './apps/server/dist/domains/vocal/classification.js';
 const input=JSON.parse(fs.readFileSync(0,'utf8'));
 process.stdout.write(JSON.stringify({labels:input.scores.map(([m,c])=>classifyVocal(m,c)),
   harmony:input.texts.map(t=>harmony(t)),review:input.infos.map(i=>needsReviewDuration(i.duration))}));

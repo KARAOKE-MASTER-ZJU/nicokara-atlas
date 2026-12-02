@@ -17,7 +17,7 @@ pnpm run metadata:llfans:test
 
 偶像大师严格原唱导入使用 `pnpm run metadata:idolmaster-originals`，说明见 [fuji-import.md](fuji-import.md)。已支持缓存续传、唱片批量、实际成员计数、最大原唱版本筛选及待核验输出。旧 `idolmaster-full.mjs` 是历史采集工具，含现场证据，不能作为本次严格入库来源。
 
-LL 在线更新已改为用户指定的最小版本 ID 规则，不再用 cover 核验阻塞入库。服务器入口 `llfans-server-update.mjs` 由 ECS 调度进程按任务配置运行。默认时段见[自动更新说明](automatic-updates.md)。LL 歌手按「、」拆分独立标签，「×」不拆分；系列在「シリーズ」分类中，位于企划下、歌手上。旧的 `llfans-clean.mjs` 严格 cover 策略与最初报告保留作为历史工具，生产任务使用 `llfans-select.mjs` 和 `server/src/domains/metadata/llfans-library.ts`。
+LL 在线更新已改为用户指定的最小版本 ID 规则，不再用 cover 核验阻塞入库。服务器入口 `llfans-server-update.mjs` 由 ECS 调度进程按任务配置运行。默认时段见[自动更新说明](automatic-updates.md)。LL 歌手按「、」拆分独立标签，「×」不拆分；系列在「シリーズ」分类中，位于企划下、歌手上。旧的 `llfans-clean.mjs` 严格 cover 策略与最初报告保留作为历史工具，生产任务使用 `llfans-select.mjs` 和 `apps/server/src/domains/metadata/llfans-library.ts`。
 
 历史严格筛选复跑用 `pnpm run metadata:llfans`，不要作为现役定时导入入口。2026-10-07 实测下载 seriesIds 1—8，917 首 / 3,329 版本，分页总数核对通过。原始数据、完整版本成员/CV 关联与待核验清单在 `outputs/llfans/`，详细结果见 `outputs/llfans/REPORT.md`。现站字段不能认证 cover，当前 917 首均待核验，最终入库 JSON 为空；不要把 isOriginal 当原创/翻唱开关。严格筛选和项目导入适配器已实现，只接受针对版本的具名证据。运行 `pnpm run metadata:llfans:test` 检查规则和采集夹具。
 
@@ -43,7 +43,7 @@ pnpm run metadata:import
 
 ## 输出与语义
 
-- `catalog.json`：统一结构，定义见 `server/src/domains/metadata/catalog.ts`。未知别名、语言和原创类型设为 null。`subproject` 保留源 API 分类代码，cover 和 remix 不作为分企划。一个目录 song_id 对应一个候选 Track，同名不同 ID 仅标为疑似重复。
+- `catalog.json`：统一结构，定义见 `apps/server/src/domains/metadata/catalog.ts`。未知别名、语言和原创类型设为 null。`subproject` 保留源 API 分类代码，cover 和 remix 不作为分企划。一个目录 song_id 对应一个候选 Track，同名不同 ID 仅标为疑似重复。
 - `checkpoint.json`：歌曲详情/唱片成功处理时间；过期重新检查，失败不推进完成标记。
 - `report.json`：当前各企划的目录歌曲数、已验证版本数、各人物/组合实际关联版本数、待核对和失败 URL/阶段/状态/原因。
 - `report-时间戳.json`：每次结束的历史报告，保留已恢复的失败记录。
@@ -62,14 +62,14 @@ LLWiki、Bandori 实测 API 不可读，因此目前只实现访问验证、分�
 
 ## 数据库
 
-首次准备独立库时，应用 [server/metadata-schema.sql](../../server/metadata-schema.sql)。这是追加表迁移，与现有 `library_state` 共存，PostgreSQL/Supabase 都可执行。普通用户不获附加表权限；采集端使用可信服务端连接。然后：
+首次准备独立库时，应用 [server/metadata-schema.sql](../../apps/server/resources/metadata-schema.sql)。这是追加表迁移，与现有 `library_state` 共存，PostgreSQL/Supabase 都可执行。普通用户不获附加表权限；采集端使用可信服务端连接。然后：
 
 ```powershell
 # DATABASE_URL 使用项目既有服务端配置
 pnpm run metadata:import --apply
 ```
 
-`server/src/domains/metadata/metadata.ts` 导出 `importMetadata(pool, catalog)`，在单一事务内 upsert，关联表有外键和复合唯一键。失败 rollback。导入只更新 source_data/来源/来源关联，不改 manual_data、library_entity_id 或 review 人工状态。`metadata_effective` 视图按 source_data || manual_data 取人工值优先的结果。人工合并可通过 library_entity_id 关联到已存在的 Track/SongVersion，不需要重命名来源 ID。
+`apps/server/src/domains/metadata/metadata.ts` 导出 `importMetadata(pool, catalog)`，在单一事务内 upsert，关联表有外键和复合唯一键。失败 rollback。导入只更新 source_data/来源/来源关联，不改 manual_data、library_entity_id 或 review 人工状态。`metadata_effective` 视图按 source_data || manual_data 取人工值优先的结果。人工合并可通过 library_entity_id 关联到已存在的 Track/SongVersion，不需要重命名来源 ID。
 
 未配置数据库时，可以验证 JSON，或对已有曲库生成只追加的预览：
 
@@ -96,7 +96,7 @@ Bestdori 歌曲 bandId 的官方字典是演唱组合（包括命名联合组合
 
 合并要求来源原文曲名或明确别名相交，且演唱组合相同；同名不同演唱者或多项候选保留并待核对。所有区服来源均保留。Bestdori normal=Original、anime=Cover、tie_up=Extra；Moenotes Original 分类确认原创，其余体裁不猜测为 COVER。未知类型为 null；相同版本具有明确另一来源类型时沿用，冲突为 null 并待核对。
 
-检查数据：`pnpm run metadata:import --catalog=outputs/bang-dream/catalog.json`。设置 DATABASE_URL、执行 [server/metadata-schema.sql](../../server/metadata-schema.sql) 后可按原入库接口导入；人工字段仍存于 manual_data，不被来源数据覆盖。当前未配置数据库，未实际入库。
+检查数据：`pnpm run metadata:import --catalog=outputs/bang-dream/catalog.json`。设置 DATABASE_URL、执行 [server/metadata-schema.sql](../../apps/server/resources/metadata-schema.sql) 后可按原入库接口导入；人工字段仍存于 manual_data，不被来源数据覆盖。当前未配置数据库，未实际入库。
 
 实际目录数量、来源数量、各来源演唱组合数量、待核对和失败见 report.json／REPORT.md；songs-summary.csv 为表格数据。数量不表示完整率。校验表格在 `outputs/01a11233-780c-7e30-8e35-89f6aa98a4cc/`。
 

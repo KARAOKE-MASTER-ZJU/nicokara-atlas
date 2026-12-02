@@ -1,6 +1,6 @@
 import {cleanSongs,toCatalog} from './llfans-clean.mjs';
-import {splitLlFansSingers,llFansSingerKey} from './llfans-singers.mjs';
-import {excludedLlSongs} from './llfans-policy.mjs';
+import {splitLlFansSingers,llFansSingerKey} from '#atlas-server/metadata/llfans-singers.mjs';
+import {excludedLlSongs} from '#atlas-server/metadata/llfans-policy.mjs';
 export function selectLlFans(songs,dictionary,collectedAt) {
  const {candidates,missing}=cleanSongs(songs,dictionary);
  const selected=[],reviews=[];

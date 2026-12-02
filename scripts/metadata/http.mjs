@@ -1,6 +1,6 @@
 import {mkdir, readFile, writeFile, rename} from 'node:fs/promises';
 import {join} from 'node:path';
-import {key} from './model.mjs';
+import {key} from '#atlas-server/metadata/model.mjs';
 
 export async function readJson(path, fallback) {
   try { return JSON.parse(await readFile(path, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return fallback; throw e; }

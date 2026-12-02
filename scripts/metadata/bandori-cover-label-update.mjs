@@ -1,10 +1,10 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {createPool, transaction} from '../../server/dist/db/database.js';
-import {applyBandoriCoverLabels} from '../../server/dist/domains/metadata/bandori-covers.js';
-import {validateLibrary} from '../../server/dist/domains/library/model.js';
-import {saveHistorySnapshot} from '../../server/dist/domains/library/history.js';
+import {createPool, transaction} from '#atlas-server/dist/db/database.js';
+import {applyBandoriCoverLabels} from '#atlas-server/dist/domains/metadata/bandori-covers.js';
+import {validateLibrary} from '#atlas-server/dist/domains/library/model.js';
+import {saveHistorySnapshot} from '#atlas-server/dist/domains/library/history.js';
 
 const pool=createPool();
 try{

@@ -1,9 +1,10 @@
+import {resolveRuntimePaths} from '#atlas-server/dist/runtime-paths.js';
 import {spawn} from 'node:child_process';
 import {readFile,writeFile} from 'node:fs/promises';
-import {createPool} from '../../server/dist/db/database.js';
-import {importMetadata} from '../../server/dist/domains/metadata/metadata.js';
-import {importMetadataLibrary} from '../../server/dist/domains/metadata/metadata-library.js';
-import {importBandoriCoversLibrary} from '../../server/dist/domains/metadata/bandori-covers.js';
+import {createPool} from '#atlas-server/dist/db/database.js';
+import {importMetadata} from '#atlas-server/dist/domains/metadata/metadata.js';
+import {importMetadataLibrary} from '#atlas-server/dist/domains/metadata/metadata-library.js';
+import {importBandoriCoversLibrary} from '#atlas-server/dist/domains/metadata/bandori-covers.js';
 import {collectMoegirlBandori} from './moegirl-bandori.mjs';
 import {atomicJson} from './http.mjs';
 
@@ -25,7 +26,7 @@ const originalCredits=await collectMoegirlBandori(outputRoot+'/moegirl-bandori/h
 await atomicJson(outputRoot+'/bang-dream-originals/moegirl-original-credits.json',originalCredits);
 const pool=createPool();
 try {
-  await pool.query(await readFile('server/metadata-schema.sql','utf8'));
+  await pool.query(await readFile(resolveRuntimePaths().metadataSchema,'utf8'));
   console.log(JSON.stringify({databaseImport:await importMetadata(pool,catalog)}));
   console.log(JSON.stringify({songLibraryImport:await importMetadataLibrary(pool,catalog)}));
   const coverLibraryImport=await importBandoriCoversLibrary(pool,full,originalCredits);

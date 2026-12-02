@@ -1,45 +1,38 @@
 # 目录与开发入口
 
-在仓库根运行 `pnpm install --frozen-lockfile`。依赖声明留在所属 workspace 包，根 `pnpm-lock.yaml` 锁定整个工作区。启动、检查和打包命令见[根 README](../README.md)。
+在仓库根运行 `pnpm install --frozen-lockfile`。各应用和共享包声明自己的依赖，根 `pnpm-lock.yaml` 锁定整个工作区。[启动、检查和打包命令](../README.md)
 
 ```text
-apps/web/                Vue、Vite、网页入口与静态资源
-  src/frontend/         页面、组件、业务、存储
-server/
-  src/http/              Fastify 路由、hooks、会话与响应
-  src/domains/           领域服务与 Repository
-  src/db/                PostgreSQL 连接和事务
-  src/workers/           调度与 Vocal 进程
-  *.mjs                  稳定的启动与运维入口
-packages/bilibili/       Node 和 Worker 共用的 B 站能力
-worker/                  Cloudflare 入口、绑定和旧站跳转
-shared/
-  rules/                 跨运行时业务规则
-  node/                  只供 Node 使用的包体工具
-scripts/                 构建、本机代理、发布和专项命令
-config/                  ECS 运行时文件清单与发布配置示例
-tests/                   离线、启动与浏览器检查导航
-src/imported-data.json   仍在根 src 的离线曲库
+apps/
+  web/        Vue、Vite 和静态资源
+  server/     Fastify、PostgreSQL、调度和 Vocal
+  worker/     Cloudflare 入口和旧站跳转
+packages/
+  shared/     跨端规则与 Node 请求包体工具
+  bilibili/   Node 和 Worker 共用的 B 站能力
+ops/
+  ecs/        发布映射、Nginx 和 systemd
+  supabase/   历史建库、冻结与回退 SQL
+scripts/      本机启动、构建、部署及专项工具
+tests/        跨应用契约、夹具与共用工具
+docs/         开发、运维与历史记录
 ```
-
-前端从 [apps/web/index.html](../apps/web/index.html) 进入 [main.ts](../apps/web/src/frontend/main.ts)。`pnpm run dev` 只启动网页和本机路由，不会编译 `server/dist/`。整站构建输出根 `dist/` 和 `server/dist/`，两者均为生成目录。
 
 | 要改什么 | 去哪里 |
 | --- | --- |
-| 页面装配与导航 | [views](../apps/web/src/frontend/views/)、[App.vue](../apps/web/src/frontend/App.vue) |
-| 筛选、抽屉、弹窗及通用控件 | [components/ui](../apps/web/src/frontend/components/ui/) |
-| 曲库、账户、收藏、编辑、点歌与任务 | [features](../apps/web/src/frontend/features/) |
-| 纯业务规则与已保存的数据模型 | [domain](../apps/web/src/frontend/domain/)、[shared/rules](../shared/rules/) |
-| API、IndexedDB、同步及轮询 | [services](../apps/web/src/frontend/services/) |
-| 配色、间距和通用控件样式 | [styles](../apps/web/src/frontend/styles/) |
-| 服务端 HTTP、业务与数据访问 | [routes](../server/src/http/routes/)、[domains](../server/src/domains/) |
-| 进程启动、ECS 与备份 | [server](../server/README.md)、[备份说明](ecs-backups.md) |
-| B 站搜索、来源、视频与访问策略 | [packages/bilibili](../packages/bilibili/src/) |
-| Cloudflare 与旧站跳转 | [worker](../worker/README.md) |
+| 页面、组件与业务交互 | [前端](../apps/web/src/frontend/) |
+| 浏览器 API、IndexedDB、同步与轮询 | [前端 services](../apps/web/src/frontend/services/) |
+| 内置离线曲库 | [imported-data.json](../apps/web/src/data/imported-data.json) |
+| Fastify 路由、业务与数据访问 | [HTTP 路由](../apps/server/src/http/routes/)、[领域模块](../apps/server/src/domains/) |
+| 独立进程、CLI 与 PostgreSQL SQL | [服务端](../apps/server/README.md)、[SQL 资源](../apps/server/resources/) |
+| B 站搜索、来源、视频与访问策略 | [B 站包](../packages/bilibili/src/) |
+| 通用业务规则和 Node 请求体处理 | [共享包](../packages/shared/README.md) |
+| 云端入口、部署与运维 | [Worker](../apps/worker/README.md)、[ECS](../apps/server/README.md)、[备份说明](ecs-backups.md) |
 
-## 新增模块步骤
+## 构建和发布
 
-1. 界面优先复用现有控件和主题 Token。页面做装配，交互放对应 feature，API 与存储走 services。浏览器与后端都用的纯规则从 `@atlas/shared/rules/*` 导入。
-2. 服务端按领域注册 Fastify 路由。路由处理 HTTP 入出参，业务放领域服务，SQL 放 Repository。同一事务传同一个 PostgreSQL client。
-3. 新增命令、动态读文件或子进程资源时核对 [config/runtime-files.json](../config/runtime-files.json)。`server/dist/` 与 workspace 生产依赖由打包器收集，无须逐个列入清单。网页图标进 [apps/web/public/icons](../apps/web/public/icons/)，其他资产交给 Vite。
-4. 用[测试入口](../tests/README.md)定位长期契约检查。一次性回放、截图和日志留在验收目录。
+`pnpm run dev` 不编译服务端。整站构建把网页输出到根 `dist/`，服务端输出到 `apps/server/dist/`。本机配置仍从仓库根读取。公开 `/src/runtime-config.json` 是浏览器 URL，可在 ECS 独立替换。
+
+ECS 打包按[发布文件映射](../ops/ecs/release-files.json)整理产物。发布包里的 `server/` 和 `scripts/metadata/` 仍提供现有 unit 和运维命令需要的路径。新增运行时资源或子进程时，先在源目录放到所属模块，再核对映射及解包启动。浏览器、Worker 和服务端各自使用所声明的 workspace 包。仓库级维护脚本通过 `#atlas-server/*` 访问服务端编译产物，映射随发布布局生成。
+
+验证入口见[测试说明](../tests/README.md)。临时回放、截图和日志留在验收目录。

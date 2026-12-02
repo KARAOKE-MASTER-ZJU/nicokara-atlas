@@ -1,4 +1,4 @@
-import {key} from './model.mjs';
+import {key} from '#atlas-server/metadata/model.mjs';
 
 export function originalCatalog(catalog) {
   const tracks = catalog.tracks.filter(t => t.songType === 'original' && !t.typeConflict);
