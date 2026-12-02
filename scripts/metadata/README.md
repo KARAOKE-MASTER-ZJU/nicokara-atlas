@@ -1,25 +1,25 @@
 # 歌曲元数据采集
 
-当前可自动更新的曲库范围、每周定时配置及无数据库的本地效果预览见 [automatic-updates.md](automatic-updates.md)。先运行 `pnpm run metadata:preview` 检查差异；`*-server-update.mjs` 是生产写入入口，不用于预览。
+当前可自动更新的曲库范围、每周定时配置及无数据库的本地效果预览见 [automatic-updates.md](automatic-updates.md)。先运行 `pnpm run metadata:preview` 检查差异。`*-server-update.mjs` 是生产写入入口，不用于预览。
 
-2026-10-12 LL-Fans 已改用官网当前的 `https://ll-fans.jp/api/graphql`，旧 `api.ll-fans.jp/graphql` 返回503。当前接口完整分页实测为917首、3,329个版本。歌曲来源增量、来源内同名及当前曲库跨企划同名核对使用 `npm run metadata:llfans:audit`，示例见下文。
+2026-10-12 LL-Fans 已改用官网当前的 `https://ll-fans.jp/api/graphql`，旧 `api.ll-fans.jp/graphql` 返回503。当前接口完整分页实测为917首、3,329个版本。歌曲来源增量、来源内同名及当前曲库跨企划同名核对使用 `pnpm run metadata:llfans:audit`，示例见下文。
 
 ```powershell
 $env:LLFANS_OUT='outputs/llfans-fresh'
 node scripts/metadata/llfans-download.mjs --refresh
-npm run metadata:llfans:audit -- --source=outputs/llfans-fresh --library=outputs/current-library.json --provenance=outputs/previous-source-data.json --out=outputs/llfans-audit
-npm run metadata:llfans:test
+pnpm run metadata:llfans:audit --source=outputs/llfans-fresh --library=outputs/current-library.json --provenance=outputs/previous-source-data.json --out=outputs/llfans-audit
+pnpm run metadata:llfans:test
 ```
 
 核对只读取文件，不连接数据库；基线与来源字段获取方式见 automatic-updates.md。报告区分来源新曲、曲名/歌手/选定版本/系列变化、当前库缺失及完全同名/相近标题候选。来源已有而库中缺失的歌曲可能曾被人工删除，不自动恢复；相同标题不自动合并。完整名单保存为 `audit.json` 和 `AUDIT.md`，不要提交线上曲库副本或来源导出文件。
 
 用户确认的 LL 策略（2026-10-12）：来源ID249《As Time Goes By》不自动恢复，来源ID625广播体操不进入常规曲库，917首原始目录中实际选入915首。只对已核对的联动曲（LL ID594、ふじわらはじめ ID5841）合并歌曲与原唱；保留来源ID为 additionalIds、原记录归档、别名、备注及两侧企划标签，七人阵容采用官方发行名单。资源保留原ID和内容，仅在需要时迁移版本关联；线上执行时在同一事务中迁移收藏与元数据映射。其他同名曲不自动合并。LL及偶像大师两种更新均执行策略，后续同步不会重建联动重复项或缩减七人阵容。广播体操已有资源时拒绝自动删除，需先确认资源去向。
 
-偶像大师严格原唱导入使用 `node scripts/metadata/idolmaster-originals.mjs`（或 `npm run metadata:idolmaster-originals`），说明见 [fuji-import.md](fuji-import.md)。已支持缓存续传、唱片批量、实际成员计数、最大原唱版本筛选及待核验输出。旧 `idolmaster-full.mjs` 是历史采集工具，含现场证据，不能作为本次严格入库来源。
+偶像大师严格原唱导入使用 `pnpm run metadata:idolmaster-originals`，说明见 [fuji-import.md](fuji-import.md)。已支持缓存续传、唱片批量、实际成员计数、最大原唱版本筛选及待核验输出。旧 `idolmaster-full.mjs` 是历史采集工具，含现场证据，不能作为本次严格入库来源。
 
-LL 在线更新已改为用户指定的最小版本 ID 规则，不再用 cover 核验阻塞入库。服务器入口 `llfans-server-update.mjs`，每周二北京时间 00:00 运行。LL 歌手按「、」拆分独立标签，「×」不拆分；系列在「シリーズ」分类中，位于企划下、歌手上。旧的 `llfans-clean.mjs` 严格 cover 策略与最初报告保留作为历史工具，生产任务使用 `llfans-select.mjs` 和 `server/src/domains/metadata/llfans-library.ts`。
+LL 在线更新已改为用户指定的最小版本 ID 规则，不再用 cover 核验阻塞入库。服务器入口 `llfans-server-update.mjs` 由 ECS 调度进程按任务配置运行。默认时段见[自动更新说明](automatic-updates.md)。LL 歌手按「、」拆分独立标签，「×」不拆分；系列在「シリーズ」分类中，位于企划下、歌手上。旧的 `llfans-clean.mjs` 严格 cover 策略与最初报告保留作为历史工具，生产任务使用 `llfans-select.mjs` 和 `server/src/domains/metadata/llfans-library.ts`。
 
-LL-Fans：`npm run metadata:llfans`（或依次运行 `llfans-download.mjs`、`llfans-clean.mjs`）。2026-10-07 实测下载 seriesIds 1—8，917 首 / 3,329 版本，分页总数核对通过。原始数据、完整版本成员/CV 关联与待核验清单在 `outputs/llfans/`，详细结果见 `outputs/llfans/REPORT.md`。现站字段不能认证 cover，当前 917 首均待核验，最终入库 JSON 为空；不要把 isOriginal 当原创/翻唱开关。严格筛选和项目导入适配器已实现，只接受针对版本的具名证据。运行 `node --test scripts/metadata/llfans.check.mjs` 验证关键规则和真实下载。
+历史严格筛选复跑用 `pnpm run metadata:llfans`，不要作为现役定时导入入口。2026-10-07 实测下载 seriesIds 1—8，917 首 / 3,329 版本，分页总数核对通过。原始数据、完整版本成员/CV 关联与待核验清单在 `outputs/llfans/`，详细结果见 `outputs/llfans/REPORT.md`。现站字段不能认证 cover，当前 917 首均待核验，最终入库 JSON 为空；不要把 isOriginal 当原创/翻唱开关。严格筛选和项目导入适配器已实现，只接受针对版本的具名证据。运行 `pnpm run metadata:llfans:test` 检查规则和采集夹具。
 
 偶像大师全目录处理：`node scripts/metadata/idolmaster-full.mjs`。结果保存于 `outputs/idolmaster-full/`，覆盖完整目录、所有关联唱片，以及可补充尚未有唱片级歌手证据歌曲的现场场次。以 3 个在途请求配合全局每秒最多启动 1 个请求限速，断点保存原始元数据响应与成功记录，重复运行先复用已保存结果。最终 `catalog.json` 与 `songs-summary.json` 区分逐轨唱片、明确独唱标记、现场名单及单一歌曲级歌手证据；多人歌曲级 member 只作为未分版关联，不混成一个原唱。`progress.json` 和 `failures.json` 记录实际处理范围与失败。
 
@@ -35,8 +35,8 @@ node scripts/metadata/collect.mjs --limit=100
 node scripts/metadata/collect.mjs
 # 强制重新读取目录和详情，检查来源更新
 node scripts/metadata/collect.mjs --refresh --limit=100
-node --test scripts/metadata/metadata.check.mjs
-node scripts/metadata/import.mjs
+pnpm run metadata:test
+pnpm run metadata:import
 ```
 
 `--out=目录` 设置输出位置，`--ttl-hours=24` 设置缓存/完成断点有效期。默认单并发，请求开始至少间隔 1 秒，并遵守 robots Crawl-delay；网络错误、429、5xx 最多 3 次尝试，Retry-After 大于一分钟时结束该请求并记录失败，不提前重试。403 不重试，不绕过验证页。仅允许四个指定来源主机及同主机重定向。JSON 原子写入，每首完成后落盘；中断后重新运行。Wiki 目录通过缓存的分页响应重放恢复，未验证的页面元数据不伪造。
@@ -62,11 +62,11 @@ LLWiki、Bandori 实测 API 不可读，因此目前只实现访问验证、分�
 
 ## 数据库
 
-先由项目数据库管理员执行 `server/metadata-schema.sql`。这是追加表迁移，与现有 `library_state` 共存，PostgreSQL/Supabase 都可执行。普通用户不获附加表权限；采集端使用可信服务端连接。然后：
+首次准备独立库时，应用 [server/metadata-schema.sql](../../server/metadata-schema.sql)。这是追加表迁移，与现有 `library_state` 共存，PostgreSQL/Supabase 都可执行。普通用户不获附加表权限；采集端使用可信服务端连接。然后：
 
 ```powershell
 # DATABASE_URL 使用项目既有服务端配置
-node scripts/metadata/import.mjs --apply
+pnpm run metadata:import --apply
 ```
 
 `server/src/domains/metadata/metadata.ts` 导出 `importMetadata(pool, catalog)`，在单一事务内 upsert，关联表有外键和复合唯一键。失败 rollback。导入只更新 source_data/来源/来源关联，不改 manual_data、library_entity_id 或 review 人工状态。`metadata_effective` 视图按 source_data || manual_data 取人工值优先的结果。人工合并可通过 library_entity_id 关联到已存在的 Track/SongVersion，不需要重命名来源 ID。
@@ -74,7 +74,7 @@ node scripts/metadata/import.mjs --apply
 未配置数据库时，可以验证 JSON，或对已有曲库生成只追加的预览：
 
 ```powershell
-node scripts/metadata/import.mjs --library=tests/fixtures/published-library.json --preview=outputs/song-metadata/library-preview.json
+pnpm run metadata:import --library=tests/fixtures/published-library.json --preview=outputs/song-metadata/library-preview.json
 ```
 
 返回 `{library,reviews}`，适配原 Track/SongVersion/Tag，保留人工字段，命中现有标题/别名进入核对队列。预览不自动发布。生产发布仍应走现有版本检查和 `saveLibrary`，人工确认来源映射后再执行；不要直接 SQL 覆盖 library_state。现有浏览器备份验证只保留原结构，因此出处和企划关系存于附加表，不塞进可能被清理的字段。
@@ -96,7 +96,7 @@ Bestdori 歌曲 bandId 的官方字典是演唱组合（包括命名联合组合
 
 合并要求来源原文曲名或明确别名相交，且演唱组合相同；同名不同演唱者或多项候选保留并待核对。所有区服来源均保留。Bestdori normal=Original、anime=Cover、tie_up=Extra；Moenotes Original 分类确认原创，其余体裁不猜测为 COVER。未知类型为 null；相同版本具有明确另一来源类型时沿用，冲突为 null 并待核对。
 
-检查数据：`node scripts/metadata/import.mjs --catalog=outputs/bang-dream/catalog.json`。设置 DATABASE_URL、执行既有 metadata-schema.sql 后可按原入库接口导入；人工字段仍存于 manual_data，不被来源数据覆盖。当前未配置数据库，未实际入库。
+检查数据：`pnpm run metadata:import --catalog=outputs/bang-dream/catalog.json`。设置 DATABASE_URL、执行 [server/metadata-schema.sql](../../server/metadata-schema.sql) 后可按原入库接口导入；人工字段仍存于 manual_data，不被来源数据覆盖。当前未配置数据库，未实际入库。
 
 实际目录数量、来源数量、各来源演唱组合数量、待核对和失败见 report.json／REPORT.md；songs-summary.csv 为表格数据。数量不表示完整率。校验表格在 `outputs/01a11233-780c-7e30-8e35-89f6aa98a4cc/`。
 

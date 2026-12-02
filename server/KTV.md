@@ -12,4 +12,9 @@
 
 沿用现有点歌免账号登录的访问方式，批次随机 UUID 是查询凭证；响应不暴露房间昵称、链接或原始提交正文。队列最多同时接受 100 批，使用 PostgreSQL advisory lock 防止多进程并行消费。批次只读写点歌队列表，不修改曲库、账户或收藏。
 
-检查：`node --test server/ktv/ktv.check.mjs server/ktv/ktv-batches.check.mjs` 覆盖 3 首并发上限、乱序完成、独立重试、进度保存失败、重启恢复及房间更换；构建后 `node tests/browser/ktv-browser.check.mjs` 验证整批提交、关闭和重新打开网页及失败重试。配置独立本机 `atlas_test` 数据库后，`node --env-file=.env.test.local server/ktv/ktv-batches.pg-check.mjs` 在会话临时表与模拟平台中验证持久化、重复提交、并发执行和中断恢复，不向真实房间点歌。
+在仓库根先执行 `pnpm run build:server`，再运行以下离线检查与独立 PostgreSQL 检查。前者覆盖房间更换、批次恢复与独立重试，后者用模拟点歌平台验证请求防重、并发与持久化，不向真实房间点歌。数据库配置见[测试入口](../tests/README.md)。
+
+```sh
+node --test server/ktv/ktv.check.mjs server/ktv/ktv-batches.check.mjs tests/unit/vue-favorites-ktv.check.mjs
+node --env-file=.env.test.local server/ktv/ktv-batches.pg-check.mjs
+```

@@ -32,14 +32,14 @@ pnpm run metadata:preview:test
 $env:BANDORI_OUTPUT_ROOT='outputs/local-sources'
 # 已有本地成功原创 catalog 时，先复制到新目录的 bang-dream-originals/catalog.json
 # 作为来源增量基线；没有基线时，本轮来源增量会将整个目录视为新增。
-node scripts/metadata/bandori-original-sync.mjs
+pnpm run metadata:bandori-originals
 
 $env:LLFANS_OUT='outputs/local-sources/llfans'
 node scripts/metadata/llfans-download.mjs --refresh
 
 # 偶像大师完整刷新可能需要较长时间；使用独立目录，并复制必要人工排除/关联配置。
 $env:FUJI_OUT='outputs/local-sources/idolmaster'
-node scripts/metadata/fuji-song-sync.mjs
+pnpm run metadata:fuji-sync
 ```
 
 这些采集命令只写本地元数据，不调用 `*-server-update.mjs`。失败目录不能作为成功更新；需要展示旧快照时显式传入旧目录，并检查报告中的来源时间。

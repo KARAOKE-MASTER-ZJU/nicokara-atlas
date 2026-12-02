@@ -1,21 +1,26 @@
-# ECS database backups
+# ECS PostgreSQL 备份与恢复
 
-`nicokara-backup.timer` runs `server/backup.mjs` daily. Credentials and the AES-256-GCM key remain on ECS. `status.json` records the last backup whose remote content was verified; failed attempts do not advance it.
+`nicokara-backup.timer` 每日运行 [server/backup.mjs](../server/backup.mjs)。备份凭据和 AES-256-GCM 密钥留在 ECS，Supabase 使用私有 bucket。手动启动时执行 `systemctl start --no-block nicokara-backup.service`，查看 `journalctl -u nicokara-backup.service` 和 `/var/lib/nicokara-atlas/backups/status.json`。
 
-The PostgreSQL custom-format dump is written to a private temporary file, encrypted as NKA1, and authenticated/decrypted locally before upload. The plaintext temporary file is removed even on failure. Export has a 10-minute deadline and does not buffer stdout.
+成功状态的 `checkedAt` 应对应本次备份。`verified:true` 表示本机解密可验证，远端分片和清单已下载并校验，不代表已恢复数据库。
 
-Remote backups use `database/atlas-<timestamp>.dump.enc.part-00000` etc. Each part is at most 16 MiB (or the bucket limit if lower), has a SHA-256 checksum, and is uploaded with up to three attempts. Every part is downloaded and checked. The concatenated remote bytes must match the complete local encrypted file hash. Only then is `database/atlas-<timestamp>.dump.enc.manifest.json` uploaded and read back. The manifest lists parts in order, their sizes and checksums, and the complete encrypted file size and checksum. The private bucket policy is preserved.
+## 验证恢复
 
-`server/restore-check.mjs` supports both multipart manifests and legacy single-object `.dump.enc` backups. It validates the manifest, checks each part's size and SHA-256, streams parts **in manifest order** to a private temporary directory, and verifies the complete size and SHA-256 against the recorded status. It then streams NKA1 decryption with the existing 32-byte key and waits for AES-GCM authentication before invoking `pg_restore`. Temporary encrypted and plaintext files are removed on success and failure. Missing, reordered, duplicate, foreign, truncated or corrupted parts fail before any database restore.
+[server/restore-check.mjs](../server/restore-check.mjs) 会用 `status.json` 找到备份，验证清单顺序、大小、SHA-256 和 NKA1 加密认证，再调用 `pg_restore`。支持分片清单和旧单对象备份。临时密文和明文不留在恢复目录。
 
-Set `RESTORE_DATABASE=atlas_restore_...` to a precreated empty isolated database on the source database host. The target must differ from the source. Keep writers stopped while taking the backup and performing the existing six-table comparison: comparing a historical backup with an actively changing live database can correctly report differences. This command does not switch the application's database or overwrite the source. Never restore over production without separate authorization. `PG_RESTORE` can select a compatible PostgreSQL client binary.
+1. 在源库所在的 PostgreSQL 实例预建一个与源库不同的空库，将 `RESTORE_DATABASE` 指向 `atlas_restore_...`。需要做逐表一致性校验时，备份和恢复验证期间停止对源库写入。
+2. 运行 `node server/restore-check.mjs`。从发布目录执行时使用现有备份环境。若在仓库中运行，先执行 `pnpm run build:server`。可通过 `PG_RESTORE` 指定兼容的 PostgreSQL 客户端。
+3. 检查结果的 `identical:true`。命令比较六张表，只写入恢复目标，不切换应用连接。完成验证后按运维流程处理测试库。
 
-Offline regressions cover the actual upload-to-restore entry flow with simulated storage and database commands. For a real PostgreSQL round trip using only synthetic data, precreate two empty disposable databases owned by the test role, set `ATLAS_TEST_DATABASE_URL` to a loopback `atlas_test...` database and `RESTORE_DATABASE` to an `atlas_restore_test_...` database, then run `node server/db/backup-restore.pg-check.mjs`. Set `PG_DUMP` and `PG_RESTORE` if the matching client tools are not on PATH. The check rejects populated public schemas, compares all six synthetic tables after an actual dump/encrypt/upload/download/decrypt/restore cycle, and cleans its tables and temporary files. It ignores inherited production `DATABASE_URL`.
+本机演练另建两个空的回环库，分别配置 `ATLAS_TEST_DATABASE_URL`（`atlas_test_...`）和 `RESTORE_DATABASE`（`atlas_restore_test_...`）。需要时指定 `PG_DUMP`、`PG_RESTORE`。
 
-After successful verification, retention keeps the newest 30 complete remote backups and their parts, using a fully paginated listing, and the newest 30 local encrypted dumps. Incomplete attempts are not counted as complete backups or automatically deleted. Inspect these separately if storage grows. Temporary export files and credentials must never enter Git.
+```sh
+pnpm run build:server
+node --env-file=.env.test.local server/db/backup-restore.pg-check.mjs
+```
 
-## Incident on 2026-10-17
+该检查使用合成数据和模拟对象存储，执行真正的 dump、加密、恢复及六表比较，不读取继承的生产 `DATABASE_URL`。
 
-The last previously verified remote backup completed at 2026-10-07 15:23:21 Asia/Shanghai (17,667,869 bytes). Starting October 8, dumps exceeded the bucket's 52,428,800-byte object limit; October 17's local dump was about 165 MiB. The old single-object upload repeatedly timed out at 120 seconds. October 10 also hit the 256 MiB stdout buffer limit. Multipart upload and disk-based export remove both size constraints without raising the bucket limit or making it public.
+## 保留与排查
 
-Run a manual verification with `systemctl start --no-block nicokara-backup.service`, follow `journalctl -u nicokara-backup.service`, and check the service result and `/var/lib/nicokara-atlas/backups/status.json`. `verified:true` means remote bytes, the manifest, and local authenticated decryption passed. It does not claim that a database restore was performed.
+最近 30 份已完成的备份及其分片会保留；失败的残留对象不计入该数量。检查 bucket 占用时单独排查未完成上传。密钥、备份与临时输出不进 Git。旧单对象备份超过桶大小上限的故障发生于 2026 年 10 月，当前使用分片上传，无须提高对象上限或公开 bucket。

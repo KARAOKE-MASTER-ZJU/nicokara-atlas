@@ -41,9 +41,10 @@
 
 `server/reprocess-import-reviews.mjs` 默认只试算导入任务中仍为 `pending` 的记录，不处理已解决、已忽略或歌曲查找任务的记录。旧记录可能只保留所选分 P，必须补齐完整目录后才能应用；缺失目录、分 P 名称已变化或已有其他歌曲关联的记录继续保留。
 
-先通过既有视频读取接口取得完整目录，保存为 JSON 数组（每项含 `bvid`、`metadataComplete: true`、完整 `parts`），再执行：
+先通过既有视频读取接口取得完整目录，保存为 JSON 数组（每项含 `bvid`、`metadataComplete: true`、完整 `parts`），再执行下列命令。在仓库中运行时先编译服务端，ECS 发布包已编译。
 
 ```sh
+pnpm run build:server
 node server/reprocess-import-reviews.mjs --directories=/path/to/directories.json
 node server/reprocess-import-reviews.mjs --directories=/path/to/directories.json --apply --expect=<上一步的token>
 ```
@@ -58,7 +59,7 @@ node server/reprocess-import-reviews.mjs --directories=/path/to/directories.json
 
 ```powershell
 node --test scripts/song-title-extraction.check.mjs tests/unit/source-import.check.mjs tests/unit/collection-import.check.mjs
-node scripts/run-tests.mjs
-node scripts/build.mjs
-node scripts/check-repository.mjs
+pnpm test
+pnpm run build
+pnpm run check:repository
 ```

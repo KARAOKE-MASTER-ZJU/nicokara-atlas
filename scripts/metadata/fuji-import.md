@@ -3,7 +3,7 @@
 直接运行（Node.js 24，无新增依赖）：
 
 ```powershell
-node scripts/metadata/idolmaster-originals.mjs
+pnpm run metadata:idolmaster-originals
 node --test scripts/metadata/fuji.check.mjs scripts/metadata/fuji-output.check.mjs
 node scripts/metadata/import.mjs --catalog=outputs/idolmaster-originals/catalog.json
 ```

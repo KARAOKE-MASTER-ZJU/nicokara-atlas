@@ -1,6 +1,6 @@
 # 后台 Vocal 标注
 
-登录后进入编辑，批量选择已保存资源，点击“查找原唱”后面的“标注Vocal”。任务只收录未标注Vocal、非待审核、尚未在活动队列中的 Bilibili 视频，保留分P。录入页在“待手动核对”前显示数量、阶段、进度和预计剩余时间；关闭网页不影响队列。
+登录后打开「任务 → 资源操作」，选择已保存的歌曲或资源，点击「标注人声」。队列处理可检测的 B 站资源，保留分 P。进度卡显示阶段和剩余进度，关闭网页不影响队列。
 
 `vocal_jobs` 保存队列和检查点。独立 `nicokara-vocal.service` 顺序执行下载与模型检测，CPU 亲和性为一个逻辑 CPU，模型线程数 1，内存限制 1250 MiB；内存不足时等待。重启从未完成资源继续，连续异常中断三次后跳过该资源。数据库结果写入和任务计数使用事务；写入前重新核对 URL 及标签，保留检测期间的手动修改。历史与账号审计一同保存。
 
@@ -10,7 +10,12 @@
 
 运行目录 `/var/lib/nicokara-vocal/audio` 仅保存当前资源的临时音频、下载元信息和分片。每项检测结果和任务进度写入数据库后，立即删除该资源的整个临时目录；失败、跳过、暂停及取消也经过同一 finally 清理，数据库写入失败后重试会重新下载和检测。不再保留单音频分数文件，结果及审计保留在数据库。磁盘不足 1 GiB 时停止新增下载并记录失败。PANNs 环境和权重在 `/opt/nicokara-vocal-test-20261011`；模型复用及 matplotlib、Numba 缓存保持。发布脚本安装服务并检查网站和队列服务，失败恢复上一版代码。
 
-检查：`node --test server/vocal/vocal-jobs.check.mjs tests/unit/vocal-queue-ui.check.mjs`。真实 PostgreSQL 检查 `server/vocal/vocal-jobs.pg-check.mjs` 只写会话临时表。设置 `VOCAL_PIPELINE_TEST=1`、`VOCAL_TEST_URL`、`PANN_ROOT`、`VOCAL_WORK_DIR` 可额外验证下载、模型与标签回写；测试服务须使用与生产一致的 CPU、内存和运行账号限制。
+先执行 `pnpm run build:server`。默认 PostgreSQL 检查使用独立本机测试库，在会话临时表验证队列和标签状态。需要验证下载和模型时，按[人声检测环境说明](../scripts/vocal-detect/README.md)准备 PANNs，再设置 `VOCAL_PIPELINE_TEST=1`、`VOCAL_TEST_URL`、`PANN_ROOT` 和 `VOCAL_WORK_DIR`。
+
+```sh
+node --test server/vocal/vocal-jobs.check.mjs server/vocal/vocal-files.check.mjs
+node --env-file=.env.test.local server/vocal/vocal-jobs.pg-check.mjs
+```
 
 2026-10-11：取消单条音频模型推理的 10 分钟超时限制，持续等待检测结果；仍支持手动取消和模型异常退出处理。音频下载超时及异常长度待确认规则保持原样。
 
