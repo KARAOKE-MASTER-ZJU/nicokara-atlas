@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import type { Pool } from "pg";
 import { resolveRuntimePaths } from "../../../../runtime-paths.js";
 import { createPool, transaction } from "../../../../infra/db/database.js";
-import { importMetadata } from "../../../../domains/metadata/metadata.js";
+import { storeCatalog } from "../../storage/import-catalog.js";
 import { atomicJson } from "../../collection/snapshot-files.js";
 import { importFujiLibrary } from "./library.js";
 import { sync } from "./sync.js";
@@ -13,7 +13,7 @@ interface UpdateRun {
   status: "running" | "failed" | "success";
   download?: Awaited<ReturnType<typeof sync>>["report"];
   libraryImport?: Awaited<ReturnType<typeof importFujiLibrary>>;
-  metadataImport?: Awaited<ReturnType<typeof importMetadata>>;
+  metadataImport?: Awaited<ReturnType<typeof storeCatalog>>;
   retained?: number;
   error?: string;
   finishedAt?: string;
@@ -40,7 +40,7 @@ async function importSelection(
   // Credits, user references and source metadata must describe the same library revision.
   await transaction(pool, async (client) => {
     run.libraryImport = await importFujiLibrary(client, result.songs);
-    run.metadataImport = await importMetadata(pool, result.catalog, client);
+    run.metadataImport = await storeCatalog(client, result.catalog);
   });
   run.status = "success";
   run.retained = result.songs.length;

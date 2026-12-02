@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  appendImportedTrack,
-  findSourceTrack,
-  resolveImportReview,
-} from "../../dist/domains/metadata/import-review.js";
-import { appendBandoriCovers } from "../../dist/domains/metadata/bandori-covers.js";
+  append as appendImportedTrack,
+  sourceTrack as findSourceTrack,
+  resolve as resolveImportReview,
+} from "@atlas/shared/rules/import-review";
+import { appendBandoriCovers } from "../../dist/modules/metadata/sources/bandori/covers/library.js";
 import { validateLibrary } from "../../dist/modules/library/model.js";
 const data = () => ({
   tags: [],

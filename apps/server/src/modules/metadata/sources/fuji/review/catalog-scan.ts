@@ -1,12 +1,6 @@
 import { join } from "node:path";
-import type {
-  MetadataCatalog,
-  MetadataProject,
-} from "../../../../../domains/metadata/catalog.js";
-import {
-  review,
-  sourceRef,
-} from "../../../../../domains/metadata/rules/model.js";
+import type { MetadataCatalog, MetadataProject } from "../../../catalog.js";
+import { review, sourceRef } from "../../../catalog.js";
 import type { HttpClient } from "../../../collection/http-client.js";
 import { atomicJson } from "../../../collection/snapshot-files.js";
 import { key } from "../../../identity.js";

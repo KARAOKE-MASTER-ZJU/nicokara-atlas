@@ -2,15 +2,15 @@
 
 启动、构建、测试和打包请从仓库根运行[开发命令](../DEVELOP.md)。直接执行下表中的 TypeScript 工具时使用 Node.js 24.19.0。
 
-| 目录                                   | 用途                                                                                                 |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [build](build/)                        | ECS 打包与生产依赖部署树                                                                             |
-| [dev](dev/)                            | 本地配置、API 代理和 workspace 依赖检查                                                              |
-| [diagnostics](diagnostics/)            | B 站上游查询诊断                                                                                     |
-| [maintenance](maintenance/)            | 曲库快照导出；执行前核对目标地址                                                                     |
-| [metadata](metadata/README.md)         | 元数据操作指南、测试和历史工具。现役采集与更新命令见[服务端元数据目录](../apps/server/src/metadata/) |
-| [vocal-detect](vocal-detect/README.md) | 人声检测依赖与实验工具                                                                               |
-| [legacy](legacy/README.md)             | 一次性历史迁移与修复，不作为当前开发入口                                                             |
+| 目录                                   | 用途                                                                                                         |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [build](build/)                        | ECS 打包与生产依赖部署树                                                                                     |
+| [dev](dev/)                            | 本地配置、API 代理和 workspace 依赖检查                                                                      |
+| [diagnostics](diagnostics/)            | B 站上游查询诊断                                                                                             |
+| [maintenance](maintenance/)            | 曲库快照导出；执行前核对目标地址                                                                             |
+| [metadata](metadata/README.md)         | 元数据操作指南、测试和历史工具。现役采集与更新命令见[服务端元数据目录](../apps/server/src/modules/metadata/) |
+| [vocal-detect](vocal-detect/README.md) | 人声检测依赖与实验工具                                                                                       |
+| [legacy](legacy/README.md)             | 一次性历史迁移与修复，不作为当前开发入口                                                                     |
 
 - [build.ts](build.ts) 编译 `apps/server/dist/`，并从 `apps/web/` 构建根 `dist/`。ECS 发布文件见[运行时清单](../ops/ecs/release-files.json)。
 - 离线检查放在领域或 [tests/unit](../tests/unit/) 中。浏览器和启动检查见[测试导航](../tests/README.md)。

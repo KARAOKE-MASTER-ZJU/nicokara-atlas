@@ -13,8 +13,8 @@ import {
   enforceRecordingStatus,
   cleanupUnusedLibraryTags,
 } from "../../../library/tags.js";
-import { finalImportUpdates } from "../../../../domains/metadata/library-import-stats.js";
-import { queueImportedSongs } from "../../../../domains/metadata/metadata-resource-search.js";
+import { finalImportUpdates } from "../../storage/import-stats.js";
+import { queueImportedSongs } from "../../../resources/search/queue-imported.js";
 import {
   applyLlLibraryPolicy,
   bigBangSourceBindings,

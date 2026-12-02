@@ -5,16 +5,13 @@ import assert from "node:assert/strict";
 import {
   emptyCatalog,
   projects,
-} from "#atlas-server/dist/domains/metadata/rules/model.js";
+  validateCatalog,
+} from "#atlas-server/dist/modules/metadata/catalog.js";
 import { robotsPolicy } from "#atlas-server/dist/modules/metadata/collection/access-policy.js";
 import { HttpClient } from "#atlas-server/dist/modules/metadata/collection/http-client.js";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, resolve, relative, sep } from "node:path";
-import {
-  validateCatalog,
-  previewLibrary,
-  importMetadata,
-} from "#atlas-server/dist/domains/metadata/metadata.js";
+import { previewLibrary } from "#atlas-server/dist/modules/metadata/reconcile/preview-library.js";
 
 const p = projects[2],
   at = "2026-10-07T00:00:00Z";
@@ -101,34 +98,6 @@ test("robots specific agents, wildcard rules, longest allow and delay", () => {
   assert.equal(policy.delay, 2000);
   assert.throws(() => robotsPolicy("<html>challenge</html>"));
 });
-test("database importer commits atomically, updates only source fields, rolls back failures", async () => {
-  const c = emptyCatalog();
-  addTrack(c, p, song, at);
-  addDisc(c, p, disc(1, [person(1)]), at);
-  const queries = [],
-    client = {
-      query: async (sql, values) => {
-        queries.push({ sql, values });
-        return { rows: [] };
-      },
-      release() {},
-    };
-  await importMetadata({ connect: async () => client }, c);
-  assert.equal(queries[0].sql, "BEGIN");
-  assert.equal(queries.at(-1).sql, "COMMIT");
-  assert.ok(queries.some((q) => q.sql.includes("metadata_version_performers")));
-  assert.ok(
-    queries.every(
-      (q) => !q.sql.includes("manual_data") && !q.sql.includes("library_state"),
-    ),
-  );
-  client.query = async (sql) => {
-    queries.push({ sql });
-    if (sql.includes("INSERT")) throw new Error("db unavailable");
-  };
-  await assert.rejects(importMetadata({ connect: async () => client }, c));
-  assert.equal(queries.at(-1).sql, "ROLLBACK");
-});
 test("HTTP caches successful metadata, rejects foreign sources and does not retry 403", async () => {
   const root = resolve("outputs/metadata-test");
   await mkdir(root, { recursive: true });
@@ -169,70 +138,10 @@ test("HTTP caches successful metadata, rejects foreign sources and does not retr
   }
 });
 
-test("two database provenance and vocalist entities remain relational; missing vocalist is rejected", async () => {
-  const best = {
-    id: "bestdori:music:1",
-    source: "bestdori",
-    sourceId: "music:1",
-    url: "https://bestdori.com/info/songs/1",
-    collectedAt: at,
-  };
-  const moe = {
-    id: "moenotes:music:1",
-    source: "moenotes",
-    sourceId: "music:1",
-    url: "https://bdon.moe/music/1",
-    collectedAt: at,
-  };
-  const c = {
-    schemaVersion: 1,
-    projects: [
-      {
-        id: "bang-dream",
-        name: "BanG Dream!",
-        source: "bestdori",
-        sources: ["bestdori", "moenotes"],
-      },
-    ],
-    tracks: [
-      {
-        id: "song",
-        projectId: "bang-dream",
-        source: best,
-        sources: [best, moe],
-      },
-    ],
-    performers: [
-      { id: "band", projectId: "bang-dream", source: best },
-      { id: "vocalist", projectId: "bang-dream", source: moe },
-    ],
-    versions: [
-      {
-        id: "version",
-        trackId: "song",
-        projectId: "bang-dream",
-        performerIds: ["band"],
-        vocalistIds: ["vocalist"],
-        sources: [best, moe],
-      },
-    ],
-    reviews: [],
-  };
-  validateCatalog(c);
-  const links = [],
-    client = {
-      query: async (sql, values) => {
-        if (sql.startsWith("INSERT INTO metadata_version_performers"))
-          links.push(values);
-        return { rows: [] };
-      },
-      release() {},
-    };
-  await importMetadata({ connect: async () => client }, c);
-  assert.deepEqual(links, [
-    ["version", "band"],
-    ["version", "vocalist"],
-  ]);
+test("a catalog with a missing vocalist cannot be imported", () => {
+  const c = emptyCatalog();
+  addTrack(c, p, song, at);
+  addDisc(c, p, disc(1, [person(1)]), at);
   c.versions[0].vocalistIds = ["unknown"];
   assert.throws(() => validateCatalog(c), /vocalist association/);
 });

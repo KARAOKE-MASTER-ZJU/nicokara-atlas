@@ -1,10 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import {
-  validateCatalog,
-  previewLibrary,
-} from "#atlas-server/dist/domains/metadata/metadata.js";
+import { validateCatalog } from "#atlas-server/dist/modules/metadata/catalog.js";
+import { previewLibrary } from "#atlas-server/dist/modules/metadata/reconcile/preview-library.js";
 import { validateLibrary } from "#atlas-server/dist/modules/library/model.js";
 const read = (name) =>
   readFile(`outputs/idolmaster-originals/${name}`, "utf8").then(JSON.parse);

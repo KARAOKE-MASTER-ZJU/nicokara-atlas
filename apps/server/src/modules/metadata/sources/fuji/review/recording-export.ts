@@ -20,12 +20,10 @@ import {
   idolmasterProject,
   sourceRef,
   emptyCatalog,
-} from "../../../../../domains/metadata/rules/model.js";
+} from "../../../catalog.js";
 import { key } from "../../../identity.js";
-import {
-  validateCatalog,
-  previewLibrary,
-} from "../../../../../domains/metadata/metadata.js";
+import { validateCatalog } from "../../../catalog.js";
+import { previewLibrary } from "../../../reconcile/preview-library.js";
 import { validateLibrary } from "../../../../library/model.js";
 
 interface Failure {

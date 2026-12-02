@@ -16,8 +16,8 @@ import {
   enforceRecordingStatus,
   cleanupUnusedLibraryTags,
 } from "../../../library/tags.js";
-import { queueImportedSongs } from "../../../../domains/metadata/metadata-resource-search.js";
-import { finalImportUpdates } from "../../../../domains/metadata/library-import-stats.js";
+import { queueImportedSongs } from "../../../resources/search/queue-imported.js";
+import { finalImportUpdates } from "../../storage/import-stats.js";
 import { key } from "../../identity.js";
 import {
   applyLlLibraryPolicy,

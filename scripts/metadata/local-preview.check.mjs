@@ -4,18 +4,16 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  libraryDiff,
-  previewUpdates,
-} from "#atlas-server/dist/metadata/local-preview.js";
+import { libraryDiff } from "#atlas-server/dist/modules/metadata/review/preview-report.js";
+import { previewUpdates } from "#atlas-server/dist/modules/metadata/review/preview.js";
 import {
   mergeMetadataLibrary,
   importMetadataLibrary,
-} from "#atlas-server/dist/domains/metadata/metadata-library.js";
+} from "#atlas-server/dist/modules/metadata/storage/library-import.js";
 import {
   emptyCatalog,
   projects,
-} from "#atlas-server/dist/domains/metadata/rules/model.js";
+} from "#atlas-server/dist/modules/metadata/catalog.js";
 const empty = { tracks: [], versions: [], videos: [], tags: [] };
 test("preview distinguishes business fields from tag ordering and detects removals", () => {
   const before = {

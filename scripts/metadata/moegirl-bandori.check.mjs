@@ -4,7 +4,7 @@ import {
   parseMoegirlList,
   parseMoegirlExtra,
   collectMoegirlBandori,
-} from "#atlas-server/dist/metadata/moegirl-bandori.js";
+} from "#atlas-server/dist/modules/metadata/sources/bandori/providers/moegirl.js";
 const list = `<template><table><tr><th rowspan="2">ID</th><th rowspan="2">歌曲名称</th><th colspan="2">难度</th><th rowspan="2">原唱</th><th rowspan="2">备注</th></tr><tr><th>EZ</th><th>EX</th></tr><tr><td>8 MV</td><td><span>空色デイズ</span><sup>[1]</sup></td><td>5</td><td>26</td><td><a>中川翔子</a></td><td>备注</td></tr></table><table><tr><th>歌曲名称</th><th>演唱</th></tr><tr><td>Unsafe</td><td>Poppin'Party</td></tr></table></template>`;
 const extra = `<template><div><h2 id="song">Song</h2></div><div class="moe-infobox infobox3"><div><div><span>曲名</span></div><div>Song &amp; Friends</div></div><div><div>演唱</div><div>Cover×Original</div></div><div><div>原唱</div><div>MYTH &amp; ROID</div></div></div><div class="moe-infobox"><div><div>曲名</div><div>No original</div></div><div><div>演唱</div><div>Cover band</div></div></div></template>`;
 test("parses inert template, rowspan/colspan and entities; ignores performer and footnote columns", () => {

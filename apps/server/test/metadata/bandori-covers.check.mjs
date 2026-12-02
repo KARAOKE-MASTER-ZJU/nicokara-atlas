@@ -4,7 +4,7 @@ import {
   appendBandoriCovers,
   isBandoriCover,
   applyBandoriCoverLabels,
-} from "../../dist/domains/metadata/bandori-covers.js";
+} from "../../dist/modules/metadata/sources/bandori/covers/library.js";
 const source = { source: "moenotes", id: "moenotes:1" };
 function catalog() {
   return {

@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { validateCatalog } from "../../../../../domains/metadata/metadata.js";
+import { validateCatalog } from "../../../catalog.js";
 import type { SourceSong, ArtistDictionary } from "../graphql.js";
 import type { DownloadReport } from "../download.js";
 import type { CoverEvidence, Review } from "../credits.js";

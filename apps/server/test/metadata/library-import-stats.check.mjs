@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { finalImportUpdates } from "../../dist/domains/metadata/library-import-stats.js";
+import { finalImportUpdates } from "../../dist/modules/metadata/storage/import-stats.js";
 test("tag ordering and temporary edits do not count, genuine title/tag/version edits do", () => {
   const before = {
     tracks: [

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyBandoriCoverPerformers } from "../../dist/domains/metadata/bandori-cover-performers.js";
+import { applyBandoriCoverPerformers } from "../../dist/modules/metadata/sources/bandori/covers/performers.js";
 function fixture() {
   return {
     data: {

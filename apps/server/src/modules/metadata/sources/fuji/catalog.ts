@@ -4,14 +4,14 @@ import type {
   MetadataCatalog,
   MetadataProject,
   MetadataTrack,
-} from "../../../../domains/metadata/catalog.js";
+} from "../../catalog.js";
 import {
   review,
   emptyCatalog,
   idolmasterProject as project,
   sourceRef,
-} from "../../../../domains/metadata/rules/model.js";
-import { validateCatalog } from "../../../../domains/metadata/metadata.js";
+} from "../../catalog.js";
+import { validateCatalog } from "../../catalog.js";
 import { key } from "../../identity.js";
 import { atomicJson } from "../../collection/snapshot-files.js";
 import type { Credit, SelectedSong, DirectoryRow } from "./types.js";

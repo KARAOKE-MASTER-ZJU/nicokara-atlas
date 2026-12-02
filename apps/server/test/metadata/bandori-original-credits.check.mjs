@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import {
   applyBandoriOriginalCredits,
   applyAutomaticBandoriOriginalCredits,
-} from "../../dist/domains/metadata/bandori-original-credits.js";
-import { appendBandoriCovers } from "../../dist/domains/metadata/bandori-covers.js";
+} from "../../dist/modules/metadata/sources/bandori/covers/original-credits.js";
+import { appendBandoriCovers } from "../../dist/modules/metadata/sources/bandori/covers/library.js";
 const entry = {
   trackId: "t",
   versionId: "v",

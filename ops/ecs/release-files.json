@@ -1,15 +1,15 @@
 [
   {
     "releasePath": "scripts/metadata/bandori-cover-label-update.mjs",
-    "entrypoint": "server/dist/metadata/bandori-cover-label-update.js"
+    "entrypoint": "server/dist/modules/metadata/sources/bandori/maintenance/cover-labels.js"
   },
   {
     "releasePath": "scripts/metadata/bandori-cover-performers-update.mjs",
-    "entrypoint": "server/dist/metadata/bandori-cover-performers-update.js"
+    "entrypoint": "server/dist/modules/metadata/sources/bandori/maintenance/cover-performers.js"
   },
   {
     "releasePath": "scripts/metadata/bandori-full.mjs",
-    "entrypoint": "server/dist/metadata/bandori-full.js"
+    "entrypoint": "server/dist/modules/metadata/sources/bandori/collect.js"
   },
   {
     "source": "apps/server/resources/bandori-moegirl-original-credits.json",
@@ -17,19 +17,19 @@
   },
   {
     "releasePath": "scripts/metadata/bandori-original-credits-update.mjs",
-    "entrypoint": "server/dist/metadata/bandori-original-credits-update.js"
+    "entrypoint": "server/dist/modules/metadata/sources/bandori/maintenance/original-credits.js"
   },
   {
     "releasePath": "scripts/metadata/bandori-original-sync.mjs",
-    "entrypoint": "server/dist/metadata/bandori-original-sync.js"
+    "entrypoint": "server/dist/modules/metadata/sources/bandori/originals/sync.js"
   },
   {
     "releasePath": "scripts/metadata/bandori-server-update.mjs",
-    "entrypoint": "server/dist/metadata/bandori-server-update.js"
+    "entrypoint": "server/dist/modules/metadata/sources/bandori/update.js"
   },
   {
     "releasePath": "scripts/metadata/collect.mjs",
-    "entrypoint": "server/dist/metadata/collect.js"
+    "entrypoint": "server/dist/modules/metadata/review/scan.js"
   },
   {
     "releasePath": "scripts/metadata/fuji-audit.mjs",
@@ -69,7 +69,7 @@
   },
   {
     "releasePath": "scripts/metadata/import.mjs",
-    "entrypoint": "server/dist/metadata/import.js"
+    "entrypoint": "server/dist/modules/metadata/review/import.js"
   },
   {
     "releasePath": "scripts/metadata/llfans-audit.mjs",
@@ -89,7 +89,7 @@
   },
   {
     "releasePath": "scripts/metadata/local-preview.mjs",
-    "entrypoint": "server/dist/metadata/local-preview.js"
+    "entrypoint": "server/dist/modules/metadata/review/preview.js"
   },
   {
     "source": "ops/ecs/systemd/metadata/nicokara-bandori.service",
@@ -117,7 +117,7 @@
   },
   {
     "releasePath": "scripts/metadata/subscription-info-update.mjs",
-    "entrypoint": "server/dist/metadata/subscription-info-update.js"
+    "entrypoint": "server/dist/modules/schedules/subscriptions/refresh-info.js"
   },
   {
     "releasePath": "scripts/maintenance/recover-vocal-labels.mjs",

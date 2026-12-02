@@ -1,6 +1,6 @@
 # 歌曲元数据采集
 
-从仓库根运行本页命令。`pnpm run metadata:collect` 等采集命令会先编译服务端。直接运行 `apps/server/dist/metadata/` 中的命令前，先执行 `pnpm run build:server`。[采集命令源码](../../apps/server/src/metadata/)
+从仓库根运行本页命令。`pnpm run metadata:collect` 等采集命令会先编译服务端。直接运行 `apps/server/dist/modules/metadata/` 中的命令前，先执行 `pnpm run build:server`。[采集命令源码](../../apps/server/src/modules/metadata/)
 
 当前可自动更新的曲库范围、每周定时配置及无数据库的本地效果预览见 [automatic-updates.md](automatic-updates.md)。先运行 `pnpm run metadata:preview` 检查差异。`*-server-update.mjs` 是生产写入入口，不用于预览。
 
@@ -45,7 +45,7 @@ pnpm run metadata:import
 
 ## 输出与语义
 
-- `catalog.json`：统一结构，定义见 `apps/server/src/domains/metadata/catalog.ts`。未知别名、语言和原创类型设为 null。`subproject` 保留源 API 分类代码，cover 和 remix 不作为分企划。一个目录 song_id 对应一个候选 Track，同名不同 ID 仅标为疑似重复。
+- `catalog.json`：统一结构，定义见 `apps/server/src/modules/metadata/catalog.ts`。未知别名、语言和原创类型设为 null。`subproject` 保留源 API 分类代码，cover 和 remix 不作为分企划。一个目录 song_id 对应一个候选 Track，同名不同 ID 仅标为疑似重复。
 - `checkpoint.json`：歌曲详情/唱片成功处理时间；过期重新检查，失败不推进完成标记。
 - `report.json`：当前各企划的目录歌曲数、已验证版本数、各人物/组合实际关联版本数、待核对和失败 URL/阶段/状态/原因。
 - `report-时间戳.json`：每次结束的历史报告，保留已恢复的失败记录。
@@ -71,7 +71,7 @@ LLWiki、Bandori 实测 API 不可读，因此目前只实现访问验证、分�
 pnpm run metadata:import --apply
 ```
 
-`apps/server/src/domains/metadata/metadata.ts` 导出 `importMetadata(pool, catalog)`，在单一事务内 upsert，关联表有外键和复合唯一键。失败 rollback。导入只更新 source_data/来源/来源关联，不改 manual_data、library_entity_id 或 review 人工状态。`metadata_effective` 视图按 source_data || manual_data 取人工值优先的结果。人工合并可通过 library_entity_id 关联到已存在的 Track/SongVersion，不需要重命名来源 ID。
+`apps/server/src/modules/metadata/storage/import-catalog.ts` 导出 `storeCatalog(client, catalog)`，在单一事务内 upsert，关联表有外键和复合唯一键。失败 rollback。导入只更新 source_data/来源/来源关联，不改 manual_data、library_entity_id 或 review 人工状态。`metadata_effective` 视图按 source_data || manual_data 取人工值优先的结果。人工合并可通过 library_entity_id 关联到已存在的 Track/SongVersion，不需要重命名来源 ID。
 
 未配置数据库时，可以验证 JSON，或对已有曲库生成只追加的预览：
 
@@ -93,7 +93,7 @@ API 主机 robots.txt 会重定向文档 HTML，不能当作有效 robots 文件
 
 按用户更新的来源要求，使用 Bestdori（bestdori.com）与 Moenotes（bdon.moe），统一关联 `bang-dream` 企划。Moenotes 官方源码指定的 metadata.bdon.moe 是同一站点的元数据服务。
 
-运行 `node apps/server/dist/metadata/bandori-full.js`，结果在 `outputs/bang-dream/`。共用 HttpClient 的 1 秒请求间隔、24 小时缓存、条件请求、超时和最多 3 次网络／429／5xx 重试。成功请求逐项缓存，异常写入 failures.json；重新执行会复用成功响应继续重建目录，稳定来源 ID 避免重复入库。Bestdori robots.txt 与首页相同，是 SPA 缺失文件回退；该事实保存在 bestdori-policy.json。Moenotes 两个域名均检查 robots.txt。
+运行 `node apps/server/dist/modules/metadata/sources/bandori/collect.js`，结果在 `outputs/bang-dream/`。共用 HttpClient 的 1 秒请求间隔、24 小时缓存、条件请求、超时和最多 3 次网络／429／5xx 重试。成功请求逐项缓存，异常写入 failures.json；重新执行会复用成功响应继续重建目录，稳定来源 ID 避免重复入库。Bestdori robots.txt 与首页相同，是 SPA 缺失文件回退；该事实保存在 bestdori-policy.json。Moenotes 两个域名均检查 robots.txt。
 
 Bestdori 歌曲 bandId 的官方字典是演唱组合（包括命名联合组合）；保留来源组合实体，不按历史成员展开。Moenotes bandIDs／bandNameTextID 与 vocalCharacterIDs 分别关联组合及歌手实体，另唱歌手分别建立版本。歌手角色 ID 存在 vocalistIds，并同样写入 metadata_version_performers 关联表。
 
@@ -107,11 +107,11 @@ Bestdori 歌曲 bandId 的官方字典是演唱组合（包括命名联合组合
 
 2026-10-22 用户进一步调整：不新增独立翻唱版本。来源演唱乐队写入已有原唱版本的 `bandoriCoverCredits`，并将乐队筛选标签关联到同一版本；歌手显示保留「原唱　　乐队 cover」格式，选择乐队时沿用原唱条目下的全部资源。补齐脚本将先前自动创建的 `bandori-cover-version:` 合并回原唱，保留资源、备注及备份；此前手工建立的版本保留。后续自动同步也遵循此规则，替代下述独立版本策略。
 
-2026-10-22 起按用户要求补齐全部已关联翻唱的来源演唱版本。`bandori-server-update.mjs` 在原唱补全之后调用 `applyBandoriCoverPerformers`：Bestdori 的 bandId 和 Moenotes 的 bandIDs／bandNameTextID、anotherVocalIDs 提供演唱者，保存 `bandoriCoverSource` 证据，界面显示「乐队名 cover」。新增版本不挪动既有资源，不覆盖已有原唱或后续人工编辑；重复同步不重复添加。同名曲仍须来源关联或逐项核对的跨企划映射。一次性补齐用 `node apps/server/dist/metadata/bandori-cover-performers-update.js`（默认预览，`--apply` 先保存备份及曲库历史再写入）。未找到来源或歌手的记录列入报告，不猜测。此规则同时用于后续新歌自动同步，替代下述历史「只填未添加，不显示来源乐队」策略。
+2026-10-22 起按用户要求补齐全部已关联翻唱的来源演唱版本。`bandori-server-update.mjs` 在原唱补全之后调用 `applyBandoriCoverPerformers`：Bestdori 的 bandId 和 Moenotes 的 bandIDs／bandNameTextID、anotherVocalIDs 提供演唱者，保存 `bandoriCoverSource` 证据，界面显示「乐队名 cover」。新增版本不挪动既有资源，不覆盖已有原唱或后续人工编辑；重复同步不重复添加。同名曲仍须来源关联或逐项核对的跨企划映射。一次性补齐用 `node apps/server/dist/modules/metadata/sources/bandori/maintenance/cover-performers.js`（默认预览，`--apply` 先保存备份及曲库历史再写入）。未找到来源或歌手的记录列入报告，不猜测。此规则同时用于后续新歌自动同步，替代下述历史「只填未添加，不显示来源乐队」策略。
 
-翻唱纳入每周同步：Bestdori `anime`、用户于 2026-10-12 指定的 `tie_up`，以及 Our Notes / Moenotes 非原创分类，均纳入翻唱范围。来源原始类型保留，范围规则不冒充来源分类。2026-10-12 完整 JP 目录合并后有 400 条翻唱记录；其中 22 条是 tie-up。歌曲层添加「邦多利翻唱」，所有新增版本（包括 tie-up）先关联歌手占位「未添加」（performer-unadded），不自动显示来源歌手/乐队。已核对的 Bestdori 450、462 分别关联已有的「スカイクラッドの観測者」「シル・ヴ・プレジデント」，来源演唱者仅用于身份核对，保留原唱、人工编辑和资源。该关联同时校验来源 ID、目标 ID、曲名和来源演唱者，其余同名曲仍待核对。2026-10-13 用户指定「Stellar Stellar」仅保留已有原唱版本及「邦多利翻唱」标签，排除后续邦多利来源再导入；stellar-original-only.mjs 为带历史备份、资源与身份保护的一次性调整脚本，默认预览，--apply 执行。apps/server/src/domains/metadata/bandori-covers.ts 负责事务追加及标签迁移，保存 library_history，重复执行不新增。每周任务 bandori-server-update.mjs 使用同一次成功的 JP 来源刷新，完成原创导入后追加翻唱。已有标题版本排除和单独排除继续生效。
+翻唱纳入每周同步：Bestdori `anime`、用户于 2026-10-12 指定的 `tie_up`，以及 Our Notes / Moenotes 非原创分类，均纳入翻唱范围。来源原始类型保留，范围规则不冒充来源分类。2026-10-12 完整 JP 目录合并后有 400 条翻唱记录；其中 22 条是 tie-up。歌曲层添加「邦多利翻唱」，所有新增版本（包括 tie-up）先关联歌手占位「未添加」（performer-unadded），不自动显示来源歌手/乐队。已核对的 Bestdori 450、462 分别关联已有的「スカイクラッドの観測者」「シル・ヴ・プレジデント」，来源演唱者仅用于身份核对，保留原唱、人工编辑和资源。该关联同时校验来源 ID、目标 ID、曲名和来源演唱者，其余同名曲仍待核对。2026-10-13 用户指定「Stellar Stellar」仅保留已有原唱版本及「邦多利翻唱」标签，排除后续邦多利来源再导入；stellar-original-only.mjs 为带历史备份、资源与身份保护的一次性调整脚本，默认预览，--apply 执行。apps/server/src/modules/metadata/sources/bandori/covers/library.ts 负责事务追加及标签迁移，保存 library_history，重复执行不新增。每周任务 bandori-server-update.mjs 使用同一次成功的 JP 来源刷新，完成原创导入后追加翻唱。已有标题版本排除和单独排除继续生效。
 
-2026-10-13 按用户指定的[萌娘百科翻唱曲列表](https://zh.moegirl.org.cn/BanG_Dream!%E7%BF%BB%E5%94%B1%E6%9B%B2%E5%88%97%E8%A1%A8)核对线上缺失的原唱。主列表 354 条游戏曲目的原唱栏没有覆盖剩余 19 个未填写版本；继续读取其直接链接的[额外歌曲](https://zh.moegirl.org.cn/BanG_Dream!%E9%A2%9D%E5%A4%96%E6%AD%8C%E6%9B%B2)逐曲「原唱」信息框，核对后保存 bandori-moegirl-original-credits.json（只包含事实、精确歌曲/版本 ID 和来源锚点）。铃木木乃美复用既有「鈴木このみ」标签；成海萌奈保留 CV 名义；ブレンド・A 使用来源明确的组合名义，不把组合成员另加成原唱。运行 `node apps/server/dist/metadata/bandori-original-credits-update.js` 预览，`--apply` 执行；仅补充仍缺失的对应版本，已填写的歌手、人工标签或原唱证据一律保留，标签名称匹配存在歧义则跳过。执行时保存本地备份及 library_history，原有歌曲标签、版本 ID、备注和资源不变，重复执行不再写入。此批次为用户指定来源的原唱补全，不改变每周同步先显示「未添加」的规则。
+2026-10-13 按用户指定的[萌娘百科翻唱曲列表](https://zh.moegirl.org.cn/BanG_Dream!%E7%BF%BB%E5%94%B1%E6%9B%B2%E5%88%97%E8%A1%A8)核对线上缺失的原唱。主列表 354 条游戏曲目的原唱栏没有覆盖剩余 19 个未填写版本；继续读取其直接链接的[额外歌曲](https://zh.moegirl.org.cn/BanG_Dream!%E9%A2%9D%E5%A4%96%E6%AD%8C%E6%9B%B2)逐曲「原唱」信息框，核对后保存 bandori-moegirl-original-credits.json（只包含事实、精确歌曲/版本 ID 和来源锚点）。铃木木乃美复用既有「鈴木このみ」标签；成海萌奈保留 CV 名义；ブレンド・A 使用来源明确的组合名义，不把组合成员另加成原唱。运行 `node apps/server/dist/modules/metadata/sources/bandori/maintenance/original-credits.js` 预览，`--apply` 执行；仅补充仍缺失的对应版本，已填写的歌手、人工标签或原唱证据一律保留，标签名称匹配存在歧义则跳过。执行时保存本地备份及 library_history，原有歌曲标签、版本 ID、备注和资源不变，重复执行不再写入。此批次为用户指定来源的原唱补全，不改变每周同步先显示「未添加」的规则。
 
 后续每次邦多利同步，在翻唱导入后、同一曲库事务内自动补全萌娘百科原唱。`moegirl-bandori.ts` 在事务外按 robots.txt、限速和一天 HTTP 缓存读取主列表及额外歌曲页，只解析明确的「原唱」栏，不使用唱片／联动「演唱」栏；解析支持模板容器、表头跨行跨列和 HTML 实体。按已关联的来源作品 ID、Bestdori 歌曲 ID（可用时）及曲名交叉匹配；不抹去感叹号等实质曲名差异。仅更新仍为空或占位「未添加」的版本，有已填歌手名、歌手标签或原唱证据就跳过。原唱缺失、冲突、无法可靠拆分的复合署名及标签歧义均保留「未添加」；来源读取失败只记录失败，不阻断邦多利同步，不用过期缓存补全。已核对的 19 条名称转换继续复用，其他姓名保留来源写法。来源快照写入 `bang-dream-originals/moegirl-original-credits.json`，补全、未匹配及来源失败统计进入 `cover-import-review.json` 的 `originalCreditImport`，变更前保存 library_history；重复同步不新增版本或覆盖已有填写。
 

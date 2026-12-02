@@ -4,7 +4,7 @@ import {
   originalCatalog,
   originalDelta,
   reconcileIds,
-} from "#atlas-server/dist/metadata/bandori-original-model.js";
+} from "#atlas-server/dist/modules/metadata/sources/bandori/originals/catalog.js";
 const source = (id, time = "2026-10-07T00:00:00Z") => ({
   id,
   source: "bestdori",

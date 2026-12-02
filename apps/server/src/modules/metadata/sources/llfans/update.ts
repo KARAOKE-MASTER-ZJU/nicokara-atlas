@@ -9,7 +9,7 @@ import {
   metadataEntrypoint,
   resolveRuntimePaths,
 } from "../../../../runtime-paths.js";
-import { importMetadata } from "../../../../domains/metadata/metadata.js";
+import { storeCatalog } from "../../storage/import-catalog.js";
 import { readLibraryData } from "../../../library/repository.js";
 import { hasSourceId } from "../../reconcile/merge.js";
 import { bindSources } from "../../reconcile/references.js";
@@ -35,7 +35,7 @@ interface UpdateReport {
   fetchedVersions?: number;
   selectedSongs?: number;
   libraryImport?: Awaited<ReturnType<typeof importLlFansLibrary>>;
-  metadataImport?: Awaited<ReturnType<typeof importMetadata>>;
+  metadataImport?: Awaited<ReturnType<typeof storeCatalog>>;
   reviews?: Selection["reviews"];
 }
 
@@ -86,7 +86,7 @@ async function importSelection(
     // Read the previous source values before replacing provenance. They distinguish
     // user edits from upstream changes. Commit the library and its links together.
     run.libraryImport = await importLlFansLibrary(client, selection.selected);
-    run.metadataImport = await importMetadata(pool, selection.catalog, client);
+    run.metadataImport = await storeCatalog(client, selection.catalog);
     const library = await readLibraryData(client);
     if (!library) throw new Error("Missing production library");
     for (const song of selection.selected) {

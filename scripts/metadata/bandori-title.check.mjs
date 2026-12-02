@@ -4,8 +4,8 @@ import {
   cleanBandoriTitle,
   cleanedOriginalRows,
   excludeTaggedBandoriTracks,
-} from "#atlas-server/dist/domains/metadata/rules/bandori-title.js";
-import { splitBandoriPerformerCredits } from "#atlas-server/dist/domains/metadata/metadata-performers.js";
+} from "#atlas-server/dist/modules/metadata/sources/bandori/originals/titles.js";
+import { splitBandoriPerformerCredits } from "#atlas-server/dist/modules/metadata/sources/bandori/performers.js";
 test("recognised square and round labels, fullwidth brackets and stacked tags are removed", () => {
   for (const label of [
     "[原曲]",

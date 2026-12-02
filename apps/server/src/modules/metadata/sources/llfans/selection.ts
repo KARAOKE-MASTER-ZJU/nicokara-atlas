@@ -13,7 +13,7 @@ import type {
   MetadataTrack,
   MetadataVersion,
   MetadataSource,
-} from "../../../../domains/metadata/catalog.js";
+} from "../../catalog.js";
 
 type Catalog = Omit<MetadataCatalog, "tracks" | "versions" | "performers"> & {
   tracks: (MetadataTrack & { llfans: CleanVersion })[];
