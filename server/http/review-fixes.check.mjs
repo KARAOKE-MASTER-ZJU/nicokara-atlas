@@ -6,7 +6,7 @@ import {gzipSync} from 'node:zlib';
 import {registerUser,loginUser} from '../accounts/users.mjs';
 import {verifyPassword,hashPassword} from '../accounts/auth.mjs';
 import {setFavoritesBatch} from '../accounts/favorites.mjs';
-import {createApi} from './api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 import {readRequestBody,requestLimits} from './request-body.mjs';
 
 test('registration requires an explicit password and never modifies existing profiles',async()=>{

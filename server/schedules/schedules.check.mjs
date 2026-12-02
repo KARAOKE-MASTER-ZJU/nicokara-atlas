@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validateSchedule,nextScheduleTime,saveSchedule,controlSchedule,seedMetadataSchedules} from './schedules.mjs';
 import {runScheduledTask,refreshSubmittedSchedules,scheduleTick} from './schedule-runner.mjs';
-import {createApi} from '../http/api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 test('deleting a subscription only removes its scheduled configuration and preserves library data',async()=>{
  const queries=[],task={id:'sub',kind:'subscription',config:{},last_status:'completed'};
  const client={release(){},async query(sql,args){queries.push({sql,args});return {rows:sql.startsWith('SELECT * FROM scheduled_tasks')?[task]:[]};}};

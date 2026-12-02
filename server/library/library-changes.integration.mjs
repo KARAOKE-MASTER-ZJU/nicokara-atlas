@@ -4,7 +4,7 @@ import {applyDelta,diff} from '../../shared/rules/library-changes.mjs';
 import {readFile} from 'node:fs/promises';
 import {createPool} from '../db/database.mjs';
 import {readLibrary,readLibraryVersion,saveLibrary,saveLibraryChanges} from './library.mjs';
-import {createApi} from '../http/api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 const schema=process.env.ATLAS_TEST_SCHEMA;
 if(!/^atlas_test_[a-z0-9_]+$/.test(schema||''))throw Error('Use an isolated ATLAS_TEST_SCHEMA');
 const pool=createPool();await pool.query(`CREATE SCHEMA ${schema}`);await pool.end();

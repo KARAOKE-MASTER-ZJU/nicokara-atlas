@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {createPool} from '../db/database.mjs';
 import {readLibrary,saveLibrary} from '../library/library.mjs';
-import {createApi} from '../http/api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 import {hashPassword,verifyPassword} from '../accounts/auth.mjs';
 import {favoriteCollectionSchema} from '../accounts/favorite-collections.mjs';
 import bcrypt from 'bcryptjs';

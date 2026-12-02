@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {deleteFinishedTasks} from './task-history.mjs';
-import {createApi} from '../http/api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 
 test('task deletion rejects unknown tables and invalid IDs before querying',async()=>{
  const pool={query(){throw Error('Unexpected query');}};

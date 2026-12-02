@@ -1,4 +1,4 @@
-import {mkdirSync,mkdtempSync,readFileSync,writeFileSync,cpSync,existsSync,renameSync,rmSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,readFileSync,writeFileSync,cpSync,existsSync,globSync,renameSync,rmSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {publicRuntimeConfigPath,runtimeConfig} from '../dev/runtime-config.ts';
@@ -26,8 +26,9 @@ try {
   mkdirSync(release);
   const modules=path.join(release,'node_modules');
   cpSync(path.join(deps,'node_modules'),modules,{recursive:true,verbatimSymlinks:true});
-  // Like the previous release, keep runtime modules, not bin shims or local install state.
-  for(const entry of ['.bin','.modules.yaml','.pnpm','.pnpm-workspace-state-v1.json']){
+  // Keep runtime modules, not bin shims (including transitive ones) or install state.
+  const nestedBins=globSync('**/node_modules/.bin',{cwd:modules});
+  for(const entry of ['.bin',...nestedBins,'.modules.yaml','.pnpm','.pnpm-workspace-state-v1.json']){
     rmSync(path.join(modules,entry),{recursive:true,force:true});
   }
   cpSync('dist',path.join(release,'dist'),{recursive:true});

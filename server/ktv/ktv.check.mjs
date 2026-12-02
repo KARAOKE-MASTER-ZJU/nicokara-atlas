@@ -7,7 +7,7 @@ test('risk-control responses never trigger invalid-resource fallback',async()=>{
   for(const status of [412,429,503])await assert.rejects(createKtvResourceVerifier(async()=>Response.json({code:-404},{status}))('https://www.bilibili.com/video/BV1fpv6BaEHD/'),error=>error.code==='KTV_RESOURCE_UNVERIFIED');
 });
 const createKtvClient=fetcher=>realKtvClient(fetcher,async()=>{});
-import {createApi} from '../http/api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 const uuid = 'd100892b-055b-469a-b370-10e14e514fde';
 const input = () => ({roomId:'0d000721',uuid,requestId:'d23c98fc-efca-4f63-8694-5f1e765b4322',song:{id:'ca9c69fd-7b7d-4fca-a917-242aa63f6740',title:'Song P3',addedBy:'自定义用户',url:'https://www.bilibili.com/video/BV1GyKm6gE5M/?p=3&share_source=copy'}});
 const list = (queued = []) => ({uuid,queued,sung:[],singing:null});

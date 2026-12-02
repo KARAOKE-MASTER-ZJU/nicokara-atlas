@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {inspectVideo,checkIdentity,applyResourceInspection,unavailableTag,finishResourceCheck,createResourceCheck} from './resource-check.mjs';
-import {createApi} from '../http/api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 const url='https://www.bilibili.com/video/BV1fpv6BaEHD/';
 const data=()=>({tags:[{id:'off',name:'Off Vocal',scope:'video'}],tracks:[],versions:[],videos:[{id:'a',url,tagIds:['off'],priority:99},{id:'b',url:url+'?p=2',tagIds:[],priority:42}]});
 const item={key:'BV1fpv6BaEHD',resources:[{videoId:'a',url,page:1},{videoId:'b',url:url+'?p=2',page:2}]};

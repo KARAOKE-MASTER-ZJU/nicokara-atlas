@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {createPool} from '../db/database.mjs';
 import {tokenHash} from './auth.mjs';
 import {auditSchema} from './audit.mjs';
-import {createApi} from '../http/api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 import {saveLibrary} from '../library/library.mjs';
 import {resourceJobSchema,createResourceJob,latestResourceJob} from '../resources/resource-jobs.mjs';
 import {importJobSchema,createImportJob,resolveImportReview} from '../resources/import-jobs.mjs';

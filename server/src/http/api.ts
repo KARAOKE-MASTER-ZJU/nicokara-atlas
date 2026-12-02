@@ -1,30 +1,18 @@
 import type {Pool} from 'pg';
-import type {KtvClient} from '../domains/ktv/client.js';
 import {resolveActor} from '../domains/accounts/service.js';
-import type {RouteContext, Routes} from './context.js';
+import type {Route, RouteContext} from './context.js';
 import {assertWriteOrigin, withCors} from './cors.js';
 import {createRateLimit} from './rate-limit.js';
 import {apiError, badRequest, json, readJson} from './response.js';
-import {accountRoutes} from './routes/accounts.js';
-import {favoriteRoutes} from './routes/favorites.js';
-import {healthRoutes} from './routes/health.js';
-import {createKtvRoutes} from './routes/ktv.js';
-import {libraryRoutes} from './routes/library.js';
-import {resourceRoutes} from './routes/resources.js';
-import {scheduleRoutes} from './routes/schedules.js';
-import {vocalRoutes} from './routes/vocal.js';
 import {readToken} from './session.js';
 
-export function createApi(pool: Pool, {
-  readOnly=false, allowedOrigins=[], ktv
-}: {readOnly?: boolean; allowedOrigins?: string[]; ktv?: KtvClient}={}) {
+export function createRouteHandler(pool: Pool, {
+  readOnly, allowedOrigins, reportError
+}: {readOnly: boolean; allowedOrigins: string[]; reportError: (error: unknown) => void}) {
   const rateLimit = createRateLimit();
-  const routes: Routes = {...healthRoutes, ...accountRoutes, ...favoriteRoutes, ...libraryRoutes, ...resourceRoutes, ...createKtvRoutes(ktv), ...scheduleRoutes, ...vocalRoutes};
-  const handle = async (request: Request) => {
+  return (handler: Route)=>withCors(async (request: Request) => {
     const url = new URL(request.url), route = url.pathname;
     const token = readToken(request);
-    const handler = routes[route];
-    if (!handler) return null;
     try {
       if (request.method === 'OPTIONS') return json({message:'不支持跨站请求'},403);
       if (!['GET','HEAD'].includes(request.method)) {
@@ -37,7 +25,6 @@ export function createApi(pool: Pool, {
       const ctx: RouteContext = {pool, readOnly, request, url, route, token, account:()=>resolveActor(pool,token), body:readJson, rateLimit};
       const response = await handler(ctx);
       return response || json({message:'Method not allowed'},405,{'Allow':route==='/api/library'?'GET, PUT, PATCH':'GET, POST'});
-    } catch (error) { return apiError(error); }
-  };
-  return withCors(handle, allowedOrigins);
+    } catch (error) { return apiError(error,reportError); }
+  },allowedOrigins);
 }

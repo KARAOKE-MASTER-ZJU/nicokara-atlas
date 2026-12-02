@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {listResourcePreferences,setResourcePreference} from './resource-preferences.mjs';
-import {createApi} from '../http/api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 
 test('resource preferences are scoped to the authenticated account, with safe parameterized membership checks',async()=>{
   const calls=[];

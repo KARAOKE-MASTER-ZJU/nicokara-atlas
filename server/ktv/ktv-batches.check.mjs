@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createKtvBatch,readKtvBatch,publicKtvBatch,runKtvBatchStep,resumeKtvBatch,KTV_BATCH_CONCURRENCY} from './ktv-batches.mjs';
-import {createApi} from '../http/api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 const id='11111111-1111-4111-8111-111111111111',uuid='22222222-2222-4222-8222-222222222222';
 const item={roomId:'room',uuid,requestId:id,song:{id,title:'Song',addedBy:'User',url:'https://www.bilibili.com/video/BV1GyKm6gE5M/'}};
 test('batch validation rejects malformed items before database or upstream work',async()=>{

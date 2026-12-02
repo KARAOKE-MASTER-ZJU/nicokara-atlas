@@ -7,7 +7,7 @@ import {createPool} from '../db/database.mjs';
 import {hashPassword,tokenHash} from '../accounts/auth.mjs';
 import {registerUser,loginUser} from '../accounts/users.mjs';
 import {setFavoritesBatch} from '../accounts/favorites.mjs';
-import {createApi} from './api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 const pool=createPool(),client=await pool.connect(),query=client.query.bind(client),db={query,connect:async()=>({query,release(){}})};
 try{
  await query('CREATE TEMP TABLE profiles(id uuid PRIMARY KEY,username text,password_hash text,must_change_password boolean);CREATE UNIQUE INDEX test_review_username ON profiles(lower(username));CREATE TEMP TABLE user_sessions(token_hash text PRIMARY KEY,profile_id uuid,expires_at timestamptz);CREATE TEMP TABLE user_favorites(profile_id uuid,item_id text,created_at timestamptz DEFAULT now(),PRIMARY KEY(profile_id,item_id))');

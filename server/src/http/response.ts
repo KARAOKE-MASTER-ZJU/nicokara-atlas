@@ -16,9 +16,9 @@ export async function readJson(request: Request): Promise<Record<string, unknown
   catch { throw badRequest('请求必须是 JSON'); }
 }
 
-export function apiError(cause: unknown) {
+export function apiError(cause: unknown, reportError: (error: unknown) => void) {
   const error = cause as Failure;
-  if (!error.status) console.error('API error:', error.code || error.name);
+  if (!error.status) reportError(cause);
   return json({
     message:error.status ? error.message : '服务器暂时无法处理请求',
     code:error.status ? error.code : undefined,
@@ -28,6 +28,5 @@ export function apiError(cause: unknown) {
 
 export function requestError(cause: unknown) {
   const error = cause as Failure;
-  console.error('Request error:', error.code || error.name);
   return json({message:error.status ? error.message : '服务器暂时无法处理请求', code:error.code}, error.status || 500);
 }

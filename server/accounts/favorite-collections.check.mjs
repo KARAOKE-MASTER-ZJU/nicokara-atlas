@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {changeFavoriteCollections,setDefaultFavorites} from './favorite-collections.mjs';
-import {createApi} from '../http/api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 
 test('invalid collection requests cannot begin database work',async()=>{
  const pool={connect(){throw Error('Unexpected database access');}},collectionId='11111111-1111-4111-8111-111111111111';

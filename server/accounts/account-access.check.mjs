@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {diff} from '../../shared/rules/library-changes.mjs';
-import {createApi} from '../http/api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 import {saveLibraryChanges} from '../library/library.mjs';
 import {recordActivity} from './audit.mjs';
 function fixture(){

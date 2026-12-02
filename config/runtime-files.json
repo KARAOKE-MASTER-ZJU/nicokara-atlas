@@ -61,7 +61,6 @@
   "scripts/vocal-detect/panns-policy.json",
   "scripts/vocal-detect/panns_policy.py",
   "scripts/vocal-detect/try_panns.py",
-  "server/http/api.mjs",
   "server/accounts/audit.mjs",
   "server/accounts/auth.mjs",
   "server/backfill-collection-weights.mjs",

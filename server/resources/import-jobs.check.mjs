@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createImportJob,runImportJob,listImportReviews,resolveImportReview,readImportRequest,importItem,appendImportPart,createManualImportJob,importManualItem} from './import-jobs.mjs';
 import {createResourceJob,startResourceJobRunner,appendSearchResources} from './resource-jobs.mjs';
-import {createApi} from '../http/api.mjs';
+import {createApi} from '../../tests/helpers/server-api.mjs';
 import {bilibili} from './search-runtime.mjs';
 import {importSourceKey,importItemFingerprint} from './import-incremental.mjs';
 import {createBilibiliClient} from '@atlas/bilibili';
