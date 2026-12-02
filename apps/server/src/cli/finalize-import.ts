@@ -1,7 +1,7 @@
 import type { MigrationExport } from "./migration-export.js";
 import { readFile } from "node:fs/promises";
-import { createPool, transaction } from "../db/database.js";
-import { validateLibrary } from "../domains/library/model.js";
+import { createPool, transaction } from "../infra/db/database.js";
+import { validateLibrary } from "../modules/library/model.js";
 
 export async function main(args: readonly string[]) {
   const input: MigrationExport = JSON.parse(await readFile(args[0], "utf8"));

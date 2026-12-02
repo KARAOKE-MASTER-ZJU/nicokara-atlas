@@ -4,7 +4,7 @@ import type {
   GraphQLResponse,
   SourceSong,
 } from "./llfans/types.js";
-import type { LibraryData } from "../domains/library/model.js";
+import type { LibraryData } from "../modules/library/model.js";
 type AuditSong = {
   song_id: string;
   title: string;

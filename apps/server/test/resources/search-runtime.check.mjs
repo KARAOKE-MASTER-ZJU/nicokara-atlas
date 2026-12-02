@@ -1,10 +1,10 @@
+import { serializeSearchJson } from "../../dist/infra/bilibili/storage.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   searchBilibili,
   initializeSearchRuntime,
-  serializeSearchJson,
-} from "../../dist/domains/resources/search-runtime.js";
+} from "../../dist/infra/bilibili/runtime.js";
 test("PostgreSQL cache serialization removes NUL and repairs lone surrogates without changing valid text", () => {
   const data = {
     rows: [

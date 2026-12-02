@@ -8,7 +8,7 @@ import { cleanupVocalAudio } from "./files.js";
 import { Model } from "./python-model.js";
 import type { VocalModel, VocalResult } from "./model.js";
 import * as repository from "./repository.js";
-import * as libraryRepository from "../library/task-repository.js";
+import * as libraryRepository from "../../modules/library/repository.js";
 
 async function memoryAvailable() {
   const text = await readFile("/proc/meminfo", "utf8");
@@ -55,12 +55,12 @@ export async function runVocalQueue(
         await repository.completeJobIfDone(pool, [job.id]);
         return;
       }
-      const itemIndex = job.completed,
-        item = job.items[itemIndex],
-        started = Date.now(),
-        controller = new AbortController();
-      let checking = false,
-        attemptStarted = false;
+      const itemIndex = job.completed;
+      const item = job.items[itemIndex];
+      const started = Date.now();
+      const controller = new AbortController();
+      let checking = false;
+      let attemptStarted = false;
       const shutdown = () => controller.abort();
       signal?.addEventListener("abort", shutdown, { once: true });
       if (signal?.aborted) shutdown();
@@ -78,8 +78,7 @@ export async function runVocalQueue(
       }, 2000);
       try {
         controller.signal.throwIfAborted();
-        const library = (await libraryRepository.readTaskLibrary(pool)).rows[0]
-          ?.data;
+        const library = await libraryRepository.readLibraryData(pool);
         const video = library?.videos.find((v) => v.id === item.videoId);
         if (!vocalEligible(video, item) || video.url !== item.url) {
           await finish(

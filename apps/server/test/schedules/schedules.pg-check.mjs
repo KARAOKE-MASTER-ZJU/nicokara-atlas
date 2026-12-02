@@ -1,7 +1,7 @@
 import "../../../../tests/helpers/test-database-env.mjs";
 // All tables are connection-local TEMP tables in a guarded disposable database.
 import assert from "node:assert/strict";
-import { createPool } from "../../dist/db/database.js";
+import { createPool } from "../../dist/infra/db/database.js";
 import {
   scheduleSchema,
   saveSchedule,

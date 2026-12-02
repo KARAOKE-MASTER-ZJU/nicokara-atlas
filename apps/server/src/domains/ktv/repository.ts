@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import type { DatabaseQuery } from "../../db/database.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import type { BatchRow } from "./model.js";
 
 export const ktvBatchSchema = `CREATE TABLE IF NOT EXISTS ktv_batches(

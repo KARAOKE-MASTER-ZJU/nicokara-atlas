@@ -3,11 +3,11 @@ import "../../../../tests/helpers/test-database-env.mjs";
 import assert from "node:assert/strict";
 import { diff } from "@atlas/shared/rules/library-changes";
 import { randomUUID } from "node:crypto";
-import { createPool } from "../../dist/db/database.js";
+import { createPool } from "../../dist/infra/db/database.js";
 import { tokenHash } from "../../dist/domains/accounts/credentials.js";
 import { auditSchema } from "../../dist/domains/accounts/repository.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
-import { saveLibrary } from "../../dist/domains/library/service.js";
+import { saveLibrary } from "../../dist/modules/library/write.js";
 import {
   resourceJobSchema,
   createResourceJob,

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
-import { transaction } from "../../db/database.js";
-import type { DatabaseQuery } from "../../db/database.js";
+import { transaction } from "../../infra/db/database.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import {
   hashPassword,
   verifyPassword,

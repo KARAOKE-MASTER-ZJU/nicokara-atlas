@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import type { LibraryData } from "../library/model.js";
+import type { LibraryData } from "../../modules/library/model.js";
 import type { LibraryPolicyReport } from "./model.js";
 import * as repository from "./repository.js";
 import { jointSong } from "./rules/llfans-policy.js";

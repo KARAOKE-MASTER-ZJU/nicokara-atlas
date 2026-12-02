@@ -1,21 +1,20 @@
+import {
+  lockLibrary,
+  replaceLibraryAtVersion,
+} from "../modules/library/repository.js";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Pool } from "pg";
-import type {
-  LibraryRow,
-  LibraryData,
-  LibraryVideo,
-} from "../domains/library/model.js";
+import type { LibraryData, LibraryVideo } from "../modules/library/model.js";
 import type {
   LibraryChange,
   ChangedField,
 } from "@atlas/shared/rules/library-changes";
-import { createPool, transaction } from "../db/database.js";
-import { validateLibrary } from "../domains/library/model.js";
-import { saveHistorySnapshot } from "../domains/library/history.js";
+import { createPool, transaction } from "../infra/db/database.js";
+import { validateLibrary } from "../modules/library/model.js";
 import { recordActivity } from "../domains/accounts/repository.js";
-import { resourceUnavailable } from "../domains/resources/resource-status.js";
+import { resourceUnavailable } from "../modules/library/availability.js";
 
 type Evidence = Pick<
   LibraryVideo,
@@ -337,11 +336,7 @@ export async function recoverVocalLabels(
 ) {
   const expected = apply ? JSON.parse(await readFile(planFile, "utf8")) : null;
   return transaction(pool, async (client) => {
-    const current = (
-      await client.query<LibraryRow>(
-        "SELECT data,version FROM library_state WHERE id='main' FOR UPDATE",
-      )
-    ).rows[0];
+    const current = await lockLibrary(client);
     if (!current) throw Error("Missing library");
     const activities = (
       await client.query<Activity>(
@@ -349,8 +344,8 @@ export async function recoverVocalLabels(
         [reference.observedAt],
       )
     ).rows;
-    const plan = planVocalLabelRecovery(current.data, reference, activities),
-      digest = vocalRecoveryDigest(plan.rows);
+    const plan = planVocalLabelRecovery(current.data, reference, activities);
+    const digest = vocalRecoveryDigest(plan.rows);
     const summary = {
       applied: apply,
       referenceBackup: reference.sourceBackup,
@@ -379,8 +374,8 @@ export async function recoverVocalLabels(
     )
       throw Error("Recovery plan changed; generate and review a new plan");
     if (!plan.rows.length) return summary;
-    const data = applyVocalLabelRecovery(current.data, plan.rows),
-      version = randomUUID();
+    const data = applyVocalLabelRecovery(current.data, plan.rows);
+    const version = randomUUID();
     await mkdir(backupDirectory!, { recursive: true, mode: 0o700 });
     const backup = path.join(backupDirectory!, "before-" + version + ".json");
     await writeFile(
@@ -395,12 +390,8 @@ export async function recoverVocalLabels(
         mode: 0o600,
       },
     );
-    await saveHistorySnapshot(client, current.version, current.data);
-    const saved = await client.query(
-      "UPDATE library_state SET data=$1,version=$2 WHERE id='main' AND version=$3 RETURNING version",
-      [data, version, current.version],
-    );
-    if (saved.rowCount !== 1) throw Error("Recovery version conflict");
+    const saved = await replaceLibraryAtVersion(client, current, data, version);
+    if (!saved) throw Error("Recovery version conflict");
     await recordActivity(
       client,
       {

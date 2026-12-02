@@ -1,12 +1,12 @@
 import type { Pool, PoolClient } from "pg";
 import type { BilibiliPart, DetailedVideo, SourceInput } from "@atlas/bilibili";
-import type { DatabaseQuery } from "../../db/database.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import type { Actor } from "../accounts/model.js";
 import type {
   LibraryData,
   LibraryRow,
   LibraryVideo,
-} from "../library/model.js";
+} from "../../modules/library/model.js";
 import type {
   ImportJob,
   JobFailure,
@@ -15,15 +15,14 @@ import type {
 } from "./model.js";
 import * as searchRepository from "./search-repository.js";
 import * as repository from "./import-repository.js";
-import * as libraryRepository from "../library/task-repository.js";
-import { acceptTaskSubmission } from "../tasks/submission.js";
-import { saveHistorySnapshot } from "../library/history.js";
+import * as libraryRepository from "../../modules/library/repository.js";
+import { acceptTaskSubmission } from "../../infra/jobs/submission.js";
 import { randomUUID } from "node:crypto";
 import { detectImportSource, parseImportSource } from "@atlas/bilibili";
-import { transaction } from "../../db/database.js";
-import { validateLibrary } from "../library/model.js";
-import { enforceRecordingStatus } from "../library/tags.js";
-import { enforceUploaderTags } from "../library/tags.js";
+import { transaction } from "../../infra/db/database.js";
+import { validateLibrary } from "../../modules/library/model.js";
+import { enforceRecordingStatus } from "../../modules/library/tags.js";
+import { enforceUploaderTags } from "../../modules/library/tags.js";
 import {
   planSourceImport,
   tagNewResources,
@@ -110,8 +109,8 @@ export async function createManualImportJob(
         if (typeof value !== "string" || value.length > 2000)
           throw Object.assign(Error("视频链接无效"), { status: 400 });
         try {
-          const canonical = parseImportSource("video", value).url,
-            part = new URL(value).searchParams.get("p");
+          const canonical = parseImportSource("video", value).url;
+          const part = new URL(value).searchParams.get("p");
           if (part !== null && !/^[1-9]\d{0,4}$/.test(part))
             throw Error("分 P 编号无效");
           return canonical + (part ? "?p=" + part : "");
@@ -135,16 +134,15 @@ export async function createManualImportJob(
     },
     async (client) => {
       await searchRepository.lockSubmissions(client);
-      const data = (await libraryRepository.readTaskLibrary(client)).rows[0]
-        ?.data;
+      const data = await libraryRepository.readLibraryData(client);
       const track = data?.tracks.find((t) => t.id === input.trackId);
       if (!track)
         throw Object.assign(Error("目标歌曲已删除，请刷新后重试"), {
           status: 409,
         });
-      const versions = data!.versions.filter((v) => v.trackId === track.id),
-        versionId =
-          input.versionId || (versions.length === 1 ? versions[0].id : null);
+      const versions = data!.versions.filter((v) => v.trackId === track.id);
+      const versionId =
+        input.versionId || (versions.length === 1 ? versions[0].id : null);
       if (
         (versionId && !versions.some((v) => v.id === versionId)) ||
         (!versionId && versions.length > 1)
@@ -317,11 +315,14 @@ export async function saveImportedLibrary(
   enforceUploaderTags(data);
   enforceRecordingStatus(data);
   validateLibrary(data);
-  await saveHistorySnapshot(client, row.version, row.data, { background });
-  const version = randomUUID();
-  await libraryRepository.writeTaskLibrary(client, [data, version]);
-  const oldTrackIds = new Set(row.data.tracks.map((t) => t.id)),
-    oldResourceIds = new Set(row.data.videos.map((v) => v.id));
+  const version = await libraryRepository.replaceLockedLibrary(
+    client,
+    row,
+    data,
+    { background },
+  );
+  const oldTrackIds = new Set(row.data.tracks.map((t) => t.id));
+  const oldResourceIds = new Set(row.data.videos.map((v) => v.id));
   await recordActivity(client, actor, "import.write", {
     jobId,
     version,
@@ -511,10 +512,10 @@ export async function resolveImportReview(
     if (!review)
       throw Object.assign(Error("待核对资源不存在"), { status: 404 });
     if (review.status !== "pending") return { status: review.status, added: 0 };
-    let added = 0,
-      trackId = input.trackId;
+    let added = 0;
+    let trackId = input.trackId;
     if (input.action !== "ignore") {
-      const row = (await libraryRepository.lockTaskLibrary(client)).rows[0];
+      const row = await libraryRepository.requireLockedLibrary(client);
       const data = structuredClone(row.data);
       if (input.action === "unclassified") trackId = unclassifiedTrack(data).id;
       const selections: { trackId?: string; versionId?: string | null }[] =

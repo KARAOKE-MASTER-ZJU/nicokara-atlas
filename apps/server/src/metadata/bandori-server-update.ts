@@ -3,12 +3,12 @@ import type { BandoriCollectionReport } from "./bandori-full.js";
 import { metadataEntrypoint, resolveRuntimePaths } from "../runtime-paths.js";
 import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
-import { createPool } from "../db/database.js";
+import { createPool } from "../infra/db/database.js";
 import { importMetadata } from "../domains/metadata/metadata.js";
 import { importMetadataLibrary } from "../domains/metadata/metadata-library.js";
 import { importBandoriCoversLibrary } from "../domains/metadata/bandori-covers.js";
 import { collectMoegirlBandori } from "./moegirl-bandori.js";
-import { atomicJson } from "./http.js";
+import { atomicJson } from "../modules/metadata/collection/snapshot-files.js";
 
 export async function main(_args: readonly string[]) {
   void _args;

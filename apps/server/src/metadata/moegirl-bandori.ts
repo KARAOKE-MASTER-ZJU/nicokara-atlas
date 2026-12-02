@@ -1,6 +1,6 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import type { OriginalCredit } from "../domains/metadata/model.js";
-import { HttpClient } from "./http.js";
+import { HttpClient } from "../modules/metadata/collection/http-client.js";
 
 export const moegirlPages = {
   list: "https://zh.moegirl.org.cn/BanG_Dream!%E7%BF%BB%E5%94%B1%E6%9B%B2%E5%88%97%E8%A1%A8",

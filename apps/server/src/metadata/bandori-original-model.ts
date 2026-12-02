@@ -2,7 +2,7 @@ import type {
   MetadataCatalog,
   MetadataTrack,
 } from "../domains/metadata/catalog.js";
-import { key } from "../domains/metadata/rules/model.js";
+import { key } from "../modules/metadata/identity.js";
 
 export function originalCatalog(catalog: MetadataCatalog) {
   const tracks = catalog.tracks.filter(

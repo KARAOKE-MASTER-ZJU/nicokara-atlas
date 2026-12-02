@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { createPool } from "../../db/database.js";
+import { createPool } from "../../infra/db/database.js";
 import { databaseEnvironment, storageRequest } from "./backup.js";
 import { withBackupDump } from "./backup-restore.js";
 

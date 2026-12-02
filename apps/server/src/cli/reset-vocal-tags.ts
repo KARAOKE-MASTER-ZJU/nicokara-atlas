@@ -1,8 +1,9 @@
-import type { LibraryVideo } from "../domains/library/model.js";
+import type { LibraryVideo } from "../modules/library/model.js";
 import fs from "node:fs";
 import assert from "node:assert/strict";
-import { createPool } from "../db/database.js";
-import { readLibrary, saveLibrary } from "../domains/library/service.js";
+import { createPool } from "../infra/db/database.js";
+import { readLibrary } from "../modules/library/read.js";
+import { saveLibrary } from "../modules/library/write.js";
 import { resetVocalTags } from "../domains/vocal/maintenance-reset-vocal-tags.js";
 
 export async function main(args: readonly string[]) {

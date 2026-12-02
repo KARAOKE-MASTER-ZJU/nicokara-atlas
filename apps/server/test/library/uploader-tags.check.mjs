@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { enforceUploaderTags } from "../../dist/domains/library/tags.js";
+import { enforceUploaderTags } from "../../dist/modules/library/tags.js";
 test("uploader tags use UID and cannot be changed or removed by editing", () => {
   const old = {
     tags: [],

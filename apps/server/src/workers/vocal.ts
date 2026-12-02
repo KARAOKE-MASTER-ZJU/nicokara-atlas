@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { createPool } from "../db/database.js";
+import { createPool } from "../infra/db/database.js";
 import { work } from "../domains/vocal/config.js";
 import * as repository from "../domains/vocal/repository.js";
 import { runVocalQueue } from "../domains/vocal/runner.js";

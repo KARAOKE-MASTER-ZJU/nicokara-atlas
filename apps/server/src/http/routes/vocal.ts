@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
-import { deleteFinishedTasks } from "../../domains/tasks/history.js";
+import { deleteFinishedTasks } from "../../infra/jobs/history.js";
 import {
   createVocalJob,
   listVocalJobs,

@@ -1,7 +1,7 @@
 import "../../../../tests/helpers/test-database-env.mjs";
 // Session-local temporary tables shadow production tables; no production rows are changed.
 import assert from "node:assert/strict";
-import { createPool } from "../../dist/db/database.js";
+import { createPool } from "../../dist/infra/db/database.js";
 import {
   resourceCheckSchema,
   createResourceCheck,

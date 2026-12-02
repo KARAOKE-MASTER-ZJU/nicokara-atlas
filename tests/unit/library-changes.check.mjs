@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as api from "@atlas/shared/rules/library-changes";
-import { saveLibraryChanges } from "#atlas-server/dist/domains/library/service.js";
+import { saveLibraryChanges } from "#atlas-server/dist/modules/library/write.js";
 const clone = structuredClone;
 const library = () => ({
   tags: [{ id: "on", name: "On Vocal", scope: "video" }],

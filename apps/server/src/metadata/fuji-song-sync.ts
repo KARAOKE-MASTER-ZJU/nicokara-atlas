@@ -22,14 +22,14 @@ interface SongClientOptions extends FujiOptions {
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { FujiClient } from "./fuji-client.js";
-import { atomicJson } from "./http.js";
+import { atomicJson } from "../modules/metadata/collection/snapshot-files.js";
 import {
   emptyCatalog,
   projects,
   addTrack,
-  key,
   sourceRef,
 } from "../domains/metadata/rules/model.js";
+import { key } from "../modules/metadata/identity.js";
 import { validateCatalog } from "../domains/metadata/metadata.js";
 import { labels } from "../domains/metadata/rules/fuji-labels.js";
 import { planDirectory } from "./fuji-song-identity.js";

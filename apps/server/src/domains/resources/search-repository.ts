@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import type { DatabaseQuery } from "../../db/database.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import type { ResourceJob, JobStatus } from "./model.js";
 
 export const resourceJobSchema = `CREATE TABLE IF NOT EXISTS resource_search_jobs (

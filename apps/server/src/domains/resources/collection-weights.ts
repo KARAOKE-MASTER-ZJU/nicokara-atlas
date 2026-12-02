@@ -1,5 +1,5 @@
-import type { LibraryVideo } from "../library/model.js";
-import { bilibili } from "./search-runtime.js";
+import type { LibraryVideo } from "../../modules/library/model.js";
+import { bilibili } from "../../infra/bilibili/runtime.js";
 
 export async function collectionWeightChanges(
   videos: LibraryVideo[],

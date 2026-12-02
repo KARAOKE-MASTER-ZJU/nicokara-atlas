@@ -1,12 +1,11 @@
 import type { Pool, PoolClient } from "pg";
 import type { SearchAdmission } from "@atlas/bilibili";
-import * as libraryRepository from "../library/task-repository.js";
 import * as repository from "./check-repository.js";
 import { finishResourceCheckBatch } from "./check-service.js";
 import { inspectVideo } from "./inspection.js";
 import type { CheckEntry, CheckJob } from "./model.js";
-import { resourceCheckEligible } from "./resource-status.js";
-import { bilibili } from "./search-runtime.js";
+import { readIneligibleVideoIds } from "../../modules/resources/checks/selection.js";
+import { bilibili } from "../../infra/bilibili/runtime.js";
 
 interface CheckWindowOptions {
   inspect?: typeof inspectVideo;
@@ -32,32 +31,26 @@ export async function runResourceCheckWindow(
     signal,
   }: CheckWindowOptions = {},
 ) {
-  const controller = new AbortController(),
-    abort = () => controller.abort(signal?.reason);
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal?.reason);
   signal?.addEventListener("abort", abort, { once: true });
   if (signal?.aborted) abort();
   concurrency = concurrency === 2 ? 2 : 1;
   batchSize = Math.min(20, Math.max(1, Math.trunc(batchSize) || 20));
   flushIntervalMs = Math.max(1, Number(flushIntervalMs) || 10000);
-  const start = job.completed,
-    end = Math.min(job.items.length, start + batchSize),
-    ready = new Map<number, CheckEntry>();
-  const unavailableRows = (await libraryRepository.readUnavailableVideos(pool))
-    .rows;
-  const unavailableIds = new Set(
-    unavailableRows
-      .filter((row) => !resourceCheckEligible(row.video))
-      .map((row) => row.video.id),
-  );
-  let next = start,
-    cursor = start,
-    lastFlush = Date.now(),
-    done = false,
-    stopped = false;
+  const start = job.completed;
+  const end = Math.min(job.items.length, start + batchSize);
+  const ready = new Map<number, CheckEntry>();
+  const unavailableIds = await readIneligibleVideoIds(pool);
+  let next = start;
+  let cursor = start;
+  let lastFlush = Date.now();
+  let done = false;
+  let stopped = false;
   const worker = async () => {
     while (next < end && !stopped && !controller.signal.aborted) {
-      const index = next++,
-        item = job.items[index];
+      const index = next++;
+      const item = job.items[index];
       if (
         item.resources.every((target) => unavailableIds.has(target.videoId))
       ) {

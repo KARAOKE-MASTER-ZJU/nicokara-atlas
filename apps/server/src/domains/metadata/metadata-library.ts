@@ -1,17 +1,15 @@
 import type { Pool } from "pg";
-import type { LibraryData } from "../library/model.js";
+import type { LibraryData } from "../../modules/library/model.js";
 import type { MetadataCatalog } from "./catalog.js";
-import * as libraryRepository from "../library/task-repository.js";
+import * as libraryRepository from "../../modules/library/repository.js";
 import * as repository from "./repository.js";
-import { saveHistorySnapshot } from "../library/history.js";
 import { queueImportedSongs } from "./metadata-resource-search.js";
-import { randomUUID } from "node:crypto";
-import { transaction } from "../../db/database.js";
+import { transaction } from "../../infra/db/database.js";
 import { previewLibrary } from "./metadata.js";
-import { validateLibrary } from "../library/model.js";
-import { enforceRecordingStatus } from "../library/tags.js";
+import { validateLibrary } from "../../modules/library/model.js";
+import { enforceRecordingStatus } from "../../modules/library/tags.js";
 import { splitBandoriPerformerCredits } from "./metadata-performers.js";
-import { key } from "./rules/model.js";
+import { key } from "../../modules/metadata/identity.js";
 
 export function repairMetadataSingerTags(
   library: LibraryData,
@@ -135,7 +133,7 @@ export async function importMetadataLibrary(
   catalog: MetadataCatalog,
 ) {
   return transaction(pool, async (client) => {
-    const current = (await libraryRepository.lockTaskLibrary(client)).rows[0];
+    const current = await libraryRepository.lockLibrary(client);
     if (!current)
       throw new Error(
         "Missing main library; refusing to initialise production data",
@@ -153,10 +151,7 @@ export async function importMetadataLibrary(
         item.evidence,
       ]);
     if (!report.changed) return report;
-    await saveHistorySnapshot(client, current.version, current.data, {
-      background: true,
-    });
-    await libraryRepository.writeTaskLibrary(client, [validated, randomUUID()]);
+    await libraryRepository.replaceLockedLibrary(client, current, validated);
     for (const item of [...catalog.tracks, ...catalog.versions])
       if (
         validated.tracks.some((t) => t.id === item.id) ||

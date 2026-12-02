@@ -33,7 +33,7 @@ interface MembershipSource {
 import fs from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { discCandidates, flags } from "./fuji-select.js";
-import { atomicJson } from "./http.js";
+import { atomicJson } from "../modules/metadata/collection/snapshot-files.js";
 export async function main(_args: readonly string[]) {
   const out = resolve("outputs/idolmaster-originals"),
     raw = join(out, "raw");

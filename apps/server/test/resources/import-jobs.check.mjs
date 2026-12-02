@@ -19,7 +19,7 @@ import {
 } from "../../dist/domains/resources/search-service.js";
 import { startResourceJobRunner } from "../../dist/domains/resources/search-runner.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
-import { bilibili } from "../../dist/domains/resources/search-runtime.js";
+import { bilibili } from "../../dist/infra/bilibili/runtime.js";
 import {
   importSourceKey,
   importItemFingerprint,

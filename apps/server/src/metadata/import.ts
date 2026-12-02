@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { createPool } from "../db/database.js";
+import { createPool } from "../infra/db/database.js";
 import {
   importMetadata,
   previewLibrary,

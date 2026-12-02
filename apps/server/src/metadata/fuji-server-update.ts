@@ -1,10 +1,10 @@
 import { resolveRuntimePaths } from "../runtime-paths.js";
 import { mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { createPool, transaction } from "../db/database.js";
+import { createPool, transaction } from "../infra/db/database.js";
 import { importMetadata } from "../domains/metadata/metadata.js";
 import { importFujiLibrary } from "../domains/metadata/fuji-library.js";
-import { atomicJson } from "./http.js";
+import { atomicJson } from "../modules/metadata/collection/snapshot-files.js";
 import { sync } from "./fuji-song-sync.js";
 export async function main(args: readonly string[]) {
   const out = resolve(process.env.FUJI_OUT ?? "outputs/idolmaster-originals");

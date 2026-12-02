@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { metadataEntrypoint, resolveRuntimePaths } from "../runtime-paths.js";
 import type { MetadataCatalog } from "../domains/metadata/catalog.js";
 import type { BandoriCollectionReport } from "./bandori-full.js";
-import { atomicJson, readJson } from "./http.js";
+import {
+  atomicJson,
+  readJson,
+} from "../modules/metadata/collection/snapshot-files.js";
 import {
   originalCatalog,
   reconcileIds,

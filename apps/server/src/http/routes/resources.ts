@@ -17,7 +17,7 @@ import {
   listImportReviews,
   resolveImportReview,
 } from "../../domains/resources/import-service.js";
-import { deleteFinishedTasks } from "../../domains/tasks/history.js";
+import { deleteFinishedTasks } from "../../infra/jobs/history.js";
 import { account, queryValue } from "../request.js";
 import type { ApiOptions, JsonRoute, QueryRoute } from "../request.js";
 

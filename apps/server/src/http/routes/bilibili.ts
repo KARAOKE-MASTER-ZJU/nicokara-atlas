@@ -1,10 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { searchCacheKey, searchPreflightHeaders } from "@atlas/bilibili";
 import type { BilibiliResult } from "@atlas/bilibili";
-import {
-  bilibili,
-  searchBilibili,
-} from "../../domains/resources/search-runtime.js";
+import { bilibili, searchBilibili } from "../../infra/bilibili/runtime.js";
 import { corsPreflight } from "../cors.js";
 import { logFault } from "../logging.js";
 import { queryValue, requestOrigin } from "../request.js";

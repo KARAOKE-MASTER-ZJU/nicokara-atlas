@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { enforceRecordingStatus } from "../../dist/domains/library/tags.js";
+import { enforceRecordingStatus } from "../../dist/modules/library/tags.js";
 import { sourceCandidateQuery } from "@atlas/shared/rules/new-resource-rules";
 test("classified resource removes only same video page from unclassified and preserves notes", () => {
   const d = {

@@ -2,8 +2,9 @@ import "../../../tests/helpers/test-database-env.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { createPool } from "../dist/db/database.js";
-import { readLibrary, saveLibrary } from "../dist/domains/library/service.js";
+import { createPool } from "../dist/infra/db/database.js";
+import { readLibrary } from "../dist/modules/library/read.js";
+import { saveLibrary } from "../dist/modules/library/write.js";
 import { createTestApp } from "../../../tests/helpers/server-api.mjs";
 import {
   hashPassword,

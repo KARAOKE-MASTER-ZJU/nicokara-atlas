@@ -3,7 +3,7 @@ import "../../../../tests/helpers/test-database-env.mjs";
 // No persistent fixtures: all writes are isolated in this connection's temporary tables.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createPool } from "../../dist/db/database.js";
+import { createPool } from "../../dist/infra/db/database.js";
 import {
   hashPassword,
   tokenHash,

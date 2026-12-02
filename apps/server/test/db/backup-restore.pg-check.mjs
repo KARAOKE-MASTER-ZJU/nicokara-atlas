@@ -5,7 +5,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { createPool } from "../../dist/db/database.js";
+import { createPool } from "../../dist/infra/db/database.js";
 import {
   databaseEnvironment,
   encryptBackupFile,

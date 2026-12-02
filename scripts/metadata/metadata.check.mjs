@@ -6,8 +6,8 @@ import {
   emptyCatalog,
   projects,
 } from "#atlas-server/dist/domains/metadata/rules/model.js";
-import { robotsPolicy } from "#atlas-server/dist/metadata/http.js";
-import { HttpClient } from "#atlas-server/dist/metadata/http.js";
+import { robotsPolicy } from "#atlas-server/dist/modules/metadata/collection/access-policy.js";
+import { HttpClient } from "#atlas-server/dist/modules/metadata/collection/http-client.js";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, resolve, relative, sep } from "node:path";
 import {
@@ -141,7 +141,7 @@ test("HTTP caches successful metadata, rejects foreign sources and does not retr
   );
   try {
     const client = new HttpClient(directory, { delay: 0 });
-    client.policies.set("https://llwiki.org", {
+    client.access.policies.set("https://llwiki.org", {
       delay: 0,
       allowed: () => true,
     });

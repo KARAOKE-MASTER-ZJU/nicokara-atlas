@@ -1,7 +1,15 @@
 import { validateLibrary as validateSnapshot } from "@atlas/shared/rules/backup-data";
 import type { SongVersion, Tag, Track } from "../../types.js";
 import type { VideoWeightMetadata } from "@atlas/bilibili";
-import type { MetadataSource } from "../metadata/catalog.js";
+
+/** A source citation stored with a library credit. Providers define their own collection models. */
+export interface SourceReference {
+  id: string;
+  source: string;
+  sourceId: string;
+  url: string;
+  collectedAt: string;
+}
 
 export type LibraryTag = Tag & {
   scope: NonNullable<Tag["scope"]>;
@@ -64,7 +72,7 @@ export interface LibraryVersion extends SongVersion {
     trackId: string;
     performerNames: string[];
     tagIds: string[];
-    sources: MetadataSource[];
+    sources: SourceReference[];
   }[];
   originalArtistSource?: {
     provider: string;

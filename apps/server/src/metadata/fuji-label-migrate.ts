@@ -1,8 +1,8 @@
-import type { LibraryRow } from "../domains/library/model.js";
+import type { LibraryRow } from "../modules/library/model.js";
 import type { FujiSong } from "../domains/metadata/model.js";
 import fs from "node:fs/promises";
 import assert from "node:assert/strict";
-import { createPool, transaction } from "../db/database.js";
+import { createPool, transaction } from "../infra/db/database.js";
 import { importFujiLibrary } from "../domains/metadata/fuji-library.js";
 import { labels } from "../domains/metadata/rules/fuji-labels.js";
 export async function main(_args: readonly string[]) {

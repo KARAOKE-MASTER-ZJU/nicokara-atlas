@@ -1,7 +1,7 @@
 import "../../../../tests/helpers/test-database-env.mjs";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { deleteFinishedTasks } from "../../dist/domains/tasks/history.js";
+import { deleteFinishedTasks } from "../../dist/infra/jobs/history.js";
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
   max: 1,

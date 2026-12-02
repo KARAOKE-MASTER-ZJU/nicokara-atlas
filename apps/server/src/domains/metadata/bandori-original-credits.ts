@@ -3,7 +3,7 @@ import type {
   LibraryTag,
   LibraryTrack,
   LibraryVersion,
-} from "../library/model.js";
+} from "../../modules/library/model.js";
 import type { MetadataCatalog } from "./catalog.js";
 import type {
   CreditEntry,

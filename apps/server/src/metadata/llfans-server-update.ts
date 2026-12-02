@@ -3,12 +3,12 @@ import type {
   DownloadReport,
   SourceSong,
 } from "./llfans/types.js";
-import type { LibraryData } from "../domains/library/model.js";
+import type { LibraryData } from "../modules/library/model.js";
 import { resolveRuntimePaths, metadataEntrypoint } from "../runtime-paths.js";
 import { spawn } from "node:child_process";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
-import { createPool, transaction } from "../db/database.js";
+import { createPool, transaction } from "../infra/db/database.js";
 import { importMetadata } from "../domains/metadata/metadata.js";
 import { importLlFansLibrary } from "../domains/metadata/llfans-library.js";
 import { selectLlFans } from "./llfans-select.js";

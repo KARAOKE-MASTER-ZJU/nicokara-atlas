@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
-import { enforceResourceStatus } from "../resources/resource-status.js";
+import { enforceResourceStatus } from "./availability.js";
 import type { Library, Tag } from "../../types.js";
-import type { LibraryData, LibraryTag } from "./model.js";
+import type { LibraryData } from "./model.js";
 
 export function enforceReviewTags(
   data: LibraryData,
@@ -46,6 +46,13 @@ export function enforceReviewTags(
 export function enforceRecordingStatus(data: LibraryData) {
   enforceResourceStatus(data);
   enforcePerformerTags(data);
+  mergeUnclassifiedResources(data);
+  updateUnrecordedTags(data);
+  resolveMergedTagReferences(data);
+}
+
+// Once an unclassified resource has a song, keep the classified copy and its notes.
+function mergeUnclassifiedResources(data: LibraryData) {
   const unknown = new Set(
     data.tracks
       .filter((t) => t.id === "unclassified-resources" || t.title === "未归类")
@@ -68,6 +75,9 @@ export function enforceRecordingStatus(data: LibraryData) {
       target.note = [target.note, video.note].filter(Boolean).join("\n");
     return false;
   });
+}
+
+function updateUnrecordedTags(data: LibraryData) {
   let tag = data.tags.find((item) => item.id === "unrecorded");
   if (!tag) {
     tag = { id: "unrecorded", name: "未收录", scope: "track" };
@@ -90,8 +100,8 @@ export function enforceRecordingStatus(data: LibraryData) {
     track.tagIds = track.tagIds.filter((id) => id !== "unrecorded");
     if (!recorded.has(track.id)) track.tagIds.push("unrecorded");
   }
-  resolveMergedTagReferences(data);
 }
+
 export function cleanupUnusedLibraryTags(data: LibraryData) {
   const used = new Set(
     [...data.tracks, ...data.versions, ...data.videos].flatMap(
@@ -103,25 +113,45 @@ export function cleanupUnusedLibraryTags(data: LibraryData) {
   );
 }
 
-export function enforcePerformerTags(data: Library) {
+const unknownPerformerNames = new Set(["未添加", "未标注", "未知"]);
+function performerNames(displayName: string | undefined) {
+  return [
+    ...new Set(
+      String(displayName || "")
+        .split("、")
+        .map((name) => name.trim())
+        .filter(
+          (name) =>
+            name && !unknownPerformerNames.has(name) && name !== "待确认演唱者",
+        ),
+    ),
+  ];
+}
+
+function normalizedName(name: string) {
+  return String(name || "")
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase();
+}
+function isPerformer(tag: Tag) {
+  return (
+    tag.id.startsWith("performer-") ||
+    ["performer", "歌手/乐队"].includes(tag.category || "")
+  );
+}
+
+function indexPerformers(data: Library) {
   const placeholders = new Set([
     "performer-unadded",
     ...data.tags
       .filter(
         (tag) =>
           ["performer", "歌手/乐队"].includes(tag.category || "") &&
-          ["未添加", "未标注", "未知"].includes(tag.name),
+          unknownPerformerNames.has(tag.name),
       )
       .map((tag) => tag.id),
   ]);
-  const key = (value: string) =>
-    String(value || "")
-      .normalize("NFKC")
-      .trim()
-      .toLowerCase();
-  const isPerformer = (tag: Tag) =>
-    tag.id.startsWith("performer-") ||
-    ["performer", "歌手/乐队"].includes(tag.category || "");
   const performerIds = new Set(
     data.tags.filter(isPerformer).map((tag) => tag.id),
   );
@@ -135,47 +165,42 @@ export function enforcePerformerTags(data: Library) {
     if (
       activeIds.has(tag.id) &&
       !placeholders.has(tag.id) &&
-      !byName.has(key(tag.name))
+      !byName.has(normalizedName(tag.name))
     )
-      byName.set(key(tag.name), tag);
+      byName.set(normalizedName(tag.name), tag);
   }
+  function idForName(name: string): string {
+    const key = normalizedName(name);
+    const existing = byName.get(key);
+    if (existing) return existing.id;
+    const tag: Tag = {
+      id: "performer-local-" + randomUUID(),
+      name,
+      category: "performer",
+      scope: "songVersion",
+      tagIds: [],
+    };
+    data.tags.push(tag);
+    byName.set(key, tag);
+    performerIds.add(tag.id);
+    activeIds.add(tag.id);
+    return tag.id;
+  }
+  return { placeholders, performerIds, activeIds, idForName };
+}
+
+export function enforcePerformerTags(data: Library) {
+  const { placeholders, performerIds, activeIds, idForName } =
+    indexPerformers(data);
   const creditedTracks = new Map<string, boolean>();
   for (const version of data.versions) {
-    const names = [
-      ...new Set(
-        String(version.displayName || "")
-          .split("、")
-          .map((name) => name.trim())
-          .filter(
-            (name) =>
-              name &&
-              !["未添加", "未标注", "未知", "待确认演唱者"].includes(name),
-          ),
-      ),
-    ];
+    const names = performerNames(version.displayName);
     if (names.length) {
       const actual = (version.tagIds || []).filter(
         (id) => !placeholders.has(id) && activeIds.has(id),
       );
-      const ids = actual.length
-        ? actual
-        : names.map((name) => {
-            let tag = byName.get(key(name));
-            if (!tag) {
-              tag = {
-                id: "performer-local-" + randomUUID(),
-                name,
-                category: "performer",
-                scope: "songVersion",
-                tagIds: [],
-              };
-              data.tags.push(tag);
-              byName.set(key(name), tag);
-              performerIds.add(tag.id);
-              activeIds.add(tag.id);
-            }
-            return tag.id;
-          });
+      // Existing curated performer tags take precedence over credits inferred from a display name.
+      const ids = actual.length ? actual : names.map(idForName);
       version.tagIds = [
         ...new Set([
           ...(version.tagIds || []).filter((id) => !placeholders.has(id)),
@@ -213,7 +238,11 @@ export function enforceUploaderTags(
     const id = `uploader-${video.uploaderId}`;
     let tag = data.tags.find((t) => t.id === id);
     if (!tag) {
-      tag = { id } as LibraryTag;
+      tag = {
+        id,
+        name: video.uploader || `UID ${video.uploaderId}`,
+        scope: "video",
+      };
       data.tags.push(tag);
     }
     if (!tag.userEdited)
@@ -238,21 +267,22 @@ export function resolveMergedTagReferences(data: LibraryData) {
   const redirects = new Map(
     data.tags.filter((t) => t.mergedInto).map((t) => [t.id, t.mergedInto!]),
   );
+  function canonicalId(id: string): string {
+    const visited = new Set<string>();
+    let next = redirects.get(id);
+    while (next !== undefined && !visited.has(id)) {
+      visited.add(id);
+      id = next;
+      next = redirects.get(id);
+    }
+    return id;
+  }
+
   for (const item of [
     ...(data.tracks || []),
     ...(data.versions || []),
     ...data.videos,
-  ])
-    item.tagIds = [
-      ...new Set(
-        (item.tagIds || []).map((id) => {
-          const seen = new Set();
-          while (redirects.has(id) && !seen.has(id)) {
-            seen.add(id);
-            id = redirects.get(id)!;
-          }
-          return id;
-        }),
-      ),
-    ];
+  ]) {
+    item.tagIds = [...new Set((item.tagIds || []).map(canonicalId))];
+  }
 }

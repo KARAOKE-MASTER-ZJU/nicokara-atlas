@@ -6,8 +6,11 @@ import type {
   MetadataPerformer,
 } from "../domains/metadata/catalog.js";
 import { mkdir, writeFile } from "node:fs/promises";
-import { HttpClient, atomicJson, robotsPolicy } from "./http.js";
-import { key, review } from "../domains/metadata/rules/model.js";
+import { HttpClient } from "../modules/metadata/collection/http-client.js";
+import { atomicJson } from "../modules/metadata/collection/snapshot-files.js";
+import { robotsPolicy } from "../modules/metadata/collection/access-policy.js";
+import { key } from "../modules/metadata/identity.js";
+import { review } from "../domains/metadata/rules/model.js";
 interface Track extends MetadataTrack {
   aliases: string[];
   sources: MetadataSource[];
@@ -198,9 +201,9 @@ export async function main(args: readonly string[]) {
     sources: [],
     reviews: [],
   };
-  const failures: CollectionFailure[] = [],
-    records: SongRecord[] = [],
-    counts: BandoriCollectionReport["sourceCounts"] = {};
+  const failures: CollectionFailure[] = [];
+  const records: SongRecord[] = [];
+  const counts: BandoriCollectionReport["sourceCounts"] = {};
   const ref = (
     source: MetadataSource["source"],
     id: string,
@@ -270,7 +273,7 @@ export async function main(args: readonly string[]) {
         });
         if (policy.data !== home.data)
           throw new Error("Unverified robots fallback");
-        http.policies.set("https://bestdori.com", robotsPolicy(""));
+        http.access.policies.set("https://bestdori.com", robotsPolicy(""));
         await atomicJson(`${out}/bestdori-policy.json`, {
           reason:
             "Missing robots file is routed to the identical public SPA; no directives published",
@@ -278,13 +281,16 @@ export async function main(args: readonly string[]) {
           collectedAt: policy.collectedAt,
         });
       } else
-        http.policies.set("https://bestdori.com", robotsPolicy(policy.data));
+        http.access.policies.set(
+          "https://bestdori.com",
+          robotsPolicy(policy.data),
+        );
       const listing = await http.request<Record<string, BestdoriSong>>(
-          "https://bestdori.com/api/songs/all.7.json",
-        ),
-        bands = await http.request<
-          Record<string, { bandName: (string | null)[] }>
-        >("https://bestdori.com/api/bands/all.1.json");
+        "https://bestdori.com/api/songs/all.7.json",
+      );
+      const bands = await http.request<
+        Record<string, { bandName: (string | null)[] }>
+      >("https://bestdori.com/api/bands/all.1.json");
       if (Array.isArray(listing.data) || !listing.data["1"]?.musicTitle)
         throw new Error("Invalid Bestdori directory");
       counts.bestdoriAllRegions = Object.keys(listing.data).length;
@@ -295,12 +301,12 @@ export async function main(args: readonly string[]) {
         const title = jpOnly ? s.musicTitle[0] : s.musicTitle.find(Boolean);
         if (!title) throw new Error(`Missing title ${id}`);
         const source = ref(
-            "bestdori",
-            `music:${id}`,
-            `https://bestdori.com/info/songs/${id}`,
-            listing.collectedAt,
-          ),
-          band = bands.data[s.bandId]?.bandName;
+          "bestdori",
+          `music:${id}`,
+          `https://bestdori.com/info/songs/${id}`,
+          listing.collectedAt,
+        );
+        const band = bands.data[s.bandId]?.bandName;
         // The Collaboration bucket is not an actual performing group.
         const bandName = jpOnly ? band?.[0] : band?.find(Boolean);
         const performers =
@@ -411,10 +417,10 @@ export async function main(args: readonly string[]) {
                     t?.korean ||
                     null;
             };
-            const bands = new Map(tables.MasterBand.rows.map((t) => [t.id, t])),
-              chars = new Map(
-                tables.MasterCharacter.rows.map((t) => [t.id, t]),
-              );
+            const bands = new Map(tables.MasterBand.rows.map((t) => [t.id, t]));
+            const chars = new Map(
+              tables.MasterCharacter.rows.map((t) => [t.id, t]),
+            );
             regionCounts[region] = tables.MasterLiveMusic.rows.length;
             for (const s of tables.MasterLiveMusic.rows) {
               songIds.add(s.id);

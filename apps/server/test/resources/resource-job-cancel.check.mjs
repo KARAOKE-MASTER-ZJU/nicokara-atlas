@@ -1,9 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  bilibili,
-  searchBilibili,
-} from "../../dist/domains/resources/search-runtime.js";
+import { bilibili, searchBilibili } from "../../dist/infra/bilibili/runtime.js";
 import {
   cancelResourceJob,
   setResourceJobPaused,

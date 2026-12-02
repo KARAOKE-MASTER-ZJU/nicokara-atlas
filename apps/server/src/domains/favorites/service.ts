@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from "pg";
-import { transaction } from "../../db/database.js";
-import type { DatabaseQuery } from "../../db/database.js";
+import { transaction } from "../../infra/db/database.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import * as repository from "./repository.js";
 import type { FavoriteCollection } from "./repository.js";
 

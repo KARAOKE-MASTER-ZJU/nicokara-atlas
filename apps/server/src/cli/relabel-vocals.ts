@@ -1,6 +1,7 @@
 import fs from "node:fs";
-import { createPool } from "../db/database.js";
-import { readLibrary, saveLibrary } from "../domains/library/service.js";
+import { createPool } from "../infra/db/database.js";
+import { readLibrary } from "../modules/library/read.js";
+import { saveLibrary } from "../modules/library/write.js";
 import { relabelVocals } from "../domains/vocal/maintenance-relabel-vocals.js";
 
 export async function main(args: readonly string[]) {

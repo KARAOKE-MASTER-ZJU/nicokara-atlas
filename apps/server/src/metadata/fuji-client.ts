@@ -19,8 +19,8 @@ type RequestId = FujiId | null;
 type RequestOptions = { cacheOnly?: boolean };
 import { mkdir, readFile, appendFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { atomicJson } from "./http.js";
-import { key } from "../domains/metadata/rules/model.js";
+import { atomicJson } from "../modules/metadata/collection/snapshot-files.js";
+import { key } from "../modules/metadata/identity.js";
 
 export const API = "https://api.fujiwarahaji.me/v4/";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

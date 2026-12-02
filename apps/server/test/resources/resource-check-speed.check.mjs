@@ -69,7 +69,7 @@ function fixture(size = 20) {
       };
     if (sql.startsWith("SELECT status"))
       return { rows: [{ status: job.status }] };
-    if (sql.startsWith("SELECT data,version"))
+    if (/^SELECT data,\s*version\b/i.test(sql))
       return { rows: [{ data: structuredClone(data), version: "old" }] };
     if (sql.startsWith("SELECT video FROM"))
       return {

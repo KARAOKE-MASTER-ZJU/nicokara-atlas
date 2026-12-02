@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { enforcePerformerTags } from "../../dist/domains/library/tags.js";
+import { enforcePerformerTags } from "../../dist/modules/library/tags.js";
 test("indexed repair preserves existing credits, merged tags and tracks containing an uncredited version", () => {
   const data = {
     tags: [

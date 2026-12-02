@@ -1,22 +1,22 @@
 import type { Pool } from "pg";
 import type { DetailedVideo } from "@atlas/bilibili";
 import type { Actor } from "../accounts/model.js";
-import type { LibraryData, LibraryVideo } from "../library/model.js";
-import type { DatabaseQuery } from "../../db/database.js";
+import type { LibraryData, LibraryVideo } from "../../modules/library/model.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import type { Attribution, ResourceCandidates } from "./model.js";
 import * as searchRepository from "./search-repository.js";
-import * as libraryRepository from "../library/task-repository.js";
-import { acceptTaskSubmission } from "../tasks/submission.js";
+import * as libraryRepository from "../../modules/library/repository.js";
+import { acceptTaskSubmission } from "../../infra/jobs/submission.js";
 import { randomUUID } from "node:crypto";
-import { searchPolicyStatus } from "./search-runtime.js";
-import { validateLibrary } from "../library/model.js";
-import { enforceRecordingStatus } from "../library/tags.js";
+import { bilibili } from "../../infra/bilibili/runtime.js";
+import { validateLibrary } from "../../modules/library/model.js";
+import { enforceRecordingStatus } from "../../modules/library/tags.js";
 import {
   prepareAssignedResourceParts,
   planSourceImport,
   tagNewResources,
 } from "@atlas/shared/rules/new-resource-rules";
-import { enforceUploaderTags } from "../library/tags.js";
+import { enforceUploaderTags } from "../../modules/library/tags.js";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
 import { recordActivity } from "../accounts/repository.js";
 
@@ -167,8 +167,7 @@ export async function createResourceJob(
     { requestId, actor, kind: "search", intent: [...new Set(trackIds)] },
     async (client) => {
       await searchRepository.lockSubmissions(client);
-      const data = (await libraryRepository.readTaskLibrary(client)).rows[0]
-        ?.data;
+      const data = await libraryRepository.readLibraryData(client);
       const ids = [...new Set<string>(trackIds)];
       if (ids.some((id) => !data?.tracks.some((t) => t.id === id)))
         throw Object.assign(new Error("选中歌曲尚未保存到服务器"), {
@@ -257,13 +256,13 @@ export async function latestResourceJob(pool: DatabaseQuery) {
   const job = jobs[0] || (await searchRepository.readLastJob(pool)).rows[0];
   if (!job) return null;
   const { actor, track_actors, ...publicJob } = job;
-  const completed = (job.completed || 0) + (job.retry_completed || 0),
-    remaining =
-      Math.max(0, job.track_ids.length - (job.completed || 0)) +
-      Math.max(
-        0,
-        (job.retry_track_ids?.length || 0) - (job.retry_completed || 0),
-      );
+  const completed = (job.completed || 0) + (job.retry_completed || 0);
+  const remaining =
+    Math.max(0, job.track_ids.length - (job.completed || 0)) +
+    Math.max(
+      0,
+      (job.retry_track_ids?.length || 0) - (job.retry_completed || 0),
+    );
   const average =
     completed && job.elapsed_seconds > 0 ? job.elapsed_seconds / completed : 30;
   return {
@@ -283,7 +282,7 @@ export async function latestResourceJob(pool: DatabaseQuery) {
           total,
         }),
       ),
-    search_strategy: searchPolicyStatus(),
+    search_strategy: bilibili.policy.snapshot(),
   };
 }
 

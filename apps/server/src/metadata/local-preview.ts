@@ -4,11 +4,11 @@ import { mergeFujiLibrary } from "../domains/metadata/fuji-library.js";
 import { mergeLlFansLibrary } from "../domains/metadata/llfans-library.js";
 import { mergeMetadataLibrary } from "../domains/metadata/metadata-library.js";
 import { appendBandoriCovers } from "../domains/metadata/bandori-covers.js";
-import { validateLibrary } from "../domains/library/model.js";
-import { enforceRecordingStatus } from "../domains/library/tags.js";
+import { validateLibrary } from "../modules/library/model.js";
+import { enforceRecordingStatus } from "../modules/library/tags.js";
 import { selectLlFans } from "./llfans-select.js";
 
-import type { LibraryData, LibraryRow } from "../domains/library/model.js";
+import type { LibraryData, LibraryRow } from "../modules/library/model.js";
 import type {
   FujiSong,
   LlSong,

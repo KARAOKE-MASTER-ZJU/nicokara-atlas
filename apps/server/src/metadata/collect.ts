@@ -1,6 +1,10 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
-import { HttpClient, atomicJson, readJson } from "./http.js";
+import { HttpClient } from "../modules/metadata/collection/http-client.js";
+import {
+  atomicJson,
+  readJson,
+} from "../modules/metadata/collection/snapshot-files.js";
 import {
   projects,
   emptyCatalog,

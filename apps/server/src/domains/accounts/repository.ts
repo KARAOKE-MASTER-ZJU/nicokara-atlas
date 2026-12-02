@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import type { DatabaseQuery } from "../../db/database.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import type { AccountIdentity, Actor, UserAccount } from "./model.js";
 
 export async function findUserSession(

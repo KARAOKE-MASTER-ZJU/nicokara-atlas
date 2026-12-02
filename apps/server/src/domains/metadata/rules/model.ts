@@ -45,7 +45,7 @@ interface Failure {
   reason: string;
   stage: string;
 }
-import { createHash } from "node:crypto";
+import { key } from "../../../modules/metadata/identity.js";
 
 export const projects: MetadataProject[] = [
   {
@@ -70,8 +70,6 @@ export const projects: MetadataProject[] = [
     api: "https://api.fujiwarahaji.me/v4/",
   },
 ];
-export const key = (...parts: unknown[]) =>
-  createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
 export const emptyCatalog = (): MetadataCatalog => ({
   schemaVersion: 1,
   projects,

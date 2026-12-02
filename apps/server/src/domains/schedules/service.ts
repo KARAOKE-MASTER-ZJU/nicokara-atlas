@@ -1,10 +1,10 @@
 import type { Pool, PoolClient } from "pg";
 import type { Actor } from "../accounts/model.js";
-import type { DatabaseQuery } from "../../db/database.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import type { ScheduleConfig, ScheduleRow, TaskKind } from "./model.js";
 import * as repository from "./repository.js";
 import { randomUUID } from "node:crypto";
-import { transaction } from "../../db/database.js";
+import { transaction } from "../../infra/db/database.js";
 import { recordActivity } from "../accounts/repository.js";
 import { detectImportSource, parseImportSource } from "@atlas/bilibili";
 

@@ -5,7 +5,7 @@ import {
   checkIdentity,
   applyResourceInspection,
 } from "../../dist/domains/resources/inspection.js";
-import { unavailableTag } from "../../dist/domains/resources/resource-status.js";
+import { unavailableTag } from "../../dist/modules/library/availability.js";
 import {
   finishResourceCheck,
   createResourceCheck,

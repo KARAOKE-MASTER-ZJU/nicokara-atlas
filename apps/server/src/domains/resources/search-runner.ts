@@ -1,13 +1,11 @@
-import { randomUUID } from "node:crypto";
 import { abortableSleep } from "@atlas/bilibili";
 import type { SearchIo, SearchQuery, SearchResult } from "@atlas/bilibili";
 import type { Pool, PoolClient } from "pg";
-import { transaction } from "../../db/database.js";
+import { transaction } from "../../infra/db/database.js";
 import { recordActivity } from "../accounts/repository.js";
-import { saveHistorySnapshot } from "../library/history.js";
-import { validateLibrary } from "../library/model.js";
-import type { LibraryData } from "../library/model.js";
-import * as libraryRepository from "../library/task-repository.js";
+import { validateLibrary } from "../../modules/library/model.js";
+import type { LibraryData } from "../../modules/library/model.js";
+import * as libraryRepository from "../../modules/library/repository.js";
 import { runImportJob } from "./import-runner.js";
 import { saveResourceReview } from "./import-service.js";
 import type {
@@ -17,7 +15,7 @@ import type {
   ResourceJob,
 } from "./model.js";
 import * as searchRepository from "./search-repository.js";
-import { bilibili, searchBilibili } from "./search-runtime.js";
+import { bilibili, searchBilibili } from "../../infra/bilibili/runtime.js";
 import { appendSearchResources } from "./search-service.js";
 
 async function persistSearchAttribution(
@@ -219,8 +217,7 @@ export function startResourceJobRunner(
         const monitor = setInterval(() => void checkCancellation(), 1000);
 
         try {
-          const current = (await libraryRepository.readTaskLibrary(pool))
-            .rows[0].data;
+          const current = (await libraryRepository.readLibraryData(pool))!;
           const track = current.tracks.find((t) => t.id === trackId);
           if (!track) throw new Error("歌曲已删除");
 
@@ -246,8 +243,7 @@ export function startResourceJobRunner(
               job.id,
               Math.max(0, (now() - stepStarted) / 1000),
             ]);
-            const row = (await libraryRepository.lockTaskLibrary(client))
-              .rows[0];
+            const row = await libraryRepository.requireLockedLibrary(client);
             const merged = await prepareSearchAttribution(
               client,
               row.data,
@@ -281,14 +277,11 @@ export function startResourceJobRunner(
               false,
             );
             if (merged.added || clearedRetryTag) {
-              await saveHistorySnapshot(client, row.version, row.data, {
-                background: true,
-              });
-              const version = randomUUID();
-              await libraryRepository.writeTaskLibrary(client, [
+              const version = await libraryRepository.replaceLockedLibrary(
+                client,
+                row,
                 merged.data,
-                version,
-              ]);
+              );
               await recordActivity(
                 client,
                 Object.hasOwn(job.track_actors || {}, trackId)
@@ -320,8 +313,7 @@ export function startResourceJobRunner(
             const state = (await searchRepository.lockStatus(client, [job.id]))
               .rows[0];
             if (state?.status !== "running") return;
-            const row = (await libraryRepository.lockTaskLibrary(client))
-              .rows[0];
+            const row = await libraryRepository.requireLockedLibrary(client);
             const partial = error.partialResult
               ? await prepareSearchAttribution(
                   client,
@@ -341,11 +333,11 @@ export function startResourceJobRunner(
             const retryTagChanged = setSearchRetryTag(data, trackId, true);
             if (partial?.added || retryTagChanged) {
               validateLibrary(data);
-              await saveHistorySnapshot(client, row.version, row.data, {
-                background: true,
-              });
-              const version = randomUUID();
-              await libraryRepository.writeTaskLibrary(client, [data, version]);
+              const version = await libraryRepository.replaceLockedLibrary(
+                client,
+                row,
+                data,
+              );
               if (partial?.added)
                 await recordActivity(
                   client,

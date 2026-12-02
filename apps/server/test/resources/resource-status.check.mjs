@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   enforceResourceStatus,
-  resourceCheckEligible,
   resourceUnavailable,
-} from "../../dist/domains/resources/resource-status.js";
+} from "../../dist/modules/library/availability.js";
+import { resourceCheckEligible } from "../../dist/modules/resources/checks/selection.js";
 import { applyResourceInspection } from "../../dist/domains/resources/inspection.js";
 import { vocalEligible } from "../../dist/domains/vocal/classification.js";
 const checked = "2026-10-11T08:00:00.000Z";

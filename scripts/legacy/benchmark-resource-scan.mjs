@@ -1,6 +1,6 @@
 import '../../tests/helpers/test-database-env.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
-import {createPool} from '../../apps/server/dist/db/database.js';
+import { createPool } from '../../apps/server/dist/infra/db/database.js';
 import {AdaptiveSearchPolicy} from '@atlas/bilibili';
 import {resourceCheckSchema, createResourceCheck} from '../../apps/server/dist/domains/resources/check-service.js';
 import {startResourceCheckRunner} from '../../apps/server/dist/domains/resources/check-runner.js';

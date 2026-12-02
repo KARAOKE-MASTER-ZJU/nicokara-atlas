@@ -1,10 +1,10 @@
 import type { Pool } from "pg";
-import type { DatabaseQuery } from "../../db/database.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import type { BatchRow } from "./model.js";
 import type { KtvClient } from "./client.js";
 import * as repository from "./repository.js";
 import { createKtvClient } from "./client.js";
-import { transaction } from "../../db/database.js";
+import { transaction } from "../../infra/db/database.js";
 import { isDeepStrictEqual } from "node:util";
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

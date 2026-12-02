@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import type { DatabaseQuery } from "../../db/database.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import type { VocalJob } from "./model.js";
 
 export const vocalJobSchema = `CREATE TABLE IF NOT EXISTS vocal_jobs (

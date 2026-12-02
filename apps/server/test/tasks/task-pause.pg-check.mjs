@@ -1,6 +1,6 @@
 import "../../../../tests/helpers/test-database-env.mjs";
 import assert from "node:assert/strict";
-import { createPool } from "../../dist/db/database.js";
+import { createPool } from "../../dist/infra/db/database.js";
 import {
   vocalJobSchema,
   setVocalJobPaused,

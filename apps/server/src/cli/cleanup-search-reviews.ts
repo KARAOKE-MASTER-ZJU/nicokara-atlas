@@ -1,11 +1,13 @@
+import {
+  replaceLockedLibrary,
+  requireLockedLibrary,
+} from "../modules/library/repository.js";
 import type { ReviewRow } from "./review-row.js";
-import type { LibraryData, LibraryRow } from "../domains/library/model.js";
+import type { LibraryData } from "../modules/library/model.js";
 import type { Pool } from "pg";
-import { saveHistorySnapshot } from "../domains/library/history.js";
-import { randomUUID } from "node:crypto";
 import { writeFile, mkdir } from "node:fs/promises";
 
-import { createPool, transaction } from "../db/database.js";
+import { createPool, transaction } from "../infra/db/database.js";
 import { appendSearchResources } from "../domains/resources/search-service.js";
 import { prepareNewResourceParts } from "@atlas/shared/rules/new-resource-rules";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
@@ -64,19 +66,15 @@ export async function cleanupSearchReviews(
         "SELECT r.*,j.track_ids FROM resource_import_reviews r JOIN resource_search_jobs j ON j.id=r.job_id WHERE r.status='pending' AND r.payload->>'reason'='search-title-mismatch' AND j.job_type='search' ORDER BY r.id FOR UPDATE OF r",
       )
     ).rows;
-    const row = (
-      await client.query<LibraryRow>(
-        "SELECT data,version FROM library_state WHERE id='main' FOR UPDATE",
-      )
-    ).rows[0];
-    const result = reconcileSearchReviews(row.data, reviews),
-      summary = {
-        apply,
-        count: reviews.length,
-        merged: result.merged,
-        discarded: result.discarded,
-        added: result.added,
-      };
+    const row = await requireLockedLibrary(client);
+    const result = reconcileSearchReviews(row.data, reviews);
+    const summary = {
+      apply,
+      count: reviews.length,
+      merged: result.merged,
+      discarded: result.discarded,
+      added: result.added,
+    };
     if (!apply || !reviews.length) return summary;
     await mkdir(backupDirectory, { recursive: true });
     const backup =
@@ -86,13 +84,7 @@ export async function cleanupSearchReviews(
       flag: "wx",
     });
     if (result.added) {
-      await saveHistorySnapshot(client, row.version, row.data, {
-        background: true,
-      });
-      await client.query(
-        "UPDATE library_state SET data=$1,version=$2 WHERE id='main'",
-        [result.data, randomUUID()],
-      );
+      await replaceLockedLibrary(client, row, result.data);
     }
     await client.query(
       "DELETE FROM resource_import_reviews WHERE id=ANY($1::text[]) AND status='pending' AND payload->>'reason'='search-title-mismatch'",

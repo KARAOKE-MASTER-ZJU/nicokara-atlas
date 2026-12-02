@@ -3,9 +3,11 @@ import {
   readLibrary,
   readLibraryUpdate,
   readLibraryVersion,
+} from "../../modules/library/read.js";
+import {
   saveLibrary,
   saveLibraryChanges,
-} from "../../domains/library/service.js";
+} from "../../modules/library/write.js";
 import { account, queryValue } from "../request.js";
 import type { ApiOptions, JsonRoute, QueryRoute } from "../request.js";
 

@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as changes from "@atlas/shared/rules/library-changes";
-import { readLibraryUpdate } from "#atlas-server/dist/domains/library/service.js";
+import {
+  readLibrary,
+  readLibraryUpdate,
+} from "#atlas-server/dist/modules/library/read.js";
 const data = () => ({
   tags: [],
   tracks: [{ id: "a", title: "Song", tagIds: [] }],
@@ -60,8 +63,6 @@ test("expired history falls back to a complete snapshot", async () => {
 });
 
 test("recent exact snapshots support deltas when throttled background history has no baseline", async () => {
-  const { readLibrary } =
-    await import("#atlas-server/dist/domains/library/service.js");
   const base = data();
   base.tracks.push({
     id: "stable",

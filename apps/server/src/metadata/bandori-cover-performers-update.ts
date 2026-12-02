@@ -1,12 +1,14 @@
+import {
+  replaceLockedLibrary,
+  requireLockedLibrary,
+} from "../modules/library/repository.js";
 import type { MetadataCatalog } from "../domains/metadata/catalog.js";
 import type { BandoriCollectionReport } from "./bandori-full.js";
-import type { LibraryRow } from "../domains/library/model.js";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { resolve, join } from "node:path";
-import { createPool, transaction } from "../db/database.js";
-import { validateLibrary } from "../domains/library/model.js";
-import { saveHistorySnapshot } from "../domains/library/history.js";
+import { createPool, transaction } from "../infra/db/database.js";
+import { validateLibrary } from "../modules/library/model.js";
 import { applyBandoriCoverPerformers } from "../domains/metadata/bandori-cover-performers.js";
 
 export async function main(args: readonly string[]) {
@@ -24,20 +26,16 @@ export async function main(args: readonly string[]) {
     !collection.sourceCounts.moenotes
   )
     throw Error("Both JP sources must be successfully collected");
-  const pool = createPool(),
-    apply = args.includes("--apply");
+  const pool = createPool();
+  const apply = args.includes("--apply");
   try {
     console.log(
       JSON.stringify(
         await transaction(pool, async (client) => {
-          const current = (
-            await client.query<LibraryRow>(
-              "SELECT data,version FROM library_state WHERE id='main' FOR UPDATE",
-            )
-          ).rows[0];
-          if (!current) throw Error("Missing main library");
-          const data = structuredClone(current.data),
-            report = applyBandoriCoverPerformers(data, full);
+          const current = await requireLockedLibrary(client);
+
+          const data = structuredClone(current.data);
+          const report = applyBandoriCoverPerformers(data, full);
           validateLibrary(data);
           if (
             JSON.stringify(data.tracks) !==
@@ -70,13 +68,7 @@ export async function main(args: readonly string[]) {
               flag: "wx",
               mode: 0o600,
             });
-            await saveHistorySnapshot(client, current.version, current.data, {
-              background: true,
-            });
-            await client.query(
-              "UPDATE library_state SET data=$1,version=$2 WHERE id='main'",
-              [data, randomUUID()],
-            );
+            await replaceLockedLibrary(client, current, data);
           }
           return { ...report, changed, applied: changed && apply, backup };
         }),

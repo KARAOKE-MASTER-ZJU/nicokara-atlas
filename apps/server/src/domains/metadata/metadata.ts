@@ -1,9 +1,10 @@
 import type { Pool, PoolClient } from "pg";
-import type { LibraryData } from "../library/model.js";
+import type { LibraryData } from "../../modules/library/model.js";
 import type { MetadataCatalog, MetadataReview } from "./catalog.js";
 import * as repository from "./repository.js";
-import { key, review } from "./rules/model.js";
-import { transaction } from "../../db/database.js";
+import { key } from "../../modules/metadata/identity.js";
+import { review } from "./rules/model.js";
+import { transaction } from "../../infra/db/database.js";
 import { splitBandoriPerformerCredits } from "./metadata-performers.js";
 import { appendImportedTrack, findSourceTrack } from "./import-review.js";
 

@@ -1,8 +1,8 @@
+import { requireLockedLibrary } from "../modules/library/repository.js";
 import type { ReviewRow } from "./review-row.js";
-import type { LibraryRow } from "../domains/library/model.js";
 import type { Pool } from "pg";
 import { writeFile, mkdir } from "node:fs/promises";
-import { createPool, transaction } from "../db/database.js";
+import { createPool, transaction } from "../infra/db/database.js";
 import {
   sourceImportCandidates,
   sourceCandidateAllowed,
@@ -24,17 +24,13 @@ export async function settleUnmatchedReviews(
         "SELECT r.* FROM resource_import_reviews r JOIN resource_search_jobs j ON j.id=r.job_id WHERE r.status='pending' AND j.job_type='import' ORDER BY r.id FOR UPDATE OF r",
       )
     ).rows;
-    const row = (
-        await client.query<LibraryRow>(
-          "SELECT data,version FROM library_state WHERE id='main' FOR UPDATE",
-        )
-      ).rows[0],
-      data = structuredClone(row.data),
-      settled: { id: string; trackId: string }[] = [];
+    const row = await requireLockedLibrary(client);
+    const data = structuredClone(row.data);
+    const settled: { id: string; trackId: string }[] = [];
     let added = 0;
     for (const review of reviews) {
-      const { item, part, candidateIds = [] } = review.payload,
-        query = sourceCandidateQuery(item, part);
+      const { item, part, candidateIds = [] } = review.payload;
+      const query = sourceCandidateQuery(item, part);
       const suggested = candidateIds.filter((id) =>
         data.tracks.some(
           (t) =>

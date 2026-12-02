@@ -2,14 +2,20 @@ import "../../../../tests/helpers/test-database-env.mjs";
 import assert from "node:assert/strict";
 import { applyDelta, diff } from "@atlas/shared/rules/library-changes";
 import { readFile } from "node:fs/promises";
-import { createPool } from "../../dist/db/database.js";
+import { createPool, transaction } from "../../dist/infra/db/database.js";
 import {
   readLibrary,
   readLibraryVersion,
+} from "../../dist/modules/library/read.js";
+import {
   saveLibrary,
   saveLibraryChanges,
-} from "../../dist/domains/library/service.js";
+} from "../../dist/modules/library/write.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
+import {
+  requireLockedLibrary,
+  replaceLockedLibrary,
+} from "../../dist/modules/library/repository.js";
 const schema = process.env.ATLAS_TEST_SCHEMA;
 if (!/^atlas_test_[a-z0-9_]+$/.test(schema || ""))
   throw Error("Use an isolated ATLAS_TEST_SCHEMA");
@@ -136,7 +142,20 @@ try {
     human = structuredClone(current.data);
   background.videos.push({ ...background.videos[0], id: "background" });
   human.tracks[0].note = "Human note";
-  await saveLibrary(isolated, background, current.version);
+  // A background import and a foreground editor can work on the same snapshot.
+  // A stale full replacement must fail; a disjoint incremental edit can merge.
+  const staleSave = await transaction(isolated, async (client) => {
+    const locked = await requireLockedLibrary(client);
+    await replaceLockedLibrary(client, locked, background);
+    const pending = req(
+      api,
+      "PUT",
+      { data: human, expectedVersion: current.version },
+      auth,
+    );
+    return { pending: Promise.resolve(pending) };
+  });
+  assert.equal((await staleSave.pending).statusCode, 409);
   await saveLibraryChanges(isolated, diff(current.data, human));
   const merged = await readLibrary(isolated);
   assert.equal(merged.data.videos.length, 2);

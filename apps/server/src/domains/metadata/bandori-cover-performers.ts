@@ -1,4 +1,4 @@
-import type { LibraryData } from "../library/model.js";
+import type { LibraryData } from "../../modules/library/model.js";
 import type { MetadataCatalog, MetadataPerformer } from "./catalog.js";
 import { createHash } from "node:crypto";
 import { findSourceTrack } from "./import-review.js";

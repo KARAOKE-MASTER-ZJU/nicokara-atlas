@@ -1,11 +1,11 @@
 import "../../../../tests/helpers/test-database-env.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPool } from "../../dist/db/database.js";
+import { createPool } from "../../dist/infra/db/database.js";
 import {
   acceptTaskSubmission,
   taskSubmissionSchema,
-} from "../../dist/domains/tasks/submission.js";
+} from "../../dist/infra/jobs/submission.js";
 
 test("请求重放在资料库事务中复用已受理的任务，失败事务不消费请求 ID", async () => {
   const pool = createPool(),

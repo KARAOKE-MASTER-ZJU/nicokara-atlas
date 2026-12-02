@@ -2,7 +2,7 @@ import "../../../../tests/helpers/test-database-env.mjs";
 // All writes use session temporary tables, never production queues or real rooms.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createPool } from "../../dist/db/database.js";
+import { createPool } from "../../dist/infra/db/database.js";
 import { createKtvClient } from "../../dist/domains/ktv/client.js";
 import {
   ktvBatchSchema,

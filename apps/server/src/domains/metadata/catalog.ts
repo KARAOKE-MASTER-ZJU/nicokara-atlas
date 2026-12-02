@@ -1,11 +1,9 @@
+import type { SourceReference } from "../../modules/library/model.js";
+
 /** Collection sidecar schema. Existing Library/Track/SongVersion remains unchanged. */
-export interface MetadataSource {
-  id: string;
+export interface MetadataSource extends SourceReference {
   source:
     "llfans" | "llwiki" | "bandori" | "fujiwarahaji" | "bestdori" | "moenotes";
-  sourceId: string;
-  url: string;
-  collectedAt: string;
 }
 export interface MetadataProject {
   id: string;

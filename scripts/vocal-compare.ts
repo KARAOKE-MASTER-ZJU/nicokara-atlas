@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { inferVideoTags } from "@atlas/shared/rules/tag-rules";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
-import type { LibraryData } from "../apps/server/src/domains/library/model.ts";
+import type { LibraryData } from "../apps/server/src/modules/library/model.ts";
 const backup: LibraryData = JSON.parse(
   fs.readFileSync(process.argv[2], "utf8"),
 ).library;

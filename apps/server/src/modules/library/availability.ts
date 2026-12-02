@@ -1,8 +1,4 @@
-import type {
-  LibraryData,
-  LibraryTag,
-  LibraryVideo,
-} from "../library/model.js";
+import type { LibraryData, LibraryVideo } from "./model.js";
 
 export const unavailableTag = "resource-unavailable";
 export const vocalTagIds = [
@@ -16,15 +12,6 @@ export function resourceUnavailable(video: LibraryVideo) {
     video.available === false ||
     video.resourceCheck?.status === "unavailable" ||
     (video.tagIds || []).includes(unavailableTag)
-  );
-}
-export function resourceCheckEligible(
-  video: LibraryVideo | undefined,
-): video is LibraryVideo {
-  return (
-    !!video &&
-    (!resourceUnavailable(video) ||
-      video.resourceCheck?.reasonCode === "owner_only")
   );
 }
 export function enforceResourceStatus(
@@ -54,7 +41,7 @@ export function enforceResourceStatus(
   if (count) {
     let tag = data.tags.find((item) => item.id === unavailableTag);
     if (!tag) {
-      tag = { id: unavailableTag } as LibraryTag;
+      tag = { id: unavailableTag, name: "资源不可用", scope: "video" };
       data.tags.push(tag);
     }
     Object.assign(tag, {

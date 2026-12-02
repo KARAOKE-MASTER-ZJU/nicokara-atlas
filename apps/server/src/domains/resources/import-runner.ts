@@ -8,8 +8,8 @@ import type {
   SourceQuery,
   SourceResult,
 } from "@atlas/bilibili";
-import { transaction } from "../../db/database.js";
-import * as libraryRepository from "../library/task-repository.js";
+import { transaction } from "../../infra/db/database.js";
+import * as libraryRepository from "../../modules/library/repository.js";
 import { importItem, importManualItem } from "./import-service.js";
 import {
   importItemFingerprint,
@@ -18,7 +18,7 @@ import {
 import * as repository from "./import-repository.js";
 import type { ImportCursor, ImportJob, JobFailure } from "./model.js";
 import * as searchRepository from "./search-repository.js";
-import { bilibili } from "./search-runtime.js";
+import { bilibili } from "../../infra/bilibili/runtime.js";
 
 type ImportLookup =
   | { type: "source"; input: SourceQuery }
@@ -202,8 +202,7 @@ export async function runImportJob(
           if (locked?.status !== "running") return;
           let counts = { added: 0, pending: 0, filtered: 0 };
           if (result) {
-            const row = (await libraryRepository.lockTaskLibrary(client))
-              .rows[0];
+            const row = await libraryRepository.requireLockedLibrary(client);
             counts =
               job.source.kind === "manual"
                 ? await importManualItem(

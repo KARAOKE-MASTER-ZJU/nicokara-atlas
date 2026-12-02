@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { enforceReviewTags } from "../../dist/domains/library/tags.js";
+import { enforceReviewTags } from "../../dist/modules/library/tags.js";
 const make = (videos) => ({
   tags: [{ id: "pending-review", name: "待审核", scope: "video" }],
   tracks: [],

@@ -1,16 +1,15 @@
 import type { Pool } from "pg";
-import type { LibraryData, LibraryTag } from "../library/model.js";
+import type { LibraryData, LibraryTag } from "../../modules/library/model.js";
 import type { MetadataCatalog, MetadataTrack } from "./catalog.js";
 import type { OriginalCreditSource } from "./model.js";
-import * as libraryRepository from "../library/task-repository.js";
+import * as libraryRepository from "../../modules/library/repository.js";
 import * as repository from "./repository.js";
-import { saveHistorySnapshot } from "../library/history.js";
 import { queueImportedSongs } from "./metadata-resource-search.js";
 import { excludeTaggedBandoriTracks } from "./rules/bandori-title.js";
-import { randomUUID, createHash } from "node:crypto";
-import { transaction } from "../../db/database.js";
-import { validateLibrary } from "../library/model.js";
-import { enforceRecordingStatus } from "../library/tags.js";
+import { createHash } from "node:crypto";
+import { transaction } from "../../infra/db/database.js";
+import { validateLibrary } from "../../modules/library/model.js";
+import { enforceRecordingStatus } from "../../modules/library/tags.js";
 import { appendImportedTrack, findSourceTrack } from "./import-review.js";
 import { applyAutomaticBandoriOriginalCredits } from "./bandori-original-credits.js";
 import { applyBandoriCoverPerformers } from "./bandori-cover-performers.js";
@@ -307,7 +306,7 @@ export async function importBandoriCoversLibrary(
   originalCredits: OriginalCreditSource = { records: [], failures: [] },
 ) {
   return transaction(pool, async (client) => {
-    const current = (await libraryRepository.lockTaskLibrary(client)).rows[0];
+    const current = await libraryRepository.lockLibrary(client);
     if (!current) throw new Error("Missing main library");
     const result = appendBandoriCovers(current.data, full);
     const originalCreditImport = applyAutomaticBandoriOriginalCredits(
@@ -329,10 +328,7 @@ export async function importBandoriCoversLibrary(
         review.evidence,
       ]);
     if (changed) {
-      await saveHistorySnapshot(client, current.version, current.data, {
-        background: true,
-      });
-      await libraryRepository.writeTaskLibrary(client, [data, randomUUID()]);
+      await libraryRepository.replaceLockedLibrary(client, current, data);
     }
     return {
       ...result.report,

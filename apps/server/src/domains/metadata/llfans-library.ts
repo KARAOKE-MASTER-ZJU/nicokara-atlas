@@ -1,17 +1,15 @@
 import type { Pool, PoolClient } from "pg";
-import type { LibraryData, LibraryTag } from "../library/model.js";
+import type { LibraryData, LibraryTag } from "../../modules/library/model.js";
 import type { LlSong, LibraryPolicyReport } from "./model.js";
-import * as libraryRepository from "../library/task-repository.js";
+import * as libraryRepository from "../../modules/library/repository.js";
 import * as repository from "./repository.js";
-import { saveHistorySnapshot } from "../library/history.js";
 import { queueImportedSongs } from "./metadata-resource-search.js";
-import { randomUUID } from "node:crypto";
-import { transaction } from "../../db/database.js";
-import { validateLibrary } from "../library/model.js";
+import { transaction } from "../../infra/db/database.js";
+import { validateLibrary } from "../../modules/library/model.js";
 import {
   enforceRecordingStatus,
   cleanupUnusedLibraryTags,
-} from "../library/tags.js";
+} from "../../modules/library/tags.js";
 import { splitLlFansSingers, llFansSingerKey } from "./rules/llfans-singers.js";
 import { appendImportedTrack, findSourceTrack } from "./import-review.js";
 import { excludedLlSongs } from "./rules/llfans-policy.js";
@@ -179,7 +177,7 @@ export async function importLlFansLibrary(
   existingClient: PoolClient | null = null,
 ) {
   const operation = async (client: PoolClient) => {
-    const current = (await libraryRepository.lockTaskLibrary(client)).rows[0];
+    const current = await libraryRepository.lockLibrary(client);
     if (!current) throw Error("Missing production library");
     const state = (await repository.readLlSources(client)).rows
       .map((r) => r.source_data.llfans)
@@ -192,10 +190,7 @@ export async function importLlFansLibrary(
     const changed = JSON.stringify(library) !== JSON.stringify(current.data);
     await remapLlPolicyReferences(client, library, report.policy);
     if (changed) {
-      await saveHistorySnapshot(client, current.version, current.data, {
-        background: true,
-      });
-      await libraryRepository.writeTaskLibrary(client, [library, randomUUID()]);
+      await libraryRepository.replaceLockedLibrary(client, current, library);
     }
     const resourceSearch = await queueImportedSongs(
       client,

@@ -1,31 +1,27 @@
-import type { LibraryRow } from "../domains/library/model.js";
+import { requireLockedLibrary } from "../modules/library/repository.js";
 import type { Pool } from "pg";
 import { writeFile, mkdir } from "node:fs/promises";
-import { createPool, transaction } from "../db/database.js";
+import { createPool, transaction } from "../infra/db/database.js";
 import { saveImportedLibrary } from "../domains/resources/import-service.js";
 import { planSourceImport } from "@atlas/shared/rules/new-resource-rules";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
 export async function repairBandoriResource(pool: Pool, apply = false) {
   return transaction(pool, async (client) => {
-    const row = (
-        await client.query<LibraryRow>(
-          "SELECT data,version FROM library_state WHERE id='main' FOR UPDATE",
-        )
-      ).rows[0],
-      data = structuredClone(row.data),
-      track = data.tracks.find(
-        (t) =>
-          t.id === "bandori:music:2cc716b01f6c2039412611f0fdc970c2" &&
-          t.title === "前へススメ！",
-      );
+    const row = await requireLockedLibrary(client);
+    const data = structuredClone(row.data);
+    const track = data.tracks.find(
+      (t) =>
+        t.id === "bandori:music:2cc716b01f6c2039412611f0fdc970c2" &&
+        t.title === "前へススメ！",
+    );
     if (!track) throw Error("Expected target song not found");
-    const versions = data.versions.filter((v) => v.trackId === track.id),
-      version =
-        versions.find(
-          (v) =>
-            String(v.displayName).replace(/[’‘]/g, "'").toLowerCase() ===
-            "poppin'party",
-        ) || (versions.length === 1 ? versions[0] : null);
+    const versions = data.versions.filter((v) => v.trackId === track.id);
+    const version =
+      versions.find(
+        (v) =>
+          String(v.displayName).replace(/[’‘]/g, "'").toLowerCase() ===
+          "poppin'party",
+      ) || (versions.length === 1 ? versions[0] : null);
     if (!version) throw Error("Target singer is ambiguous");
     const unknownIds = new Set(
       data.versions

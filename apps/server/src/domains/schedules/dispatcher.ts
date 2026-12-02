@@ -1,14 +1,14 @@
 import type { Pool } from "pg";
-import type { DatabaseQuery } from "../../db/database.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import type { ScheduleResult, ScheduleRow } from "./model.js";
 import { executeMetadata } from "./metadata-process.js";
-import * as libraryRepository from "../library/task-repository.js";
+import * as libraryRepository from "../../modules/library/repository.js";
 import * as repository from "./repository.js";
 import { checkIdentity } from "../resources/inspection.js";
 import { createResourceCheck } from "../resources/check-service.js";
 import { createImportJob } from "../resources/import-service.js";
 import { nextScheduleTime } from "./service.js";
-import { resourceCheckEligible } from "../resources/resource-status.js";
+import { resourceCheckEligible } from "../../modules/resources/checks/selection.js";
 import {
   refreshSubscriptionInfo,
   markSubscriptionUnavailable,
@@ -52,7 +52,7 @@ export async function runScheduledTask(
       queue: "resource",
     };
   }
-  const data = (await libraryRepository.readTaskLibrary(pool)).rows[0]?.data;
+  const data = await libraryRepository.readLibraryData(pool);
   const ids = (data?.videos || [])
     .filter((v) => resourceCheckEligible(v) && checkIdentity(v.url))
     .map((v) => v.id);

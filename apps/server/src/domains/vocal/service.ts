@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import type { Actor } from "../accounts/model.js";
-import type { DatabaseQuery } from "../../db/database.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import type { VocalItem, VocalJob, VocalResult } from "./model.js";
 import {
   applyVocalResult,
@@ -9,13 +9,12 @@ import {
   vocalEligible,
 } from "./classification.js";
 import * as repository from "./repository.js";
-import * as libraryRepository from "../library/task-repository.js";
-import { acceptTaskSubmission } from "../tasks/submission.js";
-import { saveHistorySnapshot } from "../library/history.js";
-import { resourceUnavailable } from "../resources/resource-status.js";
+import * as libraryRepository from "../../modules/library/repository.js";
+import { acceptTaskSubmission } from "../../infra/jobs/submission.js";
+import { resourceUnavailable } from "../../modules/library/availability.js";
 import { randomUUID } from "node:crypto";
-import { transaction } from "../../db/database.js";
-import { validateLibrary } from "../library/model.js";
+import { transaction } from "../../infra/db/database.js";
+import { validateLibrary } from "../../modules/library/model.js";
 import { recordActivity } from "../accounts/repository.js";
 
 export { vocalJobSchema } from "./repository.js";
@@ -45,8 +44,7 @@ export async function createVocalJob(
     },
     async (client) => {
       await repository.lockSubmissions(client);
-      const data = (await libraryRepository.readTaskLibrary(client)).rows[0]
-        ?.data;
+      const data = await libraryRepository.readLibraryData(client);
       const selected = new Set<string>(videoIds);
       const savedIds = new Set(data?.videos.map((v) => v.id));
       if ([...selected].some((id) => !savedIds.has(id)))
@@ -88,8 +86,8 @@ export async function createVocalJob(
         );
       }
       if (active.length) {
-        const target = active[0],
-          merged = [...target.items, ...items];
+        const target = active[0];
+        const merged = [...target.items, ...items];
         await repository.replaceItems(client, [
           target.id,
           JSON.stringify(merged),
@@ -165,18 +163,18 @@ export async function finishVocalItem(
       current.items[current.completed]?.videoId !== item.videoId
     )
       return;
-    const row = (await libraryRepository.lockTaskLibrary(client)).rows[0];
+    const row = await libraryRepository.requireLockedLibrary(client);
     const data = structuredClone(row.data);
     const outcome = result.error
       ? "failed"
       : applyVocalResult(data, item, result).outcome;
     if (["labeled", "review"].includes(outcome)) {
       validateLibrary(data);
-      const version = randomUUID();
-      await saveHistorySnapshot(client, row.version, row.data, {
-        background: true,
-      });
-      await libraryRepository.writeTaskLibrary(client, [data, version]);
+      const version = await libraryRepository.replaceLockedLibrary(
+        client,
+        row,
+        data,
+      );
       await recordActivity(client, current.actor, "vocal.label", {
         jobId: job.id,
         videoId: item.videoId,

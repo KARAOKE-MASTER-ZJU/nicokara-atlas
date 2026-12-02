@@ -6,7 +6,7 @@ import {
   resolveImportReview,
 } from "../../dist/domains/metadata/import-review.js";
 import { appendBandoriCovers } from "../../dist/domains/metadata/bandori-covers.js";
-import { validateLibrary } from "../../dist/domains/library/model.js";
+import { validateLibrary } from "../../dist/modules/library/model.js";
 const data = () => ({
   tags: [],
   tracks: [

@@ -5,7 +5,7 @@ import {
   validateCatalog,
   previewLibrary,
 } from "#atlas-server/dist/domains/metadata/metadata.js";
-import { validateLibrary } from "#atlas-server/dist/domains/library/model.js";
+import { validateLibrary } from "#atlas-server/dist/modules/library/model.js";
 const read = (name) =>
   readFile(`outputs/idolmaster-originals/${name}`, "utf8").then(JSON.parse);
 const [

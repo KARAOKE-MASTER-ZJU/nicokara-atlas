@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deleteFinishedTasks } from "../../dist/domains/tasks/history.js";
+import { deleteFinishedTasks } from "../../dist/infra/jobs/history.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 
 test("task deletion rejects unknown tables and invalid IDs before querying", async () => {

@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { applyResourceInspection, checkIdentity } from "./inspection.js";
 import type { Actor } from "../accounts/model.js";
-import type { DatabaseQuery } from "../../db/database.js";
+import type { DatabaseQuery } from "../../infra/db/database.js";
 import type {
   CheckEntry,
   CheckItem,
@@ -10,16 +10,13 @@ import type {
   Inspection,
 } from "./model.js";
 import * as repository from "./check-repository.js";
-import * as libraryRepository from "../library/task-repository.js";
-import { acceptTaskSubmission } from "../tasks/submission.js";
-import { historyPolicy } from "../library/history.js";
-import {
-  enforceResourceStatus,
-  resourceCheckEligible,
-} from "./resource-status.js";
+import * as libraryRepository from "../../modules/library/repository.js";
+import { acceptTaskSubmission } from "../../infra/jobs/submission.js";
+import { enforceResourceStatus } from "../../modules/library/availability.js";
+import { resourceCheckEligible } from "../../modules/resources/checks/selection.js";
 import { randomUUID } from "node:crypto";
-import { transaction } from "../../db/database.js";
-import { validateLibrary } from "../library/model.js";
+import { transaction } from "../../infra/db/database.js";
+import { validateLibrary } from "../../modules/library/model.js";
 import { recordActivity } from "../accounts/repository.js";
 
 export { resourceCheckSchema } from "./check-repository.js";
@@ -66,10 +63,9 @@ export async function createResourceCheck(
     { requestId, actor, kind: "check", intent: [...new Set(videoIds)] },
     async (client) => {
       await repository.lockSubmissions(client);
-      const data = (await libraryRepository.readTaskLibrary(client)).rows[0]
-        ?.data;
-      const byId = new Map((data?.videos || []).map((v) => [v.id, v])),
-        selected = [...new Set<string>(videoIds)];
+      const data = await libraryRepository.readLibraryData(client);
+      const byId = new Map((data?.videos || []).map((v) => [v.id, v]));
+      const selected = [...new Set<string>(videoIds)];
       if (selected.some((id) => !byId.has(id)))
         throw Object.assign(Error("选中资源尚未保存，请先保存编辑内容"), {
           status: 400,
@@ -111,8 +107,8 @@ export async function createResourceCheck(
         });
       }
       if (active.length) {
-        const target = active[0],
-          items = structuredClone(target.items);
+        const target = active[0];
+        const items = structuredClone(target.items);
         for (const group of groups.values()) {
           const existing = items.find(
             (item, index) =>
@@ -182,6 +178,7 @@ export async function finishResourceCheckBatch(
   elapsedSeconds = 0,
 ) {
   return transaction(pool, async (client) => {
+    // Lock the job before the library: a cancellation must either win here or see a fully committed batch and cursor.
     const current = (await repository.lockCheck(client, [job.id])).rows[0];
     if (!current || !["running", "paused"].includes(current.status))
       return { committed: 0, status: current?.status };
@@ -196,17 +193,17 @@ export async function finishResourceCheckBatch(
     }
     if (!accepted.length) return { committed: 0, status: current.status };
     const counts = { checked: 0, unavailable: 0, skipped: 0 };
-    let failed = 0,
-      lastError: string | null = null,
-      version;
+    let failed = 0;
+    let lastError: string | null = null;
+    let version;
     for (const entry of accepted) counts.skipped += entry.result.skipped || 0;
     const successful = accepted.filter(
       (entry) => !entry.result.error && !entry.result.skip,
     );
     if (successful.length) {
-      const row = (await libraryRepository.lockTaskLibrary(client)).rows[0];
-      const data = structuredClone(row.data),
-        byId = new Map(data.videos.map((v) => [v.id, v]));
+      const row = await libraryRepository.requireLockedLibrary(client);
+      const data = structuredClone(row.data);
+      const byId = new Map(data.videos.map((v) => [v.id, v]));
       for (const entry of successful) {
         const item = {
           ...current.items[entry.index],
@@ -229,14 +226,11 @@ export async function finishResourceCheckBatch(
       if (counts.checked + counts.unavailable) {
         enforceResourceStatus(data);
         validateLibrary(data);
-        version = randomUUID();
-        // Copy the already locked library inside PostgreSQL, rather than sending
-        // its 12+ MiB JSON back again for the throttled history check.
-        await libraryRepository.copyBackgroundSnapshot(client, [
-          row.version,
-          historyPolicy.backgroundIntervalSeconds,
-        ]);
-        await libraryRepository.writeTaskLibrary(client, [data, version]);
+        version = await libraryRepository.replaceLockedLibrary(
+          client,
+          row,
+          data,
+        );
         await recordActivity(client, current.actor, "resource-check.result", {
           jobId: job.id,
           key: accepted.length === 1 ? accepted[0].key : undefined,

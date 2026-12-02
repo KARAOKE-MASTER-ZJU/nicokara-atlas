@@ -9,7 +9,7 @@ import type {
   Taxonomy,
 } from "./fuji-source.js";
 import type { Candidate, Issue } from "./fuji-select.js";
-import type { LibraryData } from "../domains/library/model.js";
+import type { LibraryData } from "../modules/library/model.js";
 interface Failure {
   url: string;
   reason: string;
@@ -20,19 +20,22 @@ import { mkdir, readdir, writeFile, readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { FujiClient, API } from "./fuji-client.js";
 import { discCandidates, selectSong } from "./fuji-select.js";
-import { atomicJson, readJson } from "./http.js";
+import {
+  atomicJson,
+  readJson,
+} from "../modules/metadata/collection/snapshot-files.js";
 import {
   projects,
   sourceRef,
-  key,
   addTrack,
   emptyCatalog,
 } from "../domains/metadata/rules/model.js";
+import { key } from "../modules/metadata/identity.js";
 import {
   validateCatalog,
   previewLibrary,
 } from "../domains/metadata/metadata.js";
-import { validateLibrary } from "../domains/library/model.js";
+import { validateLibrary } from "../modules/library/model.js";
 
 export async function main(args: readonly string[]) {
   const val = (name: string, fallback: string) =>

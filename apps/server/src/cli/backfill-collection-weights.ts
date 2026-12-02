@@ -1,5 +1,6 @@
-import { createPool } from "../db/database.js";
-import { readLibrary, saveLibraryChanges } from "../domains/library/service.js";
+import { createPool } from "../infra/db/database.js";
+import { readLibrary } from "../modules/library/read.js";
+import { saveLibraryChanges } from "../modules/library/write.js";
 import { collectionWeightChanges } from "../domains/resources/collection-weights.js";
 
 export async function main(args: readonly string[]) {

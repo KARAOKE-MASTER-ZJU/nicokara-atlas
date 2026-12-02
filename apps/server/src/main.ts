@@ -1,6 +1,6 @@
 import { initializeRuntime } from "./runtime.js";
 import { resolveRuntimePaths } from "./runtime-paths.js";
-import { checkDatabase, createPool } from "./db/database.js";
+import { checkDatabase, createPool } from "./infra/db/database.js";
 import { createHttpApp } from "./http/app.js";
 import { logFault } from "./http/logging.js";
 

@@ -1,5 +1,5 @@
 import * as repository from "../domains/schedules/repository.js";
-import { createPool } from "../db/database.js";
+import { createPool } from "../infra/db/database.js";
 import {
   createScheduleDispatcher,
   runScheduledTask,

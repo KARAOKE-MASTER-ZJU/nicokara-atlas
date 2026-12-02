@@ -1,9 +1,9 @@
-import type { LibraryRow, LibraryVideo } from "../domains/library/model.js";
+import type { LibraryRow, LibraryVideo } from "../modules/library/model.js";
 import type { DirectoryRow, Overrides } from "./fuji-source.js";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { sync, labels, selectDirectory } from "./fuji-song-sync.js";
-import { createPool } from "../db/database.js";
+import { createPool } from "../infra/db/database.js";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
 
 export async function main(args: readonly string[]) {

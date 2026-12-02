@@ -233,7 +233,7 @@ function poolFixture() {
     release() {},
     async query(sql) {
       queries.push(sql);
-      if (sql.startsWith("SELECT data,version")) return { rows: [current] };
+      if (/^SELECT data,\s*version\b/i.test(sql)) return { rows: [current] };
       if (sql.startsWith("SELECT id,created_at")) return { rows: [] };
       if (sql.startsWith("UPDATE library_state"))
         return { rows: [{ version: "saved" }], rowCount: 1 };
