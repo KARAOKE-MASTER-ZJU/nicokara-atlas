@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolveRuntimePaths } from "../../runtime-paths.js";
-import type { LibraryData, LibraryVideo } from "../../modules/library/model.js";
-import { resourceUnavailable } from "../../modules/library/availability.js";
+import type { LibraryData, LibraryVideo } from "../library/model.js";
+import { resourceUnavailable } from "../library/availability.js";
 import type { VocalItem, VocalPolicy, VocalResult } from "./model.js";
 
 export const vocalPolicy = JSON.parse(
@@ -71,24 +71,13 @@ export function applyVocalResult(
   video.tagIds = video.tagIds.filter(
     (id) => !["on", "off", "vocal-unmarked", marker].includes(id),
   );
-  video.tagIds.push(...(label === "review" ? [marker] : [label]));
-  for (const id of video.tagIds.filter((id) =>
-    [marker, "on", "off", "vocal-unmarked"].includes(id),
-  ))
-    if (!data.tags.some((t) => t.id === id))
-      data.tags.push({
-        id,
-        name: (
-          {
-            [marker]: "Vocal待确认",
-            on: "On Vocal",
-            off: "Off Vocal",
-            "vocal-unmarked": "未标注Vocal",
-          } as Record<string, string>
-        )[id],
-        scope: "video",
-        category: "人声",
-      });
+  const id = label === "review" ? marker : label;
+  const name = { review: "Vocal待确认", on: "On Vocal", off: "Off Vocal" }[
+    label
+  ];
+  video.tagIds.push(id);
+  if (!data.tags.some((tag) => tag.id === id))
+    data.tags.push({ id, name, scope: "video", category: "人声" });
   return { outcome: label === "review" ? "review" : "labeled", label };
 }
 

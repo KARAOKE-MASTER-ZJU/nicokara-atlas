@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createPool } from "../infra/db/database.js";
 import { readLibrary } from "../modules/library/read.js";
 import { saveLibrary } from "../modules/library/write.js";
-import { resetVocalTags } from "../domains/vocal/maintenance-reset-vocal-tags.js";
+import { resetVocalTags } from "../modules/vocal/maintenance.js";
 
 export async function main(args: readonly string[]) {
   const pool = createPool();

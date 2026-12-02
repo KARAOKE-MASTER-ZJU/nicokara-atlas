@@ -15,7 +15,7 @@ import { startResourceJobRunner } from "./modules/resources/queue/runner.js";
 import { importJobSchema } from "./modules/resources/imports/repository.js";
 import { auditSchema } from "./modules/accounts/repository.js";
 import { initializeSearchRuntime } from "./infra/bilibili/runtime.js";
-import { vocalJobSchema } from "./domains/vocal/repository.js";
+import { vocalJobSchema } from "./modules/vocal/repository.js";
 import { ktvBatchSchema } from "./modules/ktv/repository.js";
 import { startKtvBatchRunner } from "./modules/ktv/batch-runner.js";
 

@@ -1,6 +1,6 @@
 # ECS 后端与运维
 
-本机开发入口见[开发说明](../../DEVELOP.md#本机后端与配置)。修改 API 看 [Fastify 路由](src/http/routes/)，维护曲库写入看[曲库模块](src/modules/library/)，修改数据库连接、限速或任务回执看[基础设施](src/infra/)。其余现役业务见[业务目录](src/domains/)。直接用 Node 运行仓库中的服务端命令前执行 `pnpm run build:server`。仓库编译输出为 `apps/server/dist/`。ECS 保留下面的包内入口路径，发布包已编译，可直接启动。
+本机开发入口见[开发说明](../../DEVELOP.md#本机后端与配置)。修改 API 看 [Fastify 路由](src/http/routes/)，维护曲库写入看[曲库模块](src/modules/library/)，修改数据库连接、限速或任务回执看[基础设施](src/infra/)。修改调度和人声检测分别看[调度模块](src/modules/schedules/)与 [Vocal 模块](src/modules/vocal/)。直接用 Node 运行仓库中的服务端命令前执行 `pnpm run build:server`。仓库编译输出为 `apps/server/dist/`。ECS 保留下面的包内入口路径，发布包已编译，可直接启动。
 
 | 运行项                            | ECS 包内入口                                            | 源码                                     |
 | --------------------------------- | ------------------------------------------------------- | ---------------------------------------- |

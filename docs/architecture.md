@@ -23,7 +23,7 @@ docs/         开发、运维与历史记录
 | 页面、组件与业务交互              | [前端](../apps/web/src/)                                                                                                                                                  |
 | 浏览器 API、IndexedDB、同步与轮询 | [前端 services](../apps/web/src/services/)                                                                                                                                |
 | 内置离线曲库                      | [imported-data.json](../apps/web/data/imported-data.json)                                                                                                                 |
-| Fastify 路由、业务与数据访问      | [HTTP 路由](../apps/server/src/http/routes/)、[曲库](../apps/server/src/modules/library/)、[其他业务](../apps/server/src/domains/)、[基础设施](../apps/server/src/infra/) |
+| Fastify 路由、业务与数据访问      | [HTTP 路由](../apps/server/src/http/routes/)、[业务模块](../apps/server/src/modules/)、[基础设施](../apps/server/src/infra/)                                              |
 | 定时调度与 Vocal 进程             | [进程入口](../apps/server/src/workers/)、[ECS 包内路径](../apps/server/README.md)                                                                                         |
 | 元数据采集、审核与入库            | [采集命令](../apps/server/src/modules/metadata/)、[请求与快照](../apps/server/src/modules/metadata/collection/)、[入库规则](../apps/server/src/modules/metadata/storage/) |
 | 维护命令、备份与 PostgreSQL SQL   | [维护命令](../apps/server/src/cli/)、[备份与恢复](../apps/server/src/operations/backup/)、[SQL 资源](../apps/server/resources/)                                           |

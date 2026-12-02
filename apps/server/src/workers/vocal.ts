@@ -1,9 +1,9 @@
 import { mkdir } from "node:fs/promises";
 import { createPool } from "../infra/db/database.js";
-import { work } from "../domains/vocal/config.js";
-import * as repository from "../domains/vocal/repository.js";
-import { runVocalQueue } from "../domains/vocal/runner.js";
-import { Model } from "../domains/vocal/python-model.js";
+import { work } from "../modules/vocal/config.js";
+import * as repository from "../modules/vocal/repository.js";
+import { runVocalQueue } from "../modules/vocal/runner.js";
+import { PythonVocalModel } from "../modules/vocal/python-model.js";
 import { resolveRuntimePaths } from "../runtime-paths.js";
 
 const sleep = (ms: number) =>
@@ -21,7 +21,7 @@ export async function main(_args: readonly string[]) {
     try {
       await runVocalQueue(pool, {
         signal: shutdown.signal,
-        modelFactory: () => new Model(vocalEntrypoint),
+        modelFactory: () => new PythonVocalModel(vocalEntrypoint),
       });
     } catch (error) {
       console.error("Vocal worker:", (error as Error).message);

@@ -1,11 +1,11 @@
+import { vocalJobSchema } from "../../dist/modules/vocal/repository.js";
 import "../../../../tests/helpers/test-database-env.mjs";
 import assert from "node:assert/strict";
 import { createPool } from "../../dist/infra/db/database.js";
 import {
-  vocalJobSchema,
   setVocalJobPaused,
   cancelVocalJob,
-} from "../../dist/domains/vocal/service.js";
+} from "../../dist/modules/vocal/service.js";
 import { resourceCheckSchema } from "../../dist/modules/resources/checks/repository.js";
 import {
   setResourceCheckPaused,

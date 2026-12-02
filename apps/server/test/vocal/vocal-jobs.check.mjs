@@ -1,185 +1,71 @@
+import { pendingVocalItems } from "../../dist/modules/vocal/selection.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
   classifyVocal,
   applyVocalResult,
   canonicalVocalUrl,
-} from "../../dist/domains/vocal/classification.js";
-import {
-  publicVocalJob,
-  createVocalJob,
-} from "../../dist/domains/vocal/service.js";
+} from "../../dist/modules/vocal/classification.js";
+import { publicVocalJob } from "../../dist/modules/vocal/service.js";
 import { addExclusiveVideoTag } from "@atlas/shared/rules/tag-rules";
-import {
-  publicAudioInfo,
-  fetchPublicAudio,
-} from "../../dist/domains/vocal/public-audio.js";
+import { fetchPublicAudio } from "../../dist/modules/vocal/audio/public-audio.js";
 const item = { videoId: "a", url: "https://www.bilibili.com/video/BVTEST/" };
 const library = () => ({
   tags: [],
   videos: [{ id: "a", url: item.url, tagIds: ["vocal-unmarked", "manual"] }],
 });
-test("failed resources before the current cursor can be requeued while pending resources stay deduplicated", async () => {
-  const data = library();
-  data.videos.push({
-    id: "waiting",
+test("only the pending suffix blocks resubmission, preserving library order", () => {
+  const videos = ["finished", "waiting", "missing-tags"].map((id) => ({
+    id,
     url: item.url,
-    tagIds: ["vocal-unmarked"],
-  });
-  const active = {
-    id: "job",
-    items: [item, { videoId: "waiting", url: item.url }],
-    completed: 1,
-    elapsed_seconds: 0,
-  };
-  let merged;
-  const client = {
-    release() {},
-    async query(sql, args) {
-      if (sql.startsWith("SELECT data FROM")) return { rows: [{ data }] };
-      if (sql.startsWith("SELECT * FROM vocal_jobs")) return { rows: [active] };
-      if (sql.startsWith("UPDATE vocal_jobs SET items"))
-        merged = JSON.parse(args[1]);
-      return { rows: [] };
-    },
-  };
-  assert.equal(
-    (
-      await createVocalJob(
-        { connect: async () => client },
-        ["a", "waiting"],
-        null,
-      )
-    ).total,
-    3,
-  );
-  assert.deepEqual(
-    merged.map((i) => i.videoId),
-    ["a", "waiting", "a"],
-  );
-});
-test("selecting over 10000 resources queues only eligible saved resources and deduplicates IDs", async () => {
-  const videos = Array.from({ length: 10001 }, (_, i) => ({
-    id: "labeled-" + i,
-    url: item.url,
-    tagIds: [i % 2 ? "on" : "off"],
+    tagIds: id === "missing-tags" ? [] : ["vocal-unmarked"],
   }));
-  videos.push(
-    ...[
-      {
-        id: "eligible",
-        url: item.url,
-        tagIds: ["vocal-unmarked", "pending-review"],
-      },
-      {
-        id: "unavailable",
-        url: item.url,
-        tagIds: ["vocal-unmarked"],
-        available: false,
-      },
-      {
-        id: "unsupported",
-        url: "https://example.com/",
-        tagIds: ["vocal-unmarked"],
-      },
-      { id: "occupied", url: item.url, tagIds: ["vocal-unmarked"] },
-    ],
-  );
-  const active = {
-    id: "existing",
-    status: "running",
-    items: [{ videoId: "occupied", url: item.url }],
-    completed: 0,
-    elapsed_seconds: 0,
-  };
-  let queued;
-  const client = {
-    release() {},
-    async query(sql, args) {
-      if (sql.startsWith("SELECT data FROM"))
-        return { rows: [{ data: { videos } }] };
-      if (sql.startsWith("SELECT * FROM vocal_jobs")) return { rows: [active] };
-      if (sql.startsWith("UPDATE vocal_jobs SET items"))
-        queued = JSON.parse(args[1]);
-      return { rows: [] };
-    },
-  };
-  const result = await createVocalJob(
-    { connect: async () => client },
-    [...videos.map((v) => v.id), "eligible"],
-    null,
-  );
-  assert.equal(result.total, 2);
+  const jobs = [
+    { items: [{ videoId: "finished" }, { videoId: "waiting" }], completed: 1 },
+  ];
+  const selection = new Set(videos.map((video) => video.id));
   assert.deepEqual(
-    queued.map((i) => i.videoId),
-    ["occupied", "eligible"],
+    pendingVocalItems(videos, selection, jobs, false).map(
+      (item) => item.videoId,
+    ),
+    ["finished"],
   );
 });
 
-test("over 10000 eligible resources are all queued without truncation", async () => {
-  const videos = Array.from({ length: 10001 }, (_, i) => ({
-    id: "unmarked-" + i,
+test("a bulk selection can queue more than 10000 eligible videos alongside ineligible ones", () => {
+  const videos = Array.from({ length: 10001 }, (_, index) => ({
+    id: String(index),
     url: item.url,
     tagIds: ["vocal-unmarked"],
   }));
-  let queued;
-  const client = {
-    release() {},
-    async query(sql, args) {
-      if (sql.startsWith("SELECT data FROM"))
-        return { rows: [{ data: { videos } }] };
-      if (sql.startsWith("INSERT INTO vocal_jobs")) {
-        queued = JSON.parse(args[1]);
-        return {
-          rows: [
-            { id: args[0], items: queued, completed: 0, elapsed_seconds: 0 },
-          ],
-        };
-      }
-      return { rows: [] };
+  videos.push(
+    {
+      id: "unavailable",
+      url: item.url,
+      tagIds: ["vocal-unmarked"],
+      available: false,
     },
-  };
-  const pool = { connect: async () => client };
-  assert.equal(
-    (
-      await createVocalJob(
-        pool,
-        videos.map((v) => v.id),
-        null,
-      )
-    ).total,
-    10001,
+    {
+      id: "other-host",
+      url: "https://example.org",
+      tagIds: ["vocal-unmarked"],
+    },
   );
-  assert.equal(queued.at(-1).videoId, "unmarked-10000");
-  await assert.rejects(createVocalJob(pool, ["missing"], null), {
-    status: 400,
-  });
+  const items = pendingVocalItems(
+    videos,
+    new Set(videos.map((video) => video.id)),
+    [],
+    false,
+  );
+  assert.deepEqual(
+    items.map((item) => item.videoId),
+    videos.slice(0, 10001).map((video) => video.id),
+  );
 });
-test("unmarked resources awaiting review enter automatic jobs and keep their review tag after detection", async () => {
+
+test("marking vocals preserves the unrelated review tag", () => {
   const data = library();
   data.videos[0].tagIds.push("pending-review");
-  const client = {
-    release() {},
-    async query(sql, args) {
-      if (sql.startsWith("SELECT data FROM")) return { rows: [{ data }] };
-      if (sql.startsWith("INSERT INTO vocal_jobs"))
-        return {
-          rows: [
-            {
-              id: args[0],
-              items: JSON.parse(args[1]),
-              completed: 0,
-              elapsed_seconds: 0,
-            },
-          ],
-        };
-      return { rows: [] };
-    },
-  };
-  assert.equal(
-    (await createVocalJob({ connect: async () => client }, ["a"], null)).total,
-    1,
-  );
   for (const mean of [0.002, 0.04, 0.006]) {
     const copy = structuredClone(data);
     assert.notEqual(
@@ -197,31 +83,13 @@ test("unmarked resources awaiting review enter automatic jobs and keep their rev
     );
   }
 });
-test("manual relabel jobs snapshot selected labels while automatic jobs retain their existing eligibility rules", async () => {
-  const data = library();
-  data.videos[0].tagIds = ["on", "pending-review"];
-  const client = {
-    release() {},
-    async query(sql, args) {
-      if (sql.startsWith("SELECT data FROM")) return { rows: [{ data }] };
-      if (sql.startsWith("INSERT INTO vocal_jobs"))
-        return {
-          rows: [
-            {
-              id: args[0],
-              items: JSON.parse(args[1]),
-              completed: 0,
-              elapsed_seconds: 0,
-            },
-          ],
-        };
-      return { rows: [] };
-    },
-  };
-  const pool = { connect: async () => client };
-  await assert.rejects(createVocalJob(pool, ["a"], null), { status: 400 });
-  const job = await createVocalJob(pool, ["a"], null, { relabel: true });
-  assert.equal(job.total, 1);
+test("only manual relabeling schedules an already labeled video and snapshots its tags", () => {
+  const videos = [{ id: "a", url: item.url, tagIds: ["pending-review", "on"] }];
+  assert.deepEqual(pendingVocalItems(videos, new Set(["a"]), [], false), []);
+  assert.deepEqual(
+    pendingVocalItems(videos, new Set(["a"]), [], true)[0].expectedTags,
+    ["on", "pending-review"],
+  );
 });
 test("explicit relabeling handles existing vocal and review labels but preserves later manual edits", () => {
   for (const tags of [
@@ -354,22 +222,25 @@ test("public audio fallback selects the correct part and accepts only audio CDN 
       ],
     },
   };
-  const info = publicAudioInfo(item.url + "?p=2", video, play);
+  const urls = [];
+  const fixture = async (url) => {
+    urls.push(url);
+    return Response.json({
+      code: 0,
+      data: new URL(url).pathname.endsWith("/view") ? video : play,
+    });
+  };
+  const info = await fetchPublicAudio(
+    item.url + "?p=2",
+    new AbortController().signal,
+    fixture,
+  );
   assert.equal(info.duration, 200);
   assert.equal(info.formats.length, 1);
   assert.equal(info.formats[0].vcodec, "none");
-  assert.throws(
-    () => publicAudioInfo(item.url + "?p=3", video, play),
+  await assert.rejects(
+    fetchPublicAudio(item.url + "?p=3", new AbortController().signal, fixture),
     /分P不存在/,
-  );
-  const urls = [];
-  await fetchPublicAudio(
-    item.url + "?p=2",
-    new AbortController().signal,
-    async (url) => {
-      urls.push(url);
-      return Response.json({ code: 0, data: urls.length === 1 ? video : play });
-    },
   );
   assert.equal(new URL(urls[1]).searchParams.get("cid"), "2");
   await assert.rejects(

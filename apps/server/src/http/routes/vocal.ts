@@ -5,7 +5,7 @@ import {
   listVocalJobs,
   cancelVocalJob,
   setVocalJobPaused,
-} from "../../domains/vocal/service.js";
+} from "../../modules/vocal/service.js";
 import { account } from "../request.js";
 import type { ApiOptions, JsonRoute } from "../request.js";
 

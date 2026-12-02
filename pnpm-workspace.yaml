@@ -10,8 +10,3 @@ verifyDepsBeforeRun: false
 allowBuilds:
   esbuild: true
   workerd: true
-
-# Retain the existing lock's exact dev-tool versions during pnpm's release-age window.
-minimumReleaseAgeExclude:
-  - "@vitejs/plugin-vue@6.1.0"
-  - vue-eslint-parser@10.5.1

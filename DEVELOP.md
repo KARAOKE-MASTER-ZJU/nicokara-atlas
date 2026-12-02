@@ -20,12 +20,14 @@ tests/                    # 跨应用集成测试、共用夹具与测试工具
 docs/                     # 架构、运维与历史文档
 ```
 
+修改后端业务时从[业务模块](apps/server/src/modules/)进入。排查后台进程启动或退出时，从[调度和 Vocal 的入口](apps/server/src/workers/)进入。
+
 下文命令均在仓库根目录执行。前端构建输出至根 `dist/`，服务端编译输出至 `apps/server/dist/`，发布打包临时目录位于 `outputs/`。
 
 ## 开发约定
 
 - **前端**：Vue 3 + Pinia + Vite，开启 strict TypeScript（`vue-tsc` 检查）。全局仅保留 `@layer`、设计 Token、双皮肤与基础基类，组件样式放在对应 SFC 中。
-- **后端**：Node.js 24 + Fastify 5 + strict TypeScript（`NodeNext`），按 `http/routes`（路由与校验）→ `domains`（业务服务与 Repository）→ `db`（连接池与显式 `PoolClient` 事务）分层，保留既有 PostgreSQL 表结构。
+- **后端**：Node.js 24 + Fastify 5 + strict TypeScript（`NodeNext`），按 `http/routes`（路由与校验）→ `modules`（业务服务与 Repository）→ `infra/db`（连接池与显式 `PoolClient` 事务）分层，保留既有 PostgreSQL 表结构。
 - **共享包与边缘端**：`packages/shared` 与 `packages/bilibili` 均为纯 TypeScript 源码，由 `tsc` 生成产物和声明；`apps/worker` 使用锁定版 Wrangler 生成绑定类型。
 - **运行时配置**：浏览器通过同源 `/src/runtime-config.json` 读取公开配置。静态构建默认为 `isolated`，显式本机代理和 ECS 包为 `ecs`（同源 `/api`），支持独立替换且不改变 `/assets/` 静态资源哈希。
 - **发布路径解耦**：ECS 打包器按 [ops/ecs/release-files.json](ops/ecs/release-files.json) 投影线上服务认识的稳定入口，源码搬迁不影响生产 systemd、Nginx 与回滚。

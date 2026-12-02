@@ -1,14 +1,25 @@
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { vocalAudioDirectory } from "../../dist/modules/vocal/audio/cache.js";
+import { finishVocalItem } from "../../dist/modules/vocal/results.js";
+import { vocalJobSchema } from "../../dist/modules/vocal/repository.js";
 import "../../../../tests/helpers/test-database-env.mjs";
 // Real queue and library transactions, isolated from production by temporary tables.
 import assert from "node:assert/strict";
 import { createPool } from "../../dist/infra/db/database.js";
 import {
-  vocalJobSchema,
   createVocalJob,
-  finishVocalItem,
   cancelVocalJob,
-} from "../../dist/domains/vocal/service.js";
-import { runVocalQueue } from "../../dist/domains/vocal/runner.js";
+} from "../../dist/modules/vocal/service.js";
+import { runVocalQueue } from "../../dist/modules/vocal/runner.js";
 const pool = createPool(),
   client = await pool.connect();
 try {
@@ -122,6 +133,64 @@ try {
       .rows[0].completed,
     3,
   );
+  // Read both the persisted cursor and the audio directory after each attempt.
+  const work = await realpath(
+    await mkdtemp(path.join(tmpdir(), "atlas-vocal-pg-")),
+  );
+  try {
+    const resource = video("restart");
+    saved.videos.push(resource);
+    await query("UPDATE library_state SET data=$1 WHERE id='main'", [
+      JSON.stringify(saved),
+    ]);
+    const request = await createVocalJob(temporaryPool, [resource.id], actor);
+    const directory = vocalAudioDirectory(work, resource.url);
+    const status = async () =>
+      (await query("SELECT * FROM vocal_jobs WHERE id=$1", [request.id]))
+        .rows[0];
+    const shutdown = new AbortController();
+    const prepare = async () => {
+      await mkdir(directory, { recursive: true });
+      await writeFile(path.join(directory, "source.part"), "partial");
+      shutdown.abort();
+      throw new Error("downloader stopped");
+    };
+    await runVocalQueue(temporaryPool, {
+      workDirectory: work,
+      memory: async () => 2000,
+      prepare,
+      signal: shutdown.signal,
+    });
+    const interrupted = await status();
+    assert.deepEqual(
+      [interrupted.status, interrupted.completed, interrupted.current_attempts],
+      ["running", 0, 0],
+    );
+    await assert.rejects(stat(directory), { code: "ENOENT" });
+    await runVocalQueue(temporaryPool, {
+      workDirectory: work,
+      memory: async () => 2000,
+      prepare: async () => {
+        await mkdir(directory, { recursive: true });
+        await writeFile(path.join(directory, "source.part"), "partial");
+        throw new Error("fixture download failed");
+      },
+    });
+    const finished = await status();
+    assert.deepEqual(
+      [
+        finished.status,
+        finished.completed,
+        finished.failed,
+        finished.results[0].error,
+      ],
+      ["completed", 1, 1, "fixture download failed"],
+    );
+    await assert.rejects(stat(directory), { code: "ENOENT" });
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+
   if (process.env.VOCAL_PIPELINE_TEST === "1") {
     saved.videos.push({
       ...video("pipeline"),

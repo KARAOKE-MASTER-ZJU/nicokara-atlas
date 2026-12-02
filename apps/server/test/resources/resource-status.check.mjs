@@ -6,7 +6,7 @@ import {
 } from "../../dist/modules/library/availability.js";
 import { resourceCheckEligible } from "../../dist/modules/resources/checks/selection.js";
 import { applyResourceInspection } from "../../dist/modules/resources/checks/inspection.js";
-import { vocalEligible } from "../../dist/domains/vocal/classification.js";
+import { vocalEligible } from "../../dist/modules/vocal/classification.js";
 const checked = "2026-10-11T08:00:00.000Z";
 
 test("owner-only resources allow rechecks, other unavailable resources do not", () => {

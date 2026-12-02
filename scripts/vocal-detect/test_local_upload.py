@@ -134,7 +134,12 @@ class LocalTests(unittest.TestCase):
             out = Path(folder)
             args = SimpleNamespace(ids=None, command='detect', limit=2, device='cpu', threads=12, workers=2, retry_errors=False, cookies=None)
             api = SimpleNamespace(site='https://fixture.example', library=lambda: copy.deepcopy(state))
-            with patch('local_upload.resolve_workers', return_value=2), patch('local_upload.Model', FakeModel), patch('local_upload.download', side_effect=fake_download):
+            with (
+                patch('local_upload.available_cpus', return_value=12),
+                patch('local_upload.resolve_workers', return_value=2),
+                patch('local_upload.Model', FakeModel),
+                patch('local_upload.download', side_effect=fake_download),
+            ):
                 with contextlib.redirect_stdout(io.StringIO()) as output:
                     detect(api, out, args)
             self.assertNotIn('已检测', output.getvalue())
