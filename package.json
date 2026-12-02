@@ -16,18 +16,18 @@
     "metadata:collect": "node scripts/metadata/collect.mjs",
     "metadata:import": "node scripts/metadata/import.mjs",
     "metadata:test": "node --test scripts/metadata/metadata.check.mjs scripts/metadata/bandori-original.check.mjs scripts/metadata/bandori-title.check.mjs",
-    "dev": "vite",
+    "dev": "node apps/web/node_modules/vite/bin/vite.js apps/web",
     "build": "node scripts/build.mjs",
     "lint": "eslint .",
     "test": "node scripts/run-tests.mjs",
-    "typecheck": "tsc -b && vue-tsc --noEmit -p tsconfig.app.json",
+    "typecheck": "tsc -b && node apps/web/node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p apps/web/tsconfig.app.json",
     "start": "node scripts/start.mjs",
     "start:server": "node scripts/local-server.mjs",
     "deploy": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1",
     "deploy:check": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1 -DryRun",
     "cloudflare:login": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1 -Login",
     "dev:backend": "node scripts/local-backend.mjs",
-    "test:browser": "node tests/browser/frontend.browser.mjs",
+    "test:browser": "node apps/web/tests/browser/frontend.browser.mjs",
     "check:repository": "node scripts/check-repository.mjs",
     "check:push": "node scripts/check-repository.mjs --range origin/main..HEAD",
     "test:local": "node tests/integration/local-start.check.mjs",
@@ -35,23 +35,15 @@
     "test:list": "node scripts/run-tests.mjs --list"
   },
   "dependencies": {
-    "parse5": "7.3.0",
-    "pinia": "3.0.4",
-    "vue": "3.5.46"
+    "parse5": "7.3.0"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.3",
-    "@vitejs/plugin-vue": "6.1.0",
     "eslint": "10.11.0",
-    "eslint-plugin-vue": "10.13.0",
     "globals": "17.13.0",
-    "playwright": "1.62.1",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.71.0",
-    "vite": "8.3.2",
-    "vue-eslint-parser": "10.5.1",
-    "vue-tsc": "3.3.14"
+    "typescript-eslint": "8.71.0"
   },
   "engines": {
     "node": "^24.19.0"

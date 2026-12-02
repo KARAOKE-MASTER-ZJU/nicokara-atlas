@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resourcePriority} from '../src/frontend/domain/catalog/resources.ts';
+import {resourcePriority} from '../apps/web/src/frontend/domain/catalog/resources.ts';
 import {calculateVideoWeight,countCollectionSongs,applyVideoWeight,WEIGHT_VERSION} from './video-weight.mjs';
 const now=1800000000;
 test('favorite-only formula ignores views and follows agreed time decay',()=>{

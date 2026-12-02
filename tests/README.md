@@ -4,7 +4,7 @@
 | --- | --- |
 | `pnpm test` | 离线领域与协议检查，包括前端、API、Worker 和发布清单。无需服务或数据库。 |
 | `pnpm run test:list` | 查看默认离线检查实际发现的文件。 |
-| `pnpm run test:browser` | Chromium 中验证根入口的曲库筛选与抽屉，以及公共弹窗的关闭和草稿保护。先运行 `pnpm exec playwright install chromium`。 |
+| `pnpm run test:browser` | Chromium 中验证根入口的曲库筛选与抽屉，以及公共弹窗的关闭和草稿保护。先运行 `pnpm --filter=@atlas/web exec playwright install chromium`。 |
 | `pnpm run build` 后运行 `pnpm run test:local` | 默认隔离启动、显式本地代理、生产包公开配置与哈希资产。只用回环服务。 |
 | `node --env-file=.env.test.local <脚本>` | 运行 `*.pg-check.mjs` 或独立数据库集成检查。 |
 

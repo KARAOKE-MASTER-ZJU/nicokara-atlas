@@ -1,7 +1,8 @@
 import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
-import vue from 'eslint-plugin-vue';
+import vueEssential from './apps/web/eslint-vue.mjs';
+const vueFiles = ['apps/web/src/frontend/**/*.vue'];
 const runtimeRules = {
   // Input validators intentionally match control characters; storage fallbacks
   // intentionally tolerate browser permission/quota exceptions.
@@ -11,7 +12,7 @@ const runtimeRules = {
 export default tseslint.config(
   {ignores:['dist/**','.tools/**','.cache/**','outputs/**','archives/**']},
   {extends:[js.configs.recommended,...tseslint.configs.recommended],files:['**/*.ts'],languageOptions:{ecmaVersion:2022,globals:globals.browser}},
-  ...vue.configs['flat/essential'].map(config=>({...config,files:['src/frontend/**/*.vue']})),
-  {files:['src/frontend/**/*.vue'],languageOptions:{globals:globals.browser,parserOptions:{parser:tseslint.parser,ecmaVersion:2022,sourceType:'module'}},rules:runtimeRules},
-  {...js.configs.recommended,files:['server/**/*.mjs','worker/**/*.{js,mjs}','scripts/**/*.mjs','shared/**/*.mjs','tests/**/*.mjs'],languageOptions:{globals:{...globals.node,...globals.worker,...globals.browser}},rules:{...js.configs.recommended.rules,...runtimeRules,'no-unused-vars':['error',{ignoreRestSiblings:true,argsIgnorePattern:'^_'}]}}
+  ...vueEssential.map(config=>({...config,files:vueFiles})),
+  {files:vueFiles,languageOptions:{globals:globals.browser,parserOptions:{parser:tseslint.parser,ecmaVersion:2022,sourceType:'module'}},rules:runtimeRules},
+  {...js.configs.recommended,files:['apps/web/**/*.mjs','server/**/*.mjs','worker/**/*.{js,mjs}','scripts/**/*.mjs','shared/**/*.mjs','tests/**/*.mjs'],languageOptions:{globals:{...globals.node,...globals.worker,...globals.browser}},rules:{...js.configs.recommended.rules,...runtimeRules,'no-unused-vars':['error',{ignoreRestSiblings:true,argsIgnorePattern:'^_'}]}}
 );

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {indexCatalog} from '../../src/frontend/domain/catalog/index.ts';
-import {countCatalogTags, searchCatalog} from '../../src/frontend/domain/catalog/search.ts';
-import {makeFilterGroups} from '../../src/frontend/domain/catalog/facets.ts';
-import {parseRuntimeConfig} from '../../src/frontend/services/api/runtime-config.ts';
-import {bilibiliPlaybackTarget} from '../../src/frontend/domain/catalog/playback.ts';
+import {indexCatalog} from '../../apps/web/src/frontend/domain/catalog/index.ts';
+import {countCatalogTags, searchCatalog} from '../../apps/web/src/frontend/domain/catalog/search.ts';
+import {makeFilterGroups} from '../../apps/web/src/frontend/domain/catalog/facets.ts';
+import {parseRuntimeConfig} from '../../apps/web/src/frontend/services/api/runtime-config.ts';
+import {bilibiliPlaybackTarget} from '../../apps/web/src/frontend/domain/catalog/playback.ts';
 
 const tag = (id, name, scope, category) => ({id, name, scope, category});
 const song = (id, title, tagIds) => ({id, title, tagIds, aliases: []});

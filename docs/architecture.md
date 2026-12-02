@@ -1,17 +1,17 @@
 # 目录与开发入口
 
-网页从根 [index.html](../index.html) 进入 [src/frontend/main.ts](../src/frontend/main.ts)。`pnpm run dev`、`pnpm start` 和 ECS 使用同一套 Vue 代码。启动与本机后端配置见[根 README](../README.md)。
+网页从 [apps/web/index.html](../apps/web/index.html) 进入 [前端主模块](../apps/web/src/frontend/main.ts)。`pnpm run dev`、`pnpm start` 和 ECS 使用同一套 Vue 代码。启动与本机后端配置见[根 README](../README.md)。
 
-依赖由各 workspace 包声明。前端和项目级工具在根 `package.json`，ECS 生产依赖在 `server/package.json`，Wrangler 在 `worker/package.json`，共享规则在 `shared/`。在仓库根运行 `pnpm install --frozen-lockfile`。
+依赖由各 workspace 包声明。前端依赖在 `apps/web/package.json`，项目级工具仍在根 `package.json`，ECS 生产依赖在 `server/package.json`，Wrangler 在 `worker/package.json`，共享规则在 `shared/`。在仓库根运行 `pnpm install --frozen-lockfile`。
 
 | 要改什么 | 去哪里 |
 | --- | --- |
-| 页面装配、顶栏与跨页导航 | [src/frontend/views](../src/frontend/views/)、[App.vue](../src/frontend/App.vue) |
-| 筛选栏、抽屉、弹窗和通用控件 | [src/frontend/components/ui](../src/frontend/components/ui/) |
-| 曲库、收藏、账户、编辑、点歌和任务分区 | [src/frontend/features](../src/frontend/features/) |
-| 选择、匹配、备份和并发合并等规则 | [src/frontend/domain](../src/frontend/domain/)、[shared/rules](../shared/rules/) |
-| HTTP、IndexedDB、云端同步和轮询 | [src/frontend/services](../src/frontend/services/) |
-| 通用间距、配色和控件样式 | [src/frontend/styles](../src/frontend/styles/) |
+| 页面装配、顶栏与跨页导航 | [apps/web/src/frontend/views](../apps/web/src/frontend/views/)、[App.vue](../apps/web/src/frontend/App.vue) |
+| 筛选栏、抽屉、弹窗和通用控件 | [apps/web/src/frontend/components/ui](../apps/web/src/frontend/components/ui/) |
+| 曲库、收藏、账户、编辑、点歌和任务分区 | [apps/web/src/frontend/features](../apps/web/src/frontend/features/) |
+| 选择、匹配、备份和并发合并等规则 | [apps/web/src/frontend/domain](../apps/web/src/frontend/domain/)、[shared/rules](../shared/rules/) |
+| HTTP、IndexedDB、云端同步和轮询 | [apps/web/src/frontend/services](../apps/web/src/frontend/services/) |
+| 通用间距、配色和控件样式 | [apps/web/src/frontend/styles](../apps/web/src/frontend/styles/) |
 | API、后台任务、数据库与备份 | [server](../server/README.md) |
 | B 站上游接口与边缘兼容入口 | [worker](../worker/README.md) |
 | 构建、本地代理与打包 | [scripts](../scripts/README.md)、[config/runtime-files.json](../config/runtime-files.json) |

@@ -1,6 +1,6 @@
 # Nicokara Song Atlas
 
-> **先看架构导航：[目录职责与开发速查](<docs/architecture.md>)**。前端见[Vue 源码](<src/frontend/>)，后端见[ECS 与运维](<server/README.md>)；工具、测试、共享规则和上游接口分别见[脚本](<scripts/README.md>)、[测试](<tests/README.md>)、[共享规则](<shared/README.md>)、[Worker](<worker/README.md>)。
+> **先看架构导航：[目录职责与开发速查](<docs/architecture.md>)**。前端见[Vue 源码](<apps/web/src/frontend/>)，后端见[ECS 与运维](<server/README.md>)；工具、测试、共享规则和上游接口分别见[脚本](<scripts/README.md>)、[测试](<tests/README.md>)、[共享规则](<shared/README.md>)、[Worker](<worker/README.md>)。
 
 歌曲 / Nicokara 资料库，支持曲库检索、多标签筛选、B 站资源搜索、账户收藏和点歌。
 
@@ -58,7 +58,7 @@ pnpm run dev:backend
 
 ## 构建与检查包
 
-`pnpm run build` 从根入口构建 `dist/`。需要直接运行已有构建时用 `pnpm run start:server`。开发和构建产物都通过 HTTP 使用，不直接打开本地 HTML。
+`pnpm run build` 从 `apps/web/index.html` 构建到仓库根 `dist/`。需要直接运行已有构建时用 `pnpm run start:server`。开发和构建产物都通过 HTTP 使用，不直接打开本地 HTML。
 
 安装依赖并构建后，运行 `node scripts/build/package-ecs.mjs outputs/ecs-check` 在本机打包。目标必须是新目录。打包替换独立运行时配置，不改哈希资源或账户数据，也不会发布。
 
@@ -77,7 +77,7 @@ pnpm run check:repository
 
 `pnpm test` 使用 Node 测试运行器，递归发现 [scripts](<scripts/README.md>)、[server](<server/README.md>)、[worker](<worker/README.md>)、[tests](<tests/README.md>) 下的自动化 `*.check.mjs`，不会扫描 `outputs/` 中的旧副本。浏览器、数据库、启动集成检查和依赖历史输出的工具明确排除；可用 `pnpm run test:list` 查看实际清单。默认测试使用固定快照 / 模拟接口，不需要数据库和生产凭据。`typecheck` 检查 Vue 单文件组件、TypeScript、构建配置和已接入检查的服务端模块。
 
-修改前端直接编辑 [src/frontend](src/frontend/)。客户端、服务端和 Worker 共用 [shared/rules](shared/README.md)。[内置曲库 JSON](src/imported-data.json) 是默认离线数据，构建不会覆盖 ECS 数据库。
+修改前端直接编辑 [apps/web/src/frontend](apps/web/src/frontend/)。客户端、服务端和 Worker 共用 [shared/rules](shared/README.md)。[内置曲库 JSON](src/imported-data.json) 是默认离线数据，构建不会覆盖 ECS 数据库。
 
 GitHub Actions 的完整检查在 Windows 和 Linux 上运行锁文件安装、仓库检查、离线测试、Lint、构建及本地启动检查；类型检查包含在构建中，不再单独重复执行。曲库与公共弹窗的浏览器契约只在 Linux 运行。Actions 只有读取仓库权限，无生产 Secrets，无部署步骤；推送或合并不会自动部署。ECS 发布仍使用 `scripts/deploy-ecs.ps1`，保留构建、健康检查、失败自动回滚，以及发布后的线上资产验证。
 
@@ -92,7 +92,7 @@ GitHub Actions 的完整检查在 Windows 和 Linux 上运行锁文件安装、�
 可选浏览器检查：
 
 ```bash
-pnpm exec playwright install chromium
+pnpm --filter=@atlas/web exec playwright install chromium
 pnpm run test:browser
 ```
 
@@ -196,6 +196,6 @@ pnpm run deploy
 
 ## 项目结构
 
-从[架构导航](docs/architecture.md)查页面装配、组件、业务逻辑、数据访问或服务端模块的修改位置。静态图标放在 [public/icons](public/icons/)，生产运行时文件登记在 [config/runtime-files.json](config/runtime-files.json)。
+从[架构导航](docs/architecture.md)查页面装配、组件、业务逻辑、数据访问或服务端模块的修改位置。静态图标放在 [apps/web/public/icons](apps/web/public/icons/)，生产运行时文件登记在 [config/runtime-files.json](config/runtime-files.json)。
 
 曲库采用 `Track → SongVersion → Video`。标签按所属层级匹配，多个资源标签须由同一可用资源满足。专项操作见[元数据采集](scripts/metadata/README.md)、[点歌](server/KTV.md)和[人声检测](server/VOCAL.md)。

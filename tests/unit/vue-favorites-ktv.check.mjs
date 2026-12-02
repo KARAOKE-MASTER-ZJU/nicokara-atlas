@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {commitFavoriteOrder,groupFavoriteItems,moveFavoriteSong,numberFavoriteSongs,projectFavorites} from '../../src/frontend/domain/favorites/order.ts';
-import {buildKtvChoices} from '../../src/frontend/domain/ktv/requests.ts';
+import {commitFavoriteOrder,groupFavoriteItems,moveFavoriteSong,numberFavoriteSongs,projectFavorites} from '../../apps/web/src/frontend/domain/favorites/order.ts';
+import {buildKtvChoices} from '../../apps/web/src/frontend/domain/ktv/requests.ts';
 
 function video(id,part,tag,options={}) {
   return {id,title:id,url:'https://www.bilibili.com/video/BV0000000001/?p='+part,tagIds:[tag],...options};

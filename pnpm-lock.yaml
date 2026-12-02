@@ -12,6 +12,31 @@ importers:
       parse5:
         specifier: 7.3.0
         version: 7.3.0
+    devDependencies:
+      '@eslint/js':
+        specifier: 10.0.1
+        version: 10.0.1(eslint@10.11.0)
+      '@types/node':
+        specifier: 26.6.3
+        version: 26.6.3
+      eslint:
+        specifier: 10.11.0
+        version: 10.11.0
+      globals:
+        specifier: 17.13.0
+        version: 17.13.0
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      typescript-eslint:
+        specifier: 8.71.0
+        version: 8.71.0(eslint@10.11.0)(typescript@6.0.3)
+
+  apps/web:
+    dependencies:
+      '@atlas/shared':
+        specifier: workspace:*
+        version: link:../../shared
       pinia:
         specifier: 3.0.4
         version: 3.0.4(typescript@6.0.3)(vue@3.5.46(typescript@6.0.3))
@@ -19,9 +44,6 @@ importers:
         specifier: 3.5.46
         version: 3.5.46(typescript@6.0.3)
     devDependencies:
-      '@eslint/js':
-        specifier: 10.0.1
-        version: 10.0.1(eslint@10.11.0)
       '@types/node':
         specifier: 26.6.3
         version: 26.6.3
@@ -34,18 +56,12 @@ importers:
       eslint-plugin-vue:
         specifier: 10.13.0
         version: 10.13.0(@typescript-eslint/parser@8.71.0(eslint@10.11.0)(typescript@6.0.3))(eslint@10.11.0)(vue-eslint-parser@10.5.1(eslint@10.11.0))
-      globals:
-        specifier: 17.13.0
-        version: 17.13.0
       playwright:
         specifier: 1.62.1
         version: 1.62.1
       typescript:
         specifier: 6.0.3
         version: 6.0.3
-      typescript-eslint:
-        specifier: 8.71.0
-        version: 8.71.0(eslint@10.11.0)(typescript@6.0.3)
       vite:
         specifier: 8.3.2
         version: 8.3.2(@types/node@26.6.3)(esbuild@0.28.1)

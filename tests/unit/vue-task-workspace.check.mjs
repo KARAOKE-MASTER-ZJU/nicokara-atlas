@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {indexCatalog} from '../../src/frontend/domain/catalog/index.ts';
-import {searchCatalog} from '../../src/frontend/domain/catalog/search.ts';
-import {chooseTaskResource, chooseTaskSongs, emptyTaskSelection, taskTargets} from '../../src/frontend/domain/tasks/selection.ts';
-import {createTaskRequestIds} from '../../src/frontend/services/tasks/request-ids.ts';
-import {createTaskPoller} from '../../src/frontend/services/tasks/task-poller.ts';
+import {indexCatalog} from '../../apps/web/src/frontend/domain/catalog/index.ts';
+import {searchCatalog} from '../../apps/web/src/frontend/domain/catalog/search.ts';
+import {chooseTaskResource, chooseTaskSongs, emptyTaskSelection, taskTargets} from '../../apps/web/src/frontend/domain/tasks/selection.ts';
+import {createTaskRequestIds} from '../../apps/web/src/frontend/services/tasks/request-ids.ts';
+import {createTaskPoller} from '../../apps/web/src/frontend/services/tasks/task-poller.ts';
 
 const catalog = indexCatalog({
   tags: [],

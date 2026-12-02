@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {apiRequest} from '../../src/frontend/services/api/http.ts';
+import {apiRequest} from '../../apps/web/src/frontend/services/api/http.ts';
 import {Readable} from 'node:stream';
 import {gzipSync} from 'node:zlib';
 import {registerUser,loginUser} from '../accounts/users.mjs';

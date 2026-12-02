@@ -5,8 +5,8 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 process.chdir(root);
 const steps = [
   ['node_modules/typescript/bin/tsc', '-b'],
-  ['node_modules/vue-tsc/bin/vue-tsc.js', '--noEmit', '-p', 'tsconfig.app.json'],
-  ['node_modules/vite/bin/vite.js', 'build'],
+  ['apps/web/node_modules/vue-tsc/bin/vue-tsc.js', '--noEmit', '-p', 'apps/web/tsconfig.app.json'],
+  ['apps/web/node_modules/vite/bin/vite.js', 'build', 'apps/web'],
 ];
 for (const args of steps) {
   const result = spawnSync(process.execPath, args, {cwd: root, stdio: 'inherit'});

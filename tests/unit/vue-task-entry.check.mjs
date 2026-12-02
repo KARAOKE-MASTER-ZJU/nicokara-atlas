@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {parseSongCsv,songCsvTemplate} from '../../src/frontend/domain/entry/song-csv.ts';
-import {recordSongs} from '../../src/frontend/domain/entry/record-songs.ts';
-import {saveSubscriptionSources} from '../../src/frontend/domain/schedules/save-subscriptions.ts';
+import {parseSongCsv,songCsvTemplate} from '../../apps/web/src/frontend/domain/entry/song-csv.ts';
+import {recordSongs} from '../../apps/web/src/frontend/domain/entry/record-songs.ts';
+import {saveSubscriptionSources} from '../../apps/web/src/frontend/domain/schedules/save-subscriptions.ts';
 
 test('歌曲 CSV 按模板保留引号和逗号，只跳过无歌名的记录', () => {
  const raw=songCsvTemplate+'"主题曲, 下半段","歌手甲、歌手乙",企划,组合\r\n"她说""好""",,,\n,只有歌手,,';

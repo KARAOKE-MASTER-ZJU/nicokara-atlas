@@ -1,0 +1,27 @@
+{
+  "name": "@atlas/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.app.json"
+  },
+  "dependencies": {
+    "@atlas/shared": "workspace:*",
+    "pinia": "3.0.4",
+    "vue": "3.5.46"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.3",
+    "@vitejs/plugin-vue": "6.1.0",
+    "eslint": "10.11.0",
+    "eslint-plugin-vue": "10.13.0",
+    "playwright": "1.62.1",
+    "typescript": "6.0.3",
+    "vite": "8.3.2",
+    "vue-eslint-parser": "10.5.1",
+    "vue-tsc": "3.3.14"
+  }
+}
