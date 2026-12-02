@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {AdaptiveSearchPolicy,rejectionTier} from '../../worker/search-policy.mjs';
+import {AdaptiveSearchPolicy,rejectionTier} from '@atlas/bilibili';
 test('rolling rejection rates map to all five agreed intervals',()=>{
  for(const [bad,tier] of [[0,0],[1,1],[2,2],[3,2],[4,3],[5,3],[6,4]])assert.equal(rejectionTier(Array.from({length:20},(_,i)=>i>=bad)),tier);
 });

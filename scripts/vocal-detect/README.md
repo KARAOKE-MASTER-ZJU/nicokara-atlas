@@ -47,7 +47,7 @@ On、Off 和“Vocal待确认”都在上传成功、服务器返回的 URL 和�
 
 验证：`python scripts/vocal-detect/test_local_upload.py`，覆盖真实本机 HTTP 传输、鉴权头、版本冲突重读、重复提交、人工修改保护、分 P 与判定边界，不写线上数据。
 
-阈值一致性验证：`python scripts/vocal-detect/test_server_parity.py` 直接提取仓库中服务器 JavaScript 的判定函数，验证 10060 组分数判定与 360 组时长条件。两端共用 `try_panns.py`、同一官方 MD5 校验权重、32 kHz 左右声道平均、连续 10 秒分块、静音门槛 −50 dBFS 和 `panns-policy.json`。按用户最新要求，本机已取消服务器原有的标题/说明和声词预筛，正常时长的未标注资源实际运行模型；这是明确的流程差异，模型与分数阈值未变。
+检查阈值一致性时，先执行 `pnpm run build:server`，再运行 `python scripts/vocal-detect/test_server_parity.py`。测试调用编译后的服务端规则，对比 10060 组分数判定和 360 组时长条件。两端共用 `try_panns.py` 与 `panns-policy.json`。本机检测不因标题或说明中的和声字样跳过推理。
 
 真实音频线程对照可运行 `.tools/vocal-env/Scripts/python.exe scripts/vocal-detect/benchmark_cpu.py 音频路径`，默认每个线程配置连续处理同一整曲三次并比较中位耗时、Singing mean、演唱占比及标签。输出保存在 `outputs/local-vocal-cpu`，不下载、不上传、不改网站。
 
@@ -125,7 +125,7 @@ scripts/vocal-detect/setup-voice-experiment.ps1
 
 默认扫描已下载的 source 音频，输出 `outputs/voice-instrumental-test.json`。默认 `--profile official-defaults`：187 帧窗口、93 帧步长（约 3 秒窗口、1.488 秒步长）、丢弃不完整尾窗、64 条批大小、左右声道算术平均、全部窗口平均。`--profile legacy` 可复现原不重叠/补零/FFmpeg 单声道/非静音窗口平均方式。CPU 两线程，模型在一次运行内复用；首次 Librosa/Numba 初始化会增加特征提取耗时。
 
-预处理按 MusiCNN 官方参数实现。2026-10-11 已用官方 Essentia.js 0.1.3 的 C++/WASM `TensorflowInputMusiCNN` 核对 28 个静音、常量、正弦、噪声和真实音频帧，96 维特征最大绝对差约 7.94e-5，平均差约 4.34e-6。仅验证帧特征，未逐值核对原生音频重采样和流式切帧。`audit_frontend.py/.mjs` 和 `outputs/voice-frontend-audit/report.json` 保存验证；参考包在 `.tools/voice-reference-js/package`。试验结果和原 Demucs 结果分别保存。
+预处理按 MusiCNN 官方参数实现。2026-10-11 已用官方 Essentia.js 0.1.3 的 C++/WASM `TensorflowInputMusiCNN` 核对 28 个静音、常量、正弦、噪声和真实音频帧，96 维特征最大绝对差约 7.94e-5，平均差约 4.34e-6。仅验证帧特征，未逐值核对原生音频重采样和流式切帧。`audit_frontend.py/.ts` 和 `outputs/voice-frontend-audit/report.json` 保存验证；参考包在 `.tools/voice-reference-js/package`。试验结果和原 Demucs 结果分别保存。
 
 模型元数据和权重：[MusiCNN](https://essentia.upf.edu/models/feature-extractors/musicnn/msd-musicnn-1.json)、[voice_instrumental](https://essentia.upf.edu/models/classification-heads/voice_instrumental/voice_instrumental-msd-musicnn-1.json)。模型许可见 Essentia 官方说明（CC BY-NC-SA 4.0）。
 

@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker,{configureSearchPolicy,configureSearchStorage} from '../../worker/index.js';
+import {AdaptiveSearchPolicy,createBilibiliClient} from '@atlas/bilibili';
 test('voucher is failure, successful pages persist and resume, only complete results are cached',async()=>{
- const originalFetch=globalThis.fetch,originalCaches=globalThis.caches;
+ const originalFetch=globalThis.fetch;
  const storage=new Map(),calls=[];let reject=true,clock=1000;
- configureSearchPolicy({now:()=>clock,random:()=>0,sleep:async ms=>{clock+=ms;}});
- configureSearchStorage({get:async key=>storage.get(key),put:async(key,value)=>{storage.set(key,value);},delete:async key=>{storage.delete(key);}});
- globalThis.caches={default:{match:async()=>null,put:async()=>{}}};
+ const policy=new AdaptiveSearchPolicy({now:()=>clock,random:()=>0,sleep:async ms=>{clock+=ms;}});
+ const store={get:async key=>storage.get(key),put:async(key,value)=>{storage.set(key,value);},delete:async key=>{storage.delete(key);}};
+ const client=createBilibiliClient({policy,storage:store});
+ const cache={match:async()=>null,put:async()=>{}};
  globalThis.fetch=async value=>{
   const url=new URL(value);
   if(url.pathname==='/')return new Response('',{headers:{'set-cookie':'buvid3=test'}});
@@ -20,12 +21,12 @@ test('voucher is failure, successful pages persist and resume, only complete res
   if(keyword.endsWith('纯k投屏')&&page===2&&reject)return Response.json({code:0,data:{v_voucher:'voucher_test'}});
   return Response.json({code:0,data:{result:keyword.endsWith('纯k投屏')&&page===1?[{bvid:'BVtest',title:'Resume カラオケ',tag:'カラオケ'}]:[]}});
  };
- const request=()=>new Request('http://localhost/api/bilibili-search?keyword=Resume');const context={waitUntil(p){p.catch(()=>{});}};
+ const request=()=>new Request('http://localhost/api/bilibili-search?keyword=Resume');const io={cache,waitUntil(p){p.catch(()=>{});}};
  try{
-  const failed=await worker.fetch(request(),{},context);const body=await failed.json();assert.equal(failed.status,502);assert.equal(body.searchRejected,true);
+  const failed=await client.fetch(request(),io);const body=await failed.json();assert.equal(failed.status,502);assert.equal(body.searchRejected,true);
   assert.equal(storage.get('pages-v7-attribution:Resume').page,2);assert.equal(storage.has('result-v7-attribution:Resume'),false);
   reject=false;const before=calls.length;
-  const response=await worker.fetch(request(),{},context);assert.equal(response.status,200);assert.equal((await response.json()).items.length,1);assert.equal(calls[before].page,2);
-  const total=calls.length;assert.equal((await worker.fetch(request(),{},context)).status,200);assert.equal(calls.length,total);
- }finally{globalThis.fetch=originalFetch;globalThis.caches=originalCaches;}
+  const response=await client.fetch(request(),io);assert.equal(response.status,200);assert.equal((await response.json()).items.length,1);assert.equal(calls[before].page,2);
+  const total=calls.length;assert.equal((await client.fetch(request(),io)).status,200);assert.equal(calls.length,total);
+ }finally{globalThis.fetch=originalFetch;}
 });

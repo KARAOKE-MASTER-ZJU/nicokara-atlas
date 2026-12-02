@@ -1,7 +1,7 @@
 import {mkdir, writeFile} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
-import {HttpClient, atomicJson, readJson} from './http.mjs';
-import {projects, emptyCatalog, addTrack, addDisc, key, sourceRef, review} from './model.mjs';
+import {HttpClient, atomicJson, readJson} from '#atlas-server/dist/metadata/http.js';
+import {projects, emptyCatalog, addTrack, addDisc, key, sourceRef, review} from '#atlas-server/dist/domains/metadata/rules/model.js';
 
 const out = resolve('outputs/idolmaster-full');
 await mkdir(out, {recursive:true});

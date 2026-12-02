@@ -2,9 +2,9 @@
 
 按用户后续确认，正式收录仅使用日服数据：Bestdori 使用 `musicTitle[0]`、`publishedAt[0]` 和 `bandName[0]`；日服字段缺失时不使用其他区服替代。Moenotes 只读取索引中的 `jp` 路径，曲名、组合名、角色名只使用日文文字。数据入口已经使用 `--jp-only`。
 
-用户已更正为整条排除，不能仅去掉曲名标签：`bandori-title.mjs` 检测原始曲名中的原曲／FULL、超高难度／期间限定 SPECIAL、3D 模式、English Version 与括号中的 ver. 标签；兼容全角括号及连续标签。命中任一规则，整条来源 Track 及关联版本从正式原创目录、CSV 和入库候选中排除。另按用户要求精确匹配曲名 Mystic Light Quest 并整条排除；每日更新继续应用该规则。普通收录不受影响，正式曲名的括号内容与未知标签保留原文，不进行清理后再合并。排除原曲名、命中标签及来源保存在 excluded-tagged.json；原始抓取目录和历史快照保留供审计。
+用户已更正为整条排除，不能仅去掉曲名标签：`bandori-title.ts` 检测原始曲名中的原曲／FULL、超高难度／期间限定 SPECIAL、3D 模式、English Version 与括号中的 ver. 标签；兼容全角括号及连续标签。命中任一规则，整条来源 Track 及关联版本从正式原创目录、CSV 和入库候选中排除。另按用户要求精确匹配曲名 Mystic Light Quest 并整条排除；每日更新继续应用该规则。普通收录不受影响，正式曲名的括号内容与未知标签保留原文，不进行清理后再合并。排除原曲名、命中标签及来源保存在 excluded-tagged.json；原始抓取目录和历史快照保留供审计。
 
-表格歌手显示采用组合名，Moenotes 的个人 vocalCharacterIDs 仍保留在结构化元数据中。入库及曲库预览时由 `server/metadata/metadata-performers.mjs` 按明确的 `×` 拆分联合演唱者，分别关联实体；不展开简称，不确定人物／组合类型为 null。
+表格歌手显示采用组合名，Moenotes 的个人 vocalCharacterIDs 仍保留在结构化元数据中。入库及曲库预览时由 `apps/server/src/domains/metadata/metadata-performers.ts` 按明确的 `×` 拆分联合演唱者，分别关联实体；不展开简称，不确定人物／组合类型为 null。
 
 执行时间：每周一北京时间 00:00（Asia/Shanghai，UTC+8）。这是检查两库是否新增或修改元数据的时间；新增歌曲在该次任务完成后可用。来源在 00:00 之后才上架的内容通常下周被发现。
 
@@ -30,11 +30,11 @@
 ## 可执行入口及输出
 
 ```powershell
-node scripts/metadata/bandori-original-sync.mjs
+pnpm run metadata:bandori-originals
 # 仅建立已有采集快照基线，不访问网络
-node scripts/metadata/bandori-original-sync.mjs --from-snapshot
+pnpm run metadata:bandori-originals --from-snapshot
 # 验证可入库结构
-node scripts/metadata/import.mjs --catalog=outputs/bang-dream-originals/catalog.json
+pnpm run metadata:import --catalog=outputs/bang-dream-originals/catalog.json
 ```
 
 `outputs/bang-dream-originals/catalog.json` 是最近完整成功的原创目录；`songs-summary.csv` 是企划、歌曲名称、歌手／组合、原创类型、来源 URL 汇总；`candidate.json` 保留当次候选；`latest-run.json` 记录当次状态；`runs/` 保存历史报告和成功目录快照。运行时间以 ISO UTC 存储，调度和用户日期按 Asia/Shanghai 解读。
@@ -55,7 +55,7 @@ node scripts/metadata/import.mjs --catalog=outputs/bang-dream-originals/catalog.
 
 ### 正式歌曲条目导入
 
-2026-10-09 同名核对规则：所有新增来源歌曲通过共享 `server/metadata/import-review.mjs` 规则建立条目；遇到规范化歌名／别名匹配，新增为「同名待核对」，由网站手动选择合并或独立保留。合并把来源稳定 ID 存入目标 additionalIds，并保留所有版本、视频和来源条目快照；重复周更按来源 ID 查找目标，不重新创建已合并曲目。已确认独立保留的旧条目不追溯提示。
+2026-10-09 同名核对规则：所有新增来源歌曲通过共享 `apps/server/src/domains/metadata/import-review.ts` 规则建立条目；遇到规范化歌名／别名匹配，新增为「同名待核对」，由网站手动选择合并或独立保留。合并把来源稳定 ID 存入目标 additionalIds，并保留所有版本、视频和来源条目快照；重复周更按来源 ID 查找目标，不重新创建已合并曲目。已确认独立保留的旧条目不追溯提示。
 
 2026-10-09 扩展每周任务：原创成功入库后，同次 JP 完整来源目录继续交给 `importBandoriCoversLibrary`。收录 Bestdori 明确 cover 与用户要求的 Our Notes 非原创体裁分类，共验证 378 首；翻唱不导入实际歌手，使用「歌手/乐队 → 未添加」占位（performer-unadded）。歌曲关联「特殊 → 邦多利翻唱」标签。同来源 ID 不重复，单凭同名不合并；后续人工填写歌手保留。原「未导入歌手」标签自动迁移到歌手占位。原创筛选、来源失败保护和特殊版本排除继续适用；新旧原创目录均先应用相同排除规则，避免已要求排除的歌曲被误判为来源消失。
 

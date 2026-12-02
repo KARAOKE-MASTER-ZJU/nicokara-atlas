@@ -9,7 +9,7 @@ function Test-LocalService {
         $health = Invoke-RestMethod -Uri "$localUrl/api/health" -TimeoutSec 2
     } catch { return $false }
     if ($health.service -ne 'nicokara-atlas') { return $false }
-    if (-not $health.localMode -or $health.apiOrigin -ne $expectedUpstream) { throw 'An older local server or different API configuration is using port 8787. Stop that server and retry.' }
+    if ($health.frontend -ne 'vue' -or $health.serving -ne 'build' -or -not $health.localMode -or $health.apiOrigin -ne $expectedUpstream) { throw 'An older local server or different API configuration is using port 8787. Stop that server and retry.' }
     return $true
 }
 
@@ -21,10 +21,10 @@ try {
         else { throw 'Node.js not found. Install Node.js and retry.' }
     }
     $env:PATH = "$(Split-Path -Parent $nodeCommand.Source);$env:PATH"
-    $expectedUpstream = & $nodeCommand.Source --input-type=module -e "import {localUpstream} from './scripts/dev/local-config.mjs'; console.log(localUpstream)"
+    $expectedUpstream = & $nodeCommand.Source --input-type=module -e "import {localUpstream} from './scripts/dev/local-config.ts'; console.log(localUpstream)"
     if ($LASTEXITCODE -ne 0) { throw 'Invalid local API configuration' }
     Write-Host 'Building local website (no deployment)...'
-    & $nodeCommand.Source scripts/build.mjs
+    & $nodeCommand.Source scripts/build.ts
     if ($LASTEXITCODE -ne 0) { throw 'Build failed. Local service was not started.' }
     if (Test-LocalService) {
         Write-Host "Build updated. Local service already running: $localUrl"
@@ -36,7 +36,7 @@ try {
     $logStamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
     $outputLog = Join-Path $logDirectory "$logStamp.stdout.log"
     $errorLog = Join-Path $logDirectory "$logStamp.stderr.log"
-    $serverArguments = @('scripts/local-server.mjs')
+    $serverArguments = @('scripts/local-server.ts')
     $process = Start-Process -FilePath $nodeCommand.Source -ArgumentList $serverArguments -WorkingDirectory $workspacePath -WindowStyle Hidden -RedirectStandardOutput $outputLog -RedirectStandardError $errorLog -PassThru
     $ready = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {

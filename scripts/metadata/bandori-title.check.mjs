@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanBandoriTitle,cleanedOriginalRows,excludeTaggedBandoriTracks} from './bandori-title.mjs';
-import {splitBandoriPerformerCredits} from '../../server/metadata/metadata-performers.mjs';
+import {cleanBandoriTitle,cleanedOriginalRows,excludeTaggedBandoriTracks} from '#atlas-server/dist/domains/metadata/rules/bandori-title.js';
+import {splitBandoriPerformerCredits} from '#atlas-server/dist/domains/metadata/metadata-performers.js';
 test('recognised square and round labels, fullwidth brackets and stacked tags are removed',()=>{
  for(const label of ['[原曲]','[FULL]','（コラボver）','（3Dライブモード対応）','[超高難易度 新SPECIAL]','(パラレルver.)','[期間限定 SPECIAL]','(English Version)','(MyGO!!!!! ver.)','(月島まりなver.)','(パスパレver.)','［FULL］'])assert.equal(cleanBandoriTitle(`${label} 歌名`).title,'歌名');
  assert.equal(cleanBandoriTitle('[FULL] 歌名（3Dライブモード対応）').title,'歌名');

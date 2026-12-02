@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {duplicateTitles,auditLlFans} from './llfans-audit.mjs';
-import {graphql,ENDPOINT} from './llfans/reference-download.mjs';
+import {duplicateTitles,auditLlFans} from '#atlas-server/dist/metadata/llfans-audit.js';
+import {graphql,ENDPOINT} from '#atlas-server/dist/metadata/llfans/reference-download.js';
 const song=(id,title='Same',performer='Singer')=>({song_id:String(id),title,performer:{name:performer},version_id:String(id),series:[{id:'1'}]});
 test('GraphQL requests use the current website endpoint and retain error handling',async()=>{
  const fetchImpl=async(url,options)=>{assert.equal(url,'https://ll-fans.jp/api/graphql');assert.equal(url,ENDPOINT);assert.equal(options.method,'POST');return new Response(JSON.stringify({data:{__typename:'Query'}}));};

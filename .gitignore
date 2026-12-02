@@ -1,6 +1,7 @@
 node_modules
 dist
 .npm-cache
+.pnpm-store/
 *.local
 *.local.*
 .cache/

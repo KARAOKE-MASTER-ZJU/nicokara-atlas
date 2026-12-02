@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {originalCatalog,originalDelta,reconcileIds} from './bandori-original-model.mjs';
+import {originalCatalog,originalDelta,reconcileIds} from '#atlas-server/dist/metadata/bandori-original-model.js';
 const source=(id,time='2026-10-07T00:00:00Z')=>({id,source:'bestdori',sourceId:id,url:'https://bestdori.com/info/songs/1',collectedAt:time});
 const track=(id,type='original',extra={})=>({id,title:id,aliases:[],songType:type,source:source(id),sources:[source(id)],...extra});
 const catalog=tracks=>({tracks,versions:tracks.map(t=>({id:`v:${t.id}`,trackId:t.id,performerIds:['p'],variant:[],songType:t.songType})),performers:[{id:'p'}],reviews:[]});

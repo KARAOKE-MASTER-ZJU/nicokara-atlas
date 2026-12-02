@@ -3,8 +3,8 @@ import {readFileSync,lstatSync,readlinkSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
 const maximumFileBytes=50*1024*1024;
-const forbidden=/(?:^|\/)(?:node_modules|dist|outputs|archives|backups|credentials|secrets|\.tools|\.cache|\.codex|\.agents|\.aws|\.workbench|\.ssh)(?:\/|$)|(?:\.pem|\.key|\.pfx|\.p12|\.dpapi|\.dump|\.backup|\.sqlite\d*|\.db|\.log|\.zip|\.tar\.gz)$/i;
-const privateDataFiles=new Set(['src/imported-data.json','tests/fixtures/published-library.json']);
+const forbidden=/(?:^|\/)(?:node_modules|dist|outputs|archives|backups|credentials|secrets|\.pnpm-store|\.tools|\.cache|\.codex|\.agents|\.aws|\.workbench|\.ssh)(?:\/|$)|(?:\.pem|\.key|\.pfx|\.p12|\.dpapi|\.dump|\.backup|\.sqlite\d*|\.db|\.log|\.zip|\.tar\.gz)$/i;
+const privateDataFiles=new Set(['src/imported-data.json','apps/web/src/data/imported-data.json','apps/web/data/imported-data.json','tests/fixtures/published-library.json']);
 const patterns=[
   ['private key',/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/],
   ['access token',/\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|LTAI[A-Za-z0-9]{16,}|AKIA[A-Z0-9]{16})/],

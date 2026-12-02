@@ -2,15 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import vm from 'node:vm';
-test('frontend source defaults to browser-local data, production package explicitly opts in',()=>{
-  const local={window:{}};
-  vm.runInNewContext(readFileSync('src/cloud-config.js','utf8'),local);
-  assert.deepEqual(Object.keys(local.window.NICOKARA_CLOUD_CONFIG),[]);
-  const production={window:{}};
-  vm.runInNewContext(readFileSync('server/cloud-config.ecs.js','utf8'),production);
-  assert.equal(production.window.NICOKARA_CLOUD_CONFIG.provider,'ecs');
-  assert.equal(production.window.NICOKARA_CLOUD_CONFIG.apiBase,'');
+import {parseRuntimeConfig} from '../../apps/web/src/services/api/runtime-config.ts';
+test('a static Vite build defaults to the isolated runtime configuration',()=>{
+ const settings=parseRuntimeConfig(JSON.parse(readFileSync('apps/web/public/src/runtime-config.json','utf8')));
+ assert.deepEqual(settings,{mode:'isolated',apiBase:'/api'});
 });
 test('database test guard ignores production variables and rejects remote or non-test databases',()=>{
   for(const value of ['', 'postgresql://localhost/production','postgresql://example.test/atlas_test','postgresql://localhost/atlas_test?host=example.test']){

@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import {exactHomonymGroups} from '../maintenance/exact-homonyms.mjs';
+import {exactHomonymGroups} from './exact-homonyms.mjs';
 const source=JSON.parse(await fs.readFile(process.argv[2]||'outputs/exact-homonyms-20261010-snapshot.json','utf8'));
 const d=source.data,groups=exactHomonymGroups(d.tracks),tags=new Map(d.tags.map(t=>[t.id,t]));
 const favoriteRows=JSON.parse((await fs.readFile('outputs/exact-homonyms-favorite-counts.json','utf8')).replace(/^\uFEFF/,'')),favorites=new Map(favoriteRows.map(r=>[r.item_id,r.favorites]));

@@ -47,23 +47,24 @@ test('staged and worktree checks remain independent, and staged deletions are su
 }));
 
 test('private JSON fields are checked in the index, not just the worktree',()=>fixture(({git,write,scan})=>{
-  write('src/imported-data.json',JSON.stringify({profiles:[{id:'synthetic'}]}));git(['add','.']);
-  write('src/imported-data.json','{}');
-  assert.ok(scan().errors.some(error=>error.includes('index src/imported-data.json: unexpected private-data field profiles')));
+  write('apps/web/data/imported-data.json',JSON.stringify({profiles:[{id:'synthetic'}]}));git(['add','.']);
+  write('apps/web/data/imported-data.json','{}');
+  assert.ok(scan().errors.some(error=>error.includes('index apps/web/data/imported-data.json: unexpected private-data field profiles')));
 }));
 
 test('range scan catches a secret and private artifact removed by a later commit',()=>fixture(({git,write,scan,run})=>{
   write('file.txt','clean');git(['add','.']);git(['commit','-qm','baseline']);
   const base=git(['rev-parse','HEAD']);
-  write('file.txt',syntheticToken);write('.env','synthetic configuration');
+  write('file.txt',syntheticToken);write('.env','synthetic configuration');write('.pnpm-store/v11/cache','synthetic store');
   git(['add','.']);git(['commit','-qm','introduced']);
   const bad=git(['rev-parse','HEAD']);
-  write('file.txt','clean');git(['rm','.env']);git(['add','.']);git(['commit','-qm','removed']);
+  write('file.txt','clean');git(['rm','.env','.pnpm-store/v11/cache']);git(['add','.']);git(['commit','-qm','removed']);
   assert.deepEqual(scan().errors,[]);
   const result=scan({worktree:false,staged:false,range:`${base}..HEAD`});
   assert.equal(result.commits,2);
   assert.ok(result.errors.some(error=>error.includes(`commit ${bad.slice(0,12)} file.txt:1: possible access token`)));
   assert.ok(result.errors.some(error=>error.includes('.env: local/private artifact')));
+  assert.ok(result.errors.some(error=>error.includes('.pnpm-store/v11/cache: local/private artifact')));
   assert.equal(run(['--range',`${base}..HEAD`]).status,1);
   assert.equal(run(['--range','missing-ref..HEAD']).status,1);
 }));

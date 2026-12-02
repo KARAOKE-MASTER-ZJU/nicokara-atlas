@@ -1,0 +1,14 @@
+.app-dialog, .app-dialog * { box-sizing: border-box; }
+.app-dialog .dialog-body > * { flex: none; min-inline-size: 0; }
+.app-dialog .dialog-body p { color: var(--secondary); }
+.app-dialog .dialog-foot > button { min-block-size: 36px; }
+.app-dialog .dialog-foot .text-button { padding-inline: 0; }
+.app-dialog .dialog-leading { margin-inline-end: auto; }
+.app-dialog p.dialog-hint, .app-dialog .dialog-hint { color: var(--muted); font-size: var(--text-small); }
+.app-dialog .dialog-danger-action { color: var(--danger); }
+.app-dialog .dialog-danger-action:hover:not(:disabled) { color: var(--danger); background: var(--danger-soft); }
+.app-dialog fieldset { min-inline-size: 0; border: 0; padding: 0; margin: 0; }
+.app-dialog legend { padding: 0; margin-block-end: 8px; font-size: var(--text-small); font-weight: 600; }
+.app-dialog .dialog-field { display: grid; gap: 6px; font-size: var(--text-small); font-weight: 600; }
+.app-dialog .dialog-field :is(select, textarea) { padding-inline: 12px; font-size: var(--text-body); font-weight: 400; }
+@media (pointer: coarse) { .app-dialog .dialog-field :is(select, textarea) { font-size: 1rem; } }

@@ -26,7 +26,7 @@ for index in np.linspace(512,len(mean)-1024,24,dtype=int):
     frames.append(mean[index:index+512])
 inputs=OUT/'frames.json';outputs=OUT/'essentia-features.json'
 inputs.write_text(json.dumps([f.tolist() for f in frames]))
-subprocess.run(['node',str(ROOT/'scripts/vocal-detect/audit_frontend.mjs'),str(inputs),str(outputs)],check=True)
+subprocess.run(['node',str(ROOT/'scripts/vocal-detect/audit_frontend.ts'),str(inputs),str(outputs)],check=True)
 native=np.array(json.loads(outputs.read_text()),dtype='float32')
 ours=np.array([np.log10(1+10000*librosa.feature.melspectrogram(y=f,sr=16000,n_fft=512,hop_length=256,
              n_mels=96,window=np.hanning(512),center=False,power=2,htk=False,norm='slaney')[:,0]) for f in frames])

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {changedFiles, isDocumentationOnly} from './ci-scope.mjs';
+import {changedFiles, isDocumentationOnly} from './ci-scope.ts';
 
 test('only explicitly allowed prose can skip full checks', () => {
-  assert.equal(isDocumentationOnly(['README.md', 'docs/guide.md']), true);
-  for (const file of ['AGENTS.md', 'server/KTV.md', '.github/workflows/checks.yml', 'docs/runtime.json', 'scripts/build.mjs']) {
+  assert.equal(isDocumentationOnly(['README.md', 'DEVELOP.md', 'docs/guide.md']), true);
+  for (const file of ['AGENTS.md', 'server/KTV.md', '.github/workflows/checks.yml', 'docs/runtime.json', 'scripts/build.ts']) {
     assert.equal(isDocumentationOnly(['README.md', file]), false, file);
   }
   assert.equal(isDocumentationOnly([]), false);

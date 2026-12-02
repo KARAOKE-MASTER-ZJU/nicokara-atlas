@@ -1,6 +1,6 @@
 # 歌名提取与短歌名候选
 
-实现入口：`resource-attribution.mjs` 的 `extractResourceSongTitle`；后台归属判断和自动候选共用其解析逻辑。浏览器实现由 `build-browser-tag-rules.mjs` 生成，禁止单独修改生成文件。
+前端解析、后台归属判断和自动候选共用 `extractResourceSongTitle`。修改解析规则见 [resource-attribution.ts](../packages/shared/src/rules/resource-attribution.ts)。
 
 ## 依据与验证范围
 
@@ -41,11 +41,11 @@
 
 `server/reprocess-import-reviews.mjs` 默认只试算导入任务中仍为 `pending` 的记录，不处理已解决、已忽略或歌曲查找任务的记录。旧记录可能只保留所选分 P，必须补齐完整目录后才能应用；缺失目录、分 P 名称已变化或已有其他歌曲关联的记录继续保留。
 
-先通过既有视频读取接口取得完整目录，保存为 JSON 数组（每项含 `bvid`、`metadataComplete: true`、完整 `parts`），再执行：
+先通过既有视频读取接口取得完整目录，保存为 JSON 数组（每项含 `bvid`、`metadataComplete: true`、完整 `parts`），再执行下列命令。以下为仓库命令。ECS 发布包已编译，入口仍为 `server/reprocess-import-reviews.mjs`。
 
 ```sh
-node server/reprocess-import-reviews.mjs --directories=/path/to/directories.json
-node server/reprocess-import-reviews.mjs --directories=/path/to/directories.json --apply --expect=<上一步的token>
+pnpm run server:reprocess-import-reviews --directories=/path/to/directories.json
+pnpm run server:reprocess-import-reviews --directories=/path/to/directories.json --apply --expect=<上一步的token>
 ```
 
 唯一确定歌曲和原唱的记录按新规则入库；无候选且无需人工判别的记录进入“未归类”；模糊候选和版本歧义继续核对。新增资源保留“待审核”标签，自动归类不等同于人工听审。剩余记录更新当前候选，不保留旧的短歌名误候选。
@@ -54,12 +54,11 @@ node server/reprocess-import-reviews.mjs --directories=/path/to/directories.json
 
 ## 回归检查
 
-`song-title-extraction.check.mjs` 包含真实公开标题及最终歌曲名称，配以小型合成曲库测试具体解析条件；全库回放才用于检查真实歌手/版本信息不足时的表现。测试同时覆盖错误候选、合法短歌名、缺少别名、分 P 冲突、前后端一致性及历史候选重算。
+`song-title-extraction.check.mjs` 包含真实公开标题及最终歌曲名称，配以小型合成曲库测试具体解析条件；全库回放才用于检查真实歌手/版本信息不足时的表现。测试同时覆盖错误候选、合法短歌名、缺少别名、分 P 冲突及候选规则。
 
 ```powershell
-node scripts/prepare-browser.mjs
-node --test scripts/song-title-extraction.check.mjs scripts/resource-attribution.check.mjs scripts/source-import.check.mjs scripts/collection-import.check.mjs server/import-jobs.check.mjs
-node scripts/run-tests.mjs
-node scripts/build.mjs
-node scripts/check-repository.mjs
+node --test scripts/song-title-extraction.check.mjs tests/unit/source-import.check.mjs tests/unit/collection-import.check.mjs
+pnpm test
+pnpm run build
+pnpm run check:repository
 ```

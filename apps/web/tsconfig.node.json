@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "composite": true,
+    "skipLibCheck": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "tsBuildInfoFile": "../../.cache/typescript/node.tsbuildinfo",
+    "types": [
+      "node"
+    ],
+    "strict": true,
+    "rootDir": "../.."
+  },
+  "include": [
+    "vite.config.ts",
+    "../../scripts/dev/**/*.ts"
+  ]
+}

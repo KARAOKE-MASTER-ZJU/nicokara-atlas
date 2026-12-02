@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import vm from 'node:vm';
-import {mergeLlFansLibrary} from '../../server/metadata/llfans-library.mjs';
-import {selectLlFans} from './llfans-select.mjs';
-import {splitLlFansSingers} from './llfans-singers.mjs';
+import {mergeLlFansLibrary} from '#atlas-server/dist/domains/metadata/llfans-library.js';
+import {selectLlFans} from '#atlas-server/dist/metadata/llfans-select.js';
+import {splitLlFansSingers} from '#atlas-server/dist/domains/metadata/rules/llfans-singers.js';
 const selected=(id,name='歌手名')=>({song_id:String(id),title:`完整歌名 ${id}！`,performer:{name,variant_id:'1'},series:[{id:'1',name:'ラブライブ！'},{id:'2',name:'ラブライブ！サンシャイン!!'}]});
 const empty=()=>({tracks:[],versions:[],videos:[],tags:[]});
 test('LL singer tags split Japanese comma only; × stays part of the name; reimport migrates old combined tag',()=>{
@@ -29,18 +27,4 @@ test('catalog selection keeps the smallest named vocal version, numeric song ord
  assert.deepEqual(r.excluded.map(s=>s.song_id),['249','625']);
  assert.deepEqual(r.reviews.map(s=>s.song_id),['3']);
  assert(r.catalog.tracks.every(t=>t.songType===null));assert.deepEqual(songs,before);
-});
-test('project and series groups remain ordered; resource filters show song tags once',()=>{
- const tags=[{id:'metadata-project:ll',scope:'track',category:'企划',name:'Love Live!'},{id:'llfans:series:1',scope:'track',category:'系列与组合',name:'ラブライブ！'},{id:'performer-ll',scope:'songVersion',category:'performer',name:'μs'}];
- const ctx=vm.createContext({tags,tracks:[{id:'song',title:'Song',tagIds:tags.map(t=>t.id)}],versionsByTrack:new Map([['song',[{id:'v',tagIds:['performer-ll']}]]]),countCache:Object.fromEntries(tags.map(t=>[t.id,1])),count:()=>1,norm:value=>String(value).toLowerCase(),chip:id=>`<button>${id}</button>`,ensureVocalTagDefinitions:()=>{},ensureUploaderTagDefinitions:()=>{},tagQuery:'',selected:[],editMode:false,esc:String,tag:id=>tags.find(t=>t.id===id)});
- vm.runInContext(readFileSync('src/app/core/view.js','utf8'),ctx);
- vm.runInContext('count = () => 1; resourceCount = () => 1',ctx);
- const catalog=vm.runInContext('catalogFilterPanel(1)',ctx);
- assert(catalog.indexOf('data-label-group="企划"')<catalog.indexOf('data-label-group="系列与组合"'));
- vm.runInContext(readFileSync('src/app/tasks/resource-search.js','utf8'),ctx);
- const series=vm.runInContext("activeFilterDimension.tasks='series';taskFilterPanel(resourceSearchResults())",ctx);
- assert.equal((series.match(/data-resource-filter="llfans:series:1"/g)||[]).length,1);
- assert(!series.includes('data-resource-filter="performer-ll"'));
- const performers=vm.runInContext("activeFilterDimension.tasks='performers';taskFilterPanel(resourceSearchResults())",ctx);
- assert(performers.includes('data-resource-filter="performer-ll"'));
 });

@@ -8,4 +8,4 @@ if not exist "%ATLAS_NODE%" (
   exit /b 1
 )
 for %%N in ("%ATLAS_NODE%") do set "PATH=%%~dpN;%PATH%"
-"%ATLAS_NODE%" "%~dp0scripts\dev\npm-launcher.mjs" %*
+"%ATLAS_NODE%" "%~dp0scripts\dev\npm-launcher.ts" %*

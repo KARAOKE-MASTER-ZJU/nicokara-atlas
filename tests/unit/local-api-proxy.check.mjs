@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {proxyLocalApi,resolveLocalUpstream} from '../../scripts/dev/local-api-proxy.mjs';
+import {proxyLocalApi,resolveLocalUpstream} from '../../scripts/dev/local-api-proxy.ts';
 const upstreamOrigin='http://127.0.0.1:8788';
 test('loopback proxy translates HttpOnly session cookies and retains request content',async()=>{
   let outgoing;

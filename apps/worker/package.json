@@ -1,0 +1,20 @@
+{
+  "name": "@atlas/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "src/index.ts",
+    "src/legacy-redirect.ts"
+  ],
+  "dependencies": {
+    "@atlas/bilibili": "workspace:*"
+  },
+  "devDependencies": {
+    "wrangler": "4.147.0",
+    "typescript": "6.0.3"
+  },
+  "scripts": {
+    "typecheck": "node -e \"require('node:fs').mkdirSync('.cache', {recursive: true})\" && wrangler types .cache/main.d.ts --config ../../wrangler.jsonc --env-interface AtlasWorkerEnv && wrangler types .cache/redirect.d.ts --config ../../wrangler.redirect.jsonc --env-interface AtlasRedirectEnv && tsc -b --force"
+  }
+}

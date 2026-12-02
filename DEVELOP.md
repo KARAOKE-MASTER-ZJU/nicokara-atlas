@@ -1,0 +1,170 @@
+# 开发说明
+
+## 工程结构
+
+仓库采用 **pnpm workspace** 管理，源码按应用、共享包与运维配置分区，与 ECS 发布包路径解耦：
+
+```text
+apps/
+├── web/                  # Vue 3 + TypeScript + Vite 前端（源码在 src/，内置曲库在 data/）
+├── server/               # Node.js 24 + Fastify 5 + TypeScript 主后端、后台进程与 CLI
+└── worker/               # Cloudflare Edge Worker（TypeScript 入口）
+packages/
+├── shared/               # 跨端纯业务规则（@atlas/shared/rules/*）与 Node 工具（@atlas/shared/node/*）
+└── bilibili/             # 运行时无关的 B 站上游查询、分页、限速与缓存库
+ops/
+├── ecs/                  # ECS 发布文件映射、Nginx、systemd 与部署配置示例
+└── supabase/             # 历史建库、冻结与回退 SQL
+scripts/                  # 构建、打包、本地开发、部署与人声检测脚本
+tests/                    # 跨应用集成测试、共用夹具与测试工具
+docs/                     # 架构、运维与历史文档
+```
+
+下文命令均在仓库根目录执行。前端构建输出至根 `dist/`，服务端编译输出至 `apps/server/dist/`，发布打包临时目录位于 `outputs/`。
+
+## 开发约定
+
+- **前端**：Vue 3 + Pinia + Vite，开启 strict TypeScript（`vue-tsc` 检查）。全局仅保留 `@layer`、设计 Token、双皮肤与基础基类，组件样式放在对应 SFC 中。
+- **后端**：Node.js 24 + Fastify 5 + strict TypeScript（`NodeNext`），按 `http/routes`（路由与校验）→ `domains`（业务服务与 Repository）→ `db`（连接池与显式 `PoolClient` 事务）分层，保留既有 PostgreSQL 表结构。
+- **共享包与边缘端**：`packages/shared` 与 `packages/bilibili` 均为纯 TypeScript 源码，由 `tsc` 生成产物和声明；`apps/worker` 使用锁定版 Wrangler 生成绑定类型。
+- **运行时配置**：浏览器通过同源 `/src/runtime-config.json` 读取公开配置。静态构建默认为 `isolated`，显式本机代理和 ECS 包为 `ecs`（同源 `/api`），支持独立替换且不改变 `/assets/` 静态资源哈希。
+- **发布路径解耦**：ECS 打包器按 [ops/ecs/release-files.json](ops/ecs/release-files.json) 投影线上服务认识的稳定入口，源码搬迁不影响生产 systemd、Nginx 与回滚。
+
+## 环境准备与本地运行
+
+安装 Git、Node.js **24.19.0** 和 pnpm **11.13.1**（参考 [pnpm 安装说明](https://pnpm.io/installation)）。所有依赖统一在仓库根目录安装，不在子包单独安装，也不生成 npm 锁文件。
+
+```bash
+node --version
+pnpm --version
+pnpm install --frozen-lockfile
+```
+
+`git pull` 拉取到 workspace 布局或锁文件更新后，首次启动常用开发命令会自动提示并执行一次 `pnpm install --frozen-lockfile`（已同步时跳过，失败时保留原锁文件并退出）；原有根目录 `.env*` 配置无需迁移。
+
+### 前端预览（默认隔离模式）
+
+```bash
+pnpm dev
+```
+
+打开 <http://127.0.0.1:8787>。`pnpm dev` 启动 Vite 热更新与本地 B 站代理，不需要预先编译服务端。Windows 也可直接双击 `start-local.bat`（日志在 `outputs/local-server/`）。
+
+默认模式直接加载内置曲库，编辑草稿保存在本地浏览器中，不连接生产后端或数据库。
+
+### 本机后端与配置
+
+需要联调完整账户、云端同步、点歌和后台任务时，需准备本地 PostgreSQL 17：
+
+1. 在本机 PostgreSQL 17 创建专用角色及其拥有的 `atlas_dev` 数据库，并应用 [schema.sql](apps/server/resources/schema.sql)。
+2. 复制 `.env.server.example` 为 `.env.server.local`，将 `DATABASE_URL` 指向该本地库，启动后端（默认监听 `127.0.0.1:8788`）：
+
+```bash
+pnpm dev:backend
+```
+
+3. 复制 `.env.local.example` 为 `.env.local`，设置 `NICOKARA_API_UPSTREAM=http://127.0.0.1:8788`，重启 `pnpm dev` 或 `pnpm start`。
+
+开发后端只接受回环地址的 `atlas_dev` 或 `atlas_dev_*` 数据库，调试请使用合成账号和曲库，切勿导入生产备份。只有明确需要连远程服务时，才在 `.env.local` 中同时配置远程 `NICOKARA_API_UPSTREAM` 与 `NICOKARA_ALLOW_REMOTE_API=true`（自动化测试禁用远程代理）。
+
+#### 配置文件速查
+
+| 示例文件 | 本地配置文件 | 用途 |
+| --- | --- | --- |
+| `.env.local.example` | `.env.local` | 前端开发与本地服务的代理配置（从根目录读取） |
+| `.env.server.example` | `.env.server.local` | 本地 Fastify 后端与 PostgreSQL 连接配置 |
+| `.env.test.example` | `.env.test.local` | 独立 PostgreSQL 测试库配置 |
+| `ops/ecs/deploy.example.ps1` | `config/deploy.local.ps1` | 本机 Workbench 路径与 ECS 部署覆盖参数 |
+
+生产环境配置位于 ECS 的 `/etc/nicokara-atlas/app.env`，不进入 Git。
+
+## 常用命令
+
+| 命令 | 用途 |
+| --- | --- |
+| `pnpm dev` | 启动前端 Vite 热更新预览与本地代理（`127.0.0.1:8787`，无需预编译后端） |
+| `pnpm start` | 构建前端并启动本地静态与代理服务（`127.0.0.1:8787`） |
+| `pnpm start:server` | 跳过构建，直接启动已有 `dist/` 的本地服务 |
+| `pnpm dev:backend` | 编译并启动本地 Fastify 5 后端（`127.0.0.1:8788`） |
+| `pnpm build` | 按依赖顺序构建共享包、前端（根 `dist/`）与服务端（`apps/server/dist/`） |
+| `pnpm build:server` | 仅构建共享包与服务端 TypeScript |
+| `pnpm --filter=@atlas/web run build` | 仅构建前端静态产物 |
+| `pnpm lint` | 运行全仓 ESLint 检查 |
+| `pnpm typecheck` | 运行服务端、共享包、工具脚本、Worker 与前端 `vue-tsc` 类型检查 |
+| `pnpm test` | 运行离线契约测试（`pnpm test:list` 查看清单） |
+| `pnpm test:local` | 运行本地启动、隔离代理与发布包集成检查 |
+| `pnpm test:browser` | 运行 Chromium 根页与公共弹窗浏览器契约检查 |
+| `pnpm check:repository` | 检查工作区与暂存区的仓库安全与隐私规范 |
+| `pnpm check:push` | 推送前检查 `origin/main..HEAD` 提交范围 |
+| `pnpm deploy:check` | Windows 下本地构建并验证 ECS 发布包（不上传） |
+| `pnpm deploy` | Windows 下上传并原子切换 ECS 发布（健康检查失败自动回滚） |
+| `pnpm server:backup` | 编译并执行加密数据库备份命令 |
+| `pnpm server:restore-check` | 编译并执行独立空库备份恢复校验 |
+
+> 已安装 pnpm 依赖后，原有的 `npm start` / `npm run ...` 入口也可继续调用。直接运行编译后的服务端脚本或独立数据库检查前，请先执行 `pnpm build:server`。
+
+## 测试与 CI
+
+提交前推荐在根目录依次执行：
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm test:local
+pnpm check:repository
+git diff --check
+```
+
+- **离线测试**：`pnpm test` 无需账号、后端或数据库即可运行。
+- **浏览器与 PostgreSQL 专项检查**：配置与运行方式见 [测试说明](tests/README.md)。
+- **仓库检查**：`pnpm check:repository` 默认检查工作区与暂存区；提交后可用 `pnpm check:push` 或 `pnpm check:repository --range <base>..<head>` 核验提交范围。
+- **CI 工作流**：详见 [Checks 工作流](.github/workflows/checks.yml)。在 Linux 和 Windows 上基于同一份 `pnpm-lock.yaml` 构建，Linux 额外执行 Chromium 契约检查，工作流不执行部署。直接 push 触发分支为 `main` 和 `codex/**`，其他分支可通过指向 `main` 的 PR 或 **Actions → Checks → Run workflow** 手动触发；纯 `README.md`、`DEVELOP.md` 或 `docs/` Markdown 变动仅跑快速检查。
+
+## 打包与发布
+
+### 本地验证 ECS 打包
+
+在任意平台上构建并生成一个独立 ECS 发布包（选择尚未存在的 `outputs/` 子目录，不会上传）：
+
+```bash
+pnpm build
+node scripts/build/package-ecs.ts outputs/ecs-check
+tar -czf outputs/ecs-check.tar.gz -C outputs/ecs-check .
+```
+
+Windows PowerShell 可直接运行 `pnpm deploy:check`。生成的发布包包含前端 `dist/`、编译后的服务端、`@atlas/server` 生产依赖与 [ops/ecs/release-files.json](ops/ecs/release-files.json) 清单中的运维文件，零软链接，解包后可直接由 Node 启动（无需仓库、pnpm store、TypeScript 编译器或 loader）。
+
+### 正式发布
+
+- **ECS 发布**：获准发布时，在具备 Workbench CLI 与 ECS 权限的 Windows PowerShell 运行 `pnpm deploy`。脚本会上传 release、原子切换 `current` 并执行健康检查，失败时自动回滚至旧版本；生产配置与数据库保持原位，日常发布不传账户重置参数。详细运维、日志排查、备份与回滚见 [ECS 运维说明](apps/server/README.md)。
+- **Cloudflare Worker**：两份 Wrangler 原始配置（主站与旧站 308 跳转）的本地 dry-run 与发布见 [Worker 说明](apps/worker/README.md)。
+
+## 跨电脑协作
+
+每台电脑独立克隆个人私有 fork、安装依赖并配置本机 `.env*`；将个人 fork 设为 `origin`，组织主仓设为 `upstream`：
+
+```bash
+git clone https://github.com/<你的用户名>/nicokara-atlas.git
+cd nicokara-atlas
+git remote add upstream https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas.git
+git config --local remote.pushDefault origin
+git fetch upstream
+git switch --no-track -c refactor/my-task upstream/main
+```
+
+任务分支按工作主题命名。跨电脑接续时，在获准推送后执行 `git fetch origin` 与 `git switch --track origin/<任务分支>` 同步（已有同名分支先核对差异再快进）。Git 不同步本地配置、浏览器数据、数据库、备份与凭据。
+
+## 相关文档
+
+| 文档 | 内容 |
+| --- | --- |
+| [架构导航](docs/architecture.md) | 全仓模块分工、依赖关系与入口定位 |
+| [ECS 运维说明](apps/server/README.md) | 线上进程、日志、发布前后检查与回滚 |
+| [备份与恢复](docs/ecs-backups.md) | 加密分片备份、定时任务与独立空库恢复演练 |
+| [Worker 说明](apps/worker/README.md) | Cloudflare Edge 入口、Wrangler 配置与本地验证 |
+| [KTV 点歌](apps/server/KTV.md) | 点歌流程、批次状态机与测试说明 |
+| [测试说明](tests/README.md) | 离线、浏览器与独立 PostgreSQL 检查入口 |
+| [元数据采集](scripts/metadata/README.md) | 邦多利 / Fuji / LL-Fans 采集规则与自动更新 |
+| [人声检测](scripts/vocal-detect/README.md) | PANNs 模型环境、Python 依赖与本机测试 |

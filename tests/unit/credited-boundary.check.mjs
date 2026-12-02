@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareNewResourceParts} from '../../shared/rules/new-resource-rules.mjs';
+import {prepareNewResourceParts} from '@atlas/shared/rules/new-resource-rules';
 test('actual LL karaoke titles accept both vocal pages using known credits',()=>{
  for(const [song,artist,title] of [
  ['僕らのLIVE 君とのLIFE',"μ's","【 カラオケ 】【 μ's 】《LoveLive!》僕らのLIVE 君とのLIFE μ's 一单 ( On Vocal & Off Vocal )"],

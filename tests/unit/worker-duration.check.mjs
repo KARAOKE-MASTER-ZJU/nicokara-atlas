@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { enrichVideoDuration,configureSearchPolicy } from '../../worker/index.js';
+import {AdaptiveSearchPolicy,createBilibiliClient,enrichVideoDuration} from '@atlas/bilibili';
 let policyClock=1000;
-configureSearchPolicy({now:()=>policyClock,random:()=>0,sleep:async ms=>{policyClock+=ms;}});
+const policy=new AdaptiveSearchPolicy({now:()=>policyClock,random:()=>0,sleep:async ms=>{policyClock+=ms;}});
 
 const item = {bvid:'BVtest',duration:'',parts:[{page:1,part:'On',duration:''},{page:2,part:'Off',duration:''}]};
 test('preserves stable uploader ID when uploader changes their name',async()=>{
@@ -27,10 +27,10 @@ test('preserves known values if all duration sources fail', async () => {
 });
 
 test('visitor initialization failure does not prevent a working primary search', async () => {
-  const originalFetch=globalThis.fetch,originalCaches=globalThis.caches;
-  const worker=(await import('../../worker/index.js?session-test')).default;
+  const originalFetch=globalThis.fetch;
+  const bilibili=createBilibiliClient({policy});
   const paths=[];
-  globalThis.caches={default:{match:async()=>null,put:async()=>{}}};
+  const cache={match:async()=>null,put:async()=>{}};
   globalThis.fetch=async url=>{
     const path=new URL(url).pathname;paths.push(path);
     if(path==='/')return new Response('');
@@ -39,28 +39,28 @@ test('visitor initialization failure does not prevent a working primary search',
     throw new Error(`Unexpected request: ${path}`);
   };
   try {
-    const response=await worker.fetch(new Request('http://127.0.0.1:8787/api/bilibili-search?keyword=Test'),{}, {waitUntil(){}});
+    const response=await bilibili.fetch(new Request('http://127.0.0.1:8787/api/bilibili-search?keyword=Test'),{cache,waitUntil(){}});
     const result=await response.json();
     assert.equal(result.source,'bilibili');
     assert.equal(result.success,true);
     assert.ok(paths.includes('/x/web-interface/search/type'));
     assert.equal(paths.includes('/x/web-interface/nav'),false);
-  } finally {globalThis.fetch=originalFetch;globalThis.caches=originalCaches;}
+  } finally {globalThis.fetch=originalFetch;}
 });
 
 
 for(const host of ['http://localhost:8787','https://nicokara-atlas.nsh1ro.workers.dev'])test('primary failure never uses community search: '+host,async()=>{
- const originalFetch=globalThis.fetch,originalCaches=globalThis.caches;
- const worker=(await import('../../worker/index.js?host='+encodeURIComponent(host))).default;const calls=[];
- globalThis.caches={default:{match:async()=>null,put:async()=>{}}};
+ const originalFetch=globalThis.fetch;
+ const bilibili=createBilibiliClient({policy});const calls=[];
+ const cache={match:async()=>null,put:async()=>{}};
  globalThis.fetch=async url=>{calls.push(String(url));throw new Error('Network unavailable');};
- try{const response=await worker.fetch(new Request(host+'/api/bilibili-search?keyword=Test'),{}, {waitUntil(){}});assert.equal(response.status,502);assert.equal((await response.json()).success,false);assert.equal(calls.length,1);assert.ok(calls.every(url=>url.startsWith('https://www.bilibili.com/')));}
- finally{globalThis.fetch=originalFetch;globalThis.caches=originalCaches;}
+ try{const response=await bilibili.fetch(new Request(host+'/api/bilibili-search?keyword=Test'),{cache,waitUntil(){}});assert.equal(response.status,502);assert.equal((await response.json()).success,false);assert.equal(calls.length,1);assert.ok(calls.every(url=>url.startsWith('https://www.bilibili.com/')));}
+ finally{globalThis.fetch=originalFetch;}
 });
 test('primary scans at most five pages per modifier and ignores old fallback cache keys',async()=>{
- const originalFetch=globalThis.fetch,originalCaches=globalThis.caches;
- const worker=(await import('../../worker/index.js?six-pages')).default;const pages=[];let cacheKey='';
- globalThis.caches={default:{match:async request=>{cacheKey=request.url;return null;},put:async()=>{}}};
+ const originalFetch=globalThis.fetch;
+ const bilibili=createBilibiliClient({policy});const pages=[];let cacheKey='';
+ const cache={match:async key=>{cacheKey=key;return null;},put:async()=>{}};
  globalThis.fetch=async url=>{
   const parsed=new URL(url);
   if(parsed.pathname==='/')return new Response('',{headers:{'set-cookie':'buvid3=test'}});
@@ -69,6 +69,6 @@ test('primary scans at most five pages per modifier and ignores old fallback cac
   if(parsed.pathname.endsWith('/view'))return Response.json({code:0,data:{pages:[{page:1,duration:180}]}});
   throw new Error('Unexpected '+url);
  };
- try{const response=await worker.fetch(new Request('http://localhost/api/bilibili-search?keyword=Test'),{}, {waitUntil(){}});assert.equal(response.status,200);assert.equal((await response.json()).source,'bilibili');assert.equal(Math.max(...pages),5);assert.equal(pages.length,25);assert.ok(cacheKey.includes('search-adaptive-v7-attribution'));}
- finally{globalThis.fetch=originalFetch;globalThis.caches=originalCaches;}
+ try{const response=await bilibili.fetch(new Request('http://localhost/api/bilibili-search?keyword=Test'),{cache,waitUntil(){}});assert.equal(response.status,200);assert.equal((await response.json()).source,'bilibili');assert.equal(Math.max(...pages),5);assert.equal(pages.length,25);assert.ok(cacheKey.includes('search-adaptive-v7-attribution'));}
+ finally{globalThis.fetch=originalFetch;}
 });

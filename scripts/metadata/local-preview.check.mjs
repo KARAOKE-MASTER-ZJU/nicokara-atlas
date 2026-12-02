@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {libraryDiff,previewUpdates} from './local-preview.mjs';
-import {mergeMetadataLibrary,importMetadataLibrary} from '../../server/metadata/metadata-library.mjs';
-import {addTrack,emptyCatalog,projects} from './model.mjs';
+import {libraryDiff,previewUpdates} from '#atlas-server/dist/metadata/local-preview.js';
+import {mergeMetadataLibrary, importMetadataLibrary} from '#atlas-server/dist/domains/metadata/metadata-library.js';
+import {addTrack,emptyCatalog,projects} from '#atlas-server/dist/domains/metadata/rules/model.js';
 const empty={tracks:[],versions:[],videos:[],tags:[]};
 test('preview distinguishes business fields from tag ordering and detects removals',()=>{
  const before={...empty,tracks:[{id:'one',title:'旧名',tagIds:['b','a']},{id:'two',title:'消失'}]};
