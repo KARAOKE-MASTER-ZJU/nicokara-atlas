@@ -19,13 +19,25 @@ export interface AddInput {
   allowUnverified?: boolean;
   skipResourceCheck?: boolean;
 }
-export interface KtvFailure extends Error { code?: string }
-export interface ResourceConfirmation { index: number; code: string; message: string }
-export interface BatchResult { index: number; songId: string; success: boolean; message?: string; code?: string | null }
+export interface KtvFailure extends Error {
+  code?: string;
+}
+export interface ResourceConfirmation {
+  index: number;
+  code: string;
+  message: string;
+}
+export interface BatchResult {
+  index: number;
+  songId: string;
+  success: boolean;
+  message?: string;
+  code?: string | null;
+}
 export interface BatchRow {
   id: string;
   items: AddInput[];
-  status: 'queued' | 'running' | 'completed' | 'awaiting_confirmation';
+  status: "queued" | "running" | "completed" | "awaiting_confirmation";
   completed: number;
   succeeded: number;
   failed: number;

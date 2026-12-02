@@ -1,9 +1,9 @@
-import { createRequire } from 'node:module';
-import fs from 'node:fs';
-import path from 'node:path';
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
 const require = createRequire(import.meta.url);
-const root = path.resolve(import.meta.dirname, '../..');
-const base = path.join(root, '.tools/voice-reference-js/package/dist');
+const root = path.resolve(import.meta.dirname, "../..");
+const base = path.join(root, ".tools/voice-reference-js/package/dist");
 interface Vector {
   delete(): void;
 }
@@ -12,10 +12,12 @@ interface Engine {
   TensorflowInputMusiCNN(vector: Vector): { bands: Vector };
   vectorToArray(vector: Vector): Float32Array;
 }
-const Wasm: unknown = require(path.join(base, 'essentia-wasm.umd.js'));
-const Essentia: new (wasm: unknown) => Engine = require(path.join(base, 'essentia.js-core.umd.js'));
+const Wasm: unknown = require(path.join(base, "essentia-wasm.umd.js"));
+const Essentia: new (wasm: unknown) => Engine = require(
+  path.join(base, "essentia.js-core.umd.js"),
+);
 const engine = new Essentia(Wasm);
-const frames: number[][] = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const frames: number[][] = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const outputs = frames.map((frame) => {
   const vector = engine.arrayToVector(Float32Array.from(frame));
   const result = engine.TensorflowInputMusiCNN(vector);

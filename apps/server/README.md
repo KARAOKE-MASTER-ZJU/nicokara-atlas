@@ -2,12 +2,12 @@
 
 本机开发入口见[开发说明](../../DEVELOP.md#本机后端与配置)。修改 API 看 [Fastify 路由](src/http/routes/)，业务与数据库访问看 [领域模块](src/domains/)。直接用 Node 运行仓库中的服务端命令前执行 `pnpm run build:server`。仓库编译输出为 `apps/server/dist/`。ECS 保留下面的包内入口路径，发布包已编译，可直接启动。
 
-| 运行项 | ECS 包内入口 | 源码 |
-| --- | --- | --- |
-| 主 API，Nginx 转发至回环端口 8788 | `server/index.mjs`，服务 `nicokara-ecs` | [main.ts](src/main.ts) |
-| 定时任务与元数据子进程 | `server/schedule-worker.mjs`，服务 `nicokara-scheduler` | [schedule.ts](src/workers/schedule.ts) |
-| Vocal 处理 | `server/vocal-worker.mjs`，服务 `nicokara-vocal` | [vocal.ts](src/workers/vocal.ts) |
-| PostgreSQL 加密备份与恢复验证 | `server/backup.mjs`、`server/restore-check.mjs` | [备份与恢复命令](src/operations/backup/) |
+| 运行项                            | ECS 包内入口                                            | 源码                                     |
+| --------------------------------- | ------------------------------------------------------- | ---------------------------------------- |
+| 主 API，Nginx 转发至回环端口 8788 | `server/index.mjs`，服务 `nicokara-ecs`                 | [main.ts](src/main.ts)                   |
+| 定时任务与元数据子进程            | `server/schedule-worker.mjs`，服务 `nicokara-scheduler` | [schedule.ts](src/workers/schedule.ts)   |
+| Vocal 处理                        | `server/vocal-worker.mjs`，服务 `nicokara-vocal`        | [vocal.ts](src/workers/vocal.ts)         |
+| PostgreSQL 加密备份与恢复验证     | `server/backup.mjs`、`server/restore-check.mjs`         | [备份与恢复命令](src/operations/backup/) |
 
 定时任务以调度服务和数据库里的任务配置为准。不要同时启用旧的同来源 timer。查看任务与运行记录的入口见[自动更新说明](../../scripts/metadata/automatic-updates.md)，Vocal 的本地环境和模型见[人声检测说明](../../scripts/vocal-detect/README.md)。
 
@@ -17,12 +17,12 @@ Windows PowerShell 的 `pnpm run deploy:check` 只在本机构建和打包。其
 
 获准发布后使用现有 `pnpm run deploy`。它把包解到 `/opt/nicokara-atlas/releases/`，原子切换 `/opt/nicokara-atlas/current`，检查 `/api/health`。失败时恢复旧链接与服务。常规发布不重置账户，也不覆盖环境文件或数据库。回滚代码只切版本，不恢复数据库快照。演练请使用独立 PostgreSQL、合成账号和两份已解包的版本，分别检查切换、回滚后的读写和 schema。
 
-| 运维文件 | 位置 |
-| --- | --- |
-| 应用环境 | `/etc/nicokara-atlas/app.env` |
-| 备份凭据与密钥 | `/etc/nicokara-atlas/supabase.env`、`/etc/nicokara-atlas/backup.key` |
-| 本机加密备份、最近成功状态 | `/var/lib/nicokara-atlas/backups/`、其中的 `status.json` |
-| 站点 Nginx 配置 | [domain-https.conf](../../ops/ecs/nginx/domain-https.conf)、[domain-top-https.conf](../../ops/ecs/nginx/domain-top-https.conf) |
+| 运维文件                   | 位置                                                                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 应用环境                   | `/etc/nicokara-atlas/app.env`                                                                                                  |
+| 备份凭据与密钥             | `/etc/nicokara-atlas/supabase.env`、`/etc/nicokara-atlas/backup.key`                                                           |
+| 本机加密备份、最近成功状态 | `/var/lib/nicokara-atlas/backups/`、其中的 `status.json`                                                                       |
+| 站点 Nginx 配置            | [domain-https.conf](../../ops/ecs/nginx/domain-https.conf)、[domain-top-https.conf](../../ops/ecs/nginx/domain-top-https.conf) |
 
 线上出现问题时，先用 `journalctl -u nicokara-ecs`、`journalctl -u nicokara-scheduler` 或 `journalctl -u nicokara-vocal` 查对应进程。检查发布后根页和实际哈希资产可达，不把环境文件打印到日志。两份 Cloudflare 入口的本地检查见 [Worker](../worker/README.md)。旧站跳转仍在，历史 Supabase 曲库不作为回滚数据库。
 
@@ -81,7 +81,6 @@ API 服务启动及每分钟独立清理历史，按 saved_at 和 version 排序
 ### 临时域名（2026-10-11）
 
 当前入口为 https://nshiro.umi-cv.com ，备案中的 nicokara-atlas.com 暂不作为访问入口。该域名已有 Cloudflare HTTPS 代理，首页和 API 指向现有 ECS；同源登录参数校验通过。旧 Worker 入口临时跳转到此域名，保留路径和查询参数。
-
 
 ### 审阅修复（2026-10-12）
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{text: string; tone?: 'error' | 'muted'}>()
+defineProps<{ text: string; tone?: "error" | "muted" }>();
 </script>
 
 <template>
@@ -8,9 +8,18 @@ defineProps<{text: string; tone?: 'error' | 'muted'}>()
 
 <style scoped>
 @layer components {
-  .status-message { font-size: var(--text-small); color: var(--secondary); }
-  .status-message:empty { display: none; }
-  .error { color: var(--danger); }
-  .muted { color: var(--muted); }
+  .status-message {
+    font-size: var(--text-small);
+    color: var(--secondary);
+  }
+  .status-message:empty {
+    display: none;
+  }
+  .error {
+    color: var(--danger);
+  }
+  .muted {
+    color: var(--muted);
+  }
 }
 </style>

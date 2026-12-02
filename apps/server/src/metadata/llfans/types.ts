@@ -18,7 +18,12 @@ export interface ArtistVariant {
     id: SourceId;
     name?: string;
     note?: string | null;
-    characterCasts?: { id: SourceId; characterId: SourceId; title: string; cast?: NamedCast | null }[];
+    characterCasts?: {
+      id: SourceId;
+      characterId: SourceId;
+      title: string;
+      cast?: NamedCast | null;
+    }[];
     artistConfiguration?: ArtistConfiguration;
   };
 }
@@ -47,7 +52,11 @@ export interface SourceSong extends SongHeader {
         discographyVersion: {
           id: SourceId;
           name: string | null;
-          discography: { id: SourceId; name: string; releasedAt: string | null };
+          discography: {
+            id: SourceId;
+            name: string;
+            releasedAt: string | null;
+          };
         };
       };
     }[];
@@ -77,4 +86,7 @@ export interface DownloadReport {
   finishedAt?: string;
   error?: string;
 }
-export type CoverEvidence = Record<string, { versions?: Record<string, { source_url: string; status: string }> }>;
+export type CoverEvidence = Record<
+  string,
+  { versions?: Record<string, { source_url: string; status: string }> }
+>;

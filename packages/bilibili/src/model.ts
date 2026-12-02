@@ -1,4 +1,4 @@
-import type {AdaptiveSearchPolicy} from './search-policy.js';
+import type { AdaptiveSearchPolicy } from "./search-policy.js";
 
 export type Fetcher = typeof fetch;
 export type Wait = (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -27,7 +27,11 @@ export interface SearchPolicyOptions {
 }
 export interface SearchAdmission {
   run<T>(operation: () => T | Promise<T>, signal?: AbortSignal): Promise<T>;
-  runConcurrent?<T>(operation: () => T | Promise<T>, signal?: AbortSignal, options?: {maxConcurrency?: number}): Promise<T>;
+  runConcurrent?<T>(
+    operation: () => T | Promise<T>,
+    signal?: AbortSignal,
+    options?: { maxConcurrency?: number },
+  ): Promise<T>;
 }
 export interface SearchStorage {
   get(key: string): Promise<unknown>;
@@ -88,7 +92,7 @@ export interface VideoWeightInput {
   play?: number;
   favorites?: number;
   publishedDate?: number | null;
-  parts?: readonly Pick<BilibiliPart, 'part'>[];
+  parts?: readonly Pick<BilibiliPart, "part">[];
 }
 export interface BilibiliVideo extends VideoWeightInput {
   bvid: string;
@@ -106,7 +110,7 @@ export interface BilibiliVideo extends VideoWeightInput {
   videoWeight?: number;
   weightMetadata?: VideoWeightMetadata;
 }
-export type DetailedVideo = BilibiliVideo & {parts: BilibiliPart[]};
+export type DetailedVideo = BilibiliVideo & { parts: BilibiliPart[] };
 export interface SearchResult {
   success: boolean;
   items?: BilibiliVideo[];
@@ -132,8 +136,12 @@ export interface BilibiliFailure {
 export interface CollectionResult extends BilibiliFailure {
   item?: DetailedVideo;
 }
-export type SourceKind = 'video' | 'favorite' | 'uploader' | 'series' | 'season';
-export interface SourceInput {kind: SourceKind; input: string}
+export type SourceKind =
+  "video" | "favorite" | "uploader" | "series" | "season";
+export interface SourceInput {
+  kind: SourceKind;
+  input: string;
+}
 export interface SourceItem {
   bvid?: string;
   title?: string;
@@ -149,7 +157,14 @@ export interface SourcePage {
   nextSourceCursor?: string;
 }
 export interface SourceResult extends Partial<SourcePage>, BilibiliFailure {
-  sourceInfo?: {title: string; ownerName: string; ownerId: string; kind: SourceKind; count: number | null; collectedAt: string};
+  sourceInfo?: {
+    title: string;
+    ownerName: string;
+    ownerId: string;
+    kind: SourceKind;
+    count: number | null;
+    collectedAt: string;
+  };
 }
 export interface VideoView {
   state?: number;
@@ -158,11 +173,11 @@ export interface VideoView {
   videos?: number | string;
   duration?: number;
   desc?: string;
-  owner?: {mid?: string | number; name?: string};
+  owner?: { mid?: string | number; name?: string };
   title?: string;
   pubdate?: number;
-  stat?: {favorite?: number | null; view?: number};
-  pages?: (BilibiliPart & {cid: string | number})[];
+  stat?: { favorite?: number | null; view?: number };
+  pages?: (BilibiliPart & { cid: string | number })[];
 }
 export interface VideoResponse {
   code: number;
@@ -177,13 +192,37 @@ export interface ReaderOptions {
 }
 export interface BilibiliClient {
   policy: AdaptiveSearchPolicy;
-  search(input: SearchQuery, io: SearchIo): Promise<BilibiliResult<SearchResult>>;
-  readCollection(input: CollectionQuery, fetcher?: Fetcher, options?: {policy?: SearchAdmission}): Promise<BilibiliResult<CollectionResult>>;
-  readSourcePage(input: SourceQuery, options?: {fetcher?: Fetcher; policy?: SearchAdmission}): Promise<BilibiliResult<SourceResult>>;
-  enrichSearchCandidate(item: BilibiliVideo, cookie?: string, signal?: AbortSignal): Promise<BilibiliVideo>;
+  search(
+    input: SearchQuery,
+    io: SearchIo,
+  ): Promise<BilibiliResult<SearchResult>>;
+  readCollection(
+    input: CollectionQuery,
+    fetcher?: Fetcher,
+    options?: { policy?: SearchAdmission },
+  ): Promise<BilibiliResult<CollectionResult>>;
+  readSourcePage(
+    input: SourceQuery,
+    options?: { fetcher?: Fetcher; policy?: SearchAdmission },
+  ): Promise<BilibiliResult<SourceResult>>;
+  enrichSearchCandidate(
+    item: BilibiliVideo,
+    cookie?: string,
+    signal?: AbortSignal,
+  ): Promise<BilibiliVideo>;
   fetch(request: Request, io: SearchIo): Promise<Response | null>;
 }
 export type BilibiliError = Error & BilibiliFailure;
-export interface WbiImages { img_url?: string; sub_url?: string }
-export interface VisitorFingerprint { b_3?: string; b_4?: string }
-export interface UpstreamEnvelope<T> { code: number; message?: string; data: T }
+export interface WbiImages {
+  img_url?: string;
+  sub_url?: string;
+}
+export interface VisitorFingerprint {
+  b_3?: string;
+  b_4?: string;
+}
+export interface UpstreamEnvelope<T> {
+  code: number;
+  message?: string;
+  data: T;
+}

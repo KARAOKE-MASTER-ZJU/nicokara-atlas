@@ -1,25 +1,52 @@
 <script setup lang="ts">
-import {ref, watch} from 'vue'
+import { ref, watch } from "vue";
 
-const props = defineProps<{page: number; pageCount: number}>()
-const emit = defineEmits<{navigate: [page: number]}>()
-const inputPage = ref<number | string>(props.page)
-watch(() => props.page, page => { inputPage.value = page })
+const props = defineProps<{ page: number; pageCount: number }>();
+const emit = defineEmits<{ navigate: [page: number] }>();
+const inputPage = ref<number | string>(props.page);
+watch(
+  () => props.page,
+  (page) => {
+    inputPage.value = page;
+  },
+);
 
 function jump() {
-  const page = Number(inputPage.value) || 1
-  emit('navigate', page)
-  inputPage.value = Math.max(1, Math.min(props.pageCount, page))
+  const page = Number(inputPage.value) || 1;
+  emit("navigate", page);
+  inputPage.value = Math.max(1, Math.min(props.pageCount, page));
 }
 </script>
 
 <template>
   <nav v-if="pageCount > 1" class="song-pagination" aria-label="曲库分页">
-    <button type="button" :disabled="page === 1" @click="emit('navigate', page - 1)">上一页</button>
+    <button
+      type="button"
+      :disabled="page === 1"
+      @click="emit('navigate', page - 1)"
+    >
+      上一页
+    </button>
     <span>{{ page }} / {{ pageCount }}</span>
-    <button type="button" :disabled="page === pageCount" @click="emit('navigate', page + 1)">下一页</button>
+    <button
+      type="button"
+      :disabled="page === pageCount"
+      @click="emit('navigate', page + 1)"
+    >
+      下一页
+    </button>
     <form class="page-jump" @submit.prevent="jump">
-      <label>跳至 <input v-model.number="inputPage" type="number" min="1" :max="pageCount" aria-label="页码" /> 页</label>
+      <label
+        >跳至
+        <input
+          v-model.number="inputPage"
+          type="number"
+          min="1"
+          :max="pageCount"
+          aria-label="页码"
+        />
+        页</label
+      >
       <button type="submit">跳转</button>
     </form>
   </nav>
@@ -33,8 +60,18 @@ function jump() {
     gap: 6px 9px;
     flex-wrap: wrap;
   }
-  .song-pagination { justify-content: center; border-block-start: 1px solid var(--line); padding: 12px; }
-  .page-jump label { gap: 4px; }
-  .page-jump input { inline-size: 7ch; min-block-size: var(--control-height); padding-block: 4px; }
+  .song-pagination {
+    justify-content: center;
+    border-block-start: 1px solid var(--line);
+    padding: 12px;
+  }
+  .page-jump label {
+    gap: 4px;
+  }
+  .page-jump input {
+    inline-size: 7ch;
+    min-block-size: var(--control-height);
+    padding-block: 4px;
+  }
 }
 </style>

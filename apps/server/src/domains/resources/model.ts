@@ -1,7 +1,17 @@
-import type { BilibiliFailure, BilibiliPart, BilibiliVideo, DetailedVideo, SearchResult, SourceInput, SourceItem, Weighted } from '@atlas/bilibili';
-import type { Actor } from '../accounts/model.js';
+import type {
+  BilibiliFailure,
+  BilibiliPart,
+  BilibiliVideo,
+  DetailedVideo,
+  SearchResult,
+  SourceInput,
+  SourceItem,
+  Weighted,
+} from "@atlas/bilibili";
+import type { Actor } from "../accounts/model.js";
 
-export type JobStatus = 'queued' | 'running' | 'paused' | 'completed' | 'cancelled' | 'failed';
+export type JobStatus =
+  "queued" | "running" | "paused" | "completed" | "cancelled" | "failed";
 export interface Job extends Record<string, unknown> {
   id: string;
   status: JobStatus;
@@ -20,7 +30,7 @@ export interface ResourceFailure extends BilibiliFailure {
 export type JobFailure = Error & ResourceFailure;
 
 export interface ManualSource {
-  kind: 'manual';
+  kind: "manual";
   input: string;
   urls: string[];
   trackId: string;
@@ -35,7 +45,7 @@ export interface ImportCursor {
   nextSourceCursor?: string;
 }
 export interface ResourceJob extends Job {
-  job_type: 'search' | 'import' | null;
+  job_type: "search" | "import" | null;
   source?: SourceInput | ManualSource;
   cursor?: ImportCursor;
   total?: number | null;
@@ -47,27 +57,38 @@ export interface ResourceJob extends Job {
   attribution_counts?: Record<string, number>;
   failures: ResourceFailure[];
 }
-export type ImportJob = ResourceJob & {source: SourceInput | ManualSource};
+export type ImportJob = ResourceJob & { source: SourceInput | ManualSource };
 export interface ReviewPart {
   part: BilibiliPart;
   candidateIds?: string[];
   reason?: string;
 }
 export interface ImportReview {
-  status: 'pending' | 'resolved' | 'ignored';
+  status: "pending" | "resolved" | "ignored";
   job_id: string;
   payload: { item: DetailedVideo; part: BilibiliPart };
 }
 export interface ReviewListEntry {
   id: string;
-  payload: ImportReview['payload'];
+  payload: ImportReview["payload"];
   created_at: Date;
 }
-export interface Attribution { item: DetailedVideo; entry: ReviewPart }
+export interface Attribution {
+  item: DetailedVideo;
+  entry: ReviewPart;
+}
 export type ResourceCandidates = BilibiliVideo[];
 
-export interface CheckTarget { videoId: string; url: string; page: number }
-export interface CheckItem { key: string; title: string; resources: CheckTarget[] }
+export interface CheckTarget {
+  videoId: string;
+  url: string;
+  page: number;
+}
+export interface CheckItem {
+  key: string;
+  title: string;
+  resources: CheckTarget[];
+}
 export interface CheckJob extends Job {
   items: CheckItem[];
   checked: number;
@@ -76,7 +97,9 @@ export interface CheckJob extends Job {
   skipped: number;
   last_error: string | null;
 }
-export interface InspectedPage extends BilibiliPart { cid: string }
+export interface InspectedPage extends BilibiliPart {
+  cid: string;
+}
 export interface AvailableInspection {
   available: true;
   title?: string;
@@ -95,5 +118,13 @@ export interface InterruptedInspection {
   skip?: boolean;
   skipped?: number;
 }
-export type CheckResult = (Inspection & InterruptedInspection | InterruptedInspection & {available?: never}) & {elapsedSeconds?: number};
-export interface CheckEntry { index: number; key: string; result: CheckResult; checkedAt?: string }
+export type CheckResult = (
+  | (Inspection & InterruptedInspection)
+  | (InterruptedInspection & { available?: never })
+) & { elapsedSeconds?: number };
+export interface CheckEntry {
+  index: number;
+  key: string;
+  result: CheckResult;
+  checkedAt?: string;
+}

@@ -1,4 +1,4 @@
-import type { MetadataCatalog, MetadataSource } from '../catalog.js';
+import type { MetadataCatalog, MetadataSource } from "../catalog.js";
 interface TitleGroup {
   project: string;
   title: string;
@@ -26,9 +26,13 @@ export function cleanBandoriTitle(original: string) {
   const clean = original
     .replace(
       /[[［]([^\]］]*)[\]］]|[（(]([^()（）]*)[)）]/gu,
-      (label: string, square: string | undefined, round: string | undefined) => {
-        const text = (square ?? round)!.normalize('NFKC').trim();
-        const compact = text.replace(/\s+/g, '');
+      (
+        label: string,
+        square: string | undefined,
+        round: string | undefined,
+      ) => {
+        const text = (square ?? round)!.normalize("NFKC").trim();
+        const compact = text.replace(/\s+/g, "");
         const squareTag =
           square !== undefined &&
           (/^(?:原曲|FULL)$/i.test(compact) ||
@@ -36,54 +40,72 @@ export function cleanBandoriTitle(original: string) {
             /^期間限定SPECIAL$/i.test(compact));
         const roundTag =
           round !== undefined &&
-          (/^(?:コラボver\.?|3Dライブモード対応|English\s+Version)$/i.test(text) || /^.+?\s*ver\.?$/i.test(text));
+          (/^(?:コラボver\.?|3Dライブモード対応|English\s+Version)$/i.test(
+            text,
+          ) ||
+            /^.+?\s*ver\.?$/i.test(text));
         if (squareTag || roundTag) {
-          removed.push({ label, text, kind: squareTag || compact === '3Dライブモード対応' ? 'technical' : 'version' });
-          return '';
+          removed.push({
+            label,
+            text,
+            kind:
+              squareTag || compact === "3Dライブモード対応"
+                ? "technical"
+                : "version",
+          });
+          return "";
         }
         return label;
-      }
+      },
     )
     .trim()
-    .replace(/ {2,}/g, ' ');
+    .replace(/ {2,}/g, " ");
   return { original, title: clean || original, removed, emptyResult: !clean };
 }
 
 // Exclude entire source tracks before display grouping or database import.
-export function excludeTaggedBandoriTracks<T extends MetadataCatalog>(catalog: T) {
+export function excludeTaggedBandoriTracks<T extends MetadataCatalog>(
+  catalog: T,
+) {
   const excluded: Exclusion[] = [],
     names = new Map(catalog.performers.map((p) => [p.id, p.name]));
   const tracks = catalog.tracks.filter((track) => {
     const versions = catalog.versions.filter((v) => v.trackId === track.id);
     const labels = cleanBandoriTitle(track.title).removed.map((t) => t.label);
-    if (track.title.normalize('NFKC').trim() === 'Mystic Light Quest') labels.push('单独排除：Mystic Light Quest');
-    if (track.title.normalize('NFKC').trim() === 'Stellar Stellar')
-      labels.push('单独排除：Stellar Stellar（仅保留已有原唱）');
+    if (track.title.normalize("NFKC").trim() === "Mystic Light Quest")
+      labels.push("单独排除：Mystic Light Quest");
+    if (track.title.normalize("NFKC").trim() === "Stellar Stellar")
+      labels.push("单独排除：Stellar Stellar（仅保留已有原唱）");
     if (
-      track.title.normalize('NFKC').trim() === '合縁事変' &&
+      track.title.normalize("NFKC").trim() === "合縁事変" &&
       versions.some((v) =>
         [...v.performerIds, ...(v.vocalistIds || [])].some(
-          (id) => names.get(id)?.normalize('NFKC').trim() === 'ラプラス・ダークネス'
-        )
+          (id) =>
+            names.get(id)?.normalize("NFKC").trim() === "ラプラス・ダークネス",
+        ),
       )
     )
-      labels.push('单独排除：合縁事変 - ラプラス・ダークネス');
+      labels.push("单独排除：合縁事変 - ラプラス・ダークネス");
     if (!labels.length) return true;
     excluded.push({
       trackId: track.id,
       original: track.title,
       labels,
       singerDisplay: versions.length
-        ? versions.map((v) => v.performerIds.map((id) => names.get(id)).join('、')).join(' / ')
+        ? versions
+            .map((v) => v.performerIds.map((id) => names.get(id)).join("、"))
+            .join(" / ")
         : null,
       sources: track.sources || [track.source],
-      versionIds: versions.map((v) => v.id)
+      versionIds: versions.map((v) => v.id),
     });
     return false;
   });
   const ids = new Set(tracks.map((t) => t.id));
   const versions = catalog.versions.filter((v) => ids.has(v.trackId));
-  const actors = new Set(versions.flatMap((v) => [...v.performerIds, ...(v.vocalistIds || [])]));
+  const actors = new Set(
+    versions.flatMap((v) => [...v.performerIds, ...(v.vocalistIds || [])]),
+  );
   return {
     catalog: {
       ...catalog,
@@ -93,10 +115,12 @@ export function excludeTaggedBandoriTracks<T extends MetadataCatalog>(catalog: T
       reviews: catalog.reviews.filter(
         (r) =>
           ids.has(r.evidence?.trackId as string) ||
-          (r.evidence?.trackIds as string[] | undefined)?.every((id) => ids.has(id))
-      )
+          (r.evidence?.trackIds as string[] | undefined)?.every((id) =>
+            ids.has(id),
+          ),
+      ),
     },
-    excluded
+    excluded,
   };
 }
 
@@ -108,27 +132,39 @@ export function cleanedOriginalRows(catalog: MetadataCatalog) {
     const result = { ...cleanBandoriTitle(track.title), title: track.title };
     const versions = catalog.versions.filter((v) => v.trackId === track.id);
     for (const version of versions.length ? versions : [null]) {
-      const creditIds = version ? [...new Set([...version.performerIds, ...(version.vocalistIds || [])])] : [];
+      const creditIds = version
+        ? [
+            ...new Set([
+              ...version.performerIds,
+              ...(version.vocalistIds || []),
+            ]),
+          ]
+        : [];
       const singers = creditIds.map((id) => actors.get(id));
-      const performerNames = version ? version.performerIds.map((id) => actors.get(id)) : [];
+      const performerNames = version
+        ? version.performerIds.map((id) => actors.get(id))
+        : [];
       // English/parallel/alternate recordings still retain their version distinction.
       // A suffix repeating the already-known group is simply a credit qualification.
       const variants = result.removed
         .filter(
           (t) =>
-            t.kind === 'version' && !performerNames.some((name) => t.text.replace(/\s*ver\.?$/i, '').trim() === name)
+            t.kind === "version" &&
+            !performerNames.some(
+              (name) => t.text.replace(/\s*ver\.?$/i, "").trim() === name,
+            ),
         )
-        .map((t) => t.text.normalize('NFKC').toLowerCase())
+        .map((t) => t.text.normalize("NFKC").toLowerCase())
         .sort();
       const groupKey = JSON.stringify([
         result.title,
         version?.performerIds?.slice().sort() || [`unknown:${track.id}`],
-        variants
+        variants,
       ]);
       let row = rows.get(groupKey);
       if (!row) {
         row = {
-          project: 'BanG Dream!',
+          project: "BanG Dream!",
           title: result.title,
           singers: creditIds.length ? singers : null,
           creditIds,
@@ -136,7 +172,7 @@ export function cleanedOriginalRows(catalog: MetadataCatalog) {
           trackIds: [],
           versionIds: [],
           originalTitles: [],
-          sources: []
+          sources: [],
         };
         rows.set(groupKey, row);
       }
@@ -145,10 +181,11 @@ export function cleanedOriginalRows(catalog: MetadataCatalog) {
       if (
         row.vocalistIds?.length &&
         explicit.length &&
-        JSON.stringify([...row.vocalistIds].sort()) !== JSON.stringify([...explicit].sort())
+        JSON.stringify([...row.vocalistIds].sort()) !==
+          JSON.stringify([...explicit].sort())
       ) {
         row = {
-          project: 'BanG Dream!',
+          project: "BanG Dream!",
           title: result.title,
           singers: creditIds.length ? singers : null,
           creditIds,
@@ -156,17 +193,20 @@ export function cleanedOriginalRows(catalog: MetadataCatalog) {
           trackIds: [],
           versionIds: [],
           originalTitles: [],
-          sources: []
+          sources: [],
         };
         rows.set(`${groupKey}:${version!.id}`, row);
       }
       row.vocalistIds = explicit.length ? explicit : row.vocalistIds || [];
       row.creditIds = [...new Set([...row.creditIds, ...creditIds])];
-      row.singers = row.creditIds.length ? row.creditIds.map((id) => actors.get(id)) : null;
+      row.singers = row.creditIds.length
+        ? row.creditIds.map((id) => actors.get(id))
+        : null;
       row.trackIds.push(track.id);
       if (version) row.versionIds.push(version.id);
       row.originalTitles.push(track.title);
-      for (const s of track.sources || [track.source]) if (!row.sources.some((p) => p.id === s.id)) row.sources.push(s);
+      for (const s of track.sources || [track.source])
+        if (!row.sources.some((p) => p.id === s.id)) row.sources.push(s);
       audit.push({
         title: result.title,
         original: track.title,
@@ -174,15 +214,19 @@ export function cleanedOriginalRows(catalog: MetadataCatalog) {
         removed: result.removed.map((t) => t.label),
         trackId: track.id,
         versionId: version?.id || null,
-        sources: track.sources || [track.source]
+        sources: track.sources || [track.source],
       });
     }
   }
   for (const row of rows.values()) {
     const people = new Set(row.vocalistIds || []);
-    const groups = row.creditIds.filter((id) => !people.has(id)).map((id) => actors.get(id));
+    const groups = row.creditIds
+      .filter((id) => !people.has(id))
+      .map((id) => actors.get(id));
     const vocals = [...people].map((id) => actors.get(id));
-    row.singerDisplay = groups.length ? groups.join('、') : vocals.join('、') || null;
+    row.singerDisplay = groups.length
+      ? groups.join("、")
+      : vocals.join("、") || null;
   }
   return { rows: [...rows.values()], audit };
 }

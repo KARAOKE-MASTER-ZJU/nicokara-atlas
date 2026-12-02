@@ -1,3 +1,3 @@
-import vue from 'eslint-plugin-vue';
+import vue from "eslint-plugin-vue";
 
-export default vue.configs['flat/essential'];
+export default vue.configs["flat/essential"];

@@ -1,9 +1,9 @@
-import type {BilibiliFailure, SourceKind} from '@atlas/bilibili';
-import type {Actor} from '../accounts/model.js';
+import type { BilibiliFailure, SourceKind } from "@atlas/bilibili";
+import type { Actor } from "../accounts/model.js";
 
-export type TaskKind = 'scan' | 'metadata' | 'subscription';
-export type MetadataSource = 'bandori' | 'llfans' | 'fuji';
-export type QueueTable = 'resource_check_jobs' | 'resource_search_jobs';
+export type TaskKind = "scan" | "metadata" | "subscription";
+export type MetadataSource = "bandori" | "llfans" | "fuji";
+export type QueueTable = "resource_check_jobs" | "resource_search_jobs";
 
 export interface SourceInfo {
   title: string;
@@ -15,7 +15,7 @@ export interface SourceInfo {
 }
 
 export interface ScheduleConfig {
-  cadence: 'hourly' | 'daily' | 'weekly';
+  cadence: "hourly" | "daily" | "weekly";
   time: string;
   weekday: number;
   source?: MetadataSource;
@@ -27,9 +27,9 @@ export interface ScheduleConfig {
 }
 
 export interface ScheduleResult {
-  status: 'completed' | 'submitted' | 'failed' | 'cancelled';
+  status: "completed" | "submitted" | "failed" | "cancelled";
   summary: string;
-  queue?: 'resource' | 'check';
+  queue?: "resource" | "check";
   jobIds?: string[];
   code?: string;
 }
@@ -43,7 +43,7 @@ export interface ScheduleRow {
   enabled: boolean;
   next_run_at: Date;
   last_run_at: Date | null;
-  last_status: ScheduleResult['status'] | 'running' | null;
+  last_status: ScheduleResult["status"] | "running" | null;
   last_result: ScheduleResult | null;
   created_at: Date;
   updated_at: Date;

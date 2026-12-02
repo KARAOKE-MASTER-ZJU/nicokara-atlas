@@ -4,5 +4,5 @@
   "compatibility_date": "2026-10-01",
   "main": "./apps/worker/src/legacy-redirect.ts",
   "workers_dev": false,
-  "preview_urls": false
+  "preview_urls": false,
 }

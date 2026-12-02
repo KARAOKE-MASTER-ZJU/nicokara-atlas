@@ -7,14 +7,9 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "tsBuildInfoFile": "../../.cache/typescript/node.tsbuildinfo",
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "strict": true,
     "rootDir": "../.."
   },
-  "include": [
-    "vite.config.ts",
-    "../../scripts/dev/**/*.ts"
-  ]
+  "include": ["vite.config.ts", "../../scripts/dev/**/*.ts"]
 }

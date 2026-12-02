@@ -1,53 +1,117 @@
 <script setup lang="ts">
-import type {Resource, Tag} from '../../domain/catalog/model.ts'
-import {useEditingStore} from './editing-store.ts'
-import {useEditingUi} from './editing-ui.ts'
-import {deletionFor, deleteCatalogItems} from '../../domain/library/edit-songs.ts'
-import {useNotice} from '../../composables/notice.ts'
-import {errorMessage} from '../../services/api/http.ts'
+import type { Resource, Tag } from "../../domain/catalog/model.ts";
+import { useEditingStore } from "./editing-store.ts";
+import { useEditingUi } from "./editing-ui.ts";
+import {
+  deletionFor,
+  deleteCatalogItems,
+} from "../../domain/library/edit-songs.ts";
+import { useNotice } from "../../composables/notice.ts";
+import { errorMessage } from "../../services/api/http.ts";
 
-const props = defineProps<{resource: Resource; labels: readonly Tag[]; variant: 'tags' | 'actions'}>()
-const edit = useEditingStore(), ui = useEditingUi(), notify = useNotice()
+const props = defineProps<{
+  resource: Resource;
+  labels: readonly Tag[];
+  variant: "tags" | "actions";
+}>();
+const edit = useEditingStore(),
+  ui = useEditingUi(),
+  notify = useNotice();
 function change(operation: Parameters<typeof edit.change>[0]) {
-  try { edit.change(operation) }
-  catch (error) { notify(errorMessage(error)) }
+  try {
+    edit.change(operation);
+  } catch (error) {
+    notify(errorMessage(error));
+  }
 }
 function remove(id: string) {
-  change(next => {
-    const item = next.data.videos.find(video => video.id === props.resource.id)
-    if (item) item.tagIds = item.tagIds.filter(tag => tag !== id)
-  })
+  change((next) => {
+    const item = next.data.videos.find(
+      (video) => video.id === props.resource.id,
+    );
+    if (item) item.tagIds = item.tagIds.filter((tag) => tag !== id);
+  });
 }
 function removeVideo() {
-  change(next => {
-    const gone = deleteCatalogItems(next.data, deletionFor(next.data, [{kind: 'video', id: props.resource.id}]))
-    next.favoriteIds = next.favoriteIds.filter(id => !gone.has(id))
-  })
+  change((next) => {
+    const gone = deleteCatalogItems(
+      next.data,
+      deletionFor(next.data, [{ kind: "video", id: props.resource.id }]),
+    );
+    next.favoriteIds = next.favoriteIds.filter((id) => !gone.has(id));
+  });
 }
 </script>
 
 <template>
   <div v-if="variant === 'actions'" class="video-edit-actions">
-    <button type="button" :data-move-video="resource.id" :disabled="edit.busy" aria-label="移动资源到其他歌曲"
-      @click="ui.show({kind: 'resource', id: resource.id})">移动</button>
-    <button type="button" class="video-delete" :data-delete-video="resource.id" aria-label="删除资源"
-      :disabled="edit.busy" title="删除资源" @click="removeVideo">×</button>
+    <button
+      type="button"
+      :data-move-video="resource.id"
+      :disabled="edit.busy"
+      aria-label="移动资源到其他歌曲"
+      @click="ui.show({ kind: 'resource', id: resource.id })"
+    >
+      移动
+    </button>
+    <button
+      type="button"
+      class="video-delete"
+      :data-delete-video="resource.id"
+      aria-label="删除资源"
+      :disabled="edit.busy"
+      title="删除资源"
+      @click="removeVideo"
+    >
+      ×
+    </button>
   </div>
   <template v-else>
-    <span v-for="label in labels" :key="label.id" class="mini-tag editable-tag">{{ label.name }}
-      <button type="button" :disabled="edit.busy" :data-remove-video-tag="label.id" aria-label="删除标签"
-        @click="remove(label.id)">×</button>
+    <span v-for="label in labels" :key="label.id" class="mini-tag editable-tag"
+      >{{ label.name }}
+      <button
+        type="button"
+        :disabled="edit.busy"
+        :data-remove-video-tag="label.id"
+        aria-label="删除标签"
+        @click="remove(label.id)"
+      >
+        ×
+      </button>
     </span>
   </template>
 </template>
 
 <style scoped>
 @layer components {
-  .video-edit-actions { flex: none; display: flex; align-items: center; gap: 4px 7px; flex-wrap: wrap; }
-  .video-edit-actions button { padding-inline: 7px; }
-  .video-delete:hover { color: var(--danger); background: var(--danger-soft); }
-  .editable-tag { min-inline-size: 0; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 5px;
-    background: var(--hover); padding: 2px 4px 2px 8px; }
-  .editable-tag button { min-block-size: 24px; padding: 0 5px; border-color: transparent; background: transparent; flex: none; }
+  .video-edit-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px 7px;
+    flex-wrap: wrap;
+  }
+  .video-edit-actions button {
+    padding-inline: 7px;
+  }
+  .video-delete:hover {
+    color: var(--danger);
+    background: var(--danger-soft);
+  }
+  .editable-tag {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--hover);
+    padding: 2px 4px 2px 8px;
+  }
+  .editable-tag button {
+    min-block-size: 24px;
+    padding: 0 5px;
+    border-color: transparent;
+    background: transparent;
+    flex: none;
+  }
 }
 </style>

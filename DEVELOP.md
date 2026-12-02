@@ -69,37 +69,37 @@ pnpm dev:backend
 
 #### 配置文件速查
 
-| 示例文件 | 本地配置文件 | 用途 |
-| --- | --- | --- |
-| `.env.local.example` | `.env.local` | 前端开发与本地服务的代理配置（从根目录读取） |
-| `.env.server.example` | `.env.server.local` | 本地 Fastify 后端与 PostgreSQL 连接配置 |
-| `.env.test.example` | `.env.test.local` | 独立 PostgreSQL 测试库配置 |
-| `ops/ecs/deploy.example.ps1` | `config/deploy.local.ps1` | 本机 Workbench 路径与 ECS 部署覆盖参数 |
+| 示例文件                     | 本地配置文件              | 用途                                         |
+| ---------------------------- | ------------------------- | -------------------------------------------- |
+| `.env.local.example`         | `.env.local`              | 前端开发与本地服务的代理配置（从根目录读取） |
+| `.env.server.example`        | `.env.server.local`       | 本地 Fastify 后端与 PostgreSQL 连接配置      |
+| `.env.test.example`          | `.env.test.local`         | 独立 PostgreSQL 测试库配置                   |
+| `ops/ecs/deploy.example.ps1` | `config/deploy.local.ps1` | 本机 Workbench 路径与 ECS 部署覆盖参数       |
 
 生产环境配置位于 ECS 的 `/etc/nicokara-atlas/app.env`，不进入 Git。
 
 ## 常用命令
 
-| 命令 | 用途 |
-| --- | --- |
-| `pnpm dev` | 启动前端 Vite 热更新预览与本地代理（`127.0.0.1:8787`，无需预编译后端） |
-| `pnpm start` | 构建前端并启动本地静态与代理服务（`127.0.0.1:8787`） |
-| `pnpm start:server` | 跳过构建，直接启动已有 `dist/` 的本地服务 |
-| `pnpm dev:backend` | 编译并启动本地 Fastify 5 后端（`127.0.0.1:8788`） |
-| `pnpm build` | 按依赖顺序构建共享包、前端（根 `dist/`）与服务端（`apps/server/dist/`） |
-| `pnpm build:server` | 仅构建共享包与服务端 TypeScript |
-| `pnpm --filter=@atlas/web run build` | 仅构建前端静态产物 |
-| `pnpm lint` | 运行全仓 ESLint 检查 |
-| `pnpm typecheck` | 运行服务端、共享包、工具脚本、Worker 与前端 `vue-tsc` 类型检查 |
-| `pnpm test` | 运行离线契约测试（`pnpm test:list` 查看清单） |
-| `pnpm test:local` | 运行本地启动、隔离代理与发布包集成检查 |
-| `pnpm test:browser` | 运行 Chromium 根页与公共弹窗浏览器契约检查 |
-| `pnpm check:repository` | 检查工作区与暂存区的仓库安全与隐私规范 |
-| `pnpm check:push` | 推送前检查 `origin/main..HEAD` 提交范围 |
-| `pnpm deploy:check` | Windows 下本地构建并验证 ECS 发布包（不上传） |
-| `pnpm deploy` | Windows 下上传并原子切换 ECS 发布（健康检查失败自动回滚） |
-| `pnpm server:backup` | 编译并执行加密数据库备份命令 |
-| `pnpm server:restore-check` | 编译并执行独立空库备份恢复校验 |
+| 命令                                 | 用途                                                                    |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| `pnpm dev`                           | 启动前端 Vite 热更新预览与本地代理（`127.0.0.1:8787`，无需预编译后端）  |
+| `pnpm start`                         | 构建前端并启动本地静态与代理服务（`127.0.0.1:8787`）                    |
+| `pnpm start:server`                  | 跳过构建，直接启动已有 `dist/` 的本地服务                               |
+| `pnpm dev:backend`                   | 编译并启动本地 Fastify 5 后端（`127.0.0.1:8788`）                       |
+| `pnpm build`                         | 按依赖顺序构建共享包、前端（根 `dist/`）与服务端（`apps/server/dist/`） |
+| `pnpm build:server`                  | 仅构建共享包与服务端 TypeScript                                         |
+| `pnpm --filter=@atlas/web run build` | 仅构建前端静态产物                                                      |
+| `pnpm lint`                          | 运行全仓 ESLint 检查                                                    |
+| `pnpm typecheck`                     | 运行服务端、共享包、工具脚本、Worker 与前端 `vue-tsc` 类型检查          |
+| `pnpm test`                          | 运行离线契约测试（`pnpm test:list` 查看清单）                           |
+| `pnpm test:local`                    | 运行本地启动、隔离代理与发布包集成检查                                  |
+| `pnpm test:browser`                  | 运行 Chromium 根页与公共弹窗浏览器契约检查                              |
+| `pnpm check:repository`              | 检查工作区与暂存区的仓库安全与隐私规范                                  |
+| `pnpm check:push`                    | 推送前检查 `origin/main..HEAD` 提交范围                                 |
+| `pnpm deploy:check`                  | Windows 下本地构建并验证 ECS 发布包（不上传）                           |
+| `pnpm deploy`                        | Windows 下上传并原子切换 ECS 发布（健康检查失败自动回滚）               |
+| `pnpm server:backup`                 | 编译并执行加密数据库备份命令                                            |
+| `pnpm server:restore-check`          | 编译并执行独立空库备份恢复校验                                          |
 
 > 已安装 pnpm 依赖后，原有的 `npm start` / `npm run ...` 入口也可继续调用。直接运行编译后的服务端脚本或独立数据库检查前，请先执行 `pnpm build:server`。
 
@@ -158,13 +158,13 @@ git switch --no-track -c refactor/my-task upstream/main
 
 ## 相关文档
 
-| 文档 | 内容 |
-| --- | --- |
-| [架构导航](docs/architecture.md) | 全仓模块分工、依赖关系与入口定位 |
-| [ECS 运维说明](apps/server/README.md) | 线上进程、日志、发布前后检查与回滚 |
-| [备份与恢复](docs/ecs-backups.md) | 加密分片备份、定时任务与独立空库恢复演练 |
-| [Worker 说明](apps/worker/README.md) | Cloudflare Edge 入口、Wrangler 配置与本地验证 |
-| [KTV 点歌](apps/server/KTV.md) | 点歌流程、批次状态机与测试说明 |
-| [测试说明](tests/README.md) | 离线、浏览器与独立 PostgreSQL 检查入口 |
-| [元数据采集](scripts/metadata/README.md) | 邦多利 / Fuji / LL-Fans 采集规则与自动更新 |
-| [人声检测](scripts/vocal-detect/README.md) | PANNs 模型环境、Python 依赖与本机测试 |
+| 文档                                       | 内容                                          |
+| ------------------------------------------ | --------------------------------------------- |
+| [架构导航](docs/architecture.md)           | 全仓模块分工、依赖关系与入口定位              |
+| [ECS 运维说明](apps/server/README.md)      | 线上进程、日志、发布前后检查与回滚            |
+| [备份与恢复](docs/ecs-backups.md)          | 加密分片备份、定时任务与独立空库恢复演练      |
+| [Worker 说明](apps/worker/README.md)       | Cloudflare Edge 入口、Wrangler 配置与本地验证 |
+| [KTV 点歌](apps/server/KTV.md)             | 点歌流程、批次状态机与测试说明                |
+| [测试说明](tests/README.md)                | 离线、浏览器与独立 PostgreSQL 检查入口        |
+| [元数据采集](scripts/metadata/README.md)   | 邦多利 / Fuji / LL-Fans 采集规则与自动更新    |
+| [人声检测](scripts/vocal-detect/README.md) | PANNs 模型环境、Python 依赖与本机测试         |

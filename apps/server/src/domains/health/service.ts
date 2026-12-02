@@ -1,7 +1,12 @@
-import {checkDatabase} from '../../db/database.js';
-import type {DatabaseQuery} from '../../db/database.js';
+import { checkDatabase } from "../../db/database.js";
+import type { DatabaseQuery } from "../../db/database.js";
 
 export async function readHealth(db: DatabaseQuery, readOnly: boolean) {
   await checkDatabase(db);
-  return {service:'nicokara-atlas', success:true, storage:'ecs-postgresql', readOnly};
+  return {
+    service: "nicokara-atlas",
+    success: true,
+    storage: "ecs-postgresql",
+    readOnly,
+  };
 }

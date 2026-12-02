@@ -1,10 +1,10 @@
 <script setup lang="ts">
-defineProps<{title: string; headingId?: string; compactHeading?: boolean}>()
+defineProps<{ title: string; headingId?: string; compactHeading?: boolean }>();
 </script>
 
 <template>
   <section class="task-surface">
-    <header class="task-surface-heading" :class="{compact: compactHeading}">
+    <header class="task-surface-heading" :class="{ compact: compactHeading }">
       <h2 :id="headingId">{{ title }}</h2>
       <slot name="heading" />
     </header>
@@ -31,9 +31,20 @@ defineProps<{title: string; headingId?: string; compactHeading?: boolean}>()
     padding-block-end: 14px;
     border-block-end: 1px solid var(--line);
   }
-  .compact { gap: 5px 8px; }
-  .compact h2 { margin-inline-end: auto; }
-  h2 { font-size: 1rem; font-weight: 600; }
-  @media (max-width: 960px) { .task-surface { padding: 16px; } }
+  .compact {
+    gap: 5px 8px;
+  }
+  .compact h2 {
+    margin-inline-end: auto;
+  }
+  h2 {
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  @media (max-width: 960px) {
+    .task-surface {
+      padding: 16px;
+    }
+  }
 }
 </style>

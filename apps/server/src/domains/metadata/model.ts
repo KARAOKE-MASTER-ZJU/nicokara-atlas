@@ -5,20 +5,20 @@ export interface FujiSong {
   sourceUrl: string;
   sourceUrls: string[];
   kind: string;
-  credits: {name: string; type: string; tax_id?: string | number | null}[];
+  credits: { name: string; type: string; tax_id?: string | number | null }[];
 }
 export interface LlSong {
   song_id: string;
   title: string;
-  series: {id: string | number; name: string | null}[];
-  performer: {name: string};
+  series: { id: string | number; name: string | null }[];
+  performer: { name: string };
 }
 export interface LibraryPolicyReport {
   removedTracks: string[];
   removedVersions: string[];
   mergedTracks: string[];
   mergedVersions: string[];
-  itemRemaps: {from: string; to: string}[];
+  itemRemaps: { from: string; to: string }[];
 }
 export interface OriginalCredit {
   sourceSongId?: string;

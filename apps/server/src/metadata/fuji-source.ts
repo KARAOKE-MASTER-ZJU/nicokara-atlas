@@ -1,7 +1,7 @@
-import type { FujiSong } from '../domains/metadata/model.js';
+import type { FujiSong } from "../domains/metadata/model.js";
 
 export type FujiId = string | number;
-export type FujiEndpoint = 'list' | 'music' | 'tax';
+export type FujiEndpoint = "list" | "music" | "tax";
 
 export interface DirectoryRow {
   song_id: FujiId;
@@ -79,5 +79,8 @@ export interface SelectedSong extends FujiSong {
 
 export interface Overrides {
   excludedSongIds: FujiId[];
-  unitAssociations: Record<string, { unitId: FujiId; basis?: string; sourceUrl?: string }>;
+  unitAssociations: Record<
+    string,
+    { unitId: FujiId; basis?: string; sourceUrl?: string }
+  >;
 }

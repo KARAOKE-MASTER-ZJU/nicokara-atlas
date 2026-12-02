@@ -1,65 +1,109 @@
-import {randomBytes, randomUUID} from 'node:crypto';
-import type {Pool} from 'pg';
-import {transaction} from '../../db/database.js';
-import type {DatabaseQuery} from '../../db/database.js';
-import {hashPassword, verifyPassword, tokenHash, scrypt} from './credentials.js';
-import type {Actor, UserAccount, UserSessionResponse} from './model.js';
-import * as repository from './repository.js';
+import { randomBytes, randomUUID } from "node:crypto";
+import type { Pool } from "pg";
+import { transaction } from "../../db/database.js";
+import type { DatabaseQuery } from "../../db/database.js";
+import {
+  hashPassword,
+  verifyPassword,
+  tokenHash,
+  scrypt,
+} from "./credentials.js";
+import type { Actor, UserAccount, UserSessionResponse } from "./model.js";
+import * as repository from "./repository.js";
 
-const fail = (message: string, status = 401) => Object.assign(new Error(message), {status});
+const fail = (message: string, status = 401) =>
+  Object.assign(new Error(message), { status });
 
 let hashing = 0;
 async function bounded<T>(task: () => Promise<T>): Promise<T> {
-  if (hashing >= 2) throw fail('登录服务繁忙，请稍后重试', 429);
+  if (hashing >= 2) throw fail("登录服务繁忙，请稍后重试", 429);
   hashing++;
-  try { return await task(); } finally { hashing--; }
+  try {
+    return await task();
+  } finally {
+    hashing--;
+  }
 }
 
-export async function userSession(db: DatabaseQuery, token: string, requireChanged = false): Promise<UserAccount> {
-  if (!token || token.length > 256) throw fail('请先登录');
+export async function userSession(
+  db: DatabaseQuery,
+  token: string,
+  requireChanged = false,
+): Promise<UserAccount> {
+  if (!token || token.length > 256) throw fail("请先登录");
   const row = await repository.findUserSession(db, tokenHash(token));
-  if (!row) throw fail('登录已失效，请重新登录');
-  if (requireChanged && row.must_change_password) throw fail('请先修改初始密码', 403);
+  if (!row) throw fail("登录已失效，请重新登录");
+  if (requireChanged && row.must_change_password)
+    throw fail("请先修改初始密码", 403);
   return row;
 }
 
-async function issue(db: DatabaseQuery, row: UserAccount): Promise<UserSessionResponse> {
-  const token = randomBytes(32).toString('base64url');
+async function issue(
+  db: DatabaseQuery,
+  row: UserAccount,
+): Promise<UserSessionResponse> {
+  const token = randomBytes(32).toString("base64url");
   await repository.clearExpiredUserSessions(db);
   await repository.insertUserSession(db, tokenHash(token), row.id);
-  return {username:row.username, access_token:token, must_change_password:row.must_change_password};
+  return {
+    username: row.username,
+    access_token: token,
+    must_change_password: row.must_change_password,
+  };
 }
 
-export async function registerUser(db: DatabaseQuery, name: string, password: unknown) {
-  if (typeof password !== 'string' || !password.length) throw fail('请设置注册密码；旧版页面请刷新后注册', 400);
-  if ([...password].length > 128) throw fail('请输入128位以内的密码', 400);
+export async function registerUser(
+  db: DatabaseQuery,
+  name: string,
+  password: unknown,
+) {
+  if (typeof password !== "string" || !password.length)
+    throw fail("请设置注册密码；旧版页面请刷新后注册", 400);
+  if ([...password].length > 128) throw fail("请输入128位以内的密码", 400);
   const hash = await bounded(() => hashPassword(password));
   const row = await repository.insertUser(db, randomUUID(), name, hash);
-  if (!row) throw fail('用户名已被使用', 409);
-  return issue(db, {...row, must_change_password:false});
+  if (!row) throw fail("用户名已被使用", 409);
+  return issue(db, { ...row, must_change_password: false });
 }
 
-export async function loginUser(db: DatabaseQuery, name: string, password: unknown) {
-  if (typeof password !== 'string' || [...password].length > 128) throw fail('用户名或密码错误');
+export async function loginUser(
+  db: DatabaseQuery,
+  name: string,
+  password: unknown,
+) {
+  if (typeof password !== "string" || [...password].length > 128)
+    throw fail("用户名或密码错误");
   const row = await repository.findUserForLogin(db, name);
-  const valid = await bounded(() => row?.password_hash ? verifyPassword(password, row.password_hash) : hashPassword(password).then(() => false));
-  if (!valid) throw fail('用户名或密码错误');
+  const valid = await bounded(() =>
+    row?.password_hash
+      ? verifyPassword(password, row.password_hash)
+      : hashPassword(password).then(() => false),
+  );
+  if (!valid) throw fail("用户名或密码错误");
   // The dummy hash branch cannot authenticate a missing row.
   return issue(db, row!);
 }
 
-export async function changePassword(pool: Pool, token: string, oldPassword: unknown, newPassword: unknown) {
+export async function changePassword(
+  pool: Pool,
+  token: string,
+  oldPassword: unknown,
+  newPassword: unknown,
+) {
   const user = await userSession(pool, token, false);
-  if (typeof newPassword !== 'string' || !newPassword.length) throw fail('请输入新密码', 400);
-  if ([...newPassword].length > 128) throw fail('请输入128位以内的密码', 400);
-  if (typeof oldPassword !== 'string' || [...oldPassword].length > 128) throw fail('当前密码错误');
-  return transaction(pool, async client => {
+  if (typeof newPassword !== "string" || !newPassword.length)
+    throw fail("请输入新密码", 400);
+  if ([...newPassword].length > 128) throw fail("请输入128位以内的密码", 400);
+  if (typeof oldPassword !== "string" || [...oldPassword].length > 128)
+    throw fail("当前密码错误");
+  return transaction(pool, async (client) => {
     const row = await repository.findLockedPassword(client, user.id);
-    if (!await bounded(() => verifyPassword(oldPassword, row.password_hash))) throw fail('当前密码错误');
+    if (!(await bounded(() => verifyPassword(oldPassword, row.password_hash))))
+      throw fail("当前密码错误");
     const hash = await bounded(() => hashPassword(newPassword));
     await repository.updateUserPassword(client, user.id, hash);
     await repository.deleteAccountSessions(client, user.id);
-    return issue(client, {...user, must_change_password:false});
+    return issue(client, { ...user, must_change_password: false });
   });
 }
 
@@ -67,31 +111,44 @@ export async function logoutUser(db: DatabaseQuery, token: string) {
   await repository.deleteUserSession(db, tokenHash(token));
 }
 
-export async function loginAdmin(db: DatabaseQuery, email: unknown, password: unknown) {
-  if (typeof email !== 'string' || typeof password !== 'string' || password.length > 1024) throw fail('邮箱或密码错误');
+export async function loginAdmin(
+  db: DatabaseQuery,
+  email: unknown,
+  password: unknown,
+) {
+  if (
+    typeof email !== "string" ||
+    typeof password !== "string" ||
+    password.length > 1024
+  )
+    throw fail("邮箱或密码错误");
   const admin = await repository.findAdminForLogin(db, email.trim());
-  if (!admin || !await verifyPassword(password, admin.password_hash)) {
-    if (!admin) await scrypt(password, 'invalid-admin-timing', 64);
-    throw fail('邮箱或密码错误');
+  if (!admin || !(await verifyPassword(password, admin.password_hash))) {
+    if (!admin) await scrypt(password, "invalid-admin-timing", 64);
+    throw fail("邮箱或密码错误");
   }
-  const token = randomBytes(32).toString('base64url');
+  const token = randomBytes(32).toString("base64url");
   await repository.clearExpiredAdminSessions(db);
   await repository.insertAdminSession(db, tokenHash(token), admin.id);
-  return {access_token:token, expires_in:28800};
+  return { access_token: token, expires_in: 28800 };
 }
 
 export async function isAdmin(db: DatabaseQuery, token: unknown) {
-  if (!token || typeof token !== 'string' || token.length > 256) return false;
+  if (!token || typeof token !== "string" || token.length > 256) return false;
   return repository.hasAdminSession(db, tokenHash(token));
 }
 
-export async function resolveActor(db: DatabaseQuery, token: string): Promise<Actor> {
-  try { return {...await userSession(db, token), kind:'user'}; }
-  catch (error) {
-    if ((error as {status?: number}).status !== 401) throw error;
+export async function resolveActor(
+  db: DatabaseQuery,
+  token: string,
+): Promise<Actor> {
+  try {
+    return { ...(await userSession(db, token)), kind: "user" };
+  } catch (error) {
+    if ((error as { status?: number }).status !== 401) throw error;
     if (await isAdmin(db, token)) {
       const row = await repository.findAdminActor(db, tokenHash(token));
-      if (row) return {id:row.id, username:row.email, kind:'admin'};
+      if (row) return { id: row.id, username: row.email, kind: "admin" };
     }
     throw error;
   }

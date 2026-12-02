@@ -1,32 +1,85 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import {AdaptiveSearchPolicy,createBilibiliClient} from '@atlas/bilibili';
-test('voucher is failure, successful pages persist and resume, only complete results are cached',async()=>{
- const originalFetch=globalThis.fetch;
- const storage=new Map(),calls=[];let reject=true,clock=1000;
- const policy=new AdaptiveSearchPolicy({now:()=>clock,random:()=>0,sleep:async ms=>{clock+=ms;}});
- const store={get:async key=>storage.get(key),put:async(key,value)=>{storage.set(key,value);},delete:async key=>{storage.delete(key);}};
- const client=createBilibiliClient({policy,storage:store});
- const cache={match:async()=>null,put:async()=>{}};
- globalThis.fetch=async value=>{
-  const url=new URL(value);
-  if(url.pathname==='/')return new Response('',{headers:{'set-cookie':'buvid3=test'}});
-  if(url.pathname==='/x/frontend/finger/spi')return Response.json({code:0,data:{b_3:'test',b_4:'four'}});
-  if(url.pathname.endsWith('/view'))return Response.json({code:0,data:{pages:[{page:1,part:'On Vocal',duration:200}]}});
-  assert.equal(url.pathname,'/x/web-interface/search/type');
-  assert.equal(url.searchParams.has('w_rid'),false);
-  assert.equal(url.searchParams.get('order'),'stow');
-  assert.equal(url.searchParams.get('page_size'),'20');
-  const page=Number(url.searchParams.get('page')),keyword=url.searchParams.get('keyword');calls.push({keyword,page});
-  if(keyword.endsWith('纯k投屏')&&page===2&&reject)return Response.json({code:0,data:{v_voucher:'voucher_test'}});
-  return Response.json({code:0,data:{result:keyword.endsWith('纯k投屏')&&page===1?[{bvid:'BVtest',title:'Resume カラオケ',tag:'カラオケ'}]:[]}});
- };
- const request=()=>new Request('http://localhost/api/bilibili-search?keyword=Resume');const io={cache,waitUntil(p){p.catch(()=>{});}};
- try{
-  const failed=await client.fetch(request(),io);const body=await failed.json();assert.equal(failed.status,502);assert.equal(body.searchRejected,true);
-  assert.equal(storage.get('pages-v7-attribution:Resume').page,2);assert.equal(storage.has('result-v7-attribution:Resume'),false);
-  reject=false;const before=calls.length;
-  const response=await client.fetch(request(),io);assert.equal(response.status,200);assert.equal((await response.json()).items.length,1);assert.equal(calls[before].page,2);
-  const total=calls.length;assert.equal((await client.fetch(request(),io)).status,200);assert.equal(calls.length,total);
- }finally{globalThis.fetch=originalFetch;}
+import test from "node:test";
+import assert from "node:assert/strict";
+import { AdaptiveSearchPolicy, createBilibiliClient } from "@atlas/bilibili";
+test("voucher is failure, successful pages persist and resume, only complete results are cached", async () => {
+  const originalFetch = globalThis.fetch;
+  const storage = new Map(),
+    calls = [];
+  let reject = true,
+    clock = 1000;
+  const policy = new AdaptiveSearchPolicy({
+    now: () => clock,
+    random: () => 0,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  });
+  const store = {
+    get: async (key) => storage.get(key),
+    put: async (key, value) => {
+      storage.set(key, value);
+    },
+    delete: async (key) => {
+      storage.delete(key);
+    },
+  };
+  const client = createBilibiliClient({ policy, storage: store });
+  const cache = { match: async () => null, put: async () => {} };
+  globalThis.fetch = async (value) => {
+    const url = new URL(value);
+    if (url.pathname === "/")
+      return new Response("", { headers: { "set-cookie": "buvid3=test" } });
+    if (url.pathname === "/x/frontend/finger/spi")
+      return Response.json({ code: 0, data: { b_3: "test", b_4: "four" } });
+    if (url.pathname.endsWith("/view"))
+      return Response.json({
+        code: 0,
+        data: { pages: [{ page: 1, part: "On Vocal", duration: 200 }] },
+      });
+    assert.equal(url.pathname, "/x/web-interface/search/type");
+    assert.equal(url.searchParams.has("w_rid"), false);
+    assert.equal(url.searchParams.get("order"), "stow");
+    assert.equal(url.searchParams.get("page_size"), "20");
+    const page = Number(url.searchParams.get("page")),
+      keyword = url.searchParams.get("keyword");
+    calls.push({ keyword, page });
+    if (keyword.endsWith("纯k投屏") && page === 2 && reject)
+      return Response.json({ code: 0, data: { v_voucher: "voucher_test" } });
+    return Response.json({
+      code: 0,
+      data: {
+        result:
+          keyword.endsWith("纯k投屏") && page === 1
+            ? [{ bvid: "BVtest", title: "Resume カラオケ", tag: "カラオケ" }]
+            : [],
+      },
+    });
+  };
+  const request = () =>
+    new Request("http://localhost/api/bilibili-search?keyword=Resume");
+  const io = {
+    cache,
+    waitUntil(p) {
+      p.catch(() => {});
+    },
+  };
+  try {
+    const failed = await client.fetch(request(), io);
+    const body = await failed.json();
+    assert.equal(failed.status, 502);
+    assert.equal(body.searchRejected, true);
+    assert.equal(storage.get("pages-v7-attribution:Resume").page, 2);
+    assert.equal(storage.has("result-v7-attribution:Resume"), false);
+    reject = false;
+    const before = calls.length;
+    const response = await client.fetch(request(), io);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).items.length, 1);
+    assert.equal(calls[before].page, 2);
+    const total = calls.length;
+    assert.equal((await client.fetch(request(), io)).status, 200);
+    assert.equal(calls.length, total);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

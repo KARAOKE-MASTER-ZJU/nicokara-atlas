@@ -1,9 +1,11 @@
 :root {
   color-scheme: light;
-  --font: "Inter", "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
-  --text-title: .9375rem;
-  --text-body: .875rem;
-  --text-small: .8125rem;
+  --font:
+    "Inter", "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC",
+    "Microsoft YaHei", system-ui, sans-serif;
+  --text-title: 0.9375rem;
+  --text-body: 0.875rem;
+  --text-small: 0.8125rem;
   --measure: 1380px;
   --gutter: 24px;
   --rail-width: 292px;
@@ -12,7 +14,7 @@
   --radius: 10px;
   --control-radius: 6px;
   --control-height: 34px;
-  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root {
@@ -37,11 +39,11 @@
   --danger-soft: #fef2f2;
   --success: #15803d;
   --backdrop: #0f172a;
-  --drawer-overlay-opacity: .48;
+  --drawer-overlay-opacity: 0.48;
   --filter-scroll-thumb: #98a2b3;
-  --shadow: 0 12px 40px rgb(20 23 31 / .15);
+  --shadow: 0 12px 40px rgb(20 23 31 / 0.15);
   --dialog-radius: 12px;
-  --dialog-shadow: 0 20px 50px rgb(16 24 40 / .2);
+  --dialog-shadow: 0 20px 50px rgb(16 24 40 / 0.2);
   --dialog-backdrop-opacity: 36%;
   --dialog-backdrop-blur: 3px;
 }
@@ -76,8 +78,14 @@
 }
 
 @media (max-width: 960px) {
-  :root { --gutter: 12px; --topbar-height: 84px; --panel-gap: 12px; }
+  :root {
+    --gutter: 12px;
+    --topbar-height: 84px;
+    --panel-gap: 12px;
+  }
 }
 @media (pointer: coarse) {
-  :root { --control-height: 38px; }
+  :root {
+    --control-height: 38px;
+  }
 }

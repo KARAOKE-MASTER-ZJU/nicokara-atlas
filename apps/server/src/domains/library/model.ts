@@ -1,10 +1,10 @@
-import {validateLibrary as validateSnapshot} from '@atlas/shared/rules/backup-data';
-import type {SongVersion, Tag, Track} from '../../types.js';
-import type {VideoWeightMetadata} from '@atlas/bilibili';
-import type {MetadataSource} from '../metadata/catalog.js';
+import { validateLibrary as validateSnapshot } from "@atlas/shared/rules/backup-data";
+import type { SongVersion, Tag, Track } from "../../types.js";
+import type { VideoWeightMetadata } from "@atlas/bilibili";
+import type { MetadataSource } from "../metadata/catalog.js";
 
 export type LibraryTag = Tag & {
-  scope: NonNullable<Tag['scope']>;
+  scope: NonNullable<Tag["scope"]>;
   userEdited?: unknown;
   sidebarGroup?: unknown;
   uploaderId?: string;
@@ -14,7 +14,7 @@ export type LibraryTag = Tag & {
 };
 
 export interface ResourceCheck {
-  status: 'available' | 'unavailable';
+  status: "available" | "unavailable";
   checkedAt?: string;
   unavailableAt?: string;
   reason?: string;
@@ -51,20 +51,32 @@ export interface LibraryTrack extends Track {
   note?: string;
   additionalIds?: string[];
   mergedTrackRecords?: LibraryTrack[];
-  importReview?: {status?: string; candidateIds?: string[]};
+  importReview?: { status?: string; candidateIds?: string[] };
 }
 export interface LibraryVersion extends SongVersion {
   tagIds: string[];
   note?: string;
   additionalIds?: string[];
   mergedVersionRecords?: LibraryVersion[];
-  bandoriCoverSource?: {versionId: string};
-  bandoriCoverCredits?: {versionId: string; trackId: string; performerNames: string[]; tagIds: string[]; sources: MetadataSource[]}[];
+  bandoriCoverSource?: { versionId: string };
+  bandoriCoverCredits?: {
+    versionId: string;
+    trackId: string;
+    performerNames: string[];
+    tagIds: string[];
+    sources: MetadataSource[];
+  }[];
   originalArtistSource?: {
     provider: string;
     selectedAt: string;
-    artists: {id: string; name: string}[];
-    evidence: {type: string; url: string; title: string; sourceTitle: string; sourceCredit: string}[];
+    artists: { id: string; name: string }[];
+    evidence: {
+      type: string;
+      url: string;
+      title: string;
+      sourceTitle: string;
+      sourceCredit: string;
+    }[];
   };
 }
 
@@ -82,4 +94,6 @@ export interface LibraryRow {
 
 // The shared validator returns a JSON clone. The mutable server view includes
 // optional metadata used by the existing tag derivation rules.
-export const validateLibrary = validateSnapshot as (input: unknown) => LibraryData;
+export const validateLibrary = validateSnapshot as (
+  input: unknown,
+) => LibraryData;

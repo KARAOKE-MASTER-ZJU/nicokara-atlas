@@ -88,6 +88,7 @@ pnpm run metadata:import --library=tests/fixtures/published-library.json --previ
 API 主机 robots.txt 会重定向文档 HTML，不能当作有效 robots 文件；基于原站有效 robots 和站主明确公开的 API 自动访问指引，只允许 `/v4/` 接口，并记录此例外。来源规则变化需重新核对。元数据响应可能含创作者姓名、歌词外链和视频 ID；采集器不访问这些链接，歌曲/唱片 API 不提供歌词正文，未请求 `/movie` 或任何音频视频。
 
 7 项测试覆盖幂等、不同歌手分版、跨收录合并、伴奏排除、汇总名单拒绝、源冲突、人工保护、访问规则、HTTP 缓存/403 不重试及事务 rollback。未提供 DATABASE_URL，未进行真实数据库迁移或生产写入。
+
 # 邦多利双资料库
 
 按用户更新的来源要求，使用 Bestdori（bestdori.com）与 Moenotes（bdon.moe），统一关联 `bang-dream` 企划。Moenotes 官方源码指定的 metadata.bdon.moe 是同一站点的元数据服务。
@@ -121,4 +122,3 @@ Bestdori 歌曲 bandId 的官方字典是演唱组合（包括命名联合组合
 Moenotes 与 Bestdori/BanG Dream! 翻唱导入共用以下规则：优先按来源 ID 或人工合并后的 additionalIds 复用歌曲。来源尚未关联且歌名与库内或本批次歌曲完全一致时（区分大小写、标点、空格），暂缓新增歌曲及版本；同名不能作为同一作品的证据。核对原唱、作品及来源后再决定复用还是独立录入。已有版本不再补建空白歌手版本，人工歌手和资源关联继续保留。
 
 暂缓项目写入 metadata_reviews，并输出 bang-dream-originals/cover-import-review.json。自动同步使用已发布的 current 代码，BANDORI_OUTPUT_ROOT 指向持久化目录。此规则不自动合并或删除历史数据。
-

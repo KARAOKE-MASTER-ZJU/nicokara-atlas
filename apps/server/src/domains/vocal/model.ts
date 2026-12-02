@@ -1,4 +1,4 @@
-import type {Job} from '../resources/model.js';
+import type { Job } from "../resources/model.js";
 
 export interface VocalItem {
   videoId: string;
@@ -19,7 +19,7 @@ export interface VocalJob extends Job {
   review_count: number;
   failed: number;
   skipped: number;
-  current_phase: 'memory-wait' | 'download' | 'inference' | null;
+  current_phase: "memory-wait" | "download" | "inference" | null;
   current_attempts: number;
   current_seconds: number;
   current_duration: number | null;
@@ -33,7 +33,11 @@ export interface PreparedAudio {
 }
 export interface VocalModel {
   readonly failure: unknown;
-  infer(source: string, progress: (seconds: number) => void, signal: AbortSignal): Promise<VocalResult>;
+  infer(
+    source: string,
+    progress: (seconds: number) => void,
+    signal: AbortSignal,
+  ): Promise<VocalResult>;
   close(): void;
 }
 export interface VocalPolicy {

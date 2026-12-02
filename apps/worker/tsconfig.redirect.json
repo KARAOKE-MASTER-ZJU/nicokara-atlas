@@ -5,9 +5,7 @@
     "outDir": ".cache/tsc-redirect",
     "tsBuildInfoFile": ".cache/tsc-redirect/tsconfig.tsbuildinfo",
     "target": "ES2022",
-    "lib": [
-      "ES2024"
-    ],
+    "lib": ["ES2024"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "strict": true,
@@ -15,8 +13,5 @@
     "skipLibCheck": true,
     "types": []
   },
-  "include": [
-    "src/legacy-redirect.ts",
-    ".cache/redirect.d.ts"
-  ]
+  "include": ["src/legacy-redirect.ts", ".cache/redirect.d.ts"]
 }
