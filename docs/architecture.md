@@ -20,9 +20,9 @@ docs/         开发、运维与历史记录
 
 | 要改什么 | 去哪里 |
 | --- | --- |
-| 页面、组件与业务交互 | [前端](../apps/web/src/frontend/) |
-| 浏览器 API、IndexedDB、同步与轮询 | [前端 services](../apps/web/src/frontend/services/) |
-| 内置离线曲库 | [imported-data.json](../apps/web/src/data/imported-data.json) |
+| 页面、组件与业务交互 | [前端](../apps/web/src/) |
+| 浏览器 API、IndexedDB、同步与轮询 | [前端 services](../apps/web/src/services/) |
+| 内置离线曲库 | [imported-data.json](../apps/web/data/imported-data.json) |
 | Fastify 路由、业务与数据访问 | [HTTP 路由](../apps/server/src/http/routes/)、[领域模块](../apps/server/src/domains/) |
 | 独立进程、CLI 与 PostgreSQL SQL | [服务端](../apps/server/README.md)、[SQL 资源](../apps/server/resources/) |
 | B 站搜索、来源、视频与访问策略 | [B 站包](../packages/bilibili/src/) |

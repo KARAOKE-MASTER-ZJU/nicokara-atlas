@@ -47,9 +47,9 @@ test('staged and worktree checks remain independent, and staged deletions are su
 }));
 
 test('private JSON fields are checked in the index, not just the worktree',()=>fixture(({git,write,scan})=>{
-  write('apps/web/src/data/imported-data.json',JSON.stringify({profiles:[{id:'synthetic'}]}));git(['add','.']);
-  write('apps/web/src/data/imported-data.json','{}');
-  assert.ok(scan().errors.some(error=>error.includes('index apps/web/src/data/imported-data.json: unexpected private-data field profiles')));
+  write('apps/web/data/imported-data.json',JSON.stringify({profiles:[{id:'synthetic'}]}));git(['add','.']);
+  write('apps/web/data/imported-data.json','{}');
+  assert.ok(scan().errors.some(error=>error.includes('index apps/web/data/imported-data.json: unexpected private-data field profiles')));
 }));
 
 test('range scan catches a secret and private artifact removed by a later commit',()=>fixture(({git,write,scan,run})=>{

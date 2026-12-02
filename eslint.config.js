@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import vueEssential from './apps/web/eslint-vue.mjs';
-const vueFiles = ['apps/web/src/frontend/**/*.vue'];
+const vueFiles = ['apps/web/src/**/*.vue'];
 const runtimeRules = {
   // Input validators intentionally match control characters; storage fallbacks
   // intentionally tolerate browser permission/quota exceptions.

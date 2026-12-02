@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {create,parse,validateLibrary} from '@atlas/shared/rules/backup-data.mjs';
-import {draftFrom,favoritesForOwner} from '../../apps/web/src/frontend/domain/library/document.ts';
-import {deletionFor,deleteCatalogItems,renameSong} from '../../apps/web/src/frontend/domain/library/edit-songs.ts';
-import {moveResource} from '../../apps/web/src/frontend/domain/library/move-resource.ts';
-import {baselineForLocalSave} from '../../apps/web/src/frontend/domain/library/local-baseline.ts';
+import {draftFrom,favoritesForOwner} from '../../apps/web/src/domain/library/document.ts';
+import {deletionFor,deleteCatalogItems,renameSong} from '../../apps/web/src/domain/library/edit-songs.ts';
+import {moveResource} from '../../apps/web/src/domain/library/move-resource.ts';
+import {baselineForLocalSave} from '../../apps/web/src/domain/library/local-baseline.ts';
 
 function library() {
   return {

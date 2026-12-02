@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "types": ["vite/client"]
   },
-  "include": ["src/vite-env.d.ts", "src/frontend/**/*.ts", "src/frontend/**/*.vue"]
+  "include": ["src/vite-env.d.ts", "src/**/*.ts", "src/**/*.vue"]
 }

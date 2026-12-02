@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {apply} from '@atlas/shared/rules/library-changes.mjs';
-import {conflictKey, libraryMerge, resolveLibraryMerge} from '../../apps/web/src/frontend/domain/library/sync-merge.ts';
-import {ApiError} from '../../apps/web/src/frontend/services/api/http.ts';
-import {createLibrarySync} from '../../apps/web/src/frontend/services/sync/library-sync.ts';
+import {conflictKey, libraryMerge, resolveLibraryMerge} from '../../apps/web/src/domain/library/sync-merge.ts';
+import {ApiError} from '../../apps/web/src/services/api/http.ts';
+import {createLibrarySync} from '../../apps/web/src/services/sync/library-sync.ts';
 
 function library(title, aliases = []) {
   return {tags:[], tracks:[{id:'s',title,aliases,tagIds:[]}], versions:[], videos:[]};

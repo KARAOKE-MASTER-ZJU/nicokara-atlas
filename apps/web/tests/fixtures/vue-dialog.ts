@@ -1,7 +1,7 @@
 import {createApp, h, ref} from 'vue'
-import AppDialog from '../../src/frontend/components/ui/AppDialog.vue'
-import ConfirmDialog from '../../src/frontend/components/ui/ConfirmDialog.vue'
-import '../../src/frontend/styles/index.css'
+import AppDialog from '../../src/components/ui/AppDialog.vue'
+import ConfirmDialog from '../../src/components/ui/ConfirmDialog.vue'
+import '../../src/styles/index.css'
 
 createApp({
   setup() {
