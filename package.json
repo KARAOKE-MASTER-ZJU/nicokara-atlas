@@ -20,7 +20,7 @@
     "build": "node scripts/build.mjs",
     "lint": "eslint .",
     "test": "node scripts/run-tests.mjs",
-    "typecheck": "tsc -b && node scripts/build-server.mjs --check && node apps/web/node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p apps/web/tsconfig.app.json",
+    "typecheck": "tsc -b && node scripts/build-server.mjs --check && tsc -p worker/tsconfig.json && node apps/web/node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p apps/web/tsconfig.app.json",
     "start": "node scripts/start.mjs",
     "start:server": "node scripts/local-server.mjs",
     "deploy": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1",

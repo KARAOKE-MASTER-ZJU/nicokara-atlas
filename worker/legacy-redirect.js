@@ -1,4 +1,5 @@
 // Permanent compatibility entry for bookmarks after the ECS migration.
+/** @type {import('./types.js').RedirectHandler} */
 export default {
   fetch(request) {
     const target = new URL(request.url);

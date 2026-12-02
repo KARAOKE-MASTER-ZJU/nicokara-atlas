@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "files": ["src/"],
-  "exports": "./src/index.mjs",
+  "exports": {
+    "types": "./src/index.d.mts",
+    "default": "./src/index.mjs"
+  },
   "dependencies": {
     "@atlas/shared": "workspace:*"
   }

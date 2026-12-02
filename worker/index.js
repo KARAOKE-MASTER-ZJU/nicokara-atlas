@@ -2,6 +2,7 @@ import {createBilibiliClient} from '@atlas/bilibili';
 
 const bilibili=createBilibiliClient();
 
+/** @type {import('./types.js').Handler} */
 export default {
  async fetch(request,env,context){
   if(new URL(request.url).pathname==='/api/health'){

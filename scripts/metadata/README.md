@@ -43,7 +43,7 @@ node scripts/metadata/import.mjs
 
 ## 输出与语义
 
-- `catalog.json`：统一结构，定义见 `src/metadata-types.ts`。未知别名/语言/原创类型设 null；原文保持。`subproject` 保留源 API 分类代码，cover/remix 不充当分企划。一个目录 song_id 是一个候选 Track；相同标题不同 ID 仅标记疑似重复。
+- `catalog.json`：统一结构，定义见 `server/src/domains/metadata/catalog.ts`。未知别名、语言和原创类型设为 null。`subproject` 保留源 API 分类代码，cover 和 remix 不作为分企划。一个目录 song_id 对应一个候选 Track，同名不同 ID 仅标为疑似重复。
 - `checkpoint.json`：歌曲详情/唱片成功处理时间；过期重新检查，失败不推进完成标记。
 - `report.json`：当前各企划的目录歌曲数、已验证版本数、各人物/组合实际关联版本数、待核对和失败 URL/阶段/状态/原因。
 - `report-时间戳.json`：每次结束的历史报告，保留已恢复的失败记录。

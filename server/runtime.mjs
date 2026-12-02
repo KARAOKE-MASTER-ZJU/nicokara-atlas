@@ -7,13 +7,11 @@ import {historySchema,startHistoryRetention} from './library/history.mjs';
 import {resourceJobSchema,startResourceJobRunner} from './resources/resource-jobs.mjs';
 import {importJobSchema} from './resources/import-jobs.mjs';
 import {auditSchema} from './accounts/audit.mjs';
-import {fetchBilibili,initializeSearchRuntime} from './resources/search-runtime.mjs';
+import {initializeSearchRuntime} from './resources/search-runtime.mjs';
 import {vocalJobSchema} from './vocal/vocal-jobs.mjs';
 import {ktvBatchSchema,startKtvBatchRunner} from './ktv/ktv-batches.mjs';
 
-export {fetchBilibili};
-
-// The remaining JS domains are initialized in their existing order.
+// Preserve initialization order while the independent workers migrate.
 export async function initializeRuntime(pool){
   await pool.query(taskSubmissionSchema);
   await pool.query(resourceJobSchema);

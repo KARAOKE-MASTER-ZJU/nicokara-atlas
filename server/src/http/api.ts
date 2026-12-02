@@ -1,6 +1,6 @@
 import type {Pool} from 'pg';
 import {createLegacyRoutes, legacyPaths} from '../../http/legacy-routes.mjs';
-import type {KtvClient} from '../../http/legacy-routes.mjs';
+import type {KtvClient} from '../domains/ktv/client.js';
 import {resolveActor} from '../domains/accounts/service.js';
 import type {RouteContext, Routes} from './context.js';
 import {assertWriteOrigin, withCors} from './cors.js';
@@ -9,15 +9,16 @@ import {apiError, badRequest, json, readJson} from './response.js';
 import {accountRoutes} from './routes/accounts.js';
 import {favoriteRoutes} from './routes/favorites.js';
 import {healthRoutes} from './routes/health.js';
+import {createKtvRoutes} from './routes/ktv.js';
 import {libraryRoutes} from './routes/library.js';
+import {resourceRoutes} from './routes/resources.js';
 import {readToken} from './session.js';
-
-const routes: Routes = {...healthRoutes, ...accountRoutes, ...favoriteRoutes, ...libraryRoutes};
 
 export function createApi(pool: Pool, {
   readOnly=false, allowedOrigins=[], ktv
 }: {readOnly?: boolean; allowedOrigins?: string[]; ktv?: KtvClient}={}) {
-  const rateLimit = createRateLimit(), legacy = createLegacyRoutes(pool, ktv);
+  const rateLimit = createRateLimit(), legacy = createLegacyRoutes(pool);
+  const routes: Routes = {...healthRoutes, ...accountRoutes, ...favoriteRoutes, ...libraryRoutes, ...resourceRoutes, ...createKtvRoutes(ktv)};
   const handle = async (request: Request) => {
     const url = new URL(request.url), route = url.pathname;
     const token = readToken(request);

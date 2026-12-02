@@ -4,18 +4,23 @@ export interface MetadataSource {
   sourceId: string; url: string; collectedAt: string;
 }
 export interface MetadataProject { id: string; name: string; source: MetadataSource['source']; sources?: MetadataSource['source'][]; origin: string; api: string }
-export interface MetadataTrack {
+interface SourcedMetadata { source: MetadataSource; sources?: MetadataSource[] }
+export interface MetadataTrack extends SourcedMetadata {
   id: string; projectId: string; subproject: string | null; title: string;
   aliases: string[] | null; language: string | null;
-  songType: 'original' | 'cover' | null; sourceType: string | null; source: MetadataSource;
+  songType: 'original' | 'cover' | null; sourceType: string | null;
+  typeConflict?: boolean;
 }
-export interface MetadataPerformer {
-  id: string; projectId: string; name: string; kind: 'person' | 'group' | null; source: MetadataSource;
+export interface MetadataPerformer extends SourcedMetadata {
+  id: string; projectId: string; name: string; kind: 'person' | 'group' | null;
+  aliases?: string[] | null;
+  sourceEnsembleId?: string;
 }
 export interface MetadataVersion {
   id: string; trackId: string; projectId: string; performerIds: string[];
   variant: string[]; language: string | null; songType: 'original' | 'cover' | null;
   sources: MetadataSource[];
+  source?: MetadataSource;
   vocalistIds?: string[];
 }
 export interface MetadataReview { id: string; status: 'pending' | 'resolved' | 'ignored'; reason: string; evidence: Record<string, unknown> }
