@@ -2,15 +2,14 @@ import "../../../../tests/helpers/test-database-env.mjs";
 // Session-local temporary tables shadow production tables; no production rows are changed.
 import assert from "node:assert/strict";
 import { createPool } from "../../dist/infra/db/database.js";
+import { resourceCheckSchema } from "../../dist/modules/resources/checks/repository.js";
 import {
-  resourceCheckSchema,
   createResourceCheck,
   cancelResourceCheck,
-  finishResourceCheck,
-  finishResourceCheckBatch,
-} from "../../dist/domains/resources/check-service.js";
-import { startResourceCheckRunner } from "../../dist/domains/resources/check-runner.js";
-import { applyResourceInspection } from "../../dist/domains/resources/inspection.js";
+} from "../../dist/modules/resources/checks/service.js";
+import { finishResourceCheckBatch } from "../../dist/modules/resources/checks/results.js";
+import { startResourceCheckRunner } from "../../dist/modules/resources/checks/runner.js";
+import { applyResourceInspection } from "../../dist/modules/resources/checks/inspection.js";
 const pool = createPool(),
   client = await pool.connect(),
   query = client.query.bind(client),
@@ -60,11 +59,17 @@ try {
   await query("UPDATE resource_check_jobs SET status='running' WHERE id=$1", [
     job.id,
   ]);
-  await finishResourceCheck(temporary, raw, raw.items[0], {
-    available: true,
-    pages: [{ page: 1, cid: "22" }],
-    weighted: { videoWeight: 88, weightMetadata: { favorites: 123 } },
-  });
+  await finishResourceCheckBatch(temporary, raw, [
+    {
+      index: raw.completed,
+      key: raw.items[0].key,
+      result: {
+        available: true,
+        pages: [{ page: 1, cid: "22" }],
+        weighted: { videoWeight: 88, weightMetadata: { favorites: 123 } },
+      },
+    },
+  ]);
   let library = (await query("SELECT data FROM library_state WHERE id='main'"))
     .rows[0].data;
   assert.equal(library.videos[0].priority, 88);
@@ -146,15 +151,24 @@ try {
         v.resourceCheck.unavailableAt === undefined,
     ),
   );
+  const libraryHistory = async () =>
+    (await query("SELECT version FROM library_history ORDER BY version")).rows;
+  const historyBefore = await libraryHistory();
   const cancelled = await createResourceCheck(temporary, ["a"], null);
   raw = (
     await query("SELECT * FROM resource_check_jobs WHERE id=$1", [cancelled.id])
   ).rows[0];
   await cancelResourceCheck(temporary, cancelled.id);
-  await finishResourceCheck(temporary, raw, raw.items[0], {
-    available: false,
-    reason: "Missing",
-  });
+  await finishResourceCheckBatch(temporary, raw, [
+    {
+      index: raw.completed,
+      key: raw.items[0].key,
+      result: {
+        available: false,
+        reason: "Missing",
+      },
+    },
+  ]);
   assert.deepEqual(
     (await query("SELECT data FROM library_state WHERE id='main'")).rows[0]
       .data,
@@ -167,12 +181,36 @@ try {
   await query("UPDATE resource_check_jobs SET status='running' WHERE id=$1", [
     failed.id,
   ]);
-  await finishResourceCheck(temporary, raw, raw.items[0], { error: "timeout" });
+  await finishResourceCheckBatch(temporary, raw, [
+    {
+      index: raw.completed,
+      key: raw.items[0].key,
+      result: { error: "timeout" },
+    },
+  ]);
   assert.deepEqual(
     (await query("SELECT data FROM library_state WHERE id='main'")).rows[0]
       .data,
     library,
   );
+  assert.deepEqual(await libraryHistory(), historyBefore);
+  const progress = await query(
+    "SELECT id, status, completed, failed FROM resource_check_jobs WHERE id = ANY($1::text[])",
+    [[cancelled.id, failed.id]],
+  );
+  const byId = new Map(progress.rows.map((row) => [row.id, row]));
+  assert.deepEqual(byId.get(cancelled.id), {
+    id: cancelled.id,
+    status: "cancelled",
+    completed: 0,
+    failed: 0,
+  });
+  assert.deepEqual(byId.get(failed.id), {
+    id: failed.id,
+    status: "completed",
+    completed: 1,
+    failed: 1,
+  });
   const bulk = Array.from({ length: 20 }, (_, i) => ({
     id: "bulk-" + i,
     songVersionId: "v",

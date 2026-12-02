@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendSearchResources } from "../../dist/domains/resources/search-service.js";
+import { appendSearchResources } from "../../dist/modules/resources/search/attribution.js";
 test("same-name songs are not automatically shared; credited singer selects one song", () => {
   const library = {
     tags: [],

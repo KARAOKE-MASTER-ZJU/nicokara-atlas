@@ -6,11 +6,11 @@ import {
   setVocalJobPaused,
   cancelVocalJob,
 } from "../../dist/domains/vocal/service.js";
+import { resourceCheckSchema } from "../../dist/modules/resources/checks/repository.js";
 import {
-  resourceCheckSchema,
   setResourceCheckPaused,
   cancelResourceCheck,
-} from "../../dist/domains/resources/check-service.js";
+} from "../../dist/modules/resources/checks/service.js";
 const pool = createPool(),
   client = await pool.connect(),
   temporary = { query: client.query.bind(client) };

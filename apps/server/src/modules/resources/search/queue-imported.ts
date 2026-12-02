@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import type { LibraryData } from "../../library/model.js";
-import * as searchRepository from "../../../domains/resources/search-repository.js";
+import * as searchRepository from "./repository.js";
 import { randomUUID } from "node:crypto";
 import { recordActivity } from "../../../domains/accounts/repository.js";
 

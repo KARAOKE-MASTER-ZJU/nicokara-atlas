@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createResourceJob } from "../../dist/modules/resources/search/submit.js";
 import {
-  createResourceJob,
   latestResourceJob,
   cancelResourceJob,
-  resourceJobSchema,
-} from "../../dist/domains/resources/search-service.js";
-import { startResourceJobRunner } from "../../dist/domains/resources/search-runner.js";
+} from "../../dist/modules/resources/queue/control.js";
+import { resourceJobSchema } from "../../dist/modules/resources/queue/repository.js";
+import { startResourceJobRunner } from "../../dist/modules/resources/queue/runner.js";
 
 function queuePool(initial = []) {
   const jobs = structuredClone(initial),

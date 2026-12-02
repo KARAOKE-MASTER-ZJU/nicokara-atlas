@@ -2,9 +2,11 @@ import '../../tests/helpers/test-database-env.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
 import { createPool } from '../../apps/server/dist/infra/db/database.js';
 import {AdaptiveSearchPolicy} from '@atlas/bilibili';
-import {resourceCheckSchema, createResourceCheck} from '../../apps/server/dist/domains/resources/check-service.js';
-import {startResourceCheckRunner} from '../../apps/server/dist/domains/resources/check-runner.js';
-import {checkIdentity, inspectVideo} from '../../apps/server/dist/domains/resources/inspection.js';
+import { resourceCheckSchema } from '../../apps/server/dist/modules/resources/checks/repository.js';
+import { createResourceCheck } from '../../apps/server/dist/modules/resources/checks/service.js';
+import { startResourceCheckRunner } from '../../apps/server/dist/modules/resources/checks/runner.js';
+import { checkIdentity } from '../../apps/server/dist/modules/resources/checks/selection.js';
+import { inspectVideo } from '../../apps/server/dist/modules/resources/checks/lookup.js';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
 // Supply the deployed comparison module from the original checkout.

@@ -5,7 +5,7 @@ import {
   prepareAssignedResourceParts,
   prepareNewResourceParts,
 } from "@atlas/shared/rules/new-resource-rules";
-import { appendSearchResources } from "#atlas-server/dist/domains/resources/search-service.js";
+import { appendSearchResources } from "#atlas-server/dist/modules/resources/search/attribution.js";
 import { searchCandidateGate } from "@atlas/shared/rules/search-rules";
 
 const tracks = [

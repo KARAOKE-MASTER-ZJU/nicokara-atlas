@@ -2,18 +2,18 @@ import "../../../../tests/helpers/test-database-env.mjs";
 // Exercise real PostgreSQL statements using session-local temporary tables only.
 import assert from "node:assert/strict";
 import { createPool } from "../../dist/infra/db/database.js";
+import { resourceJobSchema } from "../../dist/modules/resources/queue/repository.js";
+import { createResourceJob } from "../../dist/modules/resources/search/submit.js";
+import { importJobSchema } from "../../dist/modules/resources/imports/repository.js";
 import {
-  resourceJobSchema,
-  createResourceJob,
-} from "../../dist/domains/resources/search-service.js";
-import {
-  importJobSchema,
   createImportJob,
+  importItem,
+} from "../../dist/modules/resources/imports/source.js";
+import {
   listImportReviews,
   resolveImportReview,
-  importItem,
-} from "../../dist/domains/resources/import-service.js";
-import { runImportJob } from "../../dist/domains/resources/import-runner.js";
+} from "../../dist/modules/resources/imports/reviews.js";
+import { runImportJob } from "../../dist/modules/resources/imports/runner.js";
 const pool = createPool();
 const client = await pool.connect();
 try {

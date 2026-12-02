@@ -25,3 +25,23 @@ export async function readIneligibleVideoIds(
       .map(({ video }) => video.id),
   );
 }
+
+export function checkIdentity(value: string) {
+  try {
+    const url = new URL(value);
+    const id = url.pathname.match(
+      /^\/video\/(BV[a-zA-Z0-9]{10}|av\d+)\/?$/,
+    )?.[1];
+    const part = url.searchParams.get("p") || "1";
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      !["www.bilibili.com", "bilibili.com"].includes(url.hostname) ||
+      !id ||
+      !/^[1-9]\d{0,4}$/.test(part)
+    )
+      return null;
+    return { key: id, page: Number(part) };
+  } catch {
+    return null;
+  }
+}

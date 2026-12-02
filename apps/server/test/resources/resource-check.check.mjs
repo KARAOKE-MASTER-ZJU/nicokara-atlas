@@ -1,15 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  inspectVideo,
-  checkIdentity,
-  applyResourceInspection,
-} from "../../dist/domains/resources/inspection.js";
+import { inspectVideo } from "../../dist/modules/resources/checks/lookup.js";
+import { checkIdentity } from "../../dist/modules/resources/checks/selection.js";
+import { applyResourceInspection } from "../../dist/modules/resources/checks/inspection.js";
 import { unavailableTag } from "../../dist/modules/library/availability.js";
-import {
-  finishResourceCheck,
-  createResourceCheck,
-} from "../../dist/domains/resources/check-service.js";
+import { createResourceCheck } from "../../dist/modules/resources/checks/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 const url = "https://www.bilibili.com/video/BV1fpv6BaEHD/";
 const data = () => ({
@@ -181,47 +176,6 @@ test("stale URL and deleted resource do not get check results", () => {
   );
   assert(!library.tags.some((t) => t.id === unavailableTag));
 });
-test("failed check only advances task, without touching library or adding history", async () => {
-  const queries = [];
-  const job = { id: "j", status: "running", items: [item], completed: 0 };
-  const client = {
-    query: async (sql) => {
-      queries.push(sql);
-      return { rows: sql.startsWith("SELECT *") ? [job] : [] };
-    },
-    release() {},
-  };
-  await finishResourceCheck({ connect: async () => client }, job, item, {
-    error: "timeout",
-  });
-  assert(queries.some((q) => q.startsWith("UPDATE resource_check_jobs")));
-  assert(
-    !queries.some(
-      (q) => q.includes("library_state") || q.includes("library_history"),
-    ),
-  );
-});
-test("cancelled task discards in-flight results", async () => {
-  const queries = [];
-  const client = {
-    query: async (sql) => {
-      queries.push(sql);
-      return {
-        rows: sql.startsWith("SELECT *") ? [{ status: "cancelled" }] : [],
-      };
-    },
-    release() {},
-  };
-  await finishResourceCheck(
-    { connect: async () => client },
-    { id: "j" },
-    item,
-    { available: false, reason: "Missing" },
-  );
-  assert(
-    !queries.some((q) => q.startsWith("UPDATE") || q.includes("library_state")),
-  );
-});
 test("submission groups selected parts into one archive task", async () => {
   let stored;
   const library = data();
@@ -385,7 +339,7 @@ test("overlapping submissions reuse one running task and merge same archive page
 });
 test("resource check ETA uses measured archive speed and resets on completed jobs", async () => {
   const { publicResourceCheck } =
-    await import("../../dist/domains/resources/check-service.js");
+    await import("../../dist/modules/resources/checks/service.js");
   const row = {
     id: "j",
     status: "running",

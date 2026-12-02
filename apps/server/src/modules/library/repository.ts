@@ -40,7 +40,17 @@ export async function lockLibrary(
 
 export async function requireLockedLibrary(
   client: PoolClient,
+  snapshot?: LibraryRow,
 ): Promise<LibraryRow> {
+  if (snapshot) {
+    // Importers can match a video before locking the library. Reuse that snapshot
+    // only after locking its version; this avoids reading the full JSON twice.
+    const locked = await client.query<{ version: string }>(
+      "SELECT version FROM library_state WHERE id = 'main' FOR UPDATE",
+    );
+    if (!locked.rows[0]) throw new Error("Missing main library");
+    if (locked.rows[0].version === snapshot.version) return snapshot;
+  }
   const row = await lockLibrary(client);
   if (!row) throw new Error("Missing main library");
   return row;

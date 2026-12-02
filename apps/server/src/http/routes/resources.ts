@@ -4,19 +4,19 @@ import {
   listResourceChecks,
   cancelResourceCheck,
   setResourceCheckPaused,
-} from "../../domains/resources/check-service.js";
+} from "../../modules/resources/checks/service.js";
+import { createResourceJob } from "../../modules/resources/search/submit.js";
 import {
-  createResourceJob,
   latestResourceJob,
   cancelResourceJob,
   setResourceJobPaused,
-} from "../../domains/resources/search-service.js";
+} from "../../modules/resources/queue/control.js";
+import { createImportJob } from "../../modules/resources/imports/source.js";
+import { createManualImportJob } from "../../modules/resources/imports/manual.js";
 import {
-  createImportJob,
-  createManualImportJob,
   listImportReviews,
   resolveImportReview,
-} from "../../domains/resources/import-service.js";
+} from "../../modules/resources/imports/reviews.js";
 import { deleteFinishedTasks } from "../../infra/jobs/history.js";
 import { account, queryValue } from "../request.js";
 import type { ApiOptions, JsonRoute, QueryRoute } from "../request.js";

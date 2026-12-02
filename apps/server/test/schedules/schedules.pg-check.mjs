@@ -14,7 +14,7 @@ import {
   refreshSubmittedSchedules,
   runScheduledTask,
 } from "../../dist/domains/schedules/dispatcher.js";
-import { resourceCheckSchema } from "../../dist/domains/resources/check-service.js";
+import { resourceCheckSchema } from "../../dist/modules/resources/checks/repository.js";
 const pool = createPool(),
   client = await pool.connect();
 try {

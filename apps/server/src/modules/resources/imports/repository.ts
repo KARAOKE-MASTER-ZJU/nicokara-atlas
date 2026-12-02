@@ -1,7 +1,26 @@
 import type { PoolClient } from "pg";
-import type { DatabaseQuery } from "../../infra/db/database.js";
-import { incrementalImportSchema } from "./import-incremental.js";
-import type { ImportJob, ImportReview, ReviewListEntry } from "./model.js";
+import type { DatabaseQuery } from "../../../infra/db/database.js";
+import type { BilibiliPart, BilibiliVideo } from "@atlas/bilibili";
+import type { ImportJob } from "../queue/model.js";
+
+import type { ReviewStatus } from "./attribution.js";
+
+export interface ImportReview {
+  status: ReviewStatus;
+  job_id: string;
+  payload: { item: BilibiliVideo; part: BilibiliPart };
+}
+
+export interface ReviewListEntry {
+  id: string;
+  payload: ImportReview["payload"];
+  created_at: Date;
+}
+
+export const incrementalImportSchema = `CREATE TABLE IF NOT EXISTS resource_import_seen (
+ source_key text NOT NULL,bvid text NOT NULL,fingerprint text NOT NULL,
+ processed_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(source_key,bvid));
+ ALTER TABLE resource_search_jobs ADD COLUMN IF NOT EXISTS skipped integer NOT NULL DEFAULT 0;`;
 
 export const importJobSchema =
   incrementalImportSchema +

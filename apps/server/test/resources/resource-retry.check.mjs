@@ -1,15 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { bilibili } from "../../dist/infra/bilibili/runtime.js";
+import { nextResourceStep } from "../../dist/modules/resources/search/runner.js";
 import {
-  nextResourceStep,
   startResourceJobRunner,
-  searchResources,
+  automaticPauseExpired,
+} from "../../dist/modules/resources/queue/runner.js";
+import { searchResources } from "../../dist/modules/resources/search/lookup.js";
+import {
   setSearchRetryTag,
   skippedSongPauseUntil,
-  automaticPauseExpired,
   SKIPPED_SONG_PAUSE_MS,
-} from "../../dist/domains/resources/search-runner.js";
+} from "../../dist/modules/resources/search/results.js";
 test("failed songs are not automatically retried after the first pass", () => {
   const job = {
     track_ids: ["a", "b"],

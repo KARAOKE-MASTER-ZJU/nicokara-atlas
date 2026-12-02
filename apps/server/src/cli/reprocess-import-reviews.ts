@@ -9,8 +9,8 @@ import { createPool, transaction } from "../infra/db/database.js";
 import {
   appendImportPart,
   unclassifiedTrack,
-  saveImportedLibrary,
-} from "../domains/resources/import-service.js";
+} from "../modules/resources/imports/parts.js";
+import { saveImportedLibrary } from "../modules/resources/imports/library-write.js";
 import { recordActivity } from "../domains/accounts/repository.js";
 import {
   planSourceImport,
@@ -25,7 +25,9 @@ const caption = (value: unknown) =>
   String(value || "")
     .normalize("NFKC")
     .trim();
-const completeParts = (parts: BilibiliPart[]) =>
+const completeParts = (
+  parts: BilibiliPart[] | undefined,
+): parts is BilibiliPart[] =>
   Array.isArray(parts) &&
   parts.length > 0 &&
   parts.every((part, index) => Number(part.page) === index + 1);

@@ -3,12 +3,10 @@ import assert from "node:assert/strict";
 import {
   runResourceCheckWindow,
   startResourceCheckRunner,
-} from "../../dist/domains/resources/check-runner.js";
-import {
-  finishResourceCheckBatch,
-  publicResourceCheck,
-} from "../../dist/domains/resources/check-service.js";
-import { inspectVideo } from "../../dist/domains/resources/inspection.js";
+} from "../../dist/modules/resources/checks/runner.js";
+import { finishResourceCheckBatch } from "../../dist/modules/resources/checks/results.js";
+import { publicResourceCheck } from "../../dist/modules/resources/checks/service.js";
+import { inspectVideo } from "../../dist/modules/resources/checks/lookup.js";
 import { AdaptiveSearchPolicy } from "@atlas/bilibili";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function fixture(size = 20) {

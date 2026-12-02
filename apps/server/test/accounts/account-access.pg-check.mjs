@@ -8,16 +8,12 @@ import { tokenHash } from "../../dist/domains/accounts/credentials.js";
 import { auditSchema } from "../../dist/domains/accounts/repository.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import { saveLibrary } from "../../dist/modules/library/write.js";
-import {
-  resourceJobSchema,
-  createResourceJob,
-  latestResourceJob,
-} from "../../dist/domains/resources/search-service.js";
-import {
-  importJobSchema,
-  createImportJob,
-  resolveImportReview,
-} from "../../dist/domains/resources/import-service.js";
+import { resourceJobSchema } from "../../dist/modules/resources/queue/repository.js";
+import { createResourceJob } from "../../dist/modules/resources/search/submit.js";
+import { latestResourceJob } from "../../dist/modules/resources/queue/control.js";
+import { importJobSchema } from "../../dist/modules/resources/imports/repository.js";
+import { createImportJob } from "../../dist/modules/resources/imports/source.js";
+import { resolveImportReview } from "../../dist/modules/resources/imports/reviews.js";
 const pool = createPool(),
   client = await pool.connect(),
   query = client.query.bind(client),

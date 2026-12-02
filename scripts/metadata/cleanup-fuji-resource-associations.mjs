@@ -1,7 +1,7 @@
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import { createPool, transaction } from '#atlas-server/dist/infra/db/database.js';
-import {applyAssociationReview} from '#atlas-server/dist/domains/resources/association-review.js';
+import { applyAssociationReview } from '#atlas-server/dist/cli/resource-associations.js';
 import { validateLibrary } from '#atlas-server/dist/modules/library/model.js';
 import { requireLockedLibrary, replaceLockedLibrary } from '#atlas-server/dist/modules/library/repository.js';
 import {recordActivity} from '#atlas-server/dist/domains/accounts/repository.js';

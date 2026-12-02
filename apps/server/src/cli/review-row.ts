@@ -1,4 +1,4 @@
-import type { ImportReview } from "../domains/resources/model.js";
+import type { ImportReview } from "../modules/resources/imports/repository.js";
 export interface ReviewRow extends ImportReview {
   id: string;
   track_id?: string;

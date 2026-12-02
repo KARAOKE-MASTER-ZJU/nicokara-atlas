@@ -4,9 +4,9 @@ import type { ScheduleResult, ScheduleRow } from "./model.js";
 import { executeMetadata } from "./metadata-process.js";
 import * as libraryRepository from "../../modules/library/repository.js";
 import * as repository from "./repository.js";
-import { checkIdentity } from "../resources/inspection.js";
-import { createResourceCheck } from "../resources/check-service.js";
-import { createImportJob } from "../resources/import-service.js";
+import { checkIdentity } from "../../modules/resources/checks/selection.js";
+import { createResourceCheck } from "../../modules/resources/checks/service.js";
+import { createImportJob } from "../../modules/resources/imports/source.js";
 import { nextScheduleTime } from "./service.js";
 import { resourceCheckEligible } from "../../modules/resources/checks/selection.js";
 import {

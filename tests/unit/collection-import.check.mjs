@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { calculateVideoWeight, createBilibiliClient } from "@atlas/bilibili";
-import { collectionWeightChanges } from "#atlas-server/dist/domains/resources/collection-weights.js";
+import { collectionWeightChanges } from "#atlas-server/dist/cli/backfill-collection-weights.js";
 
 const { readCollection } = createBilibiliClient();
 

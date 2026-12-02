@@ -2,28 +2,28 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createImportJob,
+  importItem,
+} from "../../dist/modules/resources/imports/source.js";
+import {
   listImportReviews,
   resolveImportReview,
-  importItem,
-  appendImportPart,
+} from "../../dist/modules/resources/imports/reviews.js";
+import { appendImportPart } from "../../dist/modules/resources/imports/parts.js";
+import {
   createManualImportJob,
   importManualItem,
-} from "../../dist/domains/resources/import-service.js";
-import {
-  runImportJob,
-  readImportRequest,
-} from "../../dist/domains/resources/import-runner.js";
-import {
-  createResourceJob,
-  appendSearchResources,
-} from "../../dist/domains/resources/search-service.js";
-import { startResourceJobRunner } from "../../dist/domains/resources/search-runner.js";
+} from "../../dist/modules/resources/imports/manual.js";
+import { runImportJob } from "../../dist/modules/resources/imports/runner.js";
+import { readImportRequest } from "../../dist/modules/resources/imports/lookup.js";
+import { createResourceJob } from "../../dist/modules/resources/search/submit.js";
+import { appendSearchResources } from "../../dist/modules/resources/search/attribution.js";
+import { startResourceJobRunner } from "../../dist/modules/resources/queue/runner.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import { bilibili } from "../../dist/infra/bilibili/runtime.js";
 import {
   importSourceKey,
   importItemFingerprint,
-} from "../../dist/domains/resources/import-incremental.js";
+} from "../../dist/modules/resources/imports/runner.js";
 import { createBilibiliClient } from "@atlas/bilibili";
 
 const { readSourcePage } = createBilibiliClient();
@@ -393,6 +393,8 @@ function fixture() {
         return rows([]);
       }
     }
+    if (sql.startsWith("SELECT version FROM library_state"))
+      return rows([{ version: store.version }]);
     if (sql.startsWith("SELECT data"))
       return rows([{ data: store.library, version: store.version }]);
     if (sql.startsWith("INSERT INTO library_history")) return rows([]);

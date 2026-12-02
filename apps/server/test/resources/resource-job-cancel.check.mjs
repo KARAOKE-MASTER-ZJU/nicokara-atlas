@@ -4,11 +4,9 @@ import { bilibili, searchBilibili } from "../../dist/infra/bilibili/runtime.js";
 import {
   cancelResourceJob,
   setResourceJobPaused,
-} from "../../dist/domains/resources/search-service.js";
-import {
-  startResourceJobRunner,
-  nextResourceStep,
-} from "../../dist/domains/resources/search-runner.js";
+} from "../../dist/modules/resources/queue/control.js";
+import { startResourceJobRunner } from "../../dist/modules/resources/queue/runner.js";
+import { nextResourceStep } from "../../dist/modules/resources/search/runner.js";
 for (const action of ["cancel", "pause"])
   test(
     action +

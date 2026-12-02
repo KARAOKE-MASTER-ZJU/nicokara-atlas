@@ -1,4 +1,4 @@
-import type { Job } from "../resources/model.js";
+import type { Job } from "../../infra/jobs/model.js";
 
 export interface VocalItem {
   videoId: string;

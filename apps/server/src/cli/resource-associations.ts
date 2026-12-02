@@ -1,4 +1,4 @@
-import type { LibraryData } from "../../modules/library/model.js";
+import type { LibraryData } from "../modules/library/model.js";
 
 interface AssociationDecision {
   action: "keep" | "remove";
@@ -20,8 +20,8 @@ export function applyAssociationReview(
     data.versions.map((version) => [version.id, version]),
   );
   const tracks = new Map(data.tracks.map((track) => [track.id, track]));
-  const remove = new Set<string>(),
-    kept = [];
+  const remove = new Set<string>();
+  const kept = [];
   for (const group of review.groups) {
     for (const expected of group.associations) {
       if (!["keep", "remove"].includes(expected.action))
@@ -34,8 +34,8 @@ export function applyAssociationReview(
           );
         continue;
       }
-      const version = versions.get(video.songVersionId),
-        track = version && tracks.get(version.trackId);
+      const version = versions.get(video.songVersionId);
+      const track = version && tracks.get(version.trackId);
       if (
         video.url !== expected.url ||
         video.songVersionId !== expected.songVersionId ||

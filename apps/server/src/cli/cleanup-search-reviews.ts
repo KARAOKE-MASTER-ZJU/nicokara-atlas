@@ -8,7 +8,7 @@ import type { Pool } from "pg";
 import { writeFile, mkdir } from "node:fs/promises";
 
 import { createPool, transaction } from "../infra/db/database.js";
-import { appendSearchResources } from "../domains/resources/search-service.js";
+import { appendSearchResources } from "../modules/resources/search/attribution.js";
 import { prepareNewResourceParts } from "@atlas/shared/rules/new-resource-rules";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
 import { recordActivity } from "../domains/accounts/repository.js";

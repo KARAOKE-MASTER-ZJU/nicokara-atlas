@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { taskSubmissionSchema } from "./infra/jobs/submission.js";
-import { resourceCheckSchema } from "./domains/resources/check-repository.js";
-import { startResourceCheckRunner } from "./domains/resources/check-runner.js";
+import { resourceCheckSchema } from "./modules/resources/checks/repository.js";
+import { startResourceCheckRunner } from "./modules/resources/checks/runner.js";
 import {
   resourcePreferenceSchema,
   favoriteCollectionSchema,
@@ -10,9 +10,9 @@ import { scheduleSchema } from "./domains/schedules/repository.js";
 import { seedMetadataSchedules } from "./domains/schedules/service.js";
 import { historySchema } from "./modules/library/history.js";
 import { startHistoryRetention } from "./modules/library/history.js";
-import { resourceJobSchema } from "./domains/resources/search-repository.js";
-import { startResourceJobRunner } from "./domains/resources/search-runner.js";
-import { importJobSchema } from "./domains/resources/import-repository.js";
+import { resourceJobSchema } from "./modules/resources/queue/repository.js";
+import { startResourceJobRunner } from "./modules/resources/queue/runner.js";
+import { importJobSchema } from "./modules/resources/imports/repository.js";
 import { auditSchema } from "./domains/accounts/repository.js";
 import { initializeSearchRuntime } from "./infra/bilibili/runtime.js";
 import { vocalJobSchema } from "./domains/vocal/repository.js";

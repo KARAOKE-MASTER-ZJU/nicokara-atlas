@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { applyAssociationReview } from "../../dist/domains/resources/association-review.js";
+import { applyAssociationReview } from "../../dist/cli/resource-associations.js";
 import {
   planSourceImport,
   prepareAssignedResourceParts,
