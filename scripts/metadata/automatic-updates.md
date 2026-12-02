@@ -35,7 +35,7 @@ $env:BANDORI_OUTPUT_ROOT='outputs/local-sources'
 pnpm run metadata:bandori-originals
 
 $env:LLFANS_OUT='outputs/local-sources/llfans'
-node apps/server/dist/metadata/llfans-download.js --refresh
+node apps/server/dist/modules/metadata/sources/llfans/download.js --refresh
 
 # 偶像大师完整刷新可能需要较长时间；使用独立目录，并复制必要人工排除/关联配置。
 $env:FUJI_OUT='outputs/local-sources/idolmaster'

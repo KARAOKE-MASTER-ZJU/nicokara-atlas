@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mergeLlFansLibrary } from "#atlas-server/dist/domains/metadata/llfans-library.js";
-import { selectLlFans } from "#atlas-server/dist/metadata/llfans-select.js";
-import { splitLlFansSingers } from "#atlas-server/dist/domains/metadata/rules/llfans-singers.js";
+import { mergeLlFansLibrary } from "#atlas-server/dist/modules/metadata/sources/llfans/library.js";
+import { selectLlFans } from "#atlas-server/dist/modules/metadata/sources/llfans/selection.js";
+import { splitLlFansSingers } from "#atlas-server/dist/modules/metadata/sources/llfans/credits.js";
 const selected = (id, name = "歌手名") => ({
   song_id: String(id),
   title: `完整歌名 ${id}！`,

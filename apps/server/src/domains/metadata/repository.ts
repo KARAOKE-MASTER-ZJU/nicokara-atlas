@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import type { FujiSong, LlSong } from "./model.js";
+import type { FujiSong } from "./model.js";
 
 export function saveBandoriReview(
   db: PoolClient,
@@ -14,56 +14,6 @@ export function saveBandoriReview(
 export function readFujiSources(db: PoolClient) {
   return db.query<{ source_data: { fuji?: FujiSong } }>(
     "SELECT source_data FROM metadata_entities WHERE project_id='idolmaster' AND kind='track'",
-  );
-}
-
-export function readLlSources(db: PoolClient) {
-  return db.query<{ source_data: { llfans?: LlSong } }>(
-    "SELECT source_data FROM metadata_entities WHERE kind='track' AND project_id='love-live'",
-  );
-}
-
-export function clearRemovedEntityReferences(
-  db: PoolClient,
-  params: [ids: string[]],
-) {
-  return db.query(
-    "UPDATE metadata_entities SET library_entity_id=NULL WHERE library_entity_id=ANY($1::text[])",
-    params,
-  );
-}
-
-export function copyFavorites(
-  db: PoolClient,
-  params: [from: string, to: string],
-) {
-  return db.query(
-    "INSERT INTO user_favorites(profile_id,item_id,created_at) SELECT profile_id,$2,created_at FROM user_favorites WHERE item_id=$1 ON CONFLICT DO NOTHING",
-    params,
-  );
-}
-
-export function deleteFavorites(db: PoolClient, params: [id: string]) {
-  return db.query("DELETE FROM user_favorites WHERE item_id=$1", params);
-}
-
-export function remapEntityReferences(
-  db: PoolClient,
-  params: [from: string, to: string],
-) {
-  return db.query(
-    "UPDATE metadata_entities SET library_entity_id=$2 WHERE library_entity_id=$1",
-    params,
-  );
-}
-
-export function setEntityReference(
-  db: PoolClient,
-  params: [id: string, libraryId: string],
-) {
-  return db.query(
-    "UPDATE metadata_entities SET library_entity_id=$2 WHERE id=$1",
-    params,
   );
 }
 

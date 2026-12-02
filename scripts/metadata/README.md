@@ -8,7 +8,7 @@
 
 ```powershell
 $env:LLFANS_OUT='outputs/llfans-fresh'
-node apps/server/dist/metadata/llfans-download.js --refresh
+node apps/server/dist/modules/metadata/sources/llfans/download.js --refresh
 pnpm run metadata:llfans:audit --source=outputs/llfans-fresh --library=outputs/current-library.json --provenance=outputs/previous-source-data.json --out=outputs/llfans-audit
 pnpm run metadata:llfans:test
 ```
@@ -19,7 +19,7 @@ pnpm run metadata:llfans:test
 
 偶像大师严格原唱导入使用 `pnpm run metadata:idolmaster-originals`，说明见 [fuji-import.md](fuji-import.md)。已支持缓存续传、唱片批量、实际成员计数、最大原唱版本筛选及待核验输出。旧 `idolmaster-full.mjs` 是历史采集工具，含现场证据，不能作为本次严格入库来源。
 
-LL 在线更新已改为用户指定的最小版本 ID 规则，不再用 cover 核验阻塞入库。服务器入口 `llfans-server-update.mjs` 由 ECS 调度进程按任务配置运行。默认时段见[自动更新说明](automatic-updates.md)。LL 歌手按「、」拆分独立标签，「×」不拆分；系列在「シリーズ」分类中，位于企划下、歌手上。旧的 `llfans-clean.ts` 严格 cover 策略与最初报告保留作为历史工具，生产任务使用 `llfans-select.ts` 和 `apps/server/src/domains/metadata/llfans-library.ts`。
+LL 在线更新已改为用户指定的最小版本 ID 规则，不再用 cover 核验阻塞入库。服务器入口 `llfans-server-update.mjs` 由 ECS 调度进程按任务配置运行。默认时段见[自动更新说明](automatic-updates.md)。LL 歌手按「、」拆分独立标签，「×」不拆分；系列在「シリーズ」分类中，位于企划下、歌手上。维护自动选版或入库请看 [LL-Fans 来源目录](../../apps/server/src/modules/metadata/sources/llfans/)。按 cover 证据人工复核使用 [review 目录](../../apps/server/src/modules/metadata/sources/llfans/review/)。
 
 历史严格筛选复跑用 `pnpm run metadata:llfans`，不要作为现役定时导入入口。2026-10-07 实测下载 seriesIds 1—8，917 首 / 3,329 版本，分页总数核对通过。原始数据、完整版本成员/CV 关联与待核验清单在 `outputs/llfans/`，详细结果见 `outputs/llfans/REPORT.md`。现站字段不能认证 cover，当前 917 首均待核验，最终入库 JSON 为空；不要把 isOriginal 当原创/翻唱开关。严格筛选和项目导入适配器已实现，只接受针对版本的具名证据。运行 `pnpm run metadata:llfans:test` 检查规则和采集夹具。
 

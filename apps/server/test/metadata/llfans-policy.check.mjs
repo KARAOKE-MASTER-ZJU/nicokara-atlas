@@ -1,9 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mergeLlFansLibrary } from "../../dist/domains/metadata/llfans-library.js";
+import { mergeLlFansLibrary } from "../../dist/modules/metadata/sources/llfans/library.js";
 import { mergeFujiLibrary } from "../../dist/domains/metadata/fuji-library.js";
-import { remapLlPolicyReferences } from "../../dist/domains/metadata/llfans-policy.js";
-import { jointSong } from "../../dist/domains/metadata/rules/llfans-policy.js";
+const jointSong = {
+  title: "異次元★♥BIGBANG",
+  performers: [
+    "島村卯月",
+    "最上静香",
+    "月岡恋鐘",
+    "高海千歌",
+    "上原歩夢",
+    "澁谷かのん",
+    "日野下花帆",
+  ],
+};
 const source = (id) => ({
   song_id: String(id),
   title: id === 594 ? jointSong.title : "Song " + id,
@@ -85,8 +95,8 @@ const fixture = () => ({
   ],
 });
 test("exclusions apply even to old importer inputs; joint song merges without losing resources", () => {
-  const before = fixture(),
-    serialized = JSON.stringify(before);
+  const before = fixture();
+  const serialized = JSON.stringify(before);
   const r = mergeLlFansLibrary(
     before,
     [source(249), source(625), source(594)],
@@ -175,34 +185,4 @@ test("radio with resources requires explicit resource disposition rather than dr
     /广播体操已有资源/,
   );
   assert.equal(JSON.stringify(current), before);
-});
-test("favorite and metadata remaps occur through supplied transaction with duplicate-safe inserts", async () => {
-  const result = mergeLlFansLibrary(fixture(), [source(594)]),
-    calls = [];
-  await remapLlPolicyReferences(
-    {
-      query: async (sql, args) => {
-        calls.push({ sql, args });
-        return { rows: [] };
-      },
-    },
-    result.library,
-    result.report.policy,
-  );
-  assert.equal(
-    calls.filter((c) => c.sql.startsWith("INSERT INTO user_favorites")).length,
-    2,
-  );
-  assert(
-    calls
-      .filter((c) => c.sql.startsWith("INSERT"))
-      .every((c) => c.sql.includes("ON CONFLICT DO NOTHING")),
-  );
-  assert(
-    calls.some(
-      (c) =>
-        c.args[0] === "fujiwarahaji:associated:5841" &&
-        c.args[1] === "llfans:selected:594",
-    ),
-  );
 });

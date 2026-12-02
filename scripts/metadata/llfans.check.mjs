@@ -1,9 +1,7 @@
+import { toCatalog } from "#atlas-server/dist/modules/metadata/sources/llfans/selection.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  cleanSongs,
-  toCatalog,
-} from "#atlas-server/dist/metadata/llfans-clean.js";
+import { cleanSongs } from "#atlas-server/dist/modules/metadata/sources/llfans/review/strict-selection.js";
 import { validateCatalog } from "#atlas-server/dist/domains/metadata/metadata.js";
 
 const artist = (id, count) => ({

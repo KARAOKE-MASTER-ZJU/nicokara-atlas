@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,17 +26,13 @@ export function resolveRuntimePaths() {
   const schemaDirectory = checkout
     ? join(serverDirectory, "resources")
     : serverDirectory;
-  const metadataDirectory = checkout
-    ? join(serverDirectory, "dist", "metadata")
-    : join(root, "scripts", "metadata");
   const vocalDirectory = join(root, "scripts", "vocal-detect");
   return {
     root,
     webDirectory: join(root, "dist"),
-    metadataDirectory,
-    metadataExtension: checkout ? ".js" : ".mjs",
+    checkoutRoot: checkout,
     metadataCredits: join(
-      checkout ? schemaDirectory : metadataDirectory,
+      checkout ? schemaDirectory : join(root, "scripts", "metadata"),
       "bandori-moegirl-original-credits.json",
     ),
     schema: join(schemaDirectory, "schema.sql"),
@@ -50,5 +46,19 @@ export function metadataEntrypoint(
   name: string,
   paths = resolveRuntimePaths(),
 ) {
-  return join(paths.metadataDirectory, name + paths.metadataExtension);
+  const releasePath = "scripts/metadata/" + name + ".mjs";
+  if (!paths.checkoutRoot) return join(paths.root, releasePath);
+  // Workspace builds and release wrappers run the same module. Read the packager's
+  // projection here so moving a source entry only needs one path update.
+  const manifest: { releasePath: string; entrypoint?: string }[] = JSON.parse(
+    readFileSync(
+      join(paths.checkoutRoot, "ops/ecs/release-files.json"),
+      "utf8",
+    ),
+  );
+  const entry = manifest.find(
+    (file) => file.releasePath === releasePath,
+  )?.entrypoint;
+  if (!entry) throw new Error("Unknown metadata entrypoint: " + name);
+  return join(paths.checkoutRoot, "apps", entry);
 }

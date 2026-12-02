@@ -1,19 +1,17 @@
+import type { LlSong } from "../modules/metadata/sources/llfans/library.js";
+import type { LibraryPolicyReport } from "../modules/metadata/reconcile/merge.js";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { mergeFujiLibrary } from "../domains/metadata/fuji-library.js";
-import { mergeLlFansLibrary } from "../domains/metadata/llfans-library.js";
+import { mergeLlFansLibrary } from "../modules/metadata/sources/llfans/library.js";
 import { mergeMetadataLibrary } from "../domains/metadata/metadata-library.js";
 import { appendBandoriCovers } from "../domains/metadata/bandori-covers.js";
 import { validateLibrary } from "../modules/library/model.js";
 import { enforceRecordingStatus } from "../modules/library/tags.js";
-import { selectLlFans } from "./llfans-select.js";
+import { selectLlFans } from "../modules/metadata/sources/llfans/selection.js";
 
 import type { LibraryData, LibraryRow } from "../modules/library/model.js";
-import type {
-  FujiSong,
-  LlSong,
-  LibraryPolicyReport,
-} from "../domains/metadata/model.js";
+import type { FujiSong } from "../domains/metadata/model.js";
 import type { MetadataCatalog } from "../domains/metadata/catalog.js";
 
 function compareRows<T extends { id: string }>(before: T[], after: T[]) {

@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import type { LibraryData, LibraryTag } from "../../modules/library/model.js";
-import type { FujiSong, LibraryPolicyReport } from "./model.js";
+import type { FujiSong } from "./model.js";
 import * as libraryRepository from "../../modules/library/repository.js";
 import * as repository from "./repository.js";
 import { queueImportedSongs } from "./metadata-resource-search.js";
@@ -14,8 +14,10 @@ import { labels } from "./rules/fuji-labels.js";
 import { appendImportedTrack, findSourceTrack } from "./import-review.js";
 import {
   applyLlLibraryPolicy,
-  remapLlPolicyReferences,
-} from "./llfans-policy.js";
+  bigBangSourceBindings,
+} from "../../modules/metadata/reconcile/llfans-fuji.js";
+import { persistReconciliation } from "../../modules/metadata/reconcile/references.js";
+import type { LibraryPolicyReport } from "../../modules/metadata/reconcile/merge.js";
 import { finalImportUpdates } from "./library-import-stats.js";
 import { excludedFujiSongIds } from "./rules/fuji-policy.js";
 import { applyFujiLibraryPolicy } from "./fuji-library-policy.js";
@@ -24,31 +26,31 @@ export function mergeFujiLibrary(
   songs: FujiSong[],
   previous: FujiSong[] = [],
 ) {
-  const library = structuredClone(current),
-    old = new Map(previous.map((s) => [String(s.songId), s])),
-    report: {
-      addedTracks: number;
-      addedVersions: number;
-      updatedTracks: number;
-      updatedVersions: number;
-      manualOverrides: { songId: string; field: string }[];
-      sourceRemovedIds: string[];
-      policy?: LibraryPolicyReport;
-      fujiPolicy?: ReturnType<typeof applyFujiLibraryPolicy>;
-    } = {
-      addedTracks: 0,
-      addedVersions: 0,
-      updatedTracks: 0,
-      updatedVersions: 0,
-      manualOverrides: [],
-      sourceRemovedIds: previous
-        .filter(
-          (p) =>
-            !excludedFujiSongIds.has(String(p.songId)) &&
-            !songs.some((s) => s.songId === p.songId),
-        )
-        .map((p) => p.songId),
-    };
+  let library = structuredClone(current);
+  const old = new Map(previous.map((s) => [String(s.songId), s]));
+  const report: {
+    addedTracks: number;
+    addedVersions: number;
+    updatedTracks: number;
+    updatedVersions: number;
+    manualOverrides: { songId: string; field: string }[];
+    sourceRemovedIds: string[];
+    policy?: LibraryPolicyReport;
+    fujiPolicy?: ReturnType<typeof applyFujiLibraryPolicy>;
+  } = {
+    addedTracks: 0,
+    addedVersions: 0,
+    updatedTracks: 0,
+    updatedVersions: 0,
+    manualOverrides: [],
+    sourceRemovedIds: previous
+      .filter(
+        (p) =>
+          !excludedFujiSongIds.has(String(p.songId)) &&
+          !songs.some((s) => s.songId === p.songId),
+      )
+      .map((p) => p.songId),
+  };
   for (const t of library.tags)
     if (t.id.startsWith("llfans:series:")) t.category = "系列与组合";
   function tag(
@@ -160,7 +162,9 @@ export function mergeFujiLibrary(
       if (JSON.stringify(version) !== before) report.updatedVersions++;
     }
   }
-  report.policy = applyLlLibraryPolicy(library);
+  const reconciled = applyLlLibraryPolicy(library);
+  library = reconciled.library;
+  report.policy = reconciled.report;
   report.fujiPolicy = applyFujiLibraryPolicy(library);
   enforceRecordingStatus(library);
   cleanupUnusedLibraryTags(library);
@@ -178,7 +182,11 @@ export async function importFujiLibrary(client: PoolClient, songs: FujiSong[]) {
     .filter((song): song is FujiSong => Boolean(song));
   const { library, report } = mergeFujiLibrary(current.data, songs, previous);
   const changed = JSON.stringify(library) !== JSON.stringify(current.data);
-  await remapLlPolicyReferences(client, library, report.policy);
+  await persistReconciliation(
+    client,
+    report.policy,
+    bigBangSourceBindings(library),
+  );
   if (changed) {
     await libraryRepository.replaceLockedLibrary(client, current, library);
   }

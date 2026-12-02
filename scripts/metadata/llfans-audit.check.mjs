@@ -1,13 +1,11 @@
+import { ENDPOINT } from "#atlas-server/dist/modules/metadata/sources/llfans/graphql.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   duplicateTitles,
   auditLlFans,
-} from "#atlas-server/dist/metadata/llfans-audit.js";
-import {
-  graphql,
-  ENDPOINT,
-} from "#atlas-server/dist/metadata/llfans/reference-download.js";
+} from "#atlas-server/dist/modules/metadata/sources/llfans/review/audit.js";
+import { graphql } from "#atlas-server/dist/modules/metadata/sources/llfans/review/reference-download.js";
 const song = (id, title = "Same", performer = "Singer") => ({
   song_id: String(id),
   title,

@@ -3,7 +3,7 @@ import type {
   GraphQLResponse,
   SongHeader,
   SongsPage,
-} from "./types.js";
+} from "../graphql.js";
 /**
  * LL-Fans 元数据下载器（不下载音频）。仅使用 Node.js 内置模块。
  * 查询结构依据已公开的实际客户端代码；2026-10-12 已验证当前同源接口。
@@ -15,8 +15,7 @@ import type {
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 
-import { ENDPOINT } from "./endpoint.js";
-export { ENDPOINT };
+import { ENDPOINT } from "../graphql.js";
 export const SONG_QUERY = `query SongListPage(
   $filter: SongFilterInput!
   $orderBy: [QuerySongsOrderByOrderByClause!]!
@@ -98,16 +97,7 @@ export function normalizeSongs(
   return { records, missingArtistVariantIds: [...missingIds] };
 }
 
-export async function main(args: readonly string[]) {
-  if (args.includes("--help")) {
-    console.log(
-      "使用：node llfans_download.mjs [--probe] [--out 目录] [--page-size 100] [--series 1,2,3,4,5,6,7,8]",
-    );
-    console.log(
-      "--probe 只取两首测试；不加此参数则按 hasMorePages 下载所有分页。",
-    );
-    return;
-  }
+function parseOptions(args: readonly string[]) {
   const opts = {
     probe: false,
     out: null as string | null,
@@ -133,20 +123,17 @@ export async function main(args: readonly string[]) {
     throw new Error("page-size 须在 1—100 之间。");
   if (!opts.series.length || opts.series.some((s) => !/^[1-8]$/.test(s)))
     throw new Error("series 仅接受 1—8，以逗号分隔。");
-  const out = resolve(
-    opts.out ??
-      `llfans_${opts.probe ? "probe_" : ""}${new Date().toISOString().replace(/[:.]/g, "-")}`,
-  );
-  await mkdir(out, { recursive: true });
-  if ((await readdir(out)).length)
-    throw new Error(`输出目录非空，停止以避免覆盖：${out}`);
-  const save = (name: string, data: unknown) =>
-    writeFile(join(out, name), JSON.stringify(data, null, 2) + "\n", "utf8");
-  const manifest: {
-    download_complete: boolean;
-    error?: string;
-    error_cause?: string | null;
-  } & Record<string, unknown> = {
+  return opts;
+}
+type Options = ReturnType<typeof parseOptions>;
+type Save = (name: string, data: unknown) => Promise<void>;
+type Manifest = {
+  download_complete: boolean;
+  error?: string;
+  error_cause?: string | null;
+} & Record<string, unknown>;
+function initialManifest(opts: Options): Manifest {
+  return {
     endpoint: ENDPOINT,
     started_at: new Date().toISOString(),
     series_ids: opts.series,
@@ -159,96 +146,137 @@ export async function main(args: readonly string[]) {
     },
     notice: "这是原始元数据导出，不是已完成原唱筛选和版本归并的最终曲库。",
   };
+}
+async function readReviewPage(page: number, opts: Options, save: Save) {
+  const response = await graphql<SongsPage<SongHeader>>(
+    "SongListPage",
+    SONG_QUERY,
+    {
+      filter: { search: "", seriesIds: opts.series },
+      orderBy: [
+        { column: "SORT_RELEASED_ON", order: "ASC" },
+        { column: "ID", order: "ASC" },
+      ],
+      page,
+      first: opts.probe ? 2 : opts.first,
+    },
+  );
+  await save(`songs.page-${String(page).padStart(4, "0")}.raw.json`, response);
+  const { data: songs, paginatorInfo: info } = response.data.songs ?? {};
+  if (
+    !Array.isArray(songs) ||
+    !info ||
+    typeof info.hasMorePages !== "boolean" ||
+    !Number.isInteger(info.total)
+  ) {
+    throw new Error("歌曲或分页响应格式不符合预期，已保存原始响应。");
+  }
+  if (Number(info.currentPage) !== page)
+    throw new Error("返回页码与请求不一致，停止以免重复循环。");
+  return { songs, info };
+}
+async function collectHeaders(opts: Options, save: Save) {
+  const all: SongHeader[] = [];
+  const seen = new Set<string>();
+  let firstTotal;
+  let lastTotal: number | undefined;
+  for (let page = 1; page <= 10000; page++) {
+    const { songs, info } = await readReviewPage(page, opts, save);
+    firstTotal ??= info.total;
+    lastTotal = info.total;
+    if (info.total !== firstTotal)
+      throw new Error(
+        "下载期间总条数发生变化；本次不标记完整，请稍后重新导出。",
+      );
+    for (const song of songs) {
+      const id = String(song.id);
+      if (seen.has(id))
+        throw new Error(`分页出现重复歌曲 ID ${id}，本次不标记完整。`);
+      if (!(song.seriesIds ?? []).some((s) => opts.series.includes(String(s))))
+        throw new Error(`歌曲 ${id} 不符合系列筛选。`);
+      seen.add(id);
+      all.push(song);
+    }
+    console.log(
+      `第 ${page} 页：${songs.length} 条；累计 ${all.length}/${info.total}`,
+    );
+    if (opts.probe || !info.hasMorePages) break;
+    if (!songs.length || page === 10000) throw new Error("分页未正常结束。");
+    await new Promise((r) => setTimeout(r, 1000)); // 保守限速；不是站方公布的请求配额。
+  }
+  return { all, lastTotal };
+}
+async function writeSongExport(
+  opts: Options,
+  save: Save,
+  manifest: Manifest,
+  all: SongHeader[],
+  lastTotal: number | undefined,
+  artists: Pick<ArtistVariant, "id" | "displayName">[],
+) {
+  const normalized = normalizeSongs(all, artists);
+  await save("songs.raw.json", all);
+  await save("songs.metadata.json", normalized.records);
+  const nameMissingSongs = normalized.records.filter(
+    (r) =>
+      !r.artist_variants.length ||
+      r.artist_variants.some((a) => !a.display_name),
+  );
+  Object.assign(manifest, {
+    finished_at: new Date().toISOString(),
+    fetched_song_count: all.length,
+    api_total: lastTotal,
+    download_complete: !opts.probe && all.length === lastTotal,
+    artist_names_complete: nameMissingSongs.length === 0,
+    missing_artist_variant_ids: normalized.missingArtistVariantIds,
+    songs_without_complete_artist_names: nameMissingSongs.map((s) => s.song_id),
+  });
+  if (!opts.probe && all.length !== lastTotal)
+    throw new Error("累计歌曲数与 API total 不一致，不可视为完整导出。");
+  return nameMissingSongs.length;
+}
+export async function main(args: readonly string[]) {
+  if (args.includes("--help")) {
+    console.log(
+      "使用：node llfans_download.mjs [--probe] [--out 目录] [--page-size 100] [--series 1,2,3,4,5,6,7,8]",
+    );
+    console.log(
+      "--probe 只取两首测试；不加此参数则按 hasMorePages 下载所有分页。",
+    );
+    return;
+  }
+  const opts = parseOptions(args);
+  const out = resolve(
+    opts.out ??
+      `llfans_${opts.probe ? "probe_" : ""}${new Date().toISOString().replace(/[:.]/g, "-")}`,
+  );
+  await mkdir(out, { recursive: true });
+  if ((await readdir(out)).length)
+    throw new Error(`输出目录非空，停止以避免覆盖：${out}`);
+  const save = (name: string, data: unknown) =>
+    writeFile(join(out, name), JSON.stringify(data, null, 2) + "\n", "utf8");
+  const manifest = initialManifest(opts);
   await save("manifest.json", manifest);
   try {
     const artistResponse = await graphql<{
       artistVariants: Pick<ArtistVariant, "id" | "displayName">[];
     }>("ArtistVariantListContextQuery", ARTIST_QUERY, {});
     await save("artist_variants.raw.json", artistResponse);
-    const all = [];
-    const seen = new Set<string>();
-    let firstTotal;
-    let lastTotal;
-    for (let page = 1; page <= 10000; page++) {
-      const response = await graphql<SongsPage<SongHeader>>(
-        "SongListPage",
-        SONG_QUERY,
-        {
-          filter: { search: "", seriesIds: opts.series },
-          orderBy: [
-            { column: "SORT_RELEASED_ON", order: "ASC" },
-            { column: "ID", order: "ASC" },
-          ],
-          page,
-          first: opts.probe ? 2 : opts.first,
-        },
-      );
-      await save(
-        `songs.page-${String(page).padStart(4, "0")}.raw.json`,
-        response,
-      );
-      const { data: songs, paginatorInfo: info } = response.data.songs ?? {};
-      if (
-        !Array.isArray(songs) ||
-        !info ||
-        typeof info.hasMorePages !== "boolean" ||
-        !Number.isInteger(info.total)
-      ) {
-        throw new Error("歌曲或分页响应格式不符合预期，已保存原始响应。");
-      }
-      if (Number(info.currentPage) !== page)
-        throw new Error("返回页码与请求不一致，停止以免重复循环。");
-      firstTotal ??= info.total;
-      lastTotal = info.total;
-      if (info.total !== firstTotal)
-        throw new Error(
-          "下载期间总条数发生变化；本次不标记完整，请稍后重新导出。",
-        );
-      for (const song of songs) {
-        const id = String(song.id);
-        if (seen.has(id))
-          throw new Error(`分页出现重复歌曲 ID ${id}，本次不标记完整。`);
-        if (
-          !(song.seriesIds ?? []).some((s) => opts.series.includes(String(s)))
-        )
-          throw new Error(`歌曲 ${id} 不符合系列筛选。`);
-        seen.add(id);
-        all.push(song);
-      }
-      console.log(
-        `第 ${page} 页：${songs.length} 条；累计 ${all.length}/${info.total}`,
-      );
-      if (opts.probe || !info.hasMorePages) break;
-      if (!songs.length || page === 10000) throw new Error("分页未正常结束。");
-      await new Promise((r) => setTimeout(r, 1000)); // 保守限速；不是站方公布的请求配额。
-    }
-    const normalized = normalizeSongs(all, artistResponse.data.artistVariants);
-    await save("songs.raw.json", all);
-    await save("songs.metadata.json", normalized.records);
-    const nameMissingSongs = normalized.records.filter(
-      (r) =>
-        !r.artist_variants.length ||
-        r.artist_variants.some((a) => !a.display_name),
+    const { all, lastTotal } = await collectHeaders(opts, save);
+    const missingNames = await writeSongExport(
+      opts,
+      save,
+      manifest,
+      all,
+      lastTotal,
+      artistResponse.data.artistVariants,
     );
-    Object.assign(manifest, {
-      finished_at: new Date().toISOString(),
-      fetched_song_count: all.length,
-      api_total: lastTotal,
-      download_complete: !opts.probe && all.length === lastTotal,
-      artist_names_complete: nameMissingSongs.length === 0,
-      missing_artist_variant_ids: normalized.missingArtistVariantIds,
-      songs_without_complete_artist_names: nameMissingSongs.map(
-        (s) => s.song_id,
-      ),
-    });
-    if (!opts.probe && all.length !== lastTotal)
-      throw new Error("累计歌曲数与 API total 不一致，不可视为完整导出。");
     await save("manifest.json", manifest);
     console.log(`已写入：${out}`);
     console.log("注意：未自动删除翻唱，未自动选择人数最多的原唱版本。");
-    if (nameMissingSongs.length)
+    if (missingNames)
       console.warn(
-        `有 ${nameMissingSongs.length} 首演唱名义不完整，请查看 manifest.json。`,
+        `有 ${missingNames} 首演唱名义不完整，请查看 manifest.json。`,
       );
   } catch (error) {
     manifest.download_complete = false;

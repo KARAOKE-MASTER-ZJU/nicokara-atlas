@@ -73,19 +73,19 @@
   },
   {
     "releasePath": "scripts/metadata/llfans-audit.mjs",
-    "entrypoint": "server/dist/metadata/llfans-audit.js"
+    "entrypoint": "server/dist/modules/metadata/sources/llfans/review/audit.js"
   },
   {
     "releasePath": "scripts/metadata/llfans-download.mjs",
-    "entrypoint": "server/dist/metadata/llfans-download.js"
+    "entrypoint": "server/dist/modules/metadata/sources/llfans/download.js"
   },
   {
     "releasePath": "scripts/metadata/llfans-server-update.mjs",
-    "entrypoint": "server/dist/metadata/llfans-server-update.js"
+    "entrypoint": "server/dist/modules/metadata/sources/llfans/update.js"
   },
   {
     "releasePath": "scripts/metadata/llfans/client.mjs",
-    "entrypoint": "server/dist/metadata/llfans/client.js"
+    "entrypoint": "server/dist/modules/metadata/sources/llfans/graphql.js"
   },
   {
     "releasePath": "scripts/metadata/local-preview.mjs",

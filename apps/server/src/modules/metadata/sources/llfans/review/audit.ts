@@ -1,10 +1,17 @@
+import type { DownloadReport } from "../download.js";
 import type {
   ArtistDictionary,
-  DownloadReport,
   GraphQLResponse,
   SourceSong,
-} from "./llfans/types.js";
-import type { LibraryData } from "../modules/library/model.js";
+} from "../graphql.js";
+import type { LibraryData } from "../../../../library/model.js";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { selectLlFans } from "../selection.js";
+import { sourceTrack as findSourceTrack } from "@atlas/shared/rules/import-review";
+import { ENDPOINT } from "../graphql.js";
+import { excludedLlSongs } from "../../../reconcile/llfans-fuji.js";
+
 type AuditSong = {
   song_id: string;
   title: string;
@@ -13,19 +20,13 @@ type AuditSong = {
   source_url?: string;
   series: { id: string | number }[];
 };
-import { readFile, mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { selectLlFans } from "./llfans-select.js";
-import { findSourceTrack } from "../domains/metadata/import-review.js";
-import { ENDPOINT } from "./llfans/endpoint.js";
-import { excludedLlSongs } from "../domains/metadata/rules/llfans-policy.js";
 
 export function duplicateTitles<T extends { title: string }>(
   items: T[],
   titleOf = (item: T) => item.title,
 ) {
-  const exact = new Map<string, T[]>(),
-    normalized = new Map<string, T[]>();
+  const exact = new Map<string, T[]>();
+  const normalized = new Map<string, T[]>();
   for (const item of items) {
     const title = titleOf(item);
     if (typeof title !== "string" || !title.trim()) continue;
@@ -48,14 +49,11 @@ export function duplicateTitles<T extends { title: string }>(
       .map(([key, items]) => ({ key, items })),
   };
 }
-export function auditLlFans(
-  selected: AuditSong[],
+function libraryItem(
   library: LibraryData,
-  previous: AuditSong[] = [],
+  track: LibraryData["tracks"][number],
 ) {
-  const old = new Map(previous.map((item) => [String(item.song_id), item]));
-  const incoming = new Set(selected.map((item) => String(item.song_id)));
-  const libraryItem = (track: LibraryData["tracks"][number]) => ({
+  return {
     id: track.id,
     title: track.title,
     projects: track.tagIds
@@ -65,37 +63,51 @@ export function auditLlFans(
     performers: library.versions
       .filter((v) => v.trackId === track.id)
       .map((v) => v.displayName),
-  });
-  const sourceItem = (song: AuditSong) => ({
-    id: String(song.song_id),
-    title: song.title,
-    performer: song.performer.name,
-    versionId: song.version_id,
-    sourceUrl:
-      song.source_url ?? `https://ll-fans.jp/data/song/${song.song_id}`,
-  });
-  type Item = ReturnType<typeof sourceItem>;
-  type ComparedFields = {
-    title: string;
-    versionId: string;
-    performer: string;
-    series: string[];
   };
-  const changes: {
-    newSourceSongs: Item[];
-    sourceUpdates: (Item & {
-      fields: (keyof ComparedFields)[];
-      before: ComparedFields;
-      after: ComparedFields;
-    })[];
-    sourceMissing: Item[];
-    missingInLibrary: (Item & { previouslyImported: boolean })[];
-    crossTitleMatches: (Item & {
-      linkedTrackId: string | null;
-      candidates: ReturnType<typeof libraryItem>[];
-      decision: string;
-    })[];
-  } = {
+}
+const sourceItem = (song: AuditSong) => ({
+  id: String(song.song_id),
+  title: song.title,
+  performer: song.performer.name,
+  versionId: song.version_id,
+  sourceUrl: song.source_url ?? `https://ll-fans.jp/data/song/${song.song_id}`,
+});
+const comparedFields = (item: AuditSong) => ({
+  title: item.title,
+  versionId: String(item.version_id),
+  performer: item.performer.name,
+  series: item.series.map((s) => String(s.id)).sort(),
+});
+type Item = ReturnType<typeof sourceItem>;
+type ComparedFields = {
+  title: string;
+  versionId: string;
+  performer: string;
+  series: string[];
+};
+type AuditChanges = {
+  newSourceSongs: Item[];
+  sourceUpdates: (Item & {
+    fields: (keyof ComparedFields)[];
+    before: ComparedFields;
+    after: ComparedFields;
+  })[];
+  sourceMissing: Item[];
+  missingInLibrary: (Item & { previouslyImported: boolean })[];
+  crossTitleMatches: (Item & {
+    linkedTrackId: string | null;
+    candidates: ReturnType<typeof libraryItem>[];
+    decision: string;
+  })[];
+};
+export function auditLlFans(
+  selected: AuditSong[],
+  library: LibraryData,
+  previous: AuditSong[] = [],
+) {
+  const old = new Map(previous.map((item) => [String(item.song_id), item]));
+  const incoming = new Set(selected.map((item) => String(item.song_id)));
+  const changes: AuditChanges = {
     newSourceSongs: [],
     sourceUpdates: [],
     sourceMissing: previous
@@ -109,19 +121,13 @@ export function auditLlFans(
     crossTitleMatches: [],
   };
   for (const song of selected) {
-    const id = `llfans:track:${song.song_id}`,
-      prior = old.get(String(song.song_id));
+    const id = `llfans:track:${song.song_id}`;
+    const prior = old.get(String(song.song_id));
     const target = findSourceTrack(library, id);
     if (!prior) changes.newSourceSongs.push(sourceItem(song));
     else {
-      const value = (item: AuditSong) => ({
-        title: item.title,
-        versionId: String(item.version_id),
-        performer: item.performer.name,
-        series: item.series.map((s) => String(s.id)).sort(),
-      });
-      const before = value(prior),
-        after = value(song);
+      const before = comparedFields(prior);
+      const after = comparedFields(song);
       const fields = (Object.keys(after) as (keyof typeof after)[]).filter(
         (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]),
       );
@@ -145,7 +151,7 @@ export function auditLlFans(
       changes.crossTitleMatches.push({
         ...sourceItem(song),
         linkedTrackId: target?.id ?? null,
-        candidates: matches.map(libraryItem),
+        candidates: matches.map((track) => libraryItem(library, track)),
         decision:
           "同名只作为核对线索，不自动合并；结合企划、歌手和原唱来源区分作品与翻唱",
       });
@@ -153,70 +159,12 @@ export function auditLlFans(
   return {
     changes,
     sourceDuplicates: duplicateTitles(selected.map(sourceItem)),
-    libraryDuplicates: duplicateTitles(library.tracks.map(libraryItem)),
+    libraryDuplicates: duplicateTitles(
+      library.tracks.map((track) => libraryItem(library, track)),
+    ),
   };
 }
-export async function writeAudit({
-  sourceRoot,
-  libraryPath,
-  provenancePath,
-  out,
-}: {
-  sourceRoot: string;
-  libraryPath: string;
-  provenancePath: string;
-  out: string;
-}) {
-  const read = async <T>(file: string): Promise<T> => {
-    const text = (await readFile(file, "utf8")).replace(/^\uFEFF/, "");
-    try {
-      return JSON.parse(text);
-    } catch {
-      throw Error(`文件不是完整 JSON：${file}`);
-    }
-  };
-  const download = await read<DownloadReport & { finishedAt: string }>(
-    join(sourceRoot, "download-report.json"),
-  );
-  const songs = await read<SourceSong[]>(join(sourceRoot, "songs.raw.json"));
-  if (
-    download.endpoint !== ENDPOINT ||
-    !download.downloadComplete ||
-    songs.length !== download.apiTotal
-  )
-    throw Error("新接口采集必须完整成功后才能核对");
-  const dictionary = (
-    await read<GraphQLResponse<ArtistDictionary>>(
-      join(sourceRoot, "artists.raw.json"),
-    )
-  ).data;
-  const result = selectLlFans(songs, dictionary, download.finishedAt);
-  const raw = await read<LibraryData | { data: LibraryData; version: string }>(
-      libraryPath,
-    ),
-    library = "data" in raw ? raw.data : raw;
-  const previous = (await read<{ llfans?: AuditSong }[]>(provenancePath))
-    .map((item) => item.llfans)
-    .filter((item) => !!item);
-  if (!previous.length)
-    throw Error("缺少上次 LL 来源字段，不能将整个目录误报为新曲");
-  const report = {
-    checkedAt: new Date().toISOString(),
-    sourceAt: download.finishedAt,
-    endpoint: ENDPOINT,
-    libraryVersion: "version" in raw ? raw.version : undefined,
-    sourceSongs: songs.length,
-    sourceVersions: download.fetchedVersions,
-    selectedSongs: result.selected.length,
-    policyExcluded: result.excluded,
-    selectionReviews: result.reviews,
-    ...auditLlFans(result.selected, library, previous),
-  };
-  await mkdir(out, { recursive: true });
-  await writeFile(
-    join(out, "audit.json"),
-    JSON.stringify(report, null, 2) + "\n",
-  );
+function formatAudit(report: Awaited<ReturnType<typeof writeAudit>>): string {
   const lines = [
     "# Love Live! 新接口更新与同名核对",
     "",
@@ -255,7 +203,70 @@ export async function writeAudit({
     "相近标题（仅全半角、首尾空格、大小写归一化）见 audit.json。相同标题不自动合并；不同企划/歌手可能是不同作品或翻唱，需原唱和来源证据确认。本报告不写数据库、不删除或合并歌曲。",
     "",
   );
-  await writeFile(join(out, "AUDIT.md"), lines.join("\n"));
+  return lines.join("\n");
+}
+const read = async <T>(file: string): Promise<T> => {
+  const text = (await readFile(file, "utf8")).replace(/^\uFEFF/, "");
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw Error(`文件不是完整 JSON：${file}`);
+  }
+};
+export async function writeAudit({
+  sourceRoot,
+  libraryPath,
+  provenancePath,
+  out,
+}: {
+  sourceRoot: string;
+  libraryPath: string;
+  provenancePath: string;
+  out: string;
+}) {
+  const download = await read<DownloadReport & { finishedAt: string }>(
+    join(sourceRoot, "download-report.json"),
+  );
+  const songs = await read<SourceSong[]>(join(sourceRoot, "songs.raw.json"));
+  if (
+    download.endpoint !== ENDPOINT ||
+    !download.downloadComplete ||
+    songs.length !== download.apiTotal
+  )
+    throw Error("新接口采集必须完整成功后才能核对");
+  const dictionary = (
+    await read<GraphQLResponse<ArtistDictionary>>(
+      join(sourceRoot, "artists.raw.json"),
+    )
+  ).data;
+  const result = selectLlFans(songs, dictionary, download.finishedAt);
+  const raw = await read<LibraryData | { data: LibraryData; version: string }>(
+    libraryPath,
+  );
+  const library = "data" in raw ? raw.data : raw;
+  const previous = (await read<{ llfans?: AuditSong }[]>(provenancePath))
+    .map((item) => item.llfans)
+    .filter((item) => !!item);
+  if (!previous.length)
+    throw Error("缺少上次 LL 来源字段，不能将整个目录误报为新曲");
+  const report = {
+    checkedAt: new Date().toISOString(),
+    sourceAt: download.finishedAt,
+    endpoint: ENDPOINT,
+    libraryVersion: "version" in raw ? raw.version : undefined,
+    sourceSongs: songs.length,
+    sourceVersions: download.fetchedVersions,
+    selectedSongs: result.selected.length,
+    policyExcluded: result.excluded,
+    selectionReviews: result.reviews,
+    ...auditLlFans(result.selected, library, previous),
+  };
+  await mkdir(out, { recursive: true });
+  await writeFile(
+    join(out, "audit.json"),
+    JSON.stringify(report, null, 2) + "\n",
+  );
+  await writeFile(join(out, "AUDIT.md"), formatAudit(report));
   return report;
 }
 export async function main(argv: readonly string[]) {
