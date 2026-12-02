@@ -1,7 +1,7 @@
 import Fastify, { LogController } from "fastify";
 import { decodePayload, requestLimits } from "@atlas/shared/node/request-body";
 import type { Pool } from "pg";
-import type { KtvClient } from "../domains/ktv/client.js";
+import type { KtvClient } from "../modules/ktv/client.js";
 import { resolveRuntimePaths } from "../runtime-paths.js";
 import { registerApi } from "./api.js";
 import { sendAsset } from "./assets.js";

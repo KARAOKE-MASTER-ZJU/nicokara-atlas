@@ -161,3 +161,21 @@ export async function writeResourcePreference(
   );
   return result.rows.length > 0;
 }
+
+export async function remapFavoriteItem(
+  client: PoolClient,
+  from: string,
+  to: string,
+) {
+  // Both items can already be favorites. Copy first to retain the existing
+  // target and preserve the original timestamp when a new row is needed.
+  await client.query(
+    `INSERT INTO user_favorites (profile_id, item_id, created_at)
+       SELECT profile_id, $2, created_at
+       FROM user_favorites
+       WHERE item_id = $1
+       ON CONFLICT DO NOTHING`,
+    [from, to],
+  );
+  await client.query("DELETE FROM user_favorites WHERE item_id=$1", [from]);
+}

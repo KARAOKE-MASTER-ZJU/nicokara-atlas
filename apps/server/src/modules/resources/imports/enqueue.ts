@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
-import type { Actor } from "../../../domains/accounts/model.js";
+import type { Actor } from "../../accounts/model.js";
 import { randomUUID } from "node:crypto";
-import { recordActivity } from "../../../domains/accounts/repository.js";
+import { recordActivity } from "../../accounts/repository.js";
 import type { SourceInput } from "@atlas/bilibili";
 import type { ManualSource } from "../queue/model.js";
 import * as importRepository from "./repository.js";

@@ -46,3 +46,9 @@ export interface BatchRow {
   item_attempts: Record<number, number>;
   resource_error: ResourceConfirmation | null;
 }
+
+export const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const ktvFailure = (message: string, status = 400, code?: string) =>
+  Object.assign(new Error(message), { status, code });

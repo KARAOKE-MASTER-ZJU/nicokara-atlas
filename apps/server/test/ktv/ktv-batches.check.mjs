@@ -6,11 +6,8 @@ import {
   readKtvBatch,
   publicKtvBatch,
   resumeKtvBatch,
-} from "../../dist/domains/ktv/batch-service.js";
-import {
-  runKtvBatchStep,
-  KTV_BATCH_CONCURRENCY,
-} from "../../dist/domains/ktv/batch-runner.js";
+} from "../../dist/modules/ktv/batch-service.js";
+import { runKtvBatchStep } from "../../dist/modules/ktv/batch-runner.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 const id = "11111111-1111-4111-8111-111111111111",
   uuid = "22222222-2222-4222-8222-222222222222";
@@ -208,7 +205,6 @@ test("batch submits one song at a time, preserving selection order across checkp
   await nextTurn();
   assert.deepEqual(calls, [0]);
   assert.equal(peak, 1);
-  assert.equal(KTV_BATCH_CONCURRENCY, 1);
   await runKtvBatchStep(fixture.pool, { ktv });
   assert.equal(calls.length, 1, "another worker cannot acquire the lock");
   gates.forEach((gate) => gate.resolve());

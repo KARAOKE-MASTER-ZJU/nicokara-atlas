@@ -1,4 +1,4 @@
-import { favoriteCollectionSchema } from "../../dist/domains/favorites/repository.js";
+import { favoriteCollectionSchema } from "../../dist/modules/favorites/repository.js";
 import "../../../../tests/helpers/test-database-env.mjs";
 // No persistent fixtures: all writes are isolated in this connection's temporary tables.
 import assert from "node:assert/strict";
@@ -7,12 +7,12 @@ import { createPool } from "../../dist/infra/db/database.js";
 import {
   hashPassword,
   tokenHash,
-} from "../../dist/domains/accounts/credentials.js";
+} from "../../dist/modules/accounts/credentials.js";
 import {
   registerUser,
   loginUser,
-} from "../../dist/domains/accounts/service.js";
-import { setFavoritesBatch } from "../../dist/domains/favorites/service.js";
+} from "../../dist/modules/accounts/service.js";
+import { setFavoritesBatch } from "../../dist/modules/favorites/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 const pool = createPool(),
   client = await pool.connect(),

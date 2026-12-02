@@ -1,10 +1,10 @@
 import type { Pool, PoolClient } from "pg";
 import type { DatabaseQuery } from "../../../infra/db/database.js";
-import type { Actor } from "../../../domains/accounts/model.js";
+import type { Actor } from "../../accounts/model.js";
 import { acceptTaskSubmission } from "../../../infra/jobs/submission.js";
 import { checkIdentity, resourceCheckEligible } from "./selection.js";
 import { randomUUID } from "node:crypto";
-import { recordActivity } from "../../../domains/accounts/repository.js";
+import { recordActivity } from "../../accounts/repository.js";
 import type { LibraryVideo } from "../../library/model.js";
 import type { CheckItem, CheckJob } from "./model.js";
 import * as checkRepository from "./repository.js";

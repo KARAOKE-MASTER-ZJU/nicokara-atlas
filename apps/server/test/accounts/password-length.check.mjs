@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changePassword } from "../../dist/domains/accounts/service.js";
+import { changePassword } from "../../dist/modules/accounts/service.js";
 const pool = {
   async query() {
     return { rows: [{ id: "test", username: "test" }] };

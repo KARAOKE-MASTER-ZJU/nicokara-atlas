@@ -1,6 +1,6 @@
 import type { LibraryData, LibraryRow } from "../../library/model.js";
 import type { Pool, PoolClient } from "pg";
-import type { Actor } from "../../../domains/accounts/model.js";
+import type { Actor } from "../../accounts/model.js";
 import { acceptTaskSubmission } from "../../../infra/jobs/submission.js";
 import { parseImportSource } from "@atlas/bilibili";
 import type { DetailedVideo } from "@atlas/bilibili";

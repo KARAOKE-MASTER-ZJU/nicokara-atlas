@@ -3,7 +3,7 @@ import {
   controlSchedule,
   listSchedules,
   saveSchedule,
-} from "../../domains/schedules/service.js";
+} from "../../modules/schedules/service.js";
 import { account } from "../request.js";
 import type { ApiOptions, JsonRoute } from "../request.js";
 

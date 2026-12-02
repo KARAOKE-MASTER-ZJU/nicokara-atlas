@@ -1,6 +1,6 @@
 import type { IncomingHttpHeaders } from "node:http";
 import type { FastifyReply } from "fastify";
-import type { UserSessionResponse } from "../domains/accounts/model.js";
+import type { UserSessionResponse } from "../modules/accounts/model.js";
 
 const cookieName = "__Host-atlas_session=";
 export function readToken({ authorization, cookie }: IncomingHttpHeaders) {

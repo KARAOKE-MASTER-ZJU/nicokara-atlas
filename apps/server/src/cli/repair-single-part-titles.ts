@@ -12,7 +12,7 @@ import type { Pool } from "pg";
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { createPool, transaction } from "../infra/db/database.js";
-import { recordActivity } from "../domains/accounts/repository.js";
+import { recordActivity } from "../modules/accounts/repository.js";
 import { bilibili } from "../infra/bilibili/runtime.js";
 
 // Only repair the exact generated duplicate; never overwrite an edited title.

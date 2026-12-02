@@ -9,8 +9,8 @@ import { createTestApp } from "../../../tests/helpers/server-api.mjs";
 import {
   hashPassword,
   verifyPassword,
-} from "../dist/domains/accounts/credentials.js";
-import { favoriteCollectionSchema } from "../dist/domains/favorites/repository.js";
+} from "../dist/modules/accounts/credentials.js";
+import { favoriteCollectionSchema } from "../dist/modules/favorites/repository.js";
 import bcrypt from "bcryptjs";
 import {
   encryptBackup,

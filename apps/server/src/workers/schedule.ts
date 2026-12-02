@@ -1,15 +1,15 @@
-import * as repository from "../domains/schedules/repository.js";
+import * as repository from "../modules/schedules/execution-repository.js";
+import { scheduleSchema } from "../modules/schedules/repository.js";
 import { createPool } from "../infra/db/database.js";
-import {
-  createScheduleDispatcher,
-  runScheduledTask,
-} from "../domains/schedules/dispatcher.js";
-import { executeMetadata } from "../domains/schedules/metadata-process.js";
+import { createScheduleDispatcher } from "../modules/schedules/dispatcher.js";
+import { runScheduledTask } from "../modules/schedules/run-task.js";
+import { executeMetadata } from "../modules/schedules/metadata-process.js";
 import { resolveRuntimePaths } from "../runtime-paths.js";
 export async function main(_args: readonly string[]) {
-  const pool = createPool(),
-    lock = await pool.connect();
-  await repository.ensureScheduleSchema(pool);
+  const pool = createPool();
+  // Keep one session for the process lock. Exiting closes it before systemd starts a replacement.
+  const lock = await pool.connect();
+  await pool.query(scheduleSchema);
   if (!(await repository.tryRunnerLock(lock)).rows[0].locked)
     throw Error("Scheduler already running");
   lock.on("error", () => process.exit(1));

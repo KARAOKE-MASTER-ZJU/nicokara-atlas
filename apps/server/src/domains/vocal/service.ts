@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import type { Actor } from "../accounts/model.js";
+import type { Actor } from "../../modules/accounts/model.js";
 import type { DatabaseQuery } from "../../infra/db/database.js";
 import type { VocalItem, VocalJob, VocalResult } from "./model.js";
 import {
@@ -15,7 +15,7 @@ import { resourceUnavailable } from "../../modules/library/availability.js";
 import { randomUUID } from "node:crypto";
 import { transaction } from "../../infra/db/database.js";
 import { validateLibrary } from "../../modules/library/model.js";
-import { recordActivity } from "../accounts/repository.js";
+import { recordActivity } from "../../modules/accounts/repository.js";
 
 export { vocalJobSchema } from "./repository.js";
 

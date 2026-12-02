@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createScheduleDispatcher } from "../../dist/domains/schedules/dispatcher.js";
+import { createScheduleDispatcher } from "../../dist/modules/schedules/dispatcher.js";
 test("pending source lookup does not block schedule dispatch and only one lookup runs at once", async () => {
   let release,
     calls = 0;

@@ -14,14 +14,15 @@ import * as repository from "./repository.js";
 const fail = (message: string, status = 401) =>
   Object.assign(new Error(message), { status });
 
-let hashing = 0;
-async function bounded<T>(task: () => Promise<T>): Promise<T> {
-  if (hashing >= 2) throw fail("登录服务繁忙，请稍后重试", 429);
-  hashing++;
+// Bound the memory used by concurrent password hashes across login and registration.
+let activeHashes = 0;
+async function withPasswordHashSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (activeHashes >= 2) throw fail("登录服务繁忙，请稍后重试", 429);
+  activeHashes++;
   try {
     return await task();
   } finally {
-    hashing--;
+    activeHashes--;
   }
 }
 
@@ -38,7 +39,7 @@ export async function userSession(
   return row;
 }
 
-async function issue(
+async function issueUserSession(
   db: DatabaseQuery,
   row: UserAccount,
 ): Promise<UserSessionResponse> {
@@ -60,10 +61,10 @@ export async function registerUser(
   if (typeof password !== "string" || !password.length)
     throw fail("请设置注册密码；旧版页面请刷新后注册", 400);
   if ([...password].length > 128) throw fail("请输入128位以内的密码", 400);
-  const hash = await bounded(() => hashPassword(password));
+  const hash = await withPasswordHashSlot(() => hashPassword(password));
   const row = await repository.insertUser(db, randomUUID(), name, hash);
   if (!row) throw fail("用户名已被使用", 409);
-  return issue(db, { ...row, must_change_password: false });
+  return issueUserSession(db, { ...row, must_change_password: false });
 }
 
 export async function loginUser(
@@ -74,14 +75,14 @@ export async function loginUser(
   if (typeof password !== "string" || [...password].length > 128)
     throw fail("用户名或密码错误");
   const row = await repository.findUserForLogin(db, name);
-  const valid = await bounded(() =>
+  // Missing accounts also pay the verification cost to avoid revealing usernames through timing.
+  const valid = await withPasswordHashSlot(() =>
     row?.password_hash
       ? verifyPassword(password, row.password_hash)
       : hashPassword(password).then(() => false),
   );
-  if (!valid) throw fail("用户名或密码错误");
-  // The dummy hash branch cannot authenticate a missing row.
-  return issue(db, row!);
+  if (!valid || !row) throw fail("用户名或密码错误");
+  return issueUserSession(db, row);
 }
 
 export async function changePassword(
@@ -98,12 +99,16 @@ export async function changePassword(
     throw fail("当前密码错误");
   return transaction(pool, async (client) => {
     const row = await repository.findLockedPassword(client, user.id);
-    if (!(await bounded(() => verifyPassword(oldPassword, row.password_hash))))
+    if (
+      !(await withPasswordHashSlot(() =>
+        verifyPassword(oldPassword, row.password_hash),
+      ))
+    )
       throw fail("当前密码错误");
-    const hash = await bounded(() => hashPassword(newPassword));
+    const hash = await withPasswordHashSlot(() => hashPassword(newPassword));
     await repository.updateUserPassword(client, user.id, hash);
     await repository.deleteAccountSessions(client, user.id);
-    return issue(client, { ...user, must_change_password: false });
+    return issueUserSession(client, { ...user, must_change_password: false });
   });
 }
 

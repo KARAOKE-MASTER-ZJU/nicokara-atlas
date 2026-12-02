@@ -6,11 +6,10 @@ import * as repository from "./repository.js";
 import { createKtvClient } from "./client.js";
 import { transaction } from "../../infra/db/database.js";
 import { isDeepStrictEqual } from "node:util";
-const uuidPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { uuidPattern } from "./model.js";
 const fail = (message: string, status = 400) =>
   Object.assign(Error(message), { status });
-export { ktvBatchSchema } from "./repository.js";
+
 export function publicKtvBatch(row: BatchRow) {
   return {
     id: row.id,

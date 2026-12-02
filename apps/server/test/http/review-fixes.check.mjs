@@ -6,12 +6,12 @@ import { gzipSync } from "node:zlib";
 import {
   registerUser,
   loginUser,
-} from "../../dist/domains/accounts/service.js";
+} from "../../dist/modules/accounts/service.js";
 import {
   verifyPassword,
   hashPassword,
-} from "../../dist/domains/accounts/credentials.js";
-import { setFavoritesBatch } from "../../dist/domains/favorites/service.js";
+} from "../../dist/modules/accounts/credentials.js";
+import { setFavoritesBatch } from "../../dist/modules/favorites/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import {
   readRequestBody,

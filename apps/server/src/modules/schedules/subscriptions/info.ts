@@ -1,9 +1,9 @@
 import type { BilibiliClient, BilibiliFailure } from "@atlas/bilibili";
-import type { DatabaseQuery } from "../../infra/db/database.js";
-import type { ScheduleRow } from "./model.js";
+import type { DatabaseQuery } from "../../../infra/db/database.js";
+import type { ScheduleRow } from "../model.js";
 import * as repository from "./repository.js";
 import { detectImportSource } from "@atlas/bilibili";
-import { bilibili } from "../../infra/bilibili/runtime.js";
+import { bilibili } from "../../../infra/bilibili/runtime.js";
 export async function resolveSubscriptionInfo(
   input: string,
   {
@@ -28,7 +28,7 @@ export async function resolveSubscriptionInfo(
 }
 export async function markSubscriptionUnavailable(
   pool: DatabaseQuery,
-  row: ScheduleRow,
+  row: Pick<ScheduleRow, "id" | "config">,
   error: BilibiliFailure,
 ) {
   const failure = {
@@ -41,26 +41,31 @@ export async function markSubscriptionUnavailable(
     row.id,
     error.message,
     JSON.stringify(failure),
-    row.config.input!,
+    row.config.input,
   ]);
 }
 export async function refreshSubscriptionInfo(
   pool: DatabaseQuery,
-  row: ScheduleRow,
+  row: Pick<ScheduleRow, "id" | "config">,
   { resolveInfo = resolveSubscriptionInfo } = {},
 ) {
   try {
-    const info = await resolveInfo(row.config.input!);
+    const info = await resolveInfo(row.config.input || "");
     const previous = row.config.sourceInfo;
-    if (!info.ownerName && info.ownerId && info.ownerId === previous?.ownerId) {
-      info.ownerName = previous!.ownerName || "";
+    if (
+      !info.ownerName &&
+      info.ownerId &&
+      previous &&
+      info.ownerId === previous.ownerId
+    ) {
+      info.ownerName = previous.ownerName || "";
       if (info.kind === "uploader" && info.ownerName)
         info.title = info.ownerName + " 的全部视频";
     }
     await repository.writeSourceInfo(pool, [
       row.id,
       JSON.stringify(info),
-      row.config.input!,
+      row.config.input,
     ]);
     return { id: row.id, sourceInfo: info };
   } catch (cause) {
@@ -71,7 +76,7 @@ export async function refreshSubscriptionInfo(
       await repository.writeSourceInfoError(pool, [
         row.id,
         error.message,
-        row.config.input!,
+        row.config.input,
       ]);
     return { id: row.id, error: error.message, code: error.code };
   }

@@ -5,19 +5,19 @@ import { startResourceCheckRunner } from "./modules/resources/checks/runner.js";
 import {
   resourcePreferenceSchema,
   favoriteCollectionSchema,
-} from "./domains/favorites/repository.js";
-import { scheduleSchema } from "./domains/schedules/repository.js";
-import { seedMetadataSchedules } from "./domains/schedules/service.js";
+} from "./modules/favorites/repository.js";
+import { scheduleSchema } from "./modules/schedules/repository.js";
+import { seedMetadataSchedules } from "./modules/schedules/seed.js";
 import { historySchema } from "./modules/library/history.js";
 import { startHistoryRetention } from "./modules/library/history.js";
 import { resourceJobSchema } from "./modules/resources/queue/repository.js";
 import { startResourceJobRunner } from "./modules/resources/queue/runner.js";
 import { importJobSchema } from "./modules/resources/imports/repository.js";
-import { auditSchema } from "./domains/accounts/repository.js";
+import { auditSchema } from "./modules/accounts/repository.js";
 import { initializeSearchRuntime } from "./infra/bilibili/runtime.js";
 import { vocalJobSchema } from "./domains/vocal/repository.js";
-import { ktvBatchSchema } from "./domains/ktv/repository.js";
-import { startKtvBatchRunner } from "./domains/ktv/batch-runner.js";
+import { ktvBatchSchema } from "./modules/ktv/repository.js";
+import { startKtvBatchRunner } from "./modules/ktv/batch-runner.js";
 
 export async function initializeRuntime(pool: Pool) {
   await pool.query(taskSubmissionSchema);

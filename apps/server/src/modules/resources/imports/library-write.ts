@@ -1,8 +1,8 @@
 import type { LibraryData, LibraryRow } from "../../library/model.js";
 import type { PoolClient } from "pg";
-import type { Actor } from "../../../domains/accounts/model.js";
+import type { Actor } from "../../accounts/model.js";
 import { validateLibrary } from "../../library/model.js";
-import { recordActivity } from "../../../domains/accounts/repository.js";
+import { recordActivity } from "../../accounts/repository.js";
 import {
   enforceRecordingStatus,
   enforceUploaderTags,

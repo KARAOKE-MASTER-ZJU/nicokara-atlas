@@ -1,4 +1,4 @@
-import type { Actor } from "../../../domains/accounts/model.js";
+import type { Actor } from "../../accounts/model.js";
 import type {
   BilibiliFailure,
   SearchResult,

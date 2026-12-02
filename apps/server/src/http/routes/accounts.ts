@@ -7,7 +7,7 @@ import {
   logoutUser,
   registerUser,
   userSession,
-} from "../../domains/accounts/service.js";
+} from "../../modules/accounts/service.js";
 import type { ApiOptions, JsonRoute } from "../request.js";
 import { badRequest } from "../response.js";
 import { readToken, sendSession, sessionCookie } from "../session.js";

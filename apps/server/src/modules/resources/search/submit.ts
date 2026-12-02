@@ -1,8 +1,8 @@
 import type { Pool, PoolClient } from "pg";
-import type { Actor } from "../../../domains/accounts/model.js";
+import type { Actor } from "../../accounts/model.js";
 import { acceptTaskSubmission } from "../../../infra/jobs/submission.js";
 import { randomUUID } from "node:crypto";
-import { recordActivity } from "../../../domains/accounts/repository.js";
+import { recordActivity } from "../../accounts/repository.js";
 import type { ResourceJob } from "../queue/model.js";
 import * as queueRepository from "../queue/repository.js";
 import * as searchRepository from "./repository.js";

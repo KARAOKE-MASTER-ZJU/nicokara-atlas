@@ -1,16 +1,16 @@
 import "../../../../tests/helpers/test-database-env.mjs";
 // All writes use session temporary tables, never production queues or real rooms.
+import { ktvBatchSchema } from "../../dist/modules/ktv/repository.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createPool } from "../../dist/infra/db/database.js";
-import { createKtvClient } from "../../dist/domains/ktv/client.js";
+import { createKtvClient } from "../../dist/modules/ktv/client.js";
 import {
-  ktvBatchSchema,
   createKtvBatch,
   readKtvBatch,
   resumeKtvBatch,
-} from "../../dist/domains/ktv/batch-service.js";
-import { runKtvBatchStep } from "../../dist/domains/ktv/batch-runner.js";
+} from "../../dist/modules/ktv/batch-service.js";
+import { runKtvBatchStep } from "../../dist/modules/ktv/batch-runner.js";
 const pool = createPool(),
   client = await pool.connect();
 try {

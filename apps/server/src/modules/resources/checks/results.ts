@@ -3,7 +3,7 @@ import { enforceResourceStatus } from "../../library/availability.js";
 import { resourceCheckEligible } from "./selection.js";
 import { transaction } from "../../../infra/db/database.js";
 import { validateLibrary } from "../../library/model.js";
-import { recordActivity } from "../../../domains/accounts/repository.js";
+import { recordActivity } from "../../accounts/repository.js";
 import type { CheckEntry, CheckJob, Inspection } from "./model.js";
 import { applyResourceInspection } from "./inspection.js";
 import * as checkRepository from "./repository.js";

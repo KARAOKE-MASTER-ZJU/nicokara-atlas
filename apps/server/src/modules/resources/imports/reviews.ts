@@ -1,9 +1,9 @@
 import type { LibraryData } from "../../library/model.js";
 import type { Pool, PoolClient } from "pg";
 import type { DatabaseQuery } from "../../../infra/db/database.js";
-import type { Actor } from "../../../domains/accounts/model.js";
+import type { Actor } from "../../accounts/model.js";
 import { transaction } from "../../../infra/db/database.js";
-import { recordActivity } from "../../../domains/accounts/repository.js";
+import { recordActivity } from "../../accounts/repository.js";
 import type { DetailedVideo } from "@atlas/bilibili";
 import { importPartId, type ReviewPart } from "./attribution.js";
 import type { ImportReview } from "./repository.js";

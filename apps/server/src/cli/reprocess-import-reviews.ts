@@ -11,7 +11,7 @@ import {
   unclassifiedTrack,
 } from "../modules/resources/imports/parts.js";
 import { saveImportedLibrary } from "../modules/resources/imports/library-write.js";
-import { recordActivity } from "../domains/accounts/repository.js";
+import { recordActivity } from "../modules/accounts/repository.js";
 import {
   planSourceImport,
   sourceImportCandidates,

@@ -1,15 +1,15 @@
 import type { FastifyPluginAsync } from "fastify";
-import { userSession } from "../../domains/accounts/service.js";
+import { userSession } from "../../modules/accounts/service.js";
 import {
   changeFavoriteCollections,
   listFavoriteCollections,
-  listFavorites,
   setFavoritesBatch,
-} from "../../domains/favorites/service.js";
+} from "../../modules/favorites/service.js";
 import {
   listResourcePreferences,
   setResourcePreference,
-} from "../../domains/favorites/preferences.js";
+} from "../../modules/favorites/preferences.js";
+import { listFavoriteItems } from "../../modules/favorites/repository.js";
 import { account } from "../request.js";
 import type { ApiOptions, JsonRoute } from "../request.js";
 import { badRequest } from "../response.js";
@@ -47,7 +47,7 @@ export const favoriteRoutes: FastifyPluginAsync<ApiOptions> = async (
     ),
   );
   app.get("/api/favorites", async ({ headers }) =>
-    listFavorites(pool, (await userSession(pool, readToken(headers))).id),
+    listFavoriteItems(pool, (await userSession(pool, readToken(headers))).id),
   );
   app.post<JsonRoute>("/api/favorites", async ({ headers, body }) => {
     const user = await userSession(pool, readToken(headers));

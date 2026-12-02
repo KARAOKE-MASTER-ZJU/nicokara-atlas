@@ -11,7 +11,7 @@ import { createPool, transaction } from "../infra/db/database.js";
 import { appendSearchResources } from "../modules/resources/search/attribution.js";
 import { prepareNewResourceParts } from "@atlas/shared/rules/new-resource-rules";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
-import { recordActivity } from "../domains/accounts/repository.js";
+import { recordActivity } from "../modules/accounts/repository.js";
 export function reconcileSearchReviews(
   library: LibraryData,
   reviews: ReviewRow[],

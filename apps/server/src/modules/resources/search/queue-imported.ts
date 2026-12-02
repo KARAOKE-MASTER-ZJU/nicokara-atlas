@@ -2,7 +2,7 @@ import type { PoolClient } from "pg";
 import type { LibraryData } from "../../library/model.js";
 import * as searchRepository from "./repository.js";
 import { randomUUID } from "node:crypto";
-import { recordActivity } from "../../../domains/accounts/repository.js";
+import { recordActivity } from "../../accounts/repository.js";
 
 // Queue new songs in the same transaction as their import, so retrying an
 // import cannot lose the search request or search existing songs again.

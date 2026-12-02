@@ -4,38 +4,9 @@ import { createBilibiliClient } from "@atlas/bilibili";
 import {
   resolveSubscriptionInfo,
   refreshSubscriptionInfo,
-  refreshPendingSubscriptionInfo,
-} from "../../dist/domains/schedules/subscription-info.js";
+} from "../../dist/modules/schedules/subscriptions/info.js";
 
 const { readSourcePage } = createBilibiliClient();
-test("persisted source lookup survives worker restart and processes paused subscriptions too", async () => {
-  const task = {
-    id: "saved",
-    enabled: false,
-    config: { input: "123", sourceInfoPending: true },
-  };
-  let refreshed;
-  const pool = {
-    query: async (sql) => {
-      assert.match(sql, /sourceInfoPending/);
-      assert.doesNotMatch(sql, /AND enabled/);
-      return { rows: [task] };
-    },
-  };
-  assert.equal(
-    await refreshPendingSubscriptionInfo(pool, {
-      refreshInfo: async (_pool, row) => {
-        refreshed = row;
-      },
-    }),
-    true,
-  );
-  assert.equal(refreshed, task);
-  assert.equal(
-    await refreshPendingSubscriptionInfo({ query: async () => ({ rows: [] }) }),
-    false,
-  );
-});
 const policy = { run: async (operation) => operation() };
 const request = (kind, input) => ({ kind, input, metadata: true });
 const nav = {

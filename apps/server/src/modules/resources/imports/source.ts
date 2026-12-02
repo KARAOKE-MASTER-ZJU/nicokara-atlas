@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import type { DatabaseQuery } from "../../../infra/db/database.js";
-import type { Actor } from "../../../domains/accounts/model.js";
+import type { Actor } from "../../accounts/model.js";
 import { transaction } from "../../../infra/db/database.js";
 import type { DetailedVideo, SourceInput } from "@atlas/bilibili";
 import { detectImportSource, parseImportSource } from "@atlas/bilibili";

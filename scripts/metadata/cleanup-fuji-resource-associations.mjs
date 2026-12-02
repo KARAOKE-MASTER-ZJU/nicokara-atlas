@@ -4,7 +4,7 @@ import { createPool, transaction } from '#atlas-server/dist/infra/db/database.js
 import { applyAssociationReview } from '#atlas-server/dist/cli/resource-associations.js';
 import { validateLibrary } from '#atlas-server/dist/modules/library/model.js';
 import { requireLockedLibrary, replaceLockedLibrary } from '#atlas-server/dist/modules/library/repository.js';
-import {recordActivity} from '#atlas-server/dist/domains/accounts/repository.js';
+import {recordActivity} from '#atlas-server/dist/modules/accounts/repository.js';
 
 const review=JSON.parse(await readFile(new URL('./reviews/fuji-resource-associations-20261013.json',import.meta.url),'utf8'));
 const apply=process.argv.includes('--apply');

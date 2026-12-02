@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { createPool } from "../../dist/infra/db/database.js";
-import { favoriteCollectionSchema } from "../../dist/domains/favorites/repository.js";
+import { favoriteCollectionSchema } from "../../dist/modules/favorites/repository.js";
 import {
   listFavoriteCollections,
   changeFavoriteCollections,
-  setDefaultFavorites,
-} from "../../dist/domains/favorites/service.js";
+  setFavoritesBatch,
+} from "../../dist/modules/favorites/service.js";
 
 // An explicitly supplied in-memory PostgreSQL engine, or the guarded local test DB.
 let pool, close;
@@ -152,10 +152,10 @@ try {
     ),
     "other collection preserves the favorite",
   );
-  await setDefaultFavorites(temporary, alice, ["legacy-new"], true);
+  await setFavoritesBatch(temporary, alice, ["legacy-new"], true);
   state = await listFavoriteCollections(temporary, alice);
   assert(state.collections[0].itemIds.includes("legacy-new"));
-  await setDefaultFavorites(temporary, alice, ["old-a"], false);
+  await setFavoritesBatch(temporary, alice, ["old-a"], false);
   assert(
     !(await listFavoriteCollections(temporary, alice)).favorites.includes(
       "old-a",

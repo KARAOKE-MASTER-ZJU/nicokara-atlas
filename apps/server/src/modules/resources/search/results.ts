@@ -2,7 +2,7 @@ import type { LibraryData, LibraryRow } from "../../library/model.js";
 import type { Pool, PoolClient } from "pg";
 import { transaction } from "../../../infra/db/database.js";
 import { validateLibrary } from "../../library/model.js";
-import { recordActivity } from "../../../domains/accounts/repository.js";
+import { recordActivity } from "../../accounts/repository.js";
 import type { JobFailure, ResourceJob } from "../queue/model.js";
 import type { ResourceCandidates } from "./attribution.js";
 import { saveResourceReview } from "../imports/reviews.js";

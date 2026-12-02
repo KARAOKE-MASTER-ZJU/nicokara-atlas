@@ -13,7 +13,7 @@ import type {
 } from "@atlas/shared/rules/library-changes";
 import { createPool, transaction } from "../infra/db/database.js";
 import { validateLibrary } from "../modules/library/model.js";
-import { recordActivity } from "../domains/accounts/repository.js";
+import { recordActivity } from "../modules/accounts/repository.js";
 import { resourceUnavailable } from "../modules/library/availability.js";
 
 type Evidence = Pick<

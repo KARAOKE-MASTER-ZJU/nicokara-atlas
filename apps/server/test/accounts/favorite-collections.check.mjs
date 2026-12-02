@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   changeFavoriteCollections,
-  setDefaultFavorites,
-} from "../../dist/domains/favorites/service.js";
+  setFavoritesBatch,
+} from "../../dist/modules/favorites/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 
 test("invalid collection requests cannot begin database work", async () => {
@@ -44,7 +44,7 @@ test("invalid collection requests cannot begin database work", async () => {
       (error) => error.status === 400,
     );
   await assert.rejects(
-    setDefaultFavorites(pool, "owner", ["song"], "true"),
+    setFavoritesBatch(pool, "owner", ["song"], "true"),
     (error) => error.status === 400,
   );
   for (const input of [

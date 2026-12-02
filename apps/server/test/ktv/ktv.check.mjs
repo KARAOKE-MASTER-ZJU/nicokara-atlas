@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createKtvClient as realKtvClient } from "../../dist/domains/ktv/client.js";
-import { createKtvResourceVerifier } from "../../dist/domains/ktv/resource-verifier.js";
+import { createKtvClient as realKtvClient } from "../../dist/modules/ktv/client.js";
+import { createKtvResourceVerifier } from "../../dist/modules/ktv/resource-verifier.js";
 import { normalizeKtvTitle as normalize } from "@atlas/shared/rules/ktv-title";
 test("risk-control responses never trigger invalid-resource fallback", async () => {
   for (const status of [412, 429, 503])

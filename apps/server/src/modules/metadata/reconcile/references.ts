@@ -1,3 +1,4 @@
+import { remapFavoriteItem } from "../../favorites/repository.js";
 import type { PoolClient } from "pg";
 import type { LibraryPolicyReport } from "./merge.js";
 
@@ -33,17 +34,7 @@ export async function persistReconciliation(
     );
   }
   for (const { from, to } of report.itemRemaps) {
-    // Both items can already be favorites. Copy first to retain the existing
-    // target and preserve the original timestamp when a new row is needed.
-    await client.query(
-      `INSERT INTO user_favorites (profile_id, item_id, created_at)
-       SELECT profile_id, $2, created_at
-       FROM user_favorites
-       WHERE item_id = $1
-       ON CONFLICT DO NOTHING`,
-      [from, to],
-    );
-    await client.query("DELETE FROM user_favorites WHERE item_id=$1", [from]);
+    await remapFavoriteItem(client, from, to);
     await client.query(
       "UPDATE metadata_entities SET library_entity_id=$2 WHERE library_entity_id=$1",
       [from, to],

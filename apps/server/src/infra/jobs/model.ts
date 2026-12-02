@@ -1,4 +1,4 @@
-import type { Actor } from "../../domains/accounts/model.js";
+import type { Actor } from "../../modules/accounts/model.js";
 
 export type JobStatus =
   "queued" | "running" | "paused" | "completed" | "cancelled" | "failed";

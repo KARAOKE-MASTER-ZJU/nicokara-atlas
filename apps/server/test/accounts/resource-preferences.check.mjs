@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   listResourcePreferences,
   setResourcePreference,
-} from "../../dist/domains/favorites/preferences.js";
+} from "../../dist/modules/favorites/preferences.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 
 test("resource preferences are scoped to the authenticated account, with safe parameterized membership checks", async () => {

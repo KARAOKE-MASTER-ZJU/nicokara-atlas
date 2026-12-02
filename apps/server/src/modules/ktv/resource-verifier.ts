@@ -4,8 +4,8 @@ const fail = (message: string, code: string, status = 409) =>
   Object.assign(new Error(message), { status, code });
 export function createKtvResourceVerifier(fetcher = fetch) {
   return async (link: string) => {
-    const parsed = new URL(link),
-      id = parsed.pathname.match(/\/video\/(BV[a-zA-Z0-9]{10}|av\d+)/)?.[1];
+    const parsed = new URL(link);
+    const id = parsed.pathname.match(/\/video\/(BV[a-zA-Z0-9]{10}|av\d+)/)?.[1];
     if (!id) throw fail("资源链接无效，未加入房间", "KTV_RESOURCE_INVALID");
     let data;
     try {
