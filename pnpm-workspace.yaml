@@ -3,6 +3,7 @@ packages:
   - packages/*
 
 injectWorkspacePackages: true
+syncInjectedDepsAfterScripts: [build]
 saveExact: true
 verifyDepsBeforeRun: false
 

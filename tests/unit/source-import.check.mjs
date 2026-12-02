@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBilibiliClient,detectImportSource,parseImportSource,signSourceQuery} from '@atlas/bilibili';
-import {planSourceImport,sourceCandidateQuery} from '@atlas/shared/rules/new-resource-rules.mjs';
+import {planSourceImport,sourceCandidateQuery} from '@atlas/shared/rules/new-resource-rules';
 const {readCollection,readSourcePage}=createBilibiliClient();
 
 const bvid='BV1fpv6BaEHD';

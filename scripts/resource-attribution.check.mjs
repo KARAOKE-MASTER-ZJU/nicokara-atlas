@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planSourceImport,prepareAssignedResourceParts,prepareNewResourceParts} from '@atlas/shared/rules/new-resource-rules.mjs';
+import {planSourceImport,prepareAssignedResourceParts,prepareNewResourceParts} from '@atlas/shared/rules/new-resource-rules';
 import {appendSearchResources} from '#atlas-server/dist/domains/resources/search-service.js';
-import {searchCandidateGate} from '@atlas/shared/rules/search-rules.mjs';
+import {searchCandidateGate} from '@atlas/shared/rules/search-rules';
 
 const tracks=['LOUDER','Ave Mujica','KiLLKiSS','SPARK-AGAIN','again',"'S/' The Way",'輪舞-revolution','Revolution','春日影','君に届け','顔','P1','live'].map(title=>({id:title,title,aliases:[],tagIds:[]}));
 const versions=tracks.map(t=>({id:'v:'+t.id,trackId:t.id,displayName:['KiLLKiSS',"'S/' The Way",'顔'].includes(t.id)?'Ave Mujica':t.id==='LOUDER'?'Roselia':'Singer',tagIds:[]}));

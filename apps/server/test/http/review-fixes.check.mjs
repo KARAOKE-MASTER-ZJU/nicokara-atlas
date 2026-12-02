@@ -7,7 +7,7 @@ import {registerUser, loginUser} from '../../dist/domains/accounts/service.js';
 import {verifyPassword, hashPassword} from '../../dist/domains/accounts/credentials.js';
 import {setFavoritesBatch} from '../../dist/domains/favorites/service.js';
 import {createTestApp} from '../../../../tests/helpers/server-api.mjs';
-import {readRequestBody,requestLimits} from '@atlas/shared/node/request-body.mjs';
+import {readRequestBody,requestLimits} from '@atlas/shared/node/request-body';
 
 test('registration requires an explicit password and never modifies existing profiles',async()=>{
   const queries=[];let savedHash;

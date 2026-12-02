@@ -2,7 +2,7 @@ import {cp,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {sync,labels,selectDirectory} from './fuji-song-sync.mjs';
 import {createPool} from '#atlas-server/dist/db/database.js';
-import {resourceIdentity} from '@atlas/shared/rules/search-rules.mjs';
+import {resourceIdentity} from '@atlas/shared/rules/search-rules';
 
 const cache=resolve(process.env.FUJI_OUT||'outputs/idolmaster-originals');
 const out=resolve(process.env.FUJI_AUDIT_OUT||'outputs/fuji-audit-'+Date.now());

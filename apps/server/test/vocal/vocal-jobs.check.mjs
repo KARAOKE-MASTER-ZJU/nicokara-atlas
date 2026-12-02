@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {classifyVocal, applyVocalResult, canonicalVocalUrl} from '../../dist/domains/vocal/classification.js';
 import {publicVocalJob, createVocalJob} from '../../dist/domains/vocal/service.js';
-import {addExclusiveVideoTag} from '@atlas/shared/rules/tag-rules.mjs';
+import {addExclusiveVideoTag} from '@atlas/shared/rules/tag-rules';
 import {publicAudioInfo, fetchPublicAudio} from '../../dist/domains/vocal/public-audio.js';
 const item={videoId:'a',url:'https://www.bilibili.com/video/BVTEST/'};
 const library=()=>({tags:[],videos:[{id:'a',url:item.url,tagIds:['vocal-unmarked','manual']}]});

@@ -1,6 +1,6 @@
-import {validateLibrary} from '@atlas/shared/rules/backup-data.mjs'
-import {apply, diff, equal} from '@atlas/shared/rules/library-changes.mjs'
-import type {LibraryConflict} from '@atlas/shared/rules/library-changes.mjs'
+import {validateLibrary} from '@atlas/shared/rules/backup-data'
+import {apply, diff, equal} from '@atlas/shared/rules/library-changes'
+import type {LibraryConflict} from '@atlas/shared/rules/library-changes'
 import type {CatalogSnapshot} from '../catalog/model.ts'
 import {draftFrom} from './document.ts'
 

@@ -1,6 +1,6 @@
 import {pathToFileURL} from 'node:url';import {writeFile,mkdir} from 'node:fs/promises';
 import {createPool, transaction} from './dist/db/database.js';
-import {sourceImportCandidates,sourceCandidateAllowed,sourceCandidateQuery} from '@atlas/shared/rules/new-resource-rules.mjs';
+import {sourceImportCandidates,sourceCandidateAllowed,sourceCandidateQuery} from '@atlas/shared/rules/new-resource-rules';
 import {unclassifiedTrack, appendImportPart, saveImportedLibrary} from './dist/domains/resources/import-service.js';
 import {recordActivity} from './dist/domains/accounts/repository.js';
 export async function settleUnmatchedReviews(pool,{apply=false}={}){

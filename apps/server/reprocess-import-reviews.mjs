@@ -4,8 +4,8 @@ import {pathToFileURL} from 'node:url';
 import {createPool, transaction} from './dist/db/database.js';
 import {appendImportPart, unclassifiedTrack, saveImportedLibrary} from './dist/domains/resources/import-service.js';
 import {recordActivity} from './dist/domains/accounts/repository.js';
-import {planSourceImport,sourceImportCandidates,sourceCandidateQuery} from '@atlas/shared/rules/new-resource-rules.mjs';
-import {resourceIdentity} from '@atlas/shared/rules/search-rules.mjs';
+import {planSourceImport,sourceImportCandidates,sourceCandidateQuery} from '@atlas/shared/rules/new-resource-rules';
+import {resourceIdentity} from '@atlas/shared/rules/search-rules';
 
 const ruleVersion='song-title-20261020';
 const pageNumber=part=>Number(part?.page)||1;

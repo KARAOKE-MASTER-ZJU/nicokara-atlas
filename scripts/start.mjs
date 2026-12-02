@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import process from 'node:process';
-import {localPort,localUpstream} from './dev/local-config.mjs';
+import {localPort,localUpstream} from './dev/local-config.ts';
 const root = fileURLToPath(new URL('../', import.meta.url));
 process.chdir(root);
 const result = spawnSync(process.execPath, ['scripts/build.mjs'], {cwd: root, stdio: 'inherit'});
@@ -18,4 +18,4 @@ try {
 if(alreadyRunning&&(health.frontend!=='vue'||health.serving!=='build'||health.localMode!==(localUpstream?'proxy':'isolated')||health.apiOrigin!==localUpstream))
   throw new Error('An older service or different configuration is using '+origin+'. Stop that service, then run pnpm start again.');
 if (alreadyRunning) console.log('Local service already running: '+origin);
-else await import('./local-server.mjs');
+else await import('./local-server.ts');

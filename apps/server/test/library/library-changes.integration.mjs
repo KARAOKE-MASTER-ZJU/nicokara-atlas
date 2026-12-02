@@ -1,6 +1,6 @@
 import '../../../../tests/helpers/test-database-env.mjs';
 import assert from 'node:assert/strict';
-import {applyDelta,diff} from '@atlas/shared/rules/library-changes.mjs';
+import {applyDelta,diff} from '@atlas/shared/rules/library-changes';
 import {readFile} from 'node:fs/promises';
 import {createPool} from '../../dist/db/database.js';
 import {readLibrary, readLibraryVersion, saveLibrary, saveLibraryChanges} from '../../dist/domains/library/service.js';

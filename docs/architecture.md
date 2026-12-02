@@ -8,7 +8,7 @@ apps/
   server/     Fastify、PostgreSQL、调度和 Vocal
   worker/     Cloudflare 入口和旧站跳转
 packages/
-  shared/     跨端规则与 Node 请求包体工具
+  shared/     跨端规则与 Node 请求包体工具，编译后分出口
   bilibili/   Node 和 Worker 共用的 B 站能力
 ops/
   ecs/        发布映射、Nginx 和 systemd

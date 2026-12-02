@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {resourceIdentity} from '@atlas/shared/rules/search-rules.mjs';
+import {resourceIdentity} from '@atlas/shared/rules/search-rules';
 import {enforceResourceStatus} from '../resources/resource-status.js';
 import type {Library, Tag} from '../../types.js';
 import type {LibraryData, LibraryTag} from './model.js';

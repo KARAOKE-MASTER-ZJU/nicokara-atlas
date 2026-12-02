@@ -2,7 +2,7 @@ import type {CatalogResult} from '../catalog/search.ts'
 import type {Resource} from '../catalog/model.ts'
 import type {CatalogPick} from '../catalog/selection.ts'
 import {preferredResource, resourceUnavailable, sortedResources} from '../catalog/resources.ts'
-import {normalizeKtvTitle} from '@atlas/shared/rules/ktv-title.mjs'
+import {normalizeKtvTitle} from '@atlas/shared/rules/ktv-title'
 
 export const ktvOrigin = 'https://ktv.starfreedomx.top'
 export const roomIdPattern = /^[a-zA-Z0-9_-]{1,20}$/

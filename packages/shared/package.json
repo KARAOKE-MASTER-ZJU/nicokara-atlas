@@ -4,11 +4,24 @@
   "private": true,
   "type": "module",
   "files": [
-    "rules/",
-    "node/"
+    "dist/**/*.js",
+    "dist/**/*.d.ts"
   ],
   "exports": {
-    "./rules/*": "./rules/*",
-    "./node/*": "./node/*"
+    "./rules/*": {
+      "types": "./dist/rules/*.d.ts",
+      "default": "./dist/rules/*.js"
+    },
+    "./node/*": {
+      "types": "./dist/node/*.d.ts",
+      "default": "./dist/node/*.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.3",
+    "typescript": "6.0.3"
   }
 }

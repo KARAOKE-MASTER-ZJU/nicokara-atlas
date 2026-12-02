@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {applyAssociationReview} from '../../dist/domains/resources/association-review.js';
-import {planSourceImport,prepareAssignedResourceParts} from '@atlas/shared/rules/new-resource-rules.mjs';
+import {planSourceImport,prepareAssignedResourceParts} from '@atlas/shared/rules/new-resource-rules';
 const review=JSON.parse(readFileSync('scripts/metadata/reviews/fuji-resource-associations-20261013.json','utf8'));
 const entries=review.groups.flatMap(g=>g.associations);
 const tracks=[...new Map(entries.map(a=>[a.trackId,{id:a.trackId,title:a.trackTitle,aliases:[]}])).values()];

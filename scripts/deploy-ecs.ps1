@@ -2,8 +2,6 @@ param([switch]$DryRun,[switch]$ResetLegacyUsers)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
-& node --check apps/worker/src/index.js
-if($LASTEXITCODE -ne 0){throw 'Worker syntax check failed'}
 & node scripts/build.mjs
 if($LASTEXITCODE -ne 0){throw 'Build failed'}
 $release=[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,8)

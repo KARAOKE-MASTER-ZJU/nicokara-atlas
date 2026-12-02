@@ -1,5 +1,5 @@
-import {inferVideoTags} from '@atlas/shared/rules/tag-rules.mjs';
-import {resourceIdentity} from '@atlas/shared/rules/search-rules.mjs';
+import {inferVideoTags} from '@atlas/shared/rules/tag-rules';
+import {resourceIdentity} from '@atlas/shared/rules/search-rules';
 export function relabelVocals(library,reference) {
  const data=structuredClone(library),changes=[],conflicts=[];
  const tracks=new Map(data.tracks.map(t=>[t.id,t]));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {extractResourceSongTitle} from '@atlas/shared/rules/resource-attribution.mjs';
-import {planSourceImport,sourceImportCandidates} from '@atlas/shared/rules/new-resource-rules.mjs';
+import {extractResourceSongTitle} from '@atlas/shared/rules/resource-attribution';
+import {planSourceImport,sourceImportCandidates} from '@atlas/shared/rules/new-resource-rules';
 
 // Public captions and final song associations sampled from reviewed production
 // resources on 2026-10-20. No account or session data belongs in these fixtures.

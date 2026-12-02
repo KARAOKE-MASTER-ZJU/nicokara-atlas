@@ -3,7 +3,7 @@
   "account_id": "e806578cb41562abba7e7a4041096eb9",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  "main": "./apps/worker/src/index.js",
+  "main": "./apps/worker/src/index.ts",
   "workers_dev": false,
   "preview_urls": false,
   "assets": {

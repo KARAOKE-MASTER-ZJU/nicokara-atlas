@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, ref, useId} from 'vue'
-import {candidates, resolve} from '@atlas/shared/rules/import-review.mjs'
+import {candidates, resolve} from '@atlas/shared/rules/import-review'
 import AppDialog from '../../components/ui/AppDialog.vue'
 import StatusMessage from '../../components/ui/StatusMessage.vue'
 import {performerCredits} from '../../domain/catalog/credits.ts'

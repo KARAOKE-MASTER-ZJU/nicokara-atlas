@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, ref, shallowRef} from 'vue'
-import {parse} from '@atlas/shared/rules/backup-data.mjs'
-import type {AtlasBackup} from '@atlas/shared/rules/backup-data.mjs'
+import {parse} from '@atlas/shared/rules/backup-data'
+import type {AtlasBackup} from '@atlas/shared/rules/backup-data'
 import AppDialog from '../../components/ui/AppDialog.vue'
 import StatusMessage from '../../components/ui/StatusMessage.vue'
 import {useNotice} from '../../composables/notice.ts'

@@ -12,7 +12,7 @@ try {
     }
     $env:PATH = "$(Split-Path -Parent $nodeCommand.Source);$env:PATH"
     $env:WRANGLER_SEND_METRICS = 'false'
-    & $nodeCommand.Source scripts/dev/workspace-deps.mjs
+    & $nodeCommand.Source scripts/dev/workspace-deps.ts
     if ($LASTEXITCODE -ne 0) { throw 'Workspace dependency update failed.' }
     $wranglerEntry = Join-Path $workspacePath 'apps\worker\node_modules\wrangler\bin\wrangler.js'
     if (-not (Test-Path -LiteralPath $wranglerEntry)) { throw 'Wrangler is missing. Run pnpm install --frozen-lockfile, then retry.' }

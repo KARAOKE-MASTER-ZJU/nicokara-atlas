@@ -1,4 +1,4 @@
-import {addExclusiveVideoTag} from '@atlas/shared/rules/tag-rules.mjs'
+import {addExclusiveVideoTag} from '@atlas/shared/rules/tag-rules'
 import {placeTag, sidebarGroups} from '../catalog/facets.ts'
 import type {SidebarScope, Song, SongVersion, Tag} from '../catalog/model.ts'
 import type {CatalogPick} from '../catalog/selection.ts'

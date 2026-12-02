@@ -1,8 +1,8 @@
 // Read-only offline replay. Snapshots contain public catalogue/source metadata;
 // neither database connectivity nor publication is part of this command.
 import fs from 'node:fs';
-import {planSourceImport} from '@atlas/shared/rules/new-resource-rules.mjs';
-import {searchCandidateGate} from '@atlas/shared/rules/search-rules.mjs';
+import {planSourceImport} from '@atlas/shared/rules/new-resource-rules';
+import {searchCandidateGate} from '@atlas/shared/rules/search-rules';
 
 const [snapshotPath,manifestPath,outputPath]=process.argv.slice(2);
 if(!snapshotPath||!manifestPath)throw Error('Usage: node scripts/replay-resource-attribution.mjs snapshot.json manifest.json [report.json]');

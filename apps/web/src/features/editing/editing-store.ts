@@ -1,6 +1,6 @@
 import {defineStore} from 'pinia'
 import {computed, ref, shallowRef} from 'vue'
-import {equal} from '@atlas/shared/rules/library-changes.mjs'
+import {equal} from '@atlas/shared/rules/library-changes'
 import {draftFrom} from '../../domain/library/document.ts'
 import type {LibraryDraft} from '../../domain/library/document.ts'
 import {assignTag, prepareTags} from '../../domain/library/edit-tags.ts'

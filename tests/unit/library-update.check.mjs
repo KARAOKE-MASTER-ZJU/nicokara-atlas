@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as changes from '@atlas/shared/rules/library-changes.mjs';
+import * as changes from '@atlas/shared/rules/library-changes';
 import {readLibraryUpdate} from '#atlas-server/dist/domains/library/service.js';
 const data=()=>({tags:[],tracks:[{id:'a',title:'Song',tagIds:[]}],versions:[],videos:[]});
 

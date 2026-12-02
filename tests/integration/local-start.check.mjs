@@ -47,7 +47,7 @@ async function builtAssets(origin){
  return urls;
 }
 
-await withLocal(['scripts/local-server.mjs'],'',async origin=>{
+await withLocal(['scripts/local-server.ts'],'',async origin=>{
  const health=await (await fetch(origin+'/api/health')).json();
  assert.equal(health.localMode,'isolated');
  assert.equal(health.apiOrigin,'');
@@ -70,7 +70,7 @@ fixture.listen(0,'127.0.0.1');
 await once(fixture,'listening');
 const upstream='http://127.0.0.1:'+fixture.address().port;
 try{
- for(const [args,serving] of [[['scripts/local-server.mjs'],'build'],[['scripts/dev/start-vite.mjs'],'dev']]){
+ for(const [args,serving] of [[['scripts/local-server.ts'],'build'],[['scripts/dev/start-vite.ts'],'dev']]){
   await withLocal(args,upstream,async origin=>{
    assert.equal((await (await fetch(origin+'/api/health')).json()).serving,serving);
    await headerConfig(origin,'ecs');

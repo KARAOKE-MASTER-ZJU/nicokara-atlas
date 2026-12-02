@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import type {Pool} from 'pg';
-import * as libraryChanges from '@atlas/shared/rules/library-changes.mjs';
+import * as libraryChanges from '@atlas/shared/rules/library-changes';
 import {transaction} from '../../db/database.js';
 import type {DatabaseQuery} from '../../db/database.js';
 import type {Actor} from '../accounts/model.js';

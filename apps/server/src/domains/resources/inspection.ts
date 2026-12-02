@@ -1,6 +1,6 @@
 import {applyVideoWeight, createVideoReader} from '@atlas/bilibili';
 import type {Admission, SearchAdmission} from '@atlas/bilibili';
-import {inferVideoTags} from '@atlas/shared/rules/tag-rules.mjs';
+import {inferVideoTags} from '@atlas/shared/rules/tag-rules';
 import type {LibraryData, LibraryVideo} from '../library/model.js';
 import type {AvailableInspection, CheckItem, CheckTarget, InspectedPage, Inspection} from './model.js';
 import {enforceResourceStatus, unavailableTag} from './resource-status.js';

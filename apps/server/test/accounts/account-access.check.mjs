@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {diff} from '@atlas/shared/rules/library-changes.mjs';
+import {diff} from '@atlas/shared/rules/library-changes';
 import {createTestApp} from '../../../../tests/helpers/server-api.mjs';
 import {saveLibraryChanges} from '../../dist/domains/library/service.js';
 import {recordActivity} from '../../dist/domains/accounts/repository.js';

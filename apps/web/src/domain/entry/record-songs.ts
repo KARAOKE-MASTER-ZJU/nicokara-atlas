@@ -1,4 +1,4 @@
-import {append} from '@atlas/shared/rules/import-review.mjs'
+import {append} from '@atlas/shared/rules/import-review'
 import type {CatalogSnapshot, Tag} from '../catalog/model.ts'
 import type {EditingSong, LibraryDraft} from '../library/document.ts'
 import type {SongEntry} from './song-csv.ts'

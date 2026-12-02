@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inferVideoTags,inferSiblingVocalTags,addExclusiveVideoTag} from '@atlas/shared/rules/tag-rules.mjs';
-import {tagNewResources} from '@atlas/shared/rules/new-resource-rules.mjs';
+import {inferVideoTags,inferSiblingVocalTags,addExclusiveVideoTag} from '@atlas/shared/rules/tag-rules';
+import {tagNewResources} from '@atlas/shared/rules/new-resource-rules';
 test('negative phrases, instrument sources and page precedence',()=>{
  assert.deepEqual(inferVideoTags('无原唱伴奏'),['off']);
  assert.deepEqual(inferVideoTags('ニコカラ (DAM音源)'),['off']);

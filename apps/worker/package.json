@@ -4,13 +4,17 @@
   "private": true,
   "type": "module",
   "files": [
-    "src/index.js",
-    "src/legacy-redirect.js"
+    "src/index.ts",
+    "src/legacy-redirect.ts"
   ],
   "dependencies": {
     "@atlas/bilibili": "workspace:*"
   },
   "devDependencies": {
-    "wrangler": "4.147.0"
+    "wrangler": "4.147.0",
+    "typescript": "6.0.3"
+  },
+  "scripts": {
+    "typecheck": "node -e \"require('node:fs').mkdirSync('.cache', {recursive: true})\" && wrangler types .cache/main.d.ts --config ../../wrangler.jsonc --env-interface AtlasWorkerEnv && wrangler types .cache/redirect.d.ts --config ../../wrangler.redirect.jsonc --env-interface AtlasRedirectEnv && tsc -p tsconfig.json && tsc -p tsconfig.redirect.json"
   }
 }

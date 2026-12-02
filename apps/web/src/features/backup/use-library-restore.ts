@@ -1,5 +1,5 @@
-import {validateLibrary} from '@atlas/shared/rules/backup-data.mjs'
-import type {AtlasBackup} from '@atlas/shared/rules/backup-data.mjs'
+import {validateLibrary} from '@atlas/shared/rules/backup-data'
+import type {AtlasBackup} from '@atlas/shared/rules/backup-data'
 import {favoritesForOwner} from '../../domain/library/document.ts'
 import {readVersion, saveVersion} from '../../services/storage/catalog-history.ts'
 import {useAccountStore} from '../account/account-store.ts'

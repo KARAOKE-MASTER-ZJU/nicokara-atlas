@@ -1,4 +1,4 @@
-import {inferVideoTags,inferSiblingVocalTags} from '@atlas/shared/rules/tag-rules.mjs';
+import {inferVideoTags,inferSiblingVocalTags} from '@atlas/shared/rules/tag-rules';
 export function resetVocalTags(library) {
   const data=structuredClone(library);
   const tracks=new Map(data.tracks.map(t=>[t.id,t]));

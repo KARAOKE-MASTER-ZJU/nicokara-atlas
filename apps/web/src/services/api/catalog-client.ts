@@ -1,6 +1,6 @@
-import {validateLibrary} from '@atlas/shared/rules/backup-data.mjs'
-import {applyDelta} from '@atlas/shared/rules/library-changes.mjs'
-import type {LibraryChange} from '@atlas/shared/rules/library-changes.mjs'
+import {validateLibrary} from '@atlas/shared/rules/backup-data'
+import {applyDelta} from '@atlas/shared/rules/library-changes'
+import type {LibraryChange} from '@atlas/shared/rules/library-changes'
 import type {CatalogSnapshot} from '../../domain/catalog/model.ts'
 import {apiRequest, isRecord} from './http.ts'
 

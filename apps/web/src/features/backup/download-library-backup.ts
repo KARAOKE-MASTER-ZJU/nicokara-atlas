@@ -1,4 +1,4 @@
-import {create} from '@atlas/shared/rules/backup-data.mjs'
+import {create} from '@atlas/shared/rules/backup-data'
 import type {CatalogSnapshot} from '../../domain/catalog/model.ts'
 import {downloadText} from '../../services/browser/download.ts'
 import {readPreference} from '../../services/storage/preferences.ts'

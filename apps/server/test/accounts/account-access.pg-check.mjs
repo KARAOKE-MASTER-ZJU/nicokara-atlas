@@ -1,7 +1,7 @@
 import '../../../../tests/helpers/test-database-env.mjs';
 // All test data lives in session-local PostgreSQL temporary tables.
 import assert from 'node:assert/strict';
-import {diff} from '@atlas/shared/rules/library-changes.mjs';
+import {diff} from '@atlas/shared/rules/library-changes';
 import {randomUUID} from 'node:crypto';
 import {createPool} from '../../dist/db/database.js';
 import {tokenHash} from '../../dist/domains/accounts/credentials.js';

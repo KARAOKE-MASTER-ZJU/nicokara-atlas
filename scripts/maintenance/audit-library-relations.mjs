@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
-import {matchesSongTitle} from '@atlas/shared/rules/search-rules.mjs';
+import {matchesSongTitle} from '@atlas/shared/rules/search-rules';
 const input='outputs/library-audit-20261010-snapshot.json';
 const raw=await fs.readFile(input,'utf8'), snapshot=JSON.parse(raw),d=snapshot.data;
 const tracks=new Map(d.tracks.map(t=>[t.id,t])), versions=new Map(d.versions.map(v=>[v.id,v])),tags=new Map(d.tags.map(t=>[t.id,t]));

@@ -1,5 +1,5 @@
 import type {FastifyReply} from 'fastify';
-import {bodyError} from '@atlas/shared/node/request-body.mjs';
+import {bodyError} from '@atlas/shared/node/request-body';
 
 interface Failure {
   status?: number;

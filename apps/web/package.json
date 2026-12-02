@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "typecheck": "vue-tsc --noEmit -p tsconfig.app.json"
+    "dev": "node ../../scripts/dev/start-vite.ts",
+    "build": "pnpm --filter=@atlas/shared run build && vite build",
+    "typecheck": "pnpm --filter=@atlas/shared run build && vue-tsc --noEmit -p tsconfig.app.json"
   },
   "dependencies": {
     "@atlas/shared": "workspace:*",

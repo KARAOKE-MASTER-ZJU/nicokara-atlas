@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import {inferVideoTags} from '@atlas/shared/rules/tag-rules.mjs';
-import {resourceIdentity} from '@atlas/shared/rules/search-rules.mjs';
+import {inferVideoTags} from '@atlas/shared/rules/tag-rules';
+import {resourceIdentity} from '@atlas/shared/rules/search-rules';
 const backup=JSON.parse(fs.readFileSync(process.argv[2],'utf8')).library;
 const live=JSON.parse(fs.readFileSync(process.argv[3],'utf8')).data;
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');

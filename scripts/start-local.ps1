@@ -21,7 +21,7 @@ try {
         else { throw 'Node.js not found. Install Node.js and retry.' }
     }
     $env:PATH = "$(Split-Path -Parent $nodeCommand.Source);$env:PATH"
-    $expectedUpstream = & $nodeCommand.Source --input-type=module -e "import {localUpstream} from './scripts/dev/local-config.mjs'; console.log(localUpstream)"
+    $expectedUpstream = & $nodeCommand.Source --input-type=module -e "import {localUpstream} from './scripts/dev/local-config.ts'; console.log(localUpstream)"
     if ($LASTEXITCODE -ne 0) { throw 'Invalid local API configuration' }
     Write-Host 'Building local website (no deployment)...'
     & $nodeCommand.Source scripts/build.mjs
@@ -36,7 +36,7 @@ try {
     $logStamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
     $outputLog = Join-Path $logDirectory "$logStamp.stdout.log"
     $errorLog = Join-Path $logDirectory "$logStamp.stderr.log"
-    $serverArguments = @('scripts/local-server.mjs')
+    $serverArguments = @('scripts/local-server.ts')
     $process = Start-Process -FilePath $nodeCommand.Source -ArgumentList $serverArguments -WorkingDirectory $workspacePath -WindowStyle Hidden -RedirectStandardOutput $outputLog -RedirectStandardError $errorLog -PassThru
     $ready = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {

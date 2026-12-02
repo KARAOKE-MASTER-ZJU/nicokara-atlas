@@ -1,4 +1,4 @@
-import {sourceCandidateQuery, sourceImportCandidates} from '@atlas/shared/rules/new-resource-rules.mjs'
+import {sourceCandidateQuery, sourceImportCandidates} from '@atlas/shared/rules/new-resource-rules'
 import type {CatalogSnapshot} from '../catalog/model.ts'
 
 export interface ReviewPart {

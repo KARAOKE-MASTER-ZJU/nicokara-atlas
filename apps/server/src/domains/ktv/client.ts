@@ -1,4 +1,4 @@
-import {normalizeKtvTitle} from '@atlas/shared/rules/ktv-title.mjs';
+import {normalizeKtvTitle} from '@atlas/shared/rules/ktv-title';
 import {createKtvResourceVerifier} from './resource-verifier.js';
 import {createHash} from 'node:crypto';
 import type {AddInput, KtvFailure, PlatformSong, RoomList} from './model.js';

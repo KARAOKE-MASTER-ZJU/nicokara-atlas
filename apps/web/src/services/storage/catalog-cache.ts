@@ -1,4 +1,4 @@
-import {validateLibrary} from '@atlas/shared/rules/backup-data.mjs'
+import {validateLibrary} from '@atlas/shared/rules/backup-data'
 import type {CatalogSnapshot} from '../../domain/catalog/model.ts'
 import type {OwnedFavorites} from '../../domain/library/document.ts'
 import {baselineForLocalSave, baselineVersion} from '../../domain/library/local-baseline.ts'

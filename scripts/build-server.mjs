@@ -1,12 +1,12 @@
 import {spawnSync} from 'node:child_process';
 import {rmSync} from 'node:fs';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {ensureWorkspaceDependencies} from './dev/workspace-deps.mjs';
+import {buildSharedPackages} from './dev/build-packages.ts';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 
 export function buildServer({check=false}={}) {
-  ensureWorkspaceDependencies();
+  buildSharedPackages();
   if(!check)rmSync(new URL('../apps/server/dist/',import.meta.url),{recursive:true,force:true});
   const result=spawnSync(process.execPath,[
     'apps/server/node_modules/typescript/bin/tsc','-p','apps/server/tsconfig.json',...(check?['--noEmit']:[])

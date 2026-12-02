@@ -11,9 +11,9 @@ import {randomUUID} from 'node:crypto';
 import {searchPolicyStatus} from './search-runtime.js';
 import {validateLibrary} from '../library/model.js';
 import {enforceRecordingStatus} from '../library/tags.js';
-import {prepareAssignedResourceParts,planSourceImport,tagNewResources} from '@atlas/shared/rules/new-resource-rules.mjs';
+import {prepareAssignedResourceParts,planSourceImport,tagNewResources} from '@atlas/shared/rules/new-resource-rules';
 import {enforceUploaderTags} from '../library/tags.js';
-import {resourceIdentity} from '@atlas/shared/rules/search-rules.mjs';
+import {resourceIdentity} from '@atlas/shared/rules/search-rules';
 import {recordActivity} from '../accounts/repository.js';
 
 export {resourceJobSchema} from './search-repository.js';

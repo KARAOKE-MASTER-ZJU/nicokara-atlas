@@ -1,4 +1,4 @@
-import {resourceIdentity} from '@atlas/shared/rules/search-rules.mjs'
+import {resourceIdentity} from '@atlas/shared/rules/search-rules'
 import type {CatalogSnapshot} from '../catalog/model.ts'
 import type {LibraryDraft} from './document.ts'
 

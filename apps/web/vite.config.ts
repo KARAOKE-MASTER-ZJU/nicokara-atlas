@@ -8,10 +8,11 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
 const dist = fileURLToPath(new URL('../../dist', import.meta.url))
 
 async function localDevelopment() {
-  const {localPort, localUpstream} = await import('../../scripts/dev/local-config.mjs')
+  const {localPort, localUpstream} = await import('../../scripts/dev/local-config.ts')
   // Resolve the Node-only proxy at dev startup, outside Vite's config bundle.
-  const proxyModule = new URL('../../scripts/dev/local-routes.mjs', import.meta.url)
-  const {localRoutes, localRouteError, sendLocalResponse} = await import(proxyModule.href)
+  const proxyModule = new URL('../../scripts/dev/local-routes.ts', import.meta.url)
+  const proxy: typeof import('../../scripts/dev/local-routes.ts') = await import(proxyModule.href)
+  const {localRoutes, localRouteError, sendLocalResponse} = proxy
   const routes: Plugin = {
     name: 'atlas-local-api',
     configureServer(server) {

@@ -15,10 +15,10 @@ import {transaction} from '../../db/database.js';
 import {validateLibrary} from '../library/model.js';
 import {enforceRecordingStatus} from '../library/tags.js';
 import {enforceUploaderTags} from '../library/tags.js';
-import {planSourceImport,tagNewResources,videoSourceTags,sourceImportCandidates,sourceCandidateQuery} from '@atlas/shared/rules/new-resource-rules.mjs';
-import {resourceIdentity} from '@atlas/shared/rules/search-rules.mjs';
+import {planSourceImport,tagNewResources,videoSourceTags,sourceImportCandidates,sourceCandidateQuery} from '@atlas/shared/rules/new-resource-rules';
+import {resourceIdentity} from '@atlas/shared/rules/search-rules';
 import {recordActivity} from '../accounts/repository.js';
-import {inferVideoTags} from '@atlas/shared/rules/tag-rules.mjs';
+import {inferVideoTags} from '@atlas/shared/rules/tag-rules';
 
 export {importJobSchema} from './import-repository.js';
 

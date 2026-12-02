@@ -4,8 +4,8 @@ import {writeFile,mkdir} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {createPool, transaction} from './dist/db/database.js';
 import {appendSearchResources} from './dist/domains/resources/search-service.js';
-import {prepareNewResourceParts} from '@atlas/shared/rules/new-resource-rules.mjs';
-import {resourceIdentity} from '@atlas/shared/rules/search-rules.mjs';
+import {prepareNewResourceParts} from '@atlas/shared/rules/new-resource-rules';
+import {resourceIdentity} from '@atlas/shared/rules/search-rules';
 import {recordActivity} from './dist/domains/accounts/repository.js';
 export function reconcileSearchReviews(library,reviews){
  let data=library,added=0,merged=0,discarded=0;
