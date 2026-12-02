@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "outDir": ".cache/tsc-main",
+    "tsBuildInfoFile": ".cache/tsc-main/tsconfig.tsbuildinfo",
+    "target": "ES2022",
+    "lib": [
+      "ES2024"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": [
+    "src/index.ts",
+    ".cache/main.d.ts"
+  ]
+}

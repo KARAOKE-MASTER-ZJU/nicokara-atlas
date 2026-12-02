@@ -1,5 +1,9 @@
 {
   "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "outDir": ".cache/tsc-redirect",
+    "tsBuildInfoFile": ".cache/tsc-redirect/tsconfig.tsbuildinfo",
     "target": "ES2022",
     "lib": [
       "ES2024"
@@ -8,7 +12,6 @@
     "moduleResolution": "Bundler",
     "strict": true,
     "verbatimModuleSyntax": true,
-    "noEmit": true,
     "skipLibCheck": true,
     "types": []
   },
