@@ -1,5 +1,4 @@
 import type {Pool} from 'pg';
-import {createLegacyRoutes, legacyPaths} from '../../http/legacy-routes.mjs';
 import type {KtvClient} from '../domains/ktv/client.js';
 import {resolveActor} from '../domains/accounts/service.js';
 import type {RouteContext, Routes} from './context.js';
@@ -12,18 +11,20 @@ import {healthRoutes} from './routes/health.js';
 import {createKtvRoutes} from './routes/ktv.js';
 import {libraryRoutes} from './routes/library.js';
 import {resourceRoutes} from './routes/resources.js';
+import {scheduleRoutes} from './routes/schedules.js';
+import {vocalRoutes} from './routes/vocal.js';
 import {readToken} from './session.js';
 
 export function createApi(pool: Pool, {
   readOnly=false, allowedOrigins=[], ktv
 }: {readOnly?: boolean; allowedOrigins?: string[]; ktv?: KtvClient}={}) {
-  const rateLimit = createRateLimit(), legacy = createLegacyRoutes(pool);
-  const routes: Routes = {...healthRoutes, ...accountRoutes, ...favoriteRoutes, ...libraryRoutes, ...resourceRoutes, ...createKtvRoutes(ktv)};
+  const rateLimit = createRateLimit();
+  const routes: Routes = {...healthRoutes, ...accountRoutes, ...favoriteRoutes, ...libraryRoutes, ...resourceRoutes, ...createKtvRoutes(ktv), ...scheduleRoutes, ...vocalRoutes};
   const handle = async (request: Request) => {
     const url = new URL(request.url), route = url.pathname;
     const token = readToken(request);
     const handler = routes[route];
-    if (!handler && !legacyPaths.has(route)) return null;
+    if (!handler) return null;
     try {
       if (request.method === 'OPTIONS') return json({message:'不支持跨站请求'},403);
       if (!['GET','HEAD'].includes(request.method)) {
@@ -34,7 +35,7 @@ export function createApi(pool: Pool, {
         if (readOnly) throw Object.assign(new Error('正在迁移数据，请稍后再保存'),{status:503});
       }
       const ctx: RouteContext = {pool, readOnly, request, url, route, token, account:()=>resolveActor(pool,token), body:readJson, rateLimit};
-      const response = await (handler || legacy)(ctx);
+      const response = await handler(ctx);
       return response || json({message:'Method not allowed'},405,{'Allow':route==='/api/library'?'GET, PUT, PATCH':'GET, POST'});
     } catch (error) { return apiError(error); }
   };

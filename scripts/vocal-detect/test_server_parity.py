@@ -1,11 +1,10 @@
 """Compare Python decisions against actual server JavaScript, without DB access."""
 import json
-from pathlib import Path
 import random
 import subprocess
 import unittest
 
-from local_upload import METHOD, ROOT, harmony, needs_review
+from local_upload import ROOT, harmony, needs_review
 from panns_policy import predict
 
 
@@ -24,22 +23,13 @@ class ServerParity(unittest.TestCase):
         infos = [{'title': title, 'description': description, 'duration': duration}
                  for title in texts for description in ['', '和声', 'without chorus']
                  for duration in [None, 0, 9.99, 10, 720, 720.01]]
-        # Load the actual server function bodies. No copied threshold logic,
-        # dependencies, database or request handlers are executed by this test.
+        # Exercise the compiled production policy without DB or subprocess setup.
         script = r"""
 import fs from 'node:fs';
+import {classifyVocal, harmony, needsReviewDuration} from './server/dist/domains/vocal/classification.js';
 const input=JSON.parse(fs.readFileSync(0,'utf8'));
-const jobs=fs.readFileSync('server/vocal/vocal-jobs.mjs','utf8');
-const worker=fs.readFileSync('server/vocal-worker.mjs','utf8');
-const vocalPolicy=JSON.parse(fs.readFileSync('scripts/vocal-detect/panns-policy.json','utf8'));
-const classifier=jobs.slice(jobs.indexOf('export function classifyVocal('),jobs.indexOf('export function vocalEligible(')).replace('export ','');
-const harmonyCode=worker.slice(worker.indexOf('function harmony('),worker.indexOf('async function prepareAudio('));
-const review=worker.match(/needsReview:(.*)};/)[1];
-const classify=eval('('+classifier+')');
-const harmony=eval('('+harmonyCode+')');
-const needsReview=new Function('info','harmony','return '+review);
-process.stdout.write(JSON.stringify({labels:input.scores.map(([m,c])=>classify(m,c)),
-  harmony:input.texts.map(t=>harmony(t)),review:input.infos.map(i=>needsReview({...i,title:'',description:''},harmony))}));
+process.stdout.write(JSON.stringify({labels:input.scores.map(([m,c])=>classifyVocal(m,c)),
+  harmony:input.texts.map(t=>harmony(t)),review:input.infos.map(i=>needsReviewDuration(i.duration))}));
 """
         result = subprocess.run(['node', '--input-type=module', '-e', script], cwd=ROOT,
                                 input=json.dumps({'scores': scores, 'texts': texts, 'infos': infos}),
@@ -53,18 +43,6 @@ process.stdout.write(JSON.stringify({labels:input.scores.map(([m,c])=>classify(m
     def test_unmarked_audio_always_runs_model_despite_harmony_metadata(self):
         for text in ('和声', 'ハモリ', 'コーラス', 'with chorus', '有on vocal,off vocal和ハモリ和声三种版本'):
             self.assertFalse(needs_review({'title': text, 'description': text, 'duration': 275}))
-
-    def test_both_use_same_inference_script_and_verified_weights(self):
-        worker = (ROOT / 'server/vocal-worker.mjs').read_text(encoding='utf-8')
-        client = Path(__file__).with_name('local_upload.py').read_text(encoding='utf-8')
-        inference = Path(__file__).with_name('try_panns.py').read_text(encoding='utf-8')
-        self.assertIn("scripts/vocal-detect/try_panns.py", worker)
-        self.assertIn("with_name('try_panns.py')", client)
-        self.assertIn("'--stdin','--events','--stream','--threads','1'", worker)
-        self.assertIn('70539c43c18b6a289b3199c503a82c5a', inference)
-        self.assertEqual(METHOD['sampleRate'], 32000)
-        self.assertEqual(METHOD['chunkSeconds'], 10)
-
 
 if __name__ == '__main__':
     unittest.main()

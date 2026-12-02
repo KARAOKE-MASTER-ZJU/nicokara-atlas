@@ -7,7 +7,7 @@ import {runVocalQueue} from '../vocal-worker.mjs';
 const pool=createPool(),client=await pool.connect();
 try{
  await client.query(vocalJobSchema.replace('CREATE TABLE IF NOT EXISTS','CREATE TEMP TABLE'));
- await client.query('CREATE TEMP TABLE library_state(id text PRIMARY KEY,data jsonb,version text); CREATE TEMP TABLE library_history(version text PRIMARY KEY,data jsonb)');
+ await client.query('CREATE TEMP TABLE library_state(id text PRIMARY KEY,data jsonb,version text); CREATE TEMP TABLE library_history(version text PRIMARY KEY,data jsonb,saved_at timestamptz NOT NULL DEFAULT now())');
  await client.query('CREATE TEMP TABLE account_activity(id uuid,actor_id text,actor_name text,actor_kind text,action text,details jsonb)');
  const video=(id,tags=['vocal-unmarked'])=>({id,songVersionId:'v',title:'Queue test '+id,url:'https://www.bilibili.com/video/BV1fpv6BaEHD/?p=1',tagIds:tags});
  const data={tags:[{id:'vocal-unmarked',name:'未标注Vocal',scope:'video'},{id:'on',name:'On Vocal',scope:'video'},{id:'off',name:'Off Vocal',scope:'video'},{id:'pending-review',name:'待审核',scope:'video'}],tracks:[{id:'t',title:'Test',aliases:[],tagIds:[]}],versions:[{id:'v',trackId:'t',displayName:'Singer',tagIds:[]}],videos:[video('a'),video('b'),video('c'),video('manual',['on']),video('pending',['vocal-unmarked','pending-review'])]};
@@ -25,8 +25,9 @@ try{
  await finishVocalItem(temporaryPool,job,stored.items[2],{mean:.006,coverage:.2},10);
  stored=(await query('SELECT * FROM vocal_jobs WHERE id=$1',[job.id])).rows[0];assert.equal(stored.completed,3);assert.equal(stored.labeled,2);assert.equal(stored.review_count,1);
  const saved=(await query("SELECT data FROM library_state WHERE id='main'")).rows[0].data;
- assert.deepEqual(saved.videos[0].tagIds,['off']);assert.deepEqual(saved.videos[1].tagIds,['on']);assert.deepEqual(saved.videos[2].tagIds,['vocal-unmarked','vocal-pending-confirmation']);
- assert.equal((await query('SELECT count(*)::int AS n FROM library_history')).rows[0].n,3);
+ assert.deepEqual(saved.videos[0].tagIds,['off']);assert.deepEqual(saved.videos[1].tagIds,['on']);assert.deepEqual(saved.videos[2].tagIds,['vocal-pending-confirmation']);
+ // Background labels share the same throttled history snapshot.
+ assert.equal((await query('SELECT count(*)::int AS n FROM library_history')).rows[0].n,1);
  await cancelVocalJob(temporaryPool,job.id);
  await finishVocalItem(temporaryPool,job,stored.items[2],{mean:.04,coverage:1},10);assert.equal((await query('SELECT completed FROM vocal_jobs WHERE id=$1',[job.id])).rows[0].completed,3);
  if(process.env.VOCAL_PIPELINE_TEST==='1'){

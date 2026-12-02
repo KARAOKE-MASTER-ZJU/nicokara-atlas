@@ -2,7 +2,7 @@ import http from 'node:http';
 import {readFile,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {initializeRuntime} from '../runtime.mjs';
+import {initializeRuntime} from './runtime.js';
 import {checkDatabase,createPool} from './db/database.js';
 import {fetchBilibili} from './domains/resources/search-runtime.js';
 import {createApi} from './http/api.js';
