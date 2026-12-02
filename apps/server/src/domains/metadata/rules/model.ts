@@ -1,38 +1,9 @@
 import type {
   MetadataCatalog,
   MetadataProject,
-  MetadataTrack,
-  MetadataPerformer,
   MetadataReview,
 } from "../catalog.js";
 
-interface MusicRow {
-  song_id: number | string;
-  name: string;
-  link: string;
-  music_type: string;
-}
-interface DiscCredit {
-  tax_id: number | string;
-  type: string;
-  name: string;
-  link: string;
-}
-interface Recording {
-  song_id: number | string;
-  flag?: string | string[];
-  unit?: DiscCredit[];
-  member?: DiscCredit[];
-  member_text?: string;
-}
-interface Disc {
-  type: string;
-  tax_id: number | string;
-  song?: Recording[];
-  music?: Recording[];
-  setlist?: boolean;
-  link: string;
-}
 interface Progress {
   status: string;
   detailsProcessed?: number;
@@ -46,6 +17,14 @@ interface Failure {
   stage: string;
 }
 import { key } from "../../../modules/metadata/identity.js";
+
+export const idolmasterProject: MetadataProject = {
+  id: "idolmaster",
+  name: "アイドルマスター",
+  source: "fujiwarahaji",
+  origin: "https://fujiwarahaji.me",
+  api: "https://api.fujiwarahaji.me/v4/",
+};
 
 export const projects: MetadataProject[] = [
   {
@@ -62,13 +41,7 @@ export const projects: MetadataProject[] = [
     origin: "https://bandori.miraheze.org",
     api: "https://bandori.miraheze.org/w/api.php",
   },
-  {
-    id: "idolmaster",
-    name: "アイドルマスター",
-    source: "fujiwarahaji",
-    origin: "https://fujiwarahaji.me",
-    api: "https://api.fujiwarahaji.me/v4/",
-  },
+  idolmasterProject,
 ];
 export const emptyCatalog = (): MetadataCatalog => ({
   schemaVersion: 1,
@@ -93,60 +66,6 @@ export function sourceRef(
     collectedAt,
   };
 }
-export function addTrack(
-  catalog: MetadataCatalog,
-  project: MetadataProject,
-  row: MusicRow,
-  collectedAt: string,
-) {
-  if (!row.name || row.song_id == null || !row.link)
-    throw new Error("Invalid music directory row");
-  const id = `${project.source}:music:${row.song_id}`;
-  const previous = catalog.tracks.find((t) => t.id === id);
-  const track: MetadataTrack = {
-    id,
-    projectId: project.id,
-    subproject: [
-      "cg",
-      "ml",
-      "sc",
-      "as",
-      "sidem",
-      "gakuen",
-      "876",
-      "joint",
-    ].includes(row.music_type)
-      ? row.music_type
-      : null,
-    title: row.name,
-    aliases: null,
-    language: null,
-    songType: row.music_type === "cover" ? "cover" : null,
-    sourceType: row.music_type || null,
-    source: sourceRef(project, `music:${row.song_id}`, row.link, collectedAt),
-  };
-  if (previous) {
-    for (const field of ["title", "subproject", "songType"] as const)
-      if (previous[field] !== track[field])
-        review(catalog, "source_field_changed", {
-          trackId: id,
-          field,
-          previous: previous[field],
-          incoming: track[field],
-        });
-    Object.assign(previous, track);
-  } else {
-    for (const candidate of catalog.tracks.filter(
-      (t) => t.projectId === project.id && t.title === track.title,
-    ))
-      review(catalog, "possible_duplicate_track", {
-        trackIds: [candidate.id, id].sort(),
-        title: track.title,
-      });
-    catalog.tracks.push(track);
-  }
-  return track;
-}
 export function review(
   catalog: { reviews: MetadataReview[] },
   reason: string,
@@ -156,135 +75,6 @@ export function review(
   if (!catalog.reviews.some((r) => r.id === id))
     catalog.reviews.push({ id, status: "pending", reason, evidence });
 }
-// Only recording-level credits are accepted. /music.member is deliberately never used.
-export function addDisc(
-  catalog: MetadataCatalog,
-  project: MetadataProject,
-  disc: Disc,
-  collectedAt: string,
-) {
-  if (disc.type !== "disc" || !Array.isArray(disc.song ?? disc.music))
-    throw new Error("Invalid disc response");
-  const rows = (disc.song ?? disc.music)!;
-  let skipped = 0;
-  rows.forEach((row, index) => {
-    if (!row.song_id) return; // MC and other non-song entries
-    const flags = Array.isArray(row.flag)
-      ? row.flag
-      : String(row.flag || "").split(",");
-    if (flags.includes("offvocal")) {
-      skipped++;
-      return;
-    }
-    const track = catalog.tracks.find(
-      (t) => t.id === `${project.source}:music:${row.song_id}`,
-    );
-    if (!track) {
-      review(catalog, "song_not_in_directory", {
-        discId: disc.tax_id,
-        songId: row.song_id,
-      });
-      return;
-    }
-    const members = Array.isArray(row.member) ? row.member : [];
-    const units = Array.isArray(row.unit) ? row.unit : [];
-    if (disc.setlist !== true) {
-      review(catalog, "disc_without_recording_level_setlist", {
-        trackId: track.id,
-        discId: disc.tax_id,
-      });
-      return;
-    }
-    if (
-      row.member_text ||
-      [...members, ...units].some((p) => !p.tax_id || !p.name)
-    ) {
-      review(catalog, "unstructured_performer_credit", {
-        trackId: track.id,
-        discId: disc.tax_id,
-        index,
-        memberText: row.member_text || null,
-      });
-      return;
-    }
-    const credits = [...units, ...members];
-    if (!credits.length) {
-      review(catalog, "missing_recording_performer", {
-        trackId: track.id,
-        discId: disc.tax_id,
-        index,
-      });
-      return;
-    }
-    const ids = credits.map((p) => {
-      const id = `${project.source}:${p.type}:${p.tax_id}`;
-      const performer: MetadataPerformer = {
-        id,
-        projectId: project.id,
-        name: p.name,
-        kind: p.type === "unit" ? "group" : "person",
-        source: sourceRef(
-          project,
-          `${p.type}:${p.tax_id}`,
-          p.link,
-          collectedAt,
-        ),
-      };
-      const previous = catalog.performers.find((v) => v.id === id);
-      if (previous) {
-        if (previous.name !== p.name)
-          review(catalog, "performer_name_changed", {
-            performerId: id,
-            previous: previous.name,
-            incoming: p.name,
-          });
-        Object.assign(previous, performer);
-      } else catalog.performers.push(performer);
-      return id;
-    });
-    const performerIds = [...new Set(ids)].sort();
-    // Different arrangements are not silently folded into the same performer version.
-    const variant = flags
-      .filter((f) => !["orig", "gamever", ""].includes(f))
-      .sort();
-    const versionId = `metadata:${key(track.id, performerIds, variant)}`;
-    const evidence = sourceRef(
-      project,
-      `disc:${disc.tax_id}:song:${row.song_id}:row:${index}`,
-      disc.link,
-      collectedAt,
-    );
-    const previousCredit = catalog.versions.find(
-      (v) => v.id !== versionId && v.sources.some((s) => s.id === evidence.id),
-    );
-    if (previousCredit) {
-      review(catalog, "recording_credit_changed", {
-        sourceId: evidence.id,
-        previousVersion: previousCredit.id,
-        incomingVersion: versionId,
-      });
-      return;
-    }
-    const existing = catalog.versions.find((v) => v.id === versionId);
-    if (existing) {
-      const match = existing.sources.find((s) => s.id === evidence.id);
-      if (match) Object.assign(match, evidence);
-      else existing.sources.push(evidence);
-    } else
-      catalog.versions.push({
-        id: versionId,
-        trackId: track.id,
-        projectId: project.id,
-        performerIds,
-        variant,
-        language: null,
-        songType: track.songType,
-        sources: [evidence],
-      });
-  });
-  return skipped;
-}
-
 export function report(
   catalog: MetadataCatalog,
   failures: Failure[],

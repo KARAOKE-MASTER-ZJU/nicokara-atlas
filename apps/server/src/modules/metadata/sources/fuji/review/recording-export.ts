@@ -1,3 +1,6 @@
+import { mkdir, readdir, writeFile, readFile } from "node:fs/promises";
+import { resolve, join } from "node:path";
+import { addTrack } from "../catalog.js";
 import type {
   Cached,
   Credit,
@@ -7,37 +10,32 @@ import type {
   MusicDetail,
   ResponseData,
   Taxonomy,
-} from "./fuji-source.js";
-import type { Candidate, Issue } from "./fuji-select.js";
-import type { LibraryData } from "../modules/library/model.js";
+} from "../types.js";
+import type { Candidate, Issue } from "./recording-selection.js";
+import type { LibraryData } from "../../../../library/model.js";
+import { FujiClient, apiUrl } from "../client.js";
+import { discCandidates, selectSong } from "./recording-selection.js";
+import { atomicJson, readJson } from "../../../collection/snapshot-files.js";
+import {
+  idolmasterProject,
+  sourceRef,
+  emptyCatalog,
+} from "../../../../../domains/metadata/rules/model.js";
+import { key } from "../../../identity.js";
+import {
+  validateCatalog,
+  previewLibrary,
+} from "../../../../../domains/metadata/metadata.js";
+import { validateLibrary } from "../../../../library/model.js";
+
 interface Failure {
   url: string;
   reason: string;
   status: number | null;
   at: string;
 }
-import { mkdir, readdir, writeFile, readFile } from "node:fs/promises";
-import { resolve, join } from "node:path";
-import { FujiClient, API } from "./fuji-client.js";
-import { discCandidates, selectSong } from "./fuji-select.js";
-import {
-  atomicJson,
-  readJson,
-} from "../modules/metadata/collection/snapshot-files.js";
-import {
-  projects,
-  sourceRef,
-  addTrack,
-  emptyCatalog,
-} from "../domains/metadata/rules/model.js";
-import { key } from "../modules/metadata/identity.js";
-import {
-  validateCatalog,
-  previewLibrary,
-} from "../domains/metadata/metadata.js";
-import { validateLibrary } from "../modules/library/model.js";
 
-export async function main(args: readonly string[]) {
+async function openReview(args: readonly string[]) {
   const val = (name: string, fallback: string) =>
     args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ??
     fallback;
@@ -51,10 +49,10 @@ export async function main(args: readonly string[]) {
   if (await readJson(join(out, "STOP.json"), null))
     client.blocked = !args.includes("--retry-access");
   const failures = await readJson<Record<string, Failure>>(
-      join(out, "failures.json"),
-      {},
-    ),
-    retry = args.includes("--retry-failures");
+    join(out, "failures.json"),
+    {},
+  );
+  const retry = args.includes("--retry-failures");
   function request(
     kind: "list",
     id: "music",
@@ -80,7 +78,7 @@ export async function main(args: readonly string[]) {
       return r;
     } catch (e) {
       failures[k] = {
-        url: API + (kind === "list" ? `list?type=${id}` : `${kind}?id=${id}`),
+        url: apiUrl(kind, id),
         reason: (e as Error).message,
         status: (e as { status?: number }).status ?? null,
         at: new Date().toISOString(),
@@ -89,6 +87,31 @@ export async function main(args: readonly string[]) {
       return null;
     }
   }
+  const checkpoint = async (stage: string, processed: number) =>
+    atomicJson(join(out, "checkpoint.json"), {
+      stage,
+      processed,
+      at: new Date().toISOString(),
+      stats: client.stats,
+      failures: Object.keys(failures).length,
+    });
+  return {
+    out,
+    client,
+    request,
+    failures,
+    retry,
+    checkpoint,
+    libraryFile: resolve(
+      val("library", "tests/fixtures/published-library.json"),
+    ),
+  };
+}
+
+type Review = Awaited<ReturnType<typeof openReview>>;
+type DiscCache = Map<string, Cached<Taxonomy>>;
+
+async function loadDirectories({ out, request, retry, failures }: Review) {
   const listing = await request("list", "music");
   if (!listing)
     throw new Error("Music directory unavailable; see failures.json");
@@ -106,17 +129,20 @@ export async function main(args: readonly string[]) {
     };
   const discs = await request("list", "disc");
   const rows = listing.data.filter((r) => r.music_type !== "cover");
-  const details = new Map<string, Cached<MusicDetail>>(),
-    discMap = new Map<string, Cached<Taxonomy>>(),
-    catalogDiscIds = new Set(discs?.data.map((d) => String(d.tax_id)) ?? []);
-  const checkpoint = async (stage: string, processed: number) =>
-    atomicJson(join(out, "checkpoint.json"), {
-      stage,
-      processed,
-      at: new Date().toISOString(),
-      stats: client.stats,
-      failures: Object.keys(failures).length,
-    });
+  return { listing, discs, rows };
+}
+
+async function readCachedRecordings(
+  review: Review,
+  directory: Awaited<ReturnType<typeof loadDirectories>>,
+) {
+  const { client, request, checkpoint } = review;
+  const { discs, rows } = directory;
+  const details = new Map<string, Cached<MusicDetail>>();
+  const discMap = new Map<string, Cached<Taxonomy>>();
+  const catalogDiscIds = new Set(
+    discs?.data.map((d) => String(d.tax_id)) ?? [],
+  );
   // Reuse raw music responses for associations before estimating remaining network cost.
   for (const [i, row] of rows.entries()) {
     const r = await request("music", row.song_id, true);
@@ -148,6 +174,19 @@ export async function main(args: readonly string[]) {
       const r = await request("tax", id);
       if (r) discMap.set(id, r);
     }
+  return { details, discMap, catalogDiscIds, refs, known };
+}
+
+type Directories = Awaited<ReturnType<typeof loadDirectories>>;
+type Recordings = Awaited<ReturnType<typeof readCachedRecordings>>;
+function estimateRequests(
+  review: Review,
+  directory: Directories,
+  recordings: Recordings,
+) {
+  const { retry, failures } = review;
+  const { discs, rows, listing } = directory;
+  const { details, discMap, known, refs } = recordings;
   const samples = [...discMap.values()].slice(0, 6).map((r) => {
     const { candidates, issues } = discCandidates(r.data);
     return {
@@ -207,8 +246,18 @@ export async function main(args: readonly string[]) {
     assumptions: { sampleYield, overlapDiscount: 0.5, associationRatio },
     scope: "estimates exclude retries; actual coverage may differ",
   };
-  await atomicJson(join(out, "plan.json"), plan);
-  console.log(JSON.stringify(plan));
+  return { plan, musicFirst };
+}
+
+async function fetchPlannedRecordings(
+  review: Review,
+  directory: Directories,
+  recordings: Recordings,
+  musicFirst: boolean,
+) {
+  const { client, request, checkpoint } = review;
+  const { rows } = directory;
+  const { details, refs, known, discMap } = recordings;
   if (musicFirst) {
     for (const row of rows.filter((r) => !details.has(String(r.song_id)))) {
       if (client.blocked) break;
@@ -231,13 +280,23 @@ export async function main(args: readonly string[]) {
         `missing discs ${i + 1}; calls=${JSON.stringify(client.stats.calls)}`,
       );
   }
+}
+
+async function fillMissingDetails(
+  review: Review,
+  directory: Directories,
+  recordings: Recordings,
+) {
+  const { client, request } = review;
+  const { rows, discs } = directory;
+  const { details, discMap, catalogDiscIds } = recordings;
   // Only absent details need network calls; cached summaries are not used to construct a lineup.
   for (const row of rows.filter((r) => !details.has(String(r.song_id)))) {
     if (client.blocked) break;
     const directoryComplete =
       Boolean(discs) && [...catalogDiscIds].every((id) => discMap.has(id));
-    const candidates = [],
-      issues = [];
+    const candidates = [];
+    const issues = [];
     for (const d of discMap.values()) {
       const extracted = discCandidates(d.data);
       candidates.push(
@@ -248,7 +307,9 @@ export async function main(args: readonly string[]) {
       );
     }
     if (
-      selectSong(row, null, candidates, issues, { directoryComplete }).selected
+      hasRecording(
+        selectSong(row, null, candidates, issues, { directoryComplete }),
+      )
     )
       continue;
     const r = await request("music", row.song_id);
@@ -262,8 +323,11 @@ export async function main(args: readonly string[]) {
       }
     }
   }
-  const candidateMap = new Map<string, Candidate[]>(),
-    issueMap = new Map<string, Issue[]>();
+}
+
+function indexDiscCredits(discMap: DiscCache) {
+  const candidateMap = new Map<string, Candidate[]>();
+  const issueMap = new Map<string, Issue[]>();
   for (const r of discMap.values()) {
     const extracted = discCandidates(r.data);
     function indexRows<T extends Candidate>(rows: T[], map: Map<string, T[]>) {
@@ -276,13 +340,67 @@ export async function main(args: readonly string[]) {
     indexRows(extracted.candidates, candidateMap);
     indexRows(extracted.issues, issueMap);
   }
-  const selected = [],
-    pending = [],
-    excluded = [],
-    evaluations = [];
+  return { candidateMap, issueMap };
+}
+
+type Decision = ReturnType<typeof selectSong>;
+function hasRecording<T extends Decision>(
+  decision: T,
+): decision is Extract<T, { selected: Candidate }> {
+  return "selected" in decision && Boolean(decision.selected);
+}
+
+function exportRecording(
+  row: DirectoryRow,
+  result: Extract<Decision, { selected: Candidate }>,
+) {
+  const c = result.selected;
+  const id = String(row.song_id);
+  return {
+    sourceSongId: id,
+    title: row.name,
+    performerNames: c.units.length
+      ? c.units.map((u) => u.name)
+      : c.members.map((p) => p.name),
+    actualMembers: c.members.map((p) => ({
+      sourceMemberId: String(p.tax_id),
+      name: p.name,
+      cv: p.cv || null,
+      production: p.production || null,
+    })),
+    actualMemberCount: c.members.length,
+    series: row.music_type,
+    selectedVersion: {
+      sourceVersionId: null,
+      localKey: c.localKey,
+      keyType: "local_disc_row_locator",
+      discId: c.discId,
+      discName: c.discName,
+      trackIndex: c.trackIndex,
+      rowName: c.rowName,
+      flags: c.flags,
+      equivalentLocators: result.equivalentLocators,
+    },
+    sourceUrl: row.link,
+    versionSourceUrl: c.url,
+    releaseDate: c.date,
+    selectionBasis: result.basis,
+    coverage: result.coverage,
+    collectedAt: c.collectedAt,
+  };
+}
+
+function evaluateRecordings(directory: Directories, recordings: Recordings) {
+  const { listing, discs } = directory;
+  const { details, discMap, catalogDiscIds } = recordings;
+  const { candidateMap, issueMap } = indexDiscCredits(discMap);
+  const selected = [];
+  const pending = [];
+  const excluded = [];
+  const evaluations = [];
   for (const row of listing.data) {
-    const id = String(row.song_id),
-      detail = details.get(id)?.data;
+    const id = String(row.song_id);
+    const detail = details.get(id)?.data;
     const missingDiscs = (detail?.disc ?? [])
       .map((d) => String(d.tax_id))
       .filter((d) => !discMap.has(d));
@@ -310,11 +428,11 @@ export async function main(args: readonly string[]) {
       },
     );
     evaluations.push({ songId: id, title: row.name, ...result });
-    if (result.excluded) {
+    if ("excluded" in result) {
       excluded.push({ songId: id, title: row.name, reason: result.excluded });
       continue;
     }
-    if (result.pending) {
+    if (!hasRecording(result)) {
       pending.push({
         songId: id,
         title: row.name,
@@ -323,48 +441,34 @@ export async function main(args: readonly string[]) {
       });
       continue;
     }
-    const c = result.selected!;
-    selected.push({
-      sourceSongId: id,
-      title: row.name,
-      performerNames: c.units.length
-        ? c.units.map((u) => u.name)
-        : c.members.map((p) => p.name),
-      actualMembers: c.members.map((p) => ({
-        sourceMemberId: String(p.tax_id),
-        name: p.name,
-        cv: p.cv || null,
-        production: p.production || null,
-      })),
-      actualMemberCount: c.members.length,
-      series: row.music_type,
-      selectedVersion: {
-        sourceVersionId: null,
-        localKey: c.localKey,
-        keyType: "local_disc_row_locator",
-        discId: c.discId,
-        discName: c.discName,
-        trackIndex: c.trackIndex,
-        rowName: c.rowName,
-        flags: c.flags,
-        equivalentLocators: result.equivalentLocators,
-      },
-      sourceUrl: row.link,
-      versionSourceUrl: c.url,
-      releaseDate: c.date,
-      selectionBasis: result.basis,
-      coverage: result.coverage,
-      collectedAt: c.collectedAt,
-    });
+    selected.push(exportRecording(row, result));
   }
+  return { selected, pending, excluded, evaluations };
+}
+
+type Evaluation = ReturnType<typeof evaluateRecordings>;
+function recordingCatalog(
+  listing: Cached<DirectoryRow[]>,
+  { selected, evaluations }: Evaluation,
+) {
   const catalog = emptyCatalog();
-  catalog.projects = [projects[2]];
+  catalog.projects = [idolmasterProject];
   for (const s of selected) {
-    const row = listing.data.find((r) => String(r.song_id) === s.sourceSongId)!,
-      track = addTrack(catalog, projects[2], row, listing.collectedAt);
+    const row = listing.data.find((r) => String(r.song_id) === s.sourceSongId)!;
+    const track = addTrack(
+      catalog,
+      idolmasterProject,
+      row,
+      listing.collectedAt,
+    );
     track.songType = "original";
     Object.assign(track, { selection: s });
-    const c = evaluations.find((r) => r.songId === s.sourceSongId)!.selected!;
+    // The first directory observation owns this ID; a later conflicting row
+    // cannot turn an unresolved recording into a confirmed one.
+    const first = evaluations.find((item) => item.songId === s.sourceSongId);
+    if (!first || !hasRecording(first))
+      throw Error("Conflicting Fuji recording selection: " + s.sourceSongId);
+    const c = first.selected;
     const credits = c.units.length ? c.units : c.members;
     const add = (p: Credit) => {
       const id = `fujiwarahaji:${p.type}:${p.tax_id}`;
@@ -376,7 +480,7 @@ export async function main(args: readonly string[]) {
           kind: p.type === "unit" ? ("group" as const) : ("person" as const),
           cv: p.cv ?? null,
           source: sourceRef(
-            projects[2],
+            idolmasterProject,
             `${p.type}:${p.tax_id}`,
             p.link,
             c.collectedAt!,
@@ -393,11 +497,23 @@ export async function main(args: readonly string[]) {
       songType: "original" as const,
       variant: [],
       selection: s,
-      sources: [sourceRef(projects[2], c.localKey, c.url, c.collectedAt!)],
+      sources: [
+        sourceRef(idolmasterProject, c.localKey, c.url, c.collectedAt!),
+      ],
     };
     catalog.versions.push(version);
   }
   validateCatalog(catalog);
+  return catalog;
+}
+
+async function writeEvaluation(
+  review: Review,
+  catalog: ReturnType<typeof recordingCatalog>,
+  evaluation: Evaluation,
+) {
+  const { out, failures } = review;
+  const { selected, pending, excluded, evaluations } = evaluation;
   await atomicJson(join(out, "import.json"), {
     source: "アイマス楽曲DB ふじわらはじめ",
     license: "CC BY-NC 4.0",
@@ -408,16 +524,21 @@ export async function main(args: readonly string[]) {
   await atomicJson(join(out, "candidates.json"), evaluations);
   await atomicJson(join(out, "excluded.json"), excluded);
   await atomicJson(join(out, "failures.json"), failures);
+}
+
+async function writeLibraryPreview(
+  review: Review,
+  catalog: ReturnType<typeof recordingCatalog>,
+  selected: Evaluation["selected"],
+) {
+  const { out } = review;
   // A concrete local website preview exercises the existing Track/Version/Tag adapter.
-  const fixture = await readJson<LibraryData | null>(
-    resolve(val("library", "tests/fixtures/published-library.json")),
-    null,
-  );
+  const fixture = await readJson<LibraryData | null>(review.libraryFile, null);
   let previewStats = null;
   if (fixture) {
     const preview = previewLibrary(catalog, fixture);
-    const previousTracks = new Set(fixture.tracks.map((t) => t.id)),
-      previousVersions = new Set(fixture.versions.map((v) => v.id));
+    const previousTracks = new Set(fixture.tracks.map((t) => t.id));
+    const previousVersions = new Set(fixture.versions.map((v) => v.id));
     for (const track of preview.library.tracks.filter(
       (t) => !previousTracks.has(t.id),
     )) {
@@ -448,6 +569,10 @@ export async function main(args: readonly string[]) {
     };
     await atomicJson(join(out, "library-preview.json"), preview);
   }
+  return previewStats;
+}
+
+async function readRequestTotals(out: string) {
   const events = (
     await readFile(join(out, "http-events.jsonl"), "utf8").catch(() => "")
   )
@@ -455,13 +580,33 @@ export async function main(args: readonly string[]) {
     .split("\n")
     .filter(Boolean)
     .map((x) => JSON.parse(x));
-  const cumulativeCalls: Record<string, number> = { list: 0, tax: 0, music: 0 },
-    cumulativeAttempts: Record<string, number> = { list: 0, tax: 0, music: 0 };
+  const cumulativeCalls: Record<string, number> = { list: 0, tax: 0, music: 0 };
+  const cumulativeAttempts: Record<string, number> = {
+    list: 0,
+    tax: 0,
+    music: 0,
+  };
   for (const e of events) {
     const kind = new URL(e.url).pathname.split("/").at(-1)!;
     if (!e.error) cumulativeCalls[kind]++;
     if (!e.error || e.status === null) cumulativeAttempts[kind]++;
   }
+  return { cumulativeCalls, cumulativeAttempts };
+}
+
+async function finishReview(
+  review: Review,
+  directory: Directories,
+  recordings: Recordings,
+  evaluation: Evaluation,
+  plan: ReturnType<typeof estimateRequests>["plan"],
+  previewStats: Awaited<ReturnType<typeof writeLibraryPreview>>,
+) {
+  const { out, client, checkpoint, failures } = review;
+  const { listing, discs } = directory;
+  const { discMap } = recordings;
+  const { selected, pending, excluded, evaluations } = evaluation;
+  const { cumulativeCalls, cumulativeAttempts } = await readRequestTotals(out);
   const report = {
     at: new Date().toISOString(),
     status: client.blocked
@@ -479,8 +624,8 @@ export async function main(args: readonly string[]) {
     selected: selected.length,
     excludedCover: excluded.length,
     mergedVersions: evaluations
-      .filter((x) => x.selected)
-      .reduce((n, x) => n + Math.max(0, x.candidateCount! - 1), 0),
+      .filter(hasRecording)
+      .reduce((n, x) => n + Math.max(0, x.candidateCount - 1), 0),
     pending: pending.length,
     cachedDiscResponses: discMap.size,
     failures: Object.keys(failures).length,
@@ -516,5 +661,36 @@ export async function main(args: readonly string[]) {
   console.log(JSON.stringify({ ...report, plan: undefined }, null, 2));
   return report;
 }
-export { main as run };
+
+export async function main(args: readonly string[]) {
+  const review = await openReview(args);
+  const directories = await loadDirectories(review);
+  const recordings = await readCachedRecordings(review, directories);
+  const { plan, musicFirst } = estimateRequests(
+    review,
+    directories,
+    recordings,
+  );
+  await atomicJson(join(review.out, "plan.json"), plan);
+  console.log(JSON.stringify(plan));
+  await fetchPlannedRecordings(review, directories, recordings, musicFirst);
+  await fillMissingDetails(review, directories, recordings);
+  const evaluation = evaluateRecordings(directories, recordings);
+  const catalog = recordingCatalog(directories.listing, evaluation);
+  await writeEvaluation(review, catalog, evaluation);
+  const preview = await writeLibraryPreview(
+    review,
+    catalog,
+    evaluation.selected,
+  );
+  return finishReview(
+    review,
+    directories,
+    recordings,
+    evaluation,
+    plan,
+    preview,
+  );
+}
+
 if (import.meta.main) await main(process.argv.slice(2));

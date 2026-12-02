@@ -33,39 +33,39 @@
   },
   {
     "releasePath": "scripts/metadata/fuji-audit.mjs",
-    "entrypoint": "server/dist/metadata/fuji-audit.js"
+    "entrypoint": "server/dist/modules/metadata/sources/fuji/review/audit.js"
   },
   {
     "releasePath": "scripts/metadata/fuji-label-migrate.mjs",
-    "entrypoint": "server/dist/metadata/fuji-label-migrate.js"
+    "entrypoint": "server/dist/modules/metadata/sources/fuji/maintenance/labels.js"
   },
   {
     "releasePath": "scripts/metadata/fuji-missing-members.mjs",
-    "entrypoint": "server/dist/metadata/fuji-missing-members.js"
+    "entrypoint": "server/dist/modules/metadata/sources/fuji/review/missing-members.js"
   },
   {
     "releasePath": "scripts/metadata/fuji-original-credits.mjs",
-    "entrypoint": "server/dist/metadata/fuji-original-credits.js"
+    "entrypoint": "server/dist/modules/metadata/sources/fuji/review/original-credits.js"
   },
   {
     "releasePath": "scripts/metadata/fuji-page-units.mjs",
-    "entrypoint": "server/dist/metadata/fuji-page-units.js"
+    "entrypoint": "server/dist/modules/metadata/sources/fuji/review/page-units.js"
   },
   {
     "releasePath": "scripts/metadata/fuji-policy-update.mjs",
-    "entrypoint": "server/dist/metadata/fuji-policy-update.js"
+    "entrypoint": "server/dist/modules/metadata/sources/fuji/maintenance/exclusions.js"
   },
   {
     "releasePath": "scripts/metadata/fuji-server-update.mjs",
-    "entrypoint": "server/dist/metadata/fuji-server-update.js"
+    "entrypoint": "server/dist/modules/metadata/sources/fuji/update.js"
   },
   {
     "releasePath": "scripts/metadata/fuji-song-sync.mjs",
-    "entrypoint": "server/dist/metadata/fuji-song-sync.js"
+    "entrypoint": "server/dist/modules/metadata/sources/fuji/sync.js"
   },
   {
     "releasePath": "scripts/metadata/idolmaster-originals.mjs",
-    "entrypoint": "server/dist/metadata/idolmaster-originals.js"
+    "entrypoint": "server/dist/modules/metadata/sources/fuji/review/recording-export.js"
   },
   {
     "releasePath": "scripts/metadata/import.mjs",

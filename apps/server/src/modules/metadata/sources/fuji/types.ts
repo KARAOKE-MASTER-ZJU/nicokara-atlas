@@ -1,5 +1,3 @@
-import type { FujiSong } from "../domains/metadata/model.js";
-
 export type FujiId = string | number;
 export type FujiEndpoint = "list" | "music" | "tax";
 
@@ -69,6 +67,15 @@ export interface Evidence {
   localKey?: string;
 }
 
+export interface FujiSong {
+  songId: string;
+  title: string;
+  musicType: string;
+  sourceUrl: string;
+  sourceUrls: string[];
+  kind: string;
+  credits: { name: string; type: string; tax_id?: string | number | null }[];
+}
 export interface SelectedSong extends FujiSong {
   credits: Credit[];
   members: Credit[];

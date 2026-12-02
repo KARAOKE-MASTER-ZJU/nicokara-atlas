@@ -1,5 +1,4 @@
 import type { PoolClient } from "pg";
-import type { FujiSong } from "./model.js";
 
 export function saveBandoriReview(
   db: PoolClient,
@@ -8,12 +7,6 @@ export function saveBandoriReview(
   return db.query(
     "INSERT INTO metadata_reviews(id,reason,evidence) VALUES($1,$2,$3) ON CONFLICT(id) DO UPDATE SET reason=EXCLUDED.reason,evidence=EXCLUDED.evidence",
     params,
-  );
-}
-
-export function readFujiSources(db: PoolClient) {
-  return db.query<{ source_data: { fuji?: FujiSong } }>(
-    "SELECT source_data FROM metadata_entities WHERE project_id='idolmaster' AND kind='track'",
   );
 }
 

@@ -1,3 +1,4 @@
+import { scanFujiCatalog } from "../modules/metadata/sources/fuji/review/catalog-scan.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { HttpClient } from "../modules/metadata/collection/http-client.js";
@@ -8,8 +9,6 @@ import {
 import {
   projects,
   emptyCatalog,
-  addTrack,
-  addDisc,
   review,
   report,
   formatReport,
@@ -38,13 +37,6 @@ type Checkpoint = {
   discs: Record<string, number>;
   wiki: Record<string, unknown>;
 };
-interface MusicDetail {
-  song_id: string | number;
-  type: string;
-  name: string;
-  kana?: string;
-  disc?: { tax_id: string | number }[];
-}
 export async function collect({
   out = "outputs/song-metadata",
   limit = Infinity,
@@ -179,125 +171,20 @@ export async function collect({
         await save();
         continue;
       }
-      const guidance = await http.request(`${project.origin}/llms.txt`, {
-        json: false,
+      await scanFujiCatalog({
+        project,
+        http,
+        catalog,
+        out,
+        checkpoint,
+        progress: progress[project.id],
+        ttl,
+        refresh,
+        limit,
+        save,
+        fail: (stage, url, error) => fail(project, stage, url, error),
+        hasFailure: () => failures.some((f) => f.projectId === project.id),
       });
-      if (
-        !guidance.data.includes(
-          "https://api.fujiwarahaji.me/v4/list?type=music",
-        )
-      )
-        throw new Error("Public API guidance changed; review required");
-      await http.verifyPolicy("https://api.fujiwarahaji.me", {
-        documentedApi: true,
-      });
-      const listing = await http.request<Parameters<typeof addTrack>[2][]>(
-        `${project.api}list?type=music`,
-        {
-          force: refresh,
-        },
-      );
-      if (!Array.isArray(listing.data))
-        throw new Error("Invalid music directory");
-      listing.data.forEach((row) =>
-        addTrack(catalog, project, row, listing.collectedAt),
-      );
-      progress[project.id] = {
-        status: "collecting",
-        directoryTracks: listing.data.length,
-        detailsProcessed: 0,
-        skippedOffVocal: 0,
-      };
-      await save();
-      let processed = 0;
-      // Oldest/unprocessed entries first so a daily bounded batch does not starve later songs.
-      const queue = [...listing.data].sort(
-        (a, b) =>
-          (checkpoint.details[String(a.song_id)] || 0) -
-          (checkpoint.details[String(b.song_id)] || 0),
-      );
-      for (const row of queue) {
-        const id = String(row.song_id);
-        if (
-          !refresh &&
-          checkpoint.details[id] &&
-          Date.now() - checkpoint.details[id] < ttl
-        )
-          continue;
-        if (processed >= limit) break;
-        processed++;
-        try {
-          const response = await http.request<MusicDetail>(
-            `${project.api}music?id=${encodeURIComponent(id)}`,
-            {
-              force: refresh,
-            },
-          );
-          const detail = response.data;
-          if (String(detail.song_id) !== id || detail.type !== "music")
-            throw new Error("Invalid song detail");
-          // Store only whitelisted metadata. Never fetch lyrics_url, movie, media, or lyrics bodies.
-          const safeDetail = {
-            song_id: detail.song_id,
-            name: detail.name,
-            kana: detail.kana ?? null,
-            disc: detail.disc ?? null,
-          };
-          await atomicJson(join(out, `detail-${id}.json`), safeDetail);
-          const discs = Array.isArray(detail.disc) ? detail.disc : [];
-          if (!discs.length)
-            review(catalog, "no_recording_level_evidence", {
-              trackId: `${project.source}:music:${id}`,
-            });
-          let complete = true;
-          for (const disc of discs) {
-            const discId = String(disc.tax_id);
-            if (
-              !refresh &&
-              checkpoint.discs[discId] &&
-              Date.now() - checkpoint.discs[discId] < ttl
-            )
-              continue;
-            const url = `${project.api}tax?id=${encodeURIComponent(discId)}`;
-            try {
-              const result = await http.request<Parameters<typeof addDisc>[2]>(
-                url,
-                { force: refresh },
-              );
-              progress[project.id].skippedOffVocal! += addDisc(
-                catalog,
-                project,
-                result.data,
-                result.collectedAt,
-              );
-              checkpoint.discs[discId] = Date.now();
-            } catch (error) {
-              complete = false;
-              fail(project, "disc", url, error);
-            }
-          }
-          if (complete) checkpoint.details[id] = Date.now();
-        } catch (error) {
-          fail(project, "music_detail", `${project.api}music?id=${id}`, error);
-        }
-        progress[project.id].detailsProcessed = processed;
-        await save();
-        if (processed % 10 === 0)
-          console.log(
-            `idolmaster: ${processed} details; ${catalog.versions.length} verified versions`,
-          );
-      }
-      const pending = listing.data.filter(
-        (r) =>
-          !checkpoint.details[String(r.song_id)] ||
-          Date.now() - checkpoint.details[String(r.song_id)] >= ttl,
-      ).length;
-      progress[project.id].pendingDetails = pending;
-      progress[project.id].status = pending
-        ? "partial"
-        : failures.some((f) => f.projectId === project.id)
-          ? "partial_failed"
-          : "directory_processed";
     } catch (error) {
       fail(project, "verification_or_directory", project.api, error);
       progress[project.id].status = "failed";

@@ -1,3 +1,4 @@
+import { addTrack } from "#atlas-server/dist/modules/metadata/sources/fuji/catalog.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -12,7 +13,6 @@ import {
   importMetadataLibrary,
 } from "#atlas-server/dist/domains/metadata/metadata-library.js";
 import {
-  addTrack,
   emptyCatalog,
   projects,
 } from "#atlas-server/dist/domains/metadata/rules/model.js";

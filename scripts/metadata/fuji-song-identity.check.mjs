@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   planDirectory,
   duplicateWorks,
-} from "#atlas-server/dist/metadata/fuji-song-identity.js";
+} from "#atlas-server/dist/modules/metadata/sources/fuji/directory.js";
 const row = (song_id, name, music_type = "as") => ({
   song_id,
   name,

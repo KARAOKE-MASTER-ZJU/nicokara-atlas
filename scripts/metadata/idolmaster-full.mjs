@@ -1,8 +1,10 @@
+import { addDisc } from "#atlas-server/dist/modules/metadata/sources/fuji/review/catalog-scan.js";
+import { addTrack } from "#atlas-server/dist/modules/metadata/sources/fuji/catalog.js";
 import {mkdir, writeFile} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
 import { HttpClient } from '#atlas-server/dist/modules/metadata/collection/http-client.js';
 import { atomicJson, readJson } from '#atlas-server/dist/modules/metadata/collection/snapshot-files.js';
-import { projects, emptyCatalog, addTrack, addDisc, sourceRef, review } from '#atlas-server/dist/domains/metadata/rules/model.js';
+import { projects, emptyCatalog, sourceRef, review } from '#atlas-server/dist/domains/metadata/rules/model.js';
 import { key } from '#atlas-server/dist/modules/metadata/identity.js';
 
 const out = resolve('outputs/idolmaster-full');

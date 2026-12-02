@@ -4,13 +4,39 @@ import { readFile, mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  selectDirectory,
+  planDirectory,
+  labels,
+} from "#atlas-server/dist/modules/metadata/sources/fuji/directory.js";
+import {
   extractEvidence,
   pickCredits,
-  sync,
-  labels,
-} from "#atlas-server/dist/metadata/fuji-song-sync.js";
-import { mergeFujiLibrary } from "#atlas-server/dist/domains/metadata/fuji-library.js";
+} from "#atlas-server/dist/modules/metadata/sources/fuji/credits.js";
+import { sync } from "#atlas-server/dist/modules/metadata/sources/fuji/sync.js";
+import { mergeFujiLibrary } from "#atlas-server/dist/modules/metadata/sources/fuji/library.js";
+import { pageUnitIds } from "#atlas-server/dist/modules/metadata/sources/fuji/unit-page.js";
+
+test("only the song's explicit unit row supplies unit IDs, including when the row is empty", () => {
+  const link = (id) =>
+    `<a href="https://fujiwarahaji.me/unit/${id}/">group</a>`;
+  const table = (label, value) =>
+    `<table><tr><th>${label}</th><td>${value}</td></tr></table>`;
+  const related = table("関連楽曲", link(9));
+  const otherLinks =
+    '<a href="/unit/5">relative</a><a data-href="https://fujiwarahaji.me/unit/6/">placeholder</a>';
+  assert.deepEqual(
+    pageUnitIds(
+      related +
+        table("<span>ユニット</span>", link(12) + otherLinks + link(34)) +
+        link(10),
+    ),
+    ["12", "34"],
+  );
+  assert.deepEqual(
+    pageUnitIds(table("ユニット", "") + table("ユニット", link(9))),
+    [],
+  );
+});
+
 test("directory keeps distinct source IDs despite identical titles, excludes cover/remix and explicit deletions", () => {
   const list = [
     { song_id: 2, name: "A", music_type: "as" },
@@ -21,7 +47,7 @@ test("directory keeps distinct source IDs despite identical titles, excludes cov
     { song_id: 6, name: "D", music_type: "joint" },
   ];
   assert.deepEqual(
-    selectDirectory(list, [6]).map((s) => s.song_id),
+    planDirectory(list, [6]).directory.map((s) => s.song_id),
     [1, 2, 3],
   );
 });

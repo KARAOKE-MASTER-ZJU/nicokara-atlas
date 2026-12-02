@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mergeLlFansLibrary } from "../../dist/modules/metadata/sources/llfans/library.js";
-import { mergeFujiLibrary } from "../../dist/domains/metadata/fuji-library.js";
+import { mergeFujiLibrary } from "../../dist/modules/metadata/sources/fuji/library.js";
 const jointSong = {
   title: "異次元★♥BIGBANG",
   performers: [

@@ -1,12 +1,16 @@
+import fs from "node:fs/promises";
+import { resolve, join } from "node:path";
 import type {
   Cached,
   Credit,
   DirectoryRow,
-  FujiEndpoint,
   FujiId,
   MusicDetail,
   Taxonomy,
-} from "./fuji-source.js";
+} from "../types.js";
+import { FujiClient, sourceTaxonomy } from "../client.js";
+import { atomicJson } from "../../../collection/snapshot-files.js";
+
 interface UnitRow {
   id: string;
   name: string;
@@ -32,14 +36,11 @@ interface Target {
   units: UnitRow[];
   liveIds: string[];
 }
-import fs from "node:fs/promises";
-import { resolve, join } from "node:path";
-import { FujiClient } from "./fuji-client.js";
-import { atomicJson } from "../modules/metadata/collection/snapshot-files.js";
-export async function main(args: readonly string[]) {
-  const out = resolve("outputs/idolmaster-originals");
-  const read = async <T>(p: string): Promise<T> =>
-    JSON.parse(await fs.readFile(p, "utf8"));
+
+type Failure = { id: string; error: string };
+const read = async <T>(p: string): Promise<T> =>
+  JSON.parse(await fs.readFile(p, "utf8"));
+async function findMissingMembers(out: string) {
   const directory = (
     await read<Cached<DirectoryRow[]>>(join(out, "raw/list-music.json"))
   ).data;
@@ -52,7 +53,7 @@ export async function main(args: readonly string[]) {
     ).catch(() => null);
     if (r && !r.data.member?.length) missing.push(r);
   }
-  const targets = new Map<string, Target>(
+  return new Map<string, Target>(
     missing.map((r) => [
       String(r.data.song_id),
       {
@@ -64,24 +65,9 @@ export async function main(args: readonly string[]) {
       },
     ]),
   );
-  class SupplementalClient extends FujiClient {
-    valid(raw: unknown, k: FujiEndpoint, id: FujiId | null) {
-      const d = raw as Taxonomy | null;
-      if (k === "tax")
-        return (
-          ["disc", "live", "unit"].includes(d?.type ?? "") &&
-          String(d!.tax_id) === String(id) &&
-          (d!.type === "unit"
-            ? Array.isArray(d!.member)
-            : Array.isArray(d!.music ?? d!.song))
-        );
-      return super.valid(d, k, id);
-    }
-  }
-  const client = new SupplementalClient(out, {
-    delay: Number(process.env.FUJI_DELAY_MS ?? 1000),
-    offline: args.includes("--offline"),
-  });
+}
+
+async function readTaxonomyCache(out: string, ttl: number) {
   const cache = new Map<string, Cached<Taxonomy>>();
   let scanned = 0;
   for (const folder of [
@@ -91,48 +77,55 @@ export async function main(args: readonly string[]) {
   ]) {
     for (const f of await fs.readdir(folder).catch(() => [])) {
       if (!f.endsWith(".json")) continue;
-      const r = await read<Cached<Taxonomy>>(join(folder, f)).catch(() => null),
-        d = r?.data;
+      const r = await read<Cached<Taxonomy>>(join(folder, f)).catch(() => null);
+      const d = r?.data;
       if (
         !r?.url?.startsWith("https://api.fujiwarahaji.me/v4/tax?") ||
         !["disc", "live", "unit"].includes(d?.type ?? "") ||
-        Date.now() - r.time > client.ttl
+        Date.now() - r.time > ttl
       )
         continue;
       cache.set(String(d!.tax_id), r);
       scanned++;
     }
   }
-  function collect(r: Cached<Taxonomy>) {
-    const d = r.data;
-    if (!["disc", "live"].includes(d.type)) return;
-    for (const [i, t] of (d.music ?? d.song ?? []).entries()) {
-      const target = targets.get(String(t.song_id));
-      if (!target) continue;
-      for (const u of t.unit ?? [])
-        target.units.push({
-          id: String(u.tax_id),
-          name: u.name,
-          member: u.member ?? [],
-          url: r.url,
-          track: i,
-          container: d.name,
-          type: d.type,
-        });
-      // Whole-event casts and unordered disc associations never establish track performers.
-      if (d.setlist === true && t.member?.length)
-        target.evidence.push({
-          kind: d.type === "live" ? "现场演唱成员" : "唱片曲目成员",
-          members: t.member,
-          url: r.url,
-          container: d.name,
-          localKey: `local:${d.type}:${d.tax_id}:row:${i}`,
-        });
-    }
+  return { cache, scanned };
+}
+
+function collect(r: Cached<Taxonomy>, targets: Map<string, Target>) {
+  const d = r.data;
+  if (!["disc", "live"].includes(d.type)) return;
+  for (const [i, t] of (d.music ?? d.song ?? []).entries()) {
+    const target = targets.get(String(t.song_id));
+    if (!target) continue;
+    for (const u of t.unit ?? [])
+      target.units.push({
+        id: String(u.tax_id),
+        name: u.name,
+        member: u.member ?? [],
+        url: r.url,
+        track: i,
+        container: d.name,
+        type: d.type,
+      });
+    // Whole-event casts and unordered disc associations never establish track performers.
+    if (d.setlist === true && t.member?.length)
+      target.evidence.push({
+        kind: d.type === "live" ? "现场演唱成员" : "唱片曲目成员",
+        members: t.member,
+        url: r.url,
+        container: d.name,
+        localKey: `local:${d.type}:${d.tax_id}:row:${i}`,
+      });
   }
-  for (const r of cache.values()) collect(r);
+}
+async function collectLiveCasts(
+  targets: Map<string, Target>,
+  cache: Map<string, Cached<Taxonomy>>,
+  client: FujiClient,
+  failures: Failure[],
+) {
   let cacheHits = 0;
-  const failures = [];
   const liveIds = [...new Set([...targets.values()].flatMap((t) => t.liveIds))];
   // Query only events associated with unresolved songs. One event response may resolve several songs.
   for (const id of liveIds) {
@@ -150,13 +143,23 @@ export async function main(args: readonly string[]) {
       const r = await client.get("tax", id);
       if (r) {
         cache.set(id, r);
-        collect(r);
+        collect(r, targets);
       }
     } catch (e) {
       failures.push({ id, error: (e as Error).message });
       if (client.blocked) break;
     }
   }
+  return cacheHits;
+}
+
+async function collectUnitMembers(
+  targets: Map<string, Target>,
+  cache: Map<string, Cached<Taxonomy>>,
+  client: FujiClient,
+  failures: Failure[],
+) {
+  let cacheHits = 0;
   for (const t of targets.values())
     for (const u of t.units) {
       let members = u.member;
@@ -182,32 +185,55 @@ export async function main(args: readonly string[]) {
           unitId: u.id,
         });
     }
-  const songs = [...targets.values()].map((t) => {
-    const direct = t.evidence.filter(
-      (e) =>
-        e.kind !== "关联组合成员（非该曲实际阵容）" &&
-        e.members.some((p) => p.type === "idol"),
-    );
-    const selected = direct.length ? direct : t.evidence;
-    const unique = new Map<string, Credit>();
-    for (const e of selected)
-      for (const p of e.members)
-        if (p.name && p.type === "idol")
-          unique.set(String(p.tax_id ?? p.name), p);
-    return {
-      ...t,
-      members: [...unique.values()],
-      unstructuredCredits: [
-        ...new Set(
-          t.evidence.flatMap((e) =>
-            e.members.filter((p) => p.type !== "idol").map((p) => p.name),
-          ),
+  return cacheHits;
+}
+
+function describeMembers(t: Target) {
+  const direct = t.evidence.filter(
+    (e) =>
+      e.kind !== "关联组合成员（非该曲实际阵容）" &&
+      e.members.some((p) => p.type === "idol"),
+  );
+  const selected = direct.length ? direct : t.evidence;
+  const unique = new Map<string, Credit>();
+  for (const e of selected)
+    for (const p of e.members)
+      if (p.name && p.type === "idol")
+        unique.set(String(p.tax_id ?? p.name), p);
+  return {
+    ...t,
+    members: [...unique.values()],
+    unstructuredCredits: [
+      ...new Set(
+        t.evidence.flatMap((e) =>
+          e.members.filter((p) => p.type !== "idol").map((p) => p.name),
         ),
-      ],
-      memberSource: [...new Set(selected.map((e) => e.kind))].join("；"),
-      sourceUrls: [...new Set(selected.map((e) => e.url))],
-    };
+      ),
+    ],
+    memberSource: [...new Set(selected.map((e) => e.kind))].join("；"),
+    sourceUrls: [...new Set(selected.map((e) => e.url))],
+  };
+}
+
+export async function main(args: readonly string[]) {
+  const out = resolve("outputs/idolmaster-originals");
+  const targets = await findMissingMembers(out);
+  const client = new FujiClient(out, {
+    acceptTaxonomy: (record, id) =>
+      sourceTaxonomy(record, id) &&
+      (record.type === "unit"
+        ? Array.isArray(record.member)
+        : Array.isArray(record.music ?? record.song)),
+    delay: Number(process.env.FUJI_DELAY_MS ?? 1000),
+    offline: args.includes("--offline"),
   });
+  const { cache, scanned } = await readTaxonomyCache(out, client.ttl);
+  for (const record of cache.values()) collect(record, targets);
+  const failures: Failure[] = [];
+  const liveHits = await collectLiveCasts(targets, cache, client, failures);
+  const unitHits = await collectUnitMembers(targets, cache, client, failures);
+  const cacheHits = liveHits + unitHits;
+  const songs = [...targets.values()].map(describeMembers);
   await atomicJson(join(out, "supplemental-members.json"), {
     report: {
       missingSongs: targets.size,

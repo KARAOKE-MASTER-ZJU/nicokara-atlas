@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyFujiLibraryPolicy } from "../../dist/domains/metadata/fuji-library-policy.js";
-import { planDirectory } from "../../dist/metadata/fuji-song-identity.js";
+import { applyFujiLibraryPolicy } from "../../dist/modules/metadata/sources/fuji/library.js";
+import { planDirectory } from "../../dist/modules/metadata/sources/fuji/directory.js";
 test("explicit Message exclusion preserves CG and all eleven resources", () => {
   const data = {
     tracks: [

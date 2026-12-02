@@ -1,13 +1,14 @@
-import {
-  replaceLockedLibrary,
-  requireLockedLibrary,
-} from "../modules/library/repository.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { createPool, transaction } from "../infra/db/database.js";
-import { applyFujiLibraryPolicy } from "../domains/metadata/fuji-library-policy.js";
-import { validateLibrary } from "../modules/library/model.js";
+import {
+  replaceLockedLibrary,
+  requireLockedLibrary,
+} from "../../../../library/repository.js";
+import { createPool, transaction } from "../../../../../infra/db/database.js";
+import { applyFujiLibraryPolicy } from "../library.js";
+import { validateLibrary } from "../../../../library/model.js";
+
 export async function main(args: readonly string[]) {
   const pool = createPool();
   const apply = args.includes("--apply");

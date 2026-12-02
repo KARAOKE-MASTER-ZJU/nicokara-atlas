@@ -5,8 +5,8 @@ import { join, resolve, relative, sep } from "node:path";
 import {
   discCandidates,
   selectSong,
-} from "#atlas-server/dist/metadata/fuji-select.js";
-import { FujiClient } from "#atlas-server/dist/metadata/fuji-client.js";
+} from "#atlas-server/dist/modules/metadata/sources/fuji/review/recording-selection.js";
+import { FujiClient } from "#atlas-server/dist/modules/metadata/sources/fuji/client.js";
 const p = (id) => ({
   tax_id: id,
   type: "idol",

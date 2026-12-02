@@ -1,8 +1,8 @@
+import { addDisc } from "#atlas-server/dist/modules/metadata/sources/fuji/review/catalog-scan.js";
+import { addTrack } from "#atlas-server/dist/modules/metadata/sources/fuji/catalog.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  addTrack,
-  addDisc,
   emptyCatalog,
   projects,
 } from "#atlas-server/dist/domains/metadata/rules/model.js";
