@@ -227,21 +227,30 @@ const duration = (seconds: number | null) =>
   seconds === null
     ? ""
     : Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-const vocal = (item: ReviewItem) => {
-  const id = ["on", "off", "vocal-unmarked"].find((tag) =>
-    item.video.tagIds.includes(tag),
-  );
-  return id
-    ? {
-        id,
-        name: {
-          on: "On Vocal",
-          off: "Off Vocal",
-          "vocal-unmarked": "未标注 Vocal",
-        }[id]!,
-      }
-    : null;
+// 人声标签：三选一，替换资源上原有的人声标签
+const vocalTags = ["on", "off", "vocal-unmarked", "vocal-pending-confirmation"];
+const vocalNames: Record<string, string> = {
+  on: "On Vocal",
+  off: "Off Vocal",
+  "vocal-unmarked": "未标注 Vocal",
 };
+const vocalOf = (item: ReviewItem) =>
+  ["on", "off"].find((tag) => item.video.tagIds.includes(tag)) ??
+  "vocal-unmarked";
+function setVocal(item: ReviewItem, id: string) {
+  if (id === vocalOf(item)) return;
+  void save(
+    [
+      update(item, {
+        tagIds: [
+          ...item.video.tagIds.filter((tag) => !vocalTags.includes(tag)),
+          id,
+        ],
+      }),
+    ],
+    "已改为 " + vocalNames[id],
+  );
+}
 const emptyText = {
   unreviewed: "没有待审核的资源",
   reported: "没有未处理的报错",
@@ -295,7 +304,6 @@ const emptyText = {
               </button>
               <button
                 type="button"
-                class="bad"
                 data-batch-reject
                 :disabled="busy"
                 @click="review(picked(), 'rejected')"
@@ -389,11 +397,25 @@ const emptyText = {
                   P{{ item.video.page }}</template
                 ></span
               >
+              <select
+                class="vocal-select"
+                aria-label="人声"
+                :data-vocal="vocalOf(item)"
+                :data-vocal-video="item.video.id"
+                :value="vocalOf(item)"
+                :disabled="busy"
+                @change="
+                  setVocal(item, ($event.target as HTMLSelectElement).value)
+                "
+              >
+                <option v-for="(name, id) in vocalNames" :key="id" :value="id">
+                  {{ name }}
+                </option>
+              </select>
               <span
-                v-if="vocal(item)"
-                class="vocal-pill"
-                :data-vocal="vocal(item)!.id"
-                >{{ vocal(item)!.name }}</span
+                v-if="tab === 'reported' && item.video.review === 'unreviewed'"
+                class="state"
+                >未审核，处理报错后回到待审核</span
               >
               <span v-if="!item.video.available" class="dead">链接已失效</span>
             </div>
@@ -403,10 +425,12 @@ const emptyText = {
               :key="report.id"
               class="report-bar"
             >
-              <AtlasIcon name="flag" /><b>{{
-                reportKinds[report.kind as ReportKind] ?? report.kind
-              }}</b
-              ><template v-if="report.note">：{{ report.note }}</template>
+              <AtlasIcon name="flag" /><span
+                ><b>{{
+                  reportKinds[report.kind as ReportKind] ?? report.kind
+                }}</b
+                >{{ report.note ? "：" + report.note : "" }}</span
+              >
             </div>
 
             <!-- 选择歌曲：搜索卡片接管关联槽 -->
@@ -647,6 +671,7 @@ const emptyText = {
 </template>
 
 <style scoped>
+/* 克制：底色只用白与极浅灰，强调色只用于文字、图标和当前页签，不做大面积染色 */
 @layer components {
   .review-page {
     max-inline-size: 980px;
@@ -660,7 +685,6 @@ const emptyText = {
     overflow: hidden;
   }
 
-  /* 页签与批量栏 */
   .review-head {
     display: flex;
     flex-wrap: wrap;
@@ -692,29 +716,17 @@ const emptyText = {
     position: absolute;
     inset: auto 0 -1px;
     block-size: 2px;
-    border-radius: 2px;
     background: var(--accent);
   }
   .tab-count {
-    display: inline-block;
-    min-inline-size: 20px;
     margin-inline-start: 6px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--hover);
     color: var(--muted);
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 20px;
-    text-align: center;
-  }
-  [aria-current="page"] .tab-count {
-    background: var(--accent-soft);
-    color: var(--accent);
+    font-size: var(--text-small);
+    font-weight: 400;
   }
   .tab-count[data-alert] {
-    background: var(--danger-soft);
     color: var(--danger);
+    font-weight: 600;
   }
   .review-batch {
     display: flex;
@@ -733,15 +745,12 @@ const emptyText = {
   .picked {
     padding-inline-start: 10px;
     border-inline-start: 1px solid var(--line);
-    color: var(--accent);
+    color: var(--secondary);
     font-size: var(--text-small);
-    font-weight: 600;
   }
   .tab-hint {
     margin: 0;
-    padding: 10px 20px;
-    border-block-end: 1px solid var(--line);
-    background: var(--subtle);
+    padding: 10px 20px 0;
     color: var(--muted);
     font-size: var(--text-small);
   }
@@ -752,38 +761,21 @@ const emptyText = {
     color: var(--muted);
   }
 
-  /* 按钮 */
-  button :deep(svg) {
-    inline-size: 15px;
-    block-size: 15px;
-    flex: none;
-  }
   .review-page button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 5px;
   }
-  .good {
-    border-color: color-mix(in srgb, var(--success) 35%, transparent);
-    background: color-mix(in srgb, var(--success) 8%, var(--surface));
+  button :deep(svg) {
+    inline-size: 15px;
+    block-size: 15px;
+    flex: none;
+  }
+  .good :deep(svg) {
     color: var(--success);
-    font-weight: 600;
-  }
-  .good:hover:not(:disabled) {
-    border-color: var(--success);
-    background: var(--success);
-    color: #fff;
-  }
-  .bad {
-    border-color: color-mix(in srgb, var(--danger) 35%, transparent);
-    background: var(--danger-soft);
-    color: var(--danger);
-    font-weight: 600;
   }
   .neutral-danger:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--danger) 40%, transparent);
-    background: var(--danger-soft);
     color: var(--danger);
   }
   .ghost {
@@ -807,7 +799,6 @@ const emptyText = {
     font-size: var(--text-small);
   }
 
-  /* 列表 */
   .review-list {
     list-style: none;
     margin: 0;
@@ -823,7 +814,7 @@ const emptyText = {
     border-block-start: 1px solid var(--line);
   }
   .review-item.selected {
-    background: var(--accent-soft);
+    background: var(--hover);
   }
   .item-check {
     margin-block-start: 5px;
@@ -854,9 +845,7 @@ const emptyText = {
     flex: none;
     color: var(--muted);
   }
-  .item-title:hover {
-    color: var(--accent);
-  }
+  .item-title:hover,
   .item-title:hover :deep(svg) {
     color: var(--accent);
   }
@@ -872,31 +861,33 @@ const emptyText = {
   .item-meta > span + span::before {
     content: "·";
     margin-inline: 8px;
-    color: var(--line);
   }
-  .item-meta > .vocal-pill::before,
+  .item-meta > .state::before,
   .item-meta > .dead::before {
     content: none;
   }
-  .item-meta > .vocal-pill,
+  .item-meta > .state,
   .item-meta > .dead {
-    margin-inline-start: 8px;
+    margin-inline-start: 10px;
   }
   .bvid {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
-  .vocal-pill {
-    padding: 1px 8px;
-    border-radius: 999px;
-    background: var(--hover);
+  .vocal-select {
+    flex: none;
+    inline-size: auto;
+    min-block-size: 0;
+    margin-inline-start: 10px;
+    padding: 0 18px 0 6px;
+    border-color: var(--line);
+    background-color: var(--surface);
     color: var(--secondary);
+    font-size: var(--text-small);
   }
-  .vocal-pill[data-vocal="on"] {
-    background: color-mix(in srgb, var(--vocal-on) 12%, transparent);
+  .vocal-select[data-vocal="on"] {
     color: var(--vocal-on);
   }
-  .vocal-pill[data-vocal="off"] {
-    background: color-mix(in srgb, var(--vocal-off) 12%, transparent);
+  .vocal-select[data-vocal="off"] {
     color: var(--vocal-off);
   }
   .dead {
@@ -906,12 +897,11 @@ const emptyText = {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 8px 12px;
-    border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
-    border-radius: var(--control-radius);
-    background: var(--danger-soft);
     color: var(--danger);
     font-size: var(--text-small);
+  }
+  .report-bar b {
+    font-weight: 600;
   }
   .report-bar :deep(svg) {
     inline-size: 14px;
@@ -919,9 +909,11 @@ const emptyText = {
     flex: none;
   }
 
-  /* 关联槽 */
+  /* 关联槽：白底细边框，已关联用左侧强调色细线 */
   .slot {
+    border: 1px solid var(--line);
     border-radius: var(--control-radius);
+    background: var(--surface);
     font-size: var(--text-small);
   }
   .song-name {
@@ -938,6 +930,7 @@ const emptyText = {
     flex: none;
     color: var(--ink);
     font-size: var(--text-body);
+    font-weight: 600;
   }
   .song-name small {
     overflow: hidden;
@@ -951,9 +944,7 @@ const emptyText = {
     align-items: center;
     gap: 8px;
     padding: 6px 8px 6px 12px;
-    border: 1px solid var(--line);
-    border-inline-start: 3px solid var(--accent);
-    background: var(--subtle);
+    border-inline-start: 2px solid var(--accent);
   }
   .linked > :deep(svg) {
     inline-size: 15px;
@@ -962,8 +953,7 @@ const emptyText = {
     color: var(--accent);
   }
   .unlinked {
-    border: 1px dashed var(--field-line, var(--line));
-    background: var(--subtle);
+    border-style: dashed;
   }
   .unlinked-head {
     display: flex;
@@ -987,36 +977,22 @@ const emptyText = {
     align-items: center;
     gap: 10px;
     padding: 6px 8px 6px 12px;
-    border-block-start: 1px solid var(--line);
+    border-block-start: 1px dashed var(--line);
   }
   .candidate-tag {
     flex: none;
-    padding: 1px 6px;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    background: var(--surface);
-    color: var(--secondary);
+    color: var(--muted);
     font-size: 0.75rem;
   }
   .attach {
     flex: none;
     min-block-size: 28px;
-    padding: 0 14px;
-    border-color: var(--accent-border, transparent);
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: 600;
-  }
-  .attach:hover:not(:disabled) {
-    background: var(--accent);
-    color: var(--on-accent);
+    padding: 0 12px;
+    font-size: var(--text-small);
   }
 
-  /* 选择歌曲 */
   .search-card,
   .create-card {
-    border: 1px solid var(--accent-border, var(--accent));
-    background: var(--surface);
     overflow: hidden;
   }
   .search-head {
@@ -1048,8 +1024,11 @@ const emptyText = {
     padding: 0;
     border: 0;
     border-radius: 999px;
-    background: var(--hover);
+    background: transparent;
     color: var(--muted);
+  }
+  .clear:hover {
+    background: var(--hover);
   }
   .clear :deep(svg) {
     inline-size: 12px;
@@ -1078,7 +1057,6 @@ const emptyText = {
   .link-text {
     flex: none;
     color: var(--accent);
-    font-weight: 600;
   }
   .search-results button:disabled .link-text {
     color: var(--muted);
@@ -1090,15 +1068,11 @@ const emptyText = {
     gap: 8px;
     padding: 4px 6px 4px 12px;
     border-block-start: 1px solid var(--line);
-    background: var(--subtle);
     color: var(--muted);
   }
 
-  /* 新建歌曲 */
   .create-head {
-    padding: 8px 12px;
-    border-block-end: 1px solid var(--line);
-    background: var(--subtle);
+    padding: 8px 12px 0;
     color: var(--ink);
     font-weight: 600;
   }
@@ -1106,7 +1080,7 @@ const emptyText = {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px 12px;
-    padding: 12px;
+    padding: 10px 12px;
   }
   .create-fields label {
     display: grid;
@@ -1117,9 +1091,7 @@ const emptyText = {
     display: flex;
     justify-content: flex-end;
     gap: 8px;
-    padding: 8px 12px;
-    border-block-start: 1px solid var(--line);
-    background: var(--subtle);
+    padding: 0 12px 12px;
   }
 
   .item-actions {
@@ -1137,7 +1109,9 @@ const emptyText = {
 
   @media (max-width: 720px) {
     .review-head,
-    .review-item,
+    .review-item {
+      padding-inline: 14px;
+    }
     .tab-hint {
       padding-inline: 14px;
     }

@@ -24,8 +24,9 @@ export interface ReviewItem {
 
 /**
  * 审核页的一个分类，最新收录的在前
- * - 待审核：未审核的资源
- * - 被报错：有未处理报错的资源；报错与审核状态无关，由管理员标为已解决或忽略
+ * - 待审核：未审核、且没有未处理报错的资源
+ * - 被报错：有未处理报错的资源（不论审核状态）；处理完后，未审核的回到待审核
+ * 一条资源只出现在一个分类里
  * - 已拒绝：被拒绝的资源，可以撤销拒绝
  * @param snapshot 含已拒绝记录的曲库（GET /api/library?all=1）
  */
@@ -46,7 +47,7 @@ export function reviewQueue(
       ? byVideo.has(video.id)
       : tab === "rejected"
         ? video.review === "rejected"
-        : video.review === "unreviewed",
+        : video.review === "unreviewed" && !byVideo.has(video.id),
   );
   const choosable = snapshot.songs.filter((song) => song.review !== "rejected");
   return picked.reverse().map((video) => {
@@ -74,10 +75,12 @@ export function reviewCounts(
   snapshot: CatalogSnapshot,
   reports: readonly ReviewReport[],
 ) {
+  const reported = new Set(reports.map((report) => report.videoId));
   return {
-    unreviewed: snapshot.videos.filter((video) => video.review === "unreviewed")
-      .length,
-    reported: new Set(reports.map((report) => report.videoId)).size,
+    unreviewed: snapshot.videos.filter(
+      (video) => video.review === "unreviewed" && !reported.has(video.id),
+    ).length,
+    reported: reported.size,
     rejected: snapshot.videos.filter((video) => video.review === "rejected")
       .length,
   };

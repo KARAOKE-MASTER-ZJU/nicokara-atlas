@@ -506,19 +506,14 @@ function dismiss() {
   }
   .pill {
     flex: none;
-    padding: 1px 8px;
-    border-radius: 999px;
-    background: var(--hover);
-    color: var(--secondary);
+    color: var(--muted);
     font-size: var(--text-small);
   }
   .pill[data-tone="created"] {
-    background: var(--accent-soft);
     color: var(--accent);
   }
   .pill[data-tone="failed"],
   .pill[data-tone="rejected"] {
-    background: var(--danger-soft);
     color: var(--danger);
   }
   .bad {
@@ -555,8 +550,8 @@ function dismiss() {
     gap: 6px;
     margin: 0 10px 10px;
     padding: 8px 10px;
+    border: 1px dashed var(--line);
     border-radius: var(--control-radius);
-    background: var(--subtle);
   }
   .candidates-label {
     color: var(--secondary);

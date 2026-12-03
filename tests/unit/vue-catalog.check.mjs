@@ -259,7 +259,7 @@ test("按审核状态筛选：只看已审核时未审核的资源不出现，�
   );
 });
 
-test("审核页按分类列出资源，未关联歌曲的资源给出同名歌曲作为候选", () => {
+test("审核页每条资源只在一个分类里，未关联歌曲的资源给出同名歌曲作为候选", () => {
   const snapshot = {
     version: "1",
     tags: [],
@@ -280,16 +280,16 @@ test("审核页按分类列出资源，未关联歌曲的资源给出同名歌�
   const reports = [{ id: "1", videoId: "c", kind: "wrong_tag", note: "" }];
   const ids = (tab) =>
     reviewQueue(snapshot, reports, tab).map((item) => item.video.id);
-  assert.deepEqual(ids("unreviewed"), ["c", "b"], "最新收录的在前");
+  assert.deepEqual(ids("unreviewed"), ["b"], "被报错的只出现在被报错里");
   assert.deepEqual(ids("reported"), ["c"]);
   assert.deepEqual(ids("rejected"), ["d"]);
-  const [, loose] = reviewQueue(snapshot, reports, "unreviewed");
+  const [loose] = reviewQueue(snapshot, reports, "unreviewed");
   assert.deepEqual(
     loose.candidates.map((song) => song.id),
     ["s1"],
   );
   assert.deepEqual(reviewCounts(snapshot, reports), {
-    unreviewed: 2,
+    unreviewed: 1,
     reported: 1,
     rejected: 1,
   });
