@@ -1,0 +1,83 @@
+import type { FastifyPluginAsync } from "fastify";
+import { applyChanges, revertChange } from "@/modules/catalog/changes.js";
+import { readCatalog, readHistory } from "@/modules/catalog/read.js";
+import { account, queryValue } from "@/http/request.js";
+import type { ApiOptions, JsonRoute, QueryRoute } from "@/http/request.js";
+
+type RecordRoute = JsonRoute & { Params: { id: string } };
+
+/**
+ * 注册曲库读取、按条写入、批量写入与操作历史路由（docs/redesign.md §8）
+ * @param app Fastify 实例
+ * @param options 路由共享依赖（数据库连接池）
+ */
+export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
+  app,
+  { pool },
+) => {
+  // 读取整个曲库；all=1 时包含已拒绝的记录，需要登录
+  app.get<QueryRoute>("/api/library", async (request) => {
+    const all = queryValue(request.query, "all") === "1";
+    if (all) await account(pool, request);
+    return readCatalog(pool, all);
+  });
+
+  // 一批修改在同一个事务中执行，网页编辑模式保存时使用
+  app.post<JsonRoute>("/api/changes", async (request) =>
+    applyChanges(pool, request.body.changes, await account(pool, request)),
+  );
+
+  // 按条增删改：每个请求等同于只含一条修改的批量写入
+  for (const [entity, path] of [
+    ["song", "/api/songs"],
+    ["video", "/api/videos"],
+    ["tag", "/api/tags"],
+  ] as const) {
+    app.post<JsonRoute>(path, async (request, reply) => {
+      const { id, ...data } = request.body;
+      const result = await applyChanges(
+        pool,
+        [{ type: entity + ".create", id, data }],
+        await account(pool, request),
+      );
+      reply.code(201);
+      return result;
+    });
+    app.patch<RecordRoute>(path + "/:id", async (request) => {
+      const { expected, ...data } = request.body;
+      return applyChanges(
+        pool,
+        [{ type: entity + ".update", id: request.params.id, expected, data }],
+        await account(pool, request),
+      );
+    });
+    app.delete<RecordRoute>(path + "/:id", async (request) =>
+      applyChanges(
+        pool,
+        [
+          {
+            type: entity + ".delete",
+            id: request.params.id,
+            expected: request.body?.expected,
+          },
+        ],
+        await account(pool, request),
+      ),
+    );
+  }
+
+  // 查看一条记录的操作历史
+  app.get<QueryRoute>("/api/audit", async (request) =>
+    readHistory(
+      pool,
+      queryValue(request.query, "entity"),
+      queryValue(request.query, "id"),
+      await account(pool, request),
+    ),
+  );
+
+  // 撤回一条操作
+  app.post<RecordRoute>("/api/audit/:id/revert", async (request) =>
+    revertChange(pool, request.params.id, await account(pool, request)),
+  );
+};

@@ -54,11 +54,11 @@ pnpm dev
 
 打开 <http://127.0.0.1:8787>。`pnpm dev` 启动 Vite 热更新与本地 B 站代理，不需要预先编译服务端。Windows 也可直接双击 `start-local.bat`（日志在 `outputs/local-server/`）。
 
-默认模式直接加载内置曲库，编辑草稿保存在本地浏览器中，不连接生产后端或数据库。
+默认模式只读加载示例曲库（`apps/web/data/sample-library.json`），不连接生产后端或数据库，也不能编辑。
 
 ### 本机后端与配置
 
-需要联调完整账户、云端同步、点歌和后台任务时，需准备本地 PostgreSQL 17：
+需要联调账户、曲库编辑和点歌时，需准备本地 PostgreSQL 17：
 
 1. 在本机 PostgreSQL 17 创建专用角色及其拥有的 `atlas_dev` 数据库，并应用 [schema.sql](apps/server/resources/schema.sql)。
 2. 复制 `.env.server.example` 为 `.env.server.local`，将 `DATABASE_URL` 指向该本地库，启动后端（默认监听 `127.0.0.1:8788`）：

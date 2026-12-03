@@ -18,16 +18,16 @@ tests/        跨应用契约、夹具与共用工具
 docs/         开发、运维与历史记录
 ```
 
-| 要改什么                          | 去哪里                                                                                                                       |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 页面、组件与业务交互              | [前端](../apps/web/src/)                                                                                                     |
-| 浏览器 API、IndexedDB、同步与轮询 | [前端 services](../apps/web/src/services/)                                                                                   |
-| 内置离线曲库                      | [imported-data.json](../apps/web/data/imported-data.json)                                                                    |
-| Fastify 路由、业务与数据访问      | [HTTP 路由](../apps/server/src/http/routes/)、[业务模块](../apps/server/src/modules/)、[基础设施](../apps/server/src/infra/) |
-| 备份与 PostgreSQL 表结构          | [备份与恢复](../apps/server/src/operations/backup/)、[schema.sql](../apps/server/resources/schema.sql)（唯一的表结构来源）   |
-| B 站搜索、来源、视频与访问策略    | [B 站包](../packages/bilibili/src/)                                                                                          |
-| 通用业务规则和 Node 请求体处理    | [共享包](../packages/shared/README.md)                                                                                       |
-| 云端入口、部署与运维              | [Worker](../apps/worker/README.md)、[ECS](../apps/server/README.md)、[备份说明](ecs-backups.md)                              |
+| 要改什么                       | 去哪里                                                                                                                       |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| 页面、组件与业务交互           | [前端](../apps/web/src/)                                                                                                     |
+| 浏览器 API 与本机偏好存储      | [前端 services](../apps/web/src/services/)                                                                                   |
+| 本地预览示例曲库（合成数据）   | [sample-library.json](../apps/web/data/sample-library.json)                                                                  |
+| Fastify 路由、业务与数据访问   | [HTTP 路由](../apps/server/src/http/routes/)、[业务模块](../apps/server/src/modules/)、[基础设施](../apps/server/src/infra/) |
+| 备份与 PostgreSQL 表结构       | [备份与恢复](../apps/server/src/operations/backup/)、[schema.sql](../apps/server/resources/schema.sql)（唯一的表结构来源）   |
+| B 站搜索、来源、视频与访问策略 | [B 站包](../packages/bilibili/src/)                                                                                          |
+| 通用业务规则和 Node 请求体处理 | [共享包](../packages/shared/README.md)                                                                                       |
+| 云端入口、部署与运维           | [Worker](../apps/worker/README.md)、[ECS](../apps/server/README.md)、[备份说明](ecs-backups.md)                              |
 
 ## 构建和发布
 

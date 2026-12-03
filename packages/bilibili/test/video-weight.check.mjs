@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resourcePriority } from "../../../apps/web/src/domain/catalog/resources.ts";
 import {
   calculateVideoWeight,
   countCollectionSongs,
@@ -87,19 +86,4 @@ test("weight metadata records formula version and collection size", () => {
   assert.equal(item.videoWeight, 84.59);
   assert.equal(item.weightMetadata.songCount, 5);
   assert.equal(item.weightMetadata.version, WEIGHT_VERSION);
-});
-test("browser preference uses the same formula and never mixes legacy scores", () => {
-  for (const days of [0, 365, 730])
-    for (const songCount of [1, 4, 5, 20]) {
-      const item = applyVideoWeight(
-        { favorites: 100, publishedDate: now - days * 86400 },
-        now,
-        songCount,
-      );
-      assert.equal(
-        resourcePriority({ weightMetadata: item.weightMetadata }, now * 1000),
-        item.videoWeight,
-      );
-    }
-  assert.equal(resourcePriority({ priority: 999999 }, now * 1000), 0);
 });

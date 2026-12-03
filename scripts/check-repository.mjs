@@ -9,6 +9,7 @@ const privateDataFiles = new Set([
   "src/imported-data.json",
   "apps/web/src/data/imported-data.json",
   "apps/web/data/imported-data.json",
+  "apps/web/data/sample-library.json",
   "tests/fixtures/published-library.json",
 ]);
 const patterns = [

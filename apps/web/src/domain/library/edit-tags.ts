@@ -1,61 +1,60 @@
 import { addExclusiveVideoTag } from "@atlas/shared/rules/tag-rules";
-import { placeTag, sidebarGroups } from "@/domain/catalog/facets.ts";
-import type {
-  SidebarScope,
-  Song,
-  SongVersion,
-  Tag,
-} from "@/domain/catalog/model.ts";
+import { builtinTags } from "@atlas/shared/rules/catalog";
+import {
+  defaultKind,
+  placeTag,
+  sidebarGroups,
+} from "@/domain/catalog/facets.ts";
+import type { SidebarScope, Song, Tag } from "@/domain/catalog/model.ts";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
-import type { EditingTag, LibraryDraft } from "./document.ts";
+import type {
+  EditingResource,
+  EditingSong,
+  EditingTag,
+  LibraryDraft,
+} from "./document.ts";
 
-const settingsId = "settings-sidebar-groups";
-const baseVocal = ["on", "off", "vocal-unmarked", "vocal-pending-confirmation"];
-const canonicalIds = new Set([
-  ...baseVocal,
-  "unrecorded",
-  "pending-review",
-  "new-recorded-song",
-  "pending-resource-search",
-]);
+const builtin = new Set<string>(builtinTags.map((tag) => tag.id));
 const normalized = (name: string) =>
   name.normalize("NFKC").trim().toLowerCase();
-const items = (data: LibraryDraft) => [
-  ...data.tracks,
-  ...data.versions,
-  ...data.videos,
-];
-export const removable = (id: string) =>
-  !id.startsWith("performer-") &&
+const dataScope = (scope: SidebarScope) =>
+  scope === "resource" ? "video" : "song";
+
+/** 可以从歌曲或资源上手动摘掉的标签：UP 主标签和「未收录」由数据决定 */
+export const removable = (id: string, tags?: ReadonlyMap<string, Tag>) =>
+  id !== "unrecorded" &&
   !id.startsWith("uploader-") &&
-  id !== "unrecorded";
+  tags?.get(id)?.kind !== "uploader";
+
+const placed = (tag: EditingTag) =>
+  placeTag({ ...tag, scope: tag.scope ?? "song" });
 
 export function makeTag(data: LibraryDraft, name: string, id: string) {
   const next = name.trim();
   if (!next) throw new Error("请填写标签文字");
-  if (
-    data.tags.some(
-      (tag) => !tag.mergedInto && normalized(tag.name) === normalized(next),
-    )
-  )
+  if (data.tags.some((tag) => normalized(tag.name) === normalized(next)))
     throw new Error("该标签已经存在");
-  const tag: EditingTag = { id, name: next, scope: "custom", userEdited: true };
+  const tag: EditingTag = {
+    id,
+    name: next,
+    scope: null,
+    kind: "custom",
+    group: null,
+    order: null,
+    aliases: [],
+    uploaderMid: null,
+    updatedAt: "",
+  };
   data.tags.push(tag);
   return tag;
 }
 
 export function groupsIn(data: LibraryDraft, scope: SidebarScope) {
-  const deleted = data.tags.find(
-    (item) => item.id === settingsId,
-  )?.deletedGroups;
   return [
     ...new Set([
-      ...sidebarGroups[scope].filter(
-        (group) => !deleted?.[scope]?.includes(group),
-      ),
+      ...sidebarGroups[scope],
       ...data.tags
-        .filter((tag) => tag.id !== settingsId && !tag.mergedInto)
-        .map((tag) => placeTag(tag, deleted))
+        .map(placed)
         .filter((place) => place.scope === scope)
         .map((place) => place.group),
     ]),
@@ -67,28 +66,36 @@ export function groupMembers(
   scope: SidebarScope,
   name: string,
 ) {
-  const deleted = data.tags.find(
-    (item) => item.id === settingsId,
-  )?.deletedGroups;
   return data.tags.filter((tag) => {
-    if (tag.id === settingsId || tag.mergedInto) return false;
-    const position = placeTag(tag, deleted);
+    const position = placed(tag);
     return position.scope === scope && position.group === name;
   });
 }
 
-function setGroup(tag: EditingTag, scope: SidebarScope, group: string) {
-  tag.sidebarScope = scope;
-  tag.sidebarGroup = tag.category = group;
-  tag.userEdited = true;
+function used(data: LibraryDraft, id: string) {
+  return [...data.songs, ...data.videos].some((item) =>
+    item.tagIds.includes(id),
+  );
 }
-function reviveGroup(data: LibraryDraft, scope: SidebarScope, group: string) {
-  const settings = data.tags.find((item) => item.id === settingsId);
-  if (!settings?.deletedGroups?.[scope]?.includes(group)) return;
-  settings.deletedGroups = {
-    ...settings.deletedGroups,
-    [scope]: settings.deletedGroups[scope]?.filter((name) => name !== group),
-  };
+
+/** 把标签放进某个分组；分组决定它属于哪个筛选维度 */
+function setGroup(
+  data: LibraryDraft,
+  tag: EditingTag,
+  scope: SidebarScope,
+  group: string,
+) {
+  const target = dataScope(scope);
+  if (tag.scope && tag.scope !== target && used(data, tag.id))
+    throw new Error(
+      tag.scope === "song"
+        ? "标签已用在歌曲上，不能移到资源分组"
+        : "标签已用在资源上，不能移到歌曲分组",
+    );
+  tag.scope = target;
+  tag.group = group;
+  const kind = defaultKind(scope, group);
+  if (kind && tag.kind !== "uploader") tag.kind = kind;
 }
 
 export function moveTag(
@@ -99,23 +106,23 @@ export function moveTag(
   before?: string,
 ) {
   const tag = data.tags.find((item) => item.id === id);
-  if (!tag || tag.mergedInto || !group.trim() || id === before) return;
-  reviveGroup(data, scope, group);
+  if (!tag || !group.trim() || id === before) return;
   const peers = groupMembers(data, scope, group)
     .filter((item) => item.id !== id)
     .sort(
       (a, b) =>
-        (a.sidebarOrder ?? Infinity) - (b.sidebarOrder ?? Infinity) ||
+        (a.order ?? Infinity) - (b.order ?? Infinity) ||
         a.name.localeCompare(b.name),
     );
   const position = peers.findIndex((item) => item.id === before);
   peers.splice(position < 0 ? peers.length : position, 0, tag);
-  setGroup(tag, scope, group);
+  setGroup(data, tag, scope, group);
   peers.forEach((item, i) => {
-    item.sidebarOrder = i;
+    item.order = i;
   });
 }
 
+/** 删除分组：组内标签移到另一个分组 */
 export function deleteTagGroup(
   data: LibraryDraft,
   scope: SidebarScope,
@@ -125,23 +132,13 @@ export function deleteTagGroup(
   const members = groupMembers(data, scope, group);
   if (members.length && (!destination.trim() || destination === group))
     throw new Error("请选择迁移标签的分组");
-  for (const tag of members) setGroup(tag, scope, destination);
-  let settings = data.tags.find((item) => item.id === settingsId);
-  if (!settings) {
-    settings = {
-      id: settingsId,
-      name: "标签分组设置",
-      scope: "custom",
-      userEdited: true,
-    };
-    data.tags.push(settings);
-  }
-  settings.deletedGroups = {
-    ...settings.deletedGroups,
-    [scope]: [...new Set([...(settings.deletedGroups?.[scope] ?? []), group])],
-  };
+  for (const tag of members) setGroup(data, tag, scope, destination);
 }
 
+/**
+ * 修改标签名称、分组与别名；改成已有标签的名字时合并进那个标签
+ * @returns 修改后仍存在的标签 id
+ */
 export function editTag(
   data: LibraryDraft,
   id: string,
@@ -153,18 +150,17 @@ export function editTag(
   if (!source || !name.trim() || !group.trim())
     throw new Error("请填写标签文字和分组");
   const existing = data.tags.find(
-    (item) =>
-      item.id !== id &&
-      item.id !== settingsId &&
-      !item.mergedInto &&
-      normalized(item.name) === normalized(name),
+    (item) => item.id !== id && normalized(item.name) === normalized(name),
   );
   if (existing) {
+    if (builtin.has(id)) throw new Error("内置标签不能合并到其他标签");
+    if (existing.scope && source.scope && existing.scope !== source.scope)
+      throw new Error("歌曲标签和资源标签不能合并");
     existing.aliases = [
       ...new Set(
         [
-          ...(existing.aliases ?? []),
-          ...(source.aliases ?? []),
+          ...existing.aliases,
+          ...source.aliases,
           ...aliases,
           source.name,
         ].filter(
@@ -172,74 +168,59 @@ export function editTag(
         ),
       ),
     ];
-    existing.userEdited = true;
-    for (const item of items(data))
+    existing.scope ??= source.scope;
+    for (const item of [...data.songs, ...data.videos])
       item.tagIds = [
         ...new Set(item.tagIds.map((tag) => (tag === id ? existing.id : tag))),
       ];
-    for (const tag of data.tags)
-      if (tag.mergedInto === id) tag.mergedInto = existing.id;
-    if (canonicalIds.has(id) || id.startsWith("uploader-")) {
-      source.mergedInto = existing.id;
-      source.userEdited = true;
-    } else data.tags = data.tags.filter((item) => item.id !== id);
+    data.tags = data.tags.filter((item) => item.id !== id);
     return existing.id;
   }
-  const position = placeTag(
-    source,
-    data.tags.find((item) => item.id === settingsId)?.deletedGroups,
-  );
+  const position = placed(source);
   source.name = name.trim();
   source.aliases = [...new Set(aliases)];
-  if (position.group === group) setGroup(source, position.scope, group);
-  else moveTag(data, id, position.scope, group);
+  if (position.group !== group) moveTag(data, id, position.scope, group);
+  return id;
 }
 
+/** 歌曲卡片上可编辑的歌曲标签 */
 export function relatedTagIds(
-  track: Song | undefined,
-  versions: readonly SongVersion[],
+  song: Song | undefined,
   tags: ReadonlyMap<string, Tag>,
 ) {
-  return [
-    ...new Set([
-      ...(track?.tagIds ?? []),
-      ...versions.flatMap((item) => item.tagIds),
-    ]),
-  ].filter((id) => {
-    const scope = tags.get(id)?.scope;
-    return (
-      !id.startsWith("performer-") &&
-      !id.startsWith("uploader-") &&
-      !!scope &&
-      scope !== "video"
-    );
-  });
+  return (song?.tagIds ?? []).filter(
+    (id) => tags.get(id)?.scope === "song" && removable(id, tags),
+  );
 }
 
 function selectedItems(data: LibraryDraft, picks: readonly CatalogPick[]) {
-  const tracks = new Set(
+  const cards = new Set(
     picks.filter((item) => item.kind === "track").map((item) => item.id),
   );
   const videos = new Set(
     picks.filter((item) => item.kind === "video").map((item) => item.id),
   );
-  const versions = data.versions.filter((item) => tracks.has(item.trackId));
-  const versionIds = new Set(versions.map((item) => item.id));
-  return [
-    ...data.tracks.filter((item) => tracks.has(item.id)),
-    ...versions,
-    ...data.videos.filter(
-      (item) => videos.has(item.id) || versionIds.has(item.songVersionId),
+  return {
+    songs: data.songs.filter((item) => cards.has(item.id)),
+    videos: data.videos.filter(
+      (item) =>
+        videos.has(item.id) ||
+        cards.has(item.id) ||
+        (item.songId !== null && cards.has(item.songId)),
     ),
-  ];
+  };
 }
 
 export function batchTags(data: LibraryDraft, picks: readonly CatalogPick[]) {
+  const { songs, videos } = selectedItems(data, picks);
   const selected = new Set(
-    selectedItems(data, picks).flatMap((item) => item.tagIds),
+    [...songs, ...videos].flatMap((item) => item.tagIds),
   );
   return data.tags
-    .filter((tag) => removable(tag.id) && selected.has(tag.id))
+    .filter(
+      (tag) =>
+        selected.has(tag.id) && removable(tag.id) && tag.kind !== "uploader",
+    )
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -248,9 +229,10 @@ export function removeTags(
   picks: readonly CatalogPick[],
   ids: readonly string[],
 ) {
-  const remove = new Set(ids.filter(removable));
+  const remove = new Set(ids.filter((id) => removable(id)));
+  const { songs, videos } = selectedItems(data, picks);
   let changed = 0;
-  for (const item of selectedItems(data, picks)) {
+  for (const item of [...songs, ...videos]) {
     const next = item.tagIds.filter((id) => !remove.has(id));
     if (item.tagIds.length !== next.length) {
       item.tagIds = next;
@@ -260,52 +242,34 @@ export function removeTags(
   return changed;
 }
 
+/**
+ * 把标签挂到目标上：歌曲标签挂到选中的歌曲，资源标签挂到选中的资源
+ * （选中歌曲时挂到它的全部资源）。新建的标签第一次使用时确定范围
+ * @returns 实际改动的记录数
+ */
 export function assignTag(
   data: LibraryDraft,
   target: CatalogPick,
   id: string,
   selection: readonly CatalogPick[] = [],
 ) {
-  if (id.startsWith("performer-") || id.startsWith("uploader-")) return 0;
   const tag = data.tags.find((item) => item.id === id);
-  if (!tag || tag.mergedInto) return 0;
-  const tracks = new Set(
-    selection.filter((item) => item.kind === "track").map((item) => item.id),
-  );
-  const videos = new Set(
-    selection.filter((item) => item.kind === "video").map((item) => item.id),
-  );
-  if (!tracks.size && target.kind === "track") tracks.add(target.id);
-  const originals = data.versions.filter((version) =>
-    tracks.has(version.trackId),
-  );
-  const originalIds = new Set(originals.map((version) => version.id));
-  let targets: ReturnType<typeof items> = [];
-  if (
-    tag.scope === "video" ||
-    (tag.scope === "custom" && target.kind === "video")
-  ) {
-    targets = data.videos.filter((video) =>
-      videos.size
-        ? videos.has(video.id)
-        : target.kind === "video"
-          ? video.id === target.id
-          : originalIds.has(video.songVersionId),
-    );
-  } else if (target.kind === "track") {
-    targets =
-      tag.scope === "songVersion"
-        ? originals
-        : data.tracks.filter((item) => tracks.has(item.id));
-  }
+  if (!tag || !removable(id) || tag.kind === "uploader") return 0;
+  const picks = selection.length ? selection : [target];
+  const { songs, videos } = selectedItems(data, picks);
+  const scope =
+    tag.scope ??
+    (target.kind === "track" && songs.some((song) => song.id === target.id)
+      ? "song"
+      : "video");
+  const targets: (EditingSong | EditingResource)[] =
+    scope === "song" ? songs : videos;
   let changed = 0;
   for (const item of targets) {
-    if (
-      id === "pending-review" &&
-      !("reviewEligible" in item && item.reviewEligible)
-    )
-      continue;
-    const labels = addExclusiveVideoTag(item.tagIds, id);
+    const labels =
+      scope === "video"
+        ? addExclusiveVideoTag(item.tagIds, id)
+        : [...new Set([...item.tagIds, id])];
     if (
       labels.length !== item.tagIds.length ||
       labels.some((label, i) => label !== item.tagIds[i])
@@ -314,45 +278,13 @@ export function assignTag(
       changed++;
     }
   }
+  if (changed) tag.scope ??= scope;
   return changed;
 }
 
+/** 保存前去掉新建后没有用上的标签 */
 export function prepareTags(data: LibraryDraft) {
-  const trackTags = new Set(data.tracks.flatMap((track) => track.tagIds));
-  const versionTags = new Set(
-    data.versions.flatMap((version) => version.tagIds),
-  );
-  const resourceTags = new Set(data.videos.flatMap((video) => video.tagIds));
   data.tags = data.tags.filter(
-    (tag) =>
-      tag.id === settingsId ||
-      tag.mergedInto ||
-      baseVocal.includes(tag.id) ||
-      trackTags.has(tag.id) ||
-      versionTags.has(tag.id) ||
-      resourceTags.has(tag.id),
+    (tag) => tag.updatedAt || (tag.scope && used(data, tag.id)),
   );
-  for (const tag of data.tags) {
-    if (tag.id === settingsId || tag.mergedInto) continue;
-    const songs = trackTags.has(tag.id) || versionTags.has(tag.id);
-    const resources = resourceTags.has(tag.id);
-    if (!songs && !resources) continue;
-    const type =
-      songs && !resources
-        ? "song"
-        : resources && !songs
-          ? "resource"
-          : "shared";
-    tag.sidebarScope ??= type;
-    const scope: Tag["scope"] =
-      type === "resource"
-        ? "video"
-        : type === "shared"
-          ? "custom"
-          : tag.id.startsWith("performer-") ||
-              (!trackTags.has(tag.id) && versionTags.has(tag.id))
-            ? "songVersion"
-            : "track";
-    tag.scope = scope;
-  }
 }

@@ -7,14 +7,11 @@ import AccountDialogs from "./features/account/AccountDialogs.vue";
 import KtvDialogs from "./features/ktv/KtvDialogs.vue";
 import EditCoordinator from "./features/editing/EditCoordinator.vue";
 import EditDialogs from "./features/editing/EditDialogs.vue";
-import ConflictDialog from "./features/sync/ConflictDialog.vue";
-import SyncStatusBar from "./features/sync/SyncStatusBar.vue";
 import { useAccountStore } from "./features/account/account-store.ts";
 import { useCatalogStore } from "./features/catalog/catalog-store.ts";
 import { useKtvStore } from "./features/ktv/ktv-store.ts";
 import { useEditingStore } from "./features/editing/editing-store.ts";
 import { provideEditingUi } from "./features/editing/editing-ui.ts";
-import { useLibrarySync } from "./features/sync/use-library-sync.ts";
 import { provideNotice } from "./composables/notice.ts";
 import { loadRuntimeConfig } from "./services/api/runtime-config.ts";
 import { writePreference } from "./services/storage/preferences.ts";
@@ -25,12 +22,9 @@ const catalog = useCatalogStore(),
 const edit = useEditingStore();
 provideEditingUi();
 const { text: notice, notify } = provideNotice();
-const sync = useLibrarySync();
-const { state: syncState } = sync;
 const accountDialogs = useTemplateRef("accountDialogs"),
   ktvDialogs = useTemplateRef("ktvDialogs");
 const coordinator = useTemplateRef("coordinator");
-const conflict = useTemplateRef("conflict");
 const view = ref<"library" | "favorites">("library");
 const skin = ref<"pink" | "blue">(
   document.documentElement.dataset.skin === "blue" ? "blue" : "pink",
@@ -63,12 +57,7 @@ function toggleEditing() {
   void coordinator.value?.enter();
 }
 function catalogReady() {
-  if (
-    catalog.state === "loading" ||
-    (sync.configured.value &&
-      syncState.value.status === "connecting" &&
-      !catalog.readCommitted().cache.document)
-  ) {
+  if (catalog.state === "loading") {
     notify("请等待曲库载入完成");
     return false;
   }
@@ -98,14 +87,13 @@ watch(
 onMounted(async () => {
   const config = await loadRuntimeConfig();
   const enabled = config.mode === "ecs";
-  sync.configured.value = enabled;
   ktv.initialize(
     enabled,
     (code) => ktvDialogs.value?.askToSkip(code) ?? Promise.resolve(false),
     notify,
   );
   void account.initialize(enabled);
-  void catalog.initialize();
+  void catalog.initialize(enabled);
 });
 </script>
 
@@ -124,11 +112,10 @@ onMounted(async () => {
     @ktv="ktvDialogs?.showRoom()"
   />
   <EditCoordinator ref="coordinator" />
-  <SyncStatusBar
-    :state="syncState"
-    @retry="sync.retry"
-    @conflict="conflict?.show()"
-  />
+  <div v-if="catalog.error" class="atlas-frame ktv-status">
+    <span role="alert">曲库未能载入：{{ catalog.error }}</span>
+    <button type="button" @click="catalog.reload()">重试</button>
+  </div>
   <div v-if="ktv.message" class="atlas-frame ktv-status">
     <span role="status">{{ ktv.message }}</span>
     <button v-if="ktv.canRetry" type="button" @click="ktv.retryBatch()">
@@ -138,7 +125,7 @@ onMounted(async () => {
   <CatalogView
     :active="true"
     :view="view"
-    :loading="catalog.state === 'loading' && !catalog.snapshot.tracks.length"
+    :loading="catalog.state === 'loading' && !catalog.snapshot.songs.length"
     @require-account="showAccount"
     @connect-ktv="(after) => ktvDialogs?.showRoom(after)"
   />
@@ -150,11 +137,6 @@ onMounted(async () => {
   />
   <KtvDialogs ref="ktvDialogs" />
   <EditDialogs />
-  <ConflictDialog
-    ref="conflict"
-    :inspect="sync.inspect"
-    :resolve="sync.resolve"
-  />
   <ActionToast :text="notice" />
 </template>
 

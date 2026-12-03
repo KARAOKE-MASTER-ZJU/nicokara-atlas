@@ -19,21 +19,13 @@ const options = computed(() => {
   if (!data) return [];
   const assigned = new Set(
     relatedTagIds(
-      data.tracks.find((item) => item.id === props.id),
-      edit.index.versionsBySong.get(props.id) ?? [],
+      data.songs.find((item) => item.id === props.id),
       edit.index.tags,
     ),
   );
+  // 新建还没用过的标签（范围未定）也可以挂到歌曲上
   return data.tags
-    .filter(
-      (tag) =>
-        tag.id !== "settings-sidebar-groups" &&
-        !tag.mergedInto &&
-        tag.scope !== "video" &&
-        !tag.id.startsWith("performer-") &&
-        !tag.id.startsWith("uploader-") &&
-        !assigned.has(tag.id),
-    )
+    .filter((tag) => tag.scope !== "video" && !assigned.has(tag.id))
     .sort((a, b) => a.name.localeCompare(b.name));
 });
 function close() {
@@ -75,34 +67,20 @@ onMounted(() =>
           maxlength="300"
         />
         <FormField
-          v-for="(item, i) in state.values.performers"
-          :key="item.id"
-          v-model="item.name"
-          :name="'performer' + i"
-          label="歌手 / 乐队"
-          required
-          maxlength="120"
+          v-model="state.values.artist"
+          label="演唱者"
+          name="songArtist"
+          maxlength="200"
+          placeholder="多位以「、」分隔"
         />
         <FormField
-          v-for="(item, i) in state.values.originals"
-          :key="item.id"
-          v-model="item.name"
-          :name="'version' + i"
-          :label="
-            state.values.originals.length > 1
-              ? '歌手（版本 ' + (i + 1) + '）'
-              : '歌手'
-          "
-          maxlength="300"
+          v-model="state.values.aliases"
+          label="别名"
+          name="songAliases"
+          maxlength="1000"
+          placeholder="多个以「、」分隔"
         />
       </div>
-      <label v-if="state.values.performers.length" class="sync-related-option">
-        <input
-          v-model="state.values.syncRelated"
-          name="syncRelated"
-          type="checkbox"
-        />同步修改其他使用同一歌手标签的歌曲
-      </label>
     </template>
     <label v-else class="tag-option"
       >添加标签<select v-model="state.values.tagId" name="tagId" required>
@@ -133,13 +111,6 @@ onMounted(() =>
     display: grid;
     gap: 9px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .sync-related-option {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: var(--text-small);
-    font-weight: 600;
   }
   .tag-option {
     display: grid;

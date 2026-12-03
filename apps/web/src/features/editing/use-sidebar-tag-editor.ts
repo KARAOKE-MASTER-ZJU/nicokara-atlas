@@ -63,13 +63,14 @@ export function useSidebarTagEditor() {
       }
     },
     dropOnTab(event, dimension) {
-      const scope =
-        dimension === "attributes"
-          ? "shared"
-          : dimension === "uploaders"
-            ? "resource"
-            : "song";
       const data = edit.draft?.data;
+      const dragged = data?.tags.find((tag) => tag.id === ui.draggedTag.value);
+      // 属性维度两边都有：按标签当前的范围放进对应一侧的分组
+      const scope =
+        dimension === "uploaders" ||
+        (dimension === "attributes" && dragged?.scope === "video")
+          ? "resource"
+          : "song";
       return api.drop(
         event,
         scope,

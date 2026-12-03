@@ -34,11 +34,10 @@ function remove(id: string) {
 }
 function removeVideo() {
   change((next) => {
-    const gone = deleteCatalogItems(
+    deleteCatalogItems(
       next.data,
       deletionFor(next.data, [{ kind: "video", id: props.resource.id }]),
     );
-    next.favoriteIds = next.favoriteIds.filter((id) => !gone.has(id));
   });
 }
 </script>

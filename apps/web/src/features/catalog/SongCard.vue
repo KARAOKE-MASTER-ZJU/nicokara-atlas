@@ -65,12 +65,7 @@ const { highlighted } = drop;
 const inline = computed(() =>
   props.editing && edit.inline?.id === song.value.id ? edit.inline.mode : null,
 );
-const resources = computed(() =>
-  sortedResources(
-    props.entry.versions.flatMap((version) => version.resources),
-    props.now,
-  ),
-);
+const resources = computed(() => sortedResources(props.entry.resources));
 const usable = computed(() =>
   resources.value.filter((resource) => !resourceUnavailable(resource)),
 );
@@ -90,21 +85,11 @@ const preferredUrl = computed(() =>
 );
 const canQueue = computed(() => ktvEligible(preferred.value));
 const trackPick = computed(() => "track:" + song.value.id);
-const credits = computed(() =>
-  songCredits(
-    song.value,
-    props.entry.versions.map((item) => item.version),
-    props.tags,
-  ),
-);
+const credits = computed(() => songCredits(song.value, props.tags));
 const badges = computed(() =>
   [
     ...new Set([
-      ...[
-        ...song.value.tagIds,
-        ...props.entry.versions.flatMap((item) => item.version.tagIds),
-      ].filter((id) => id === "on" || id === "off"),
-      ...song.value.tagIds.filter((id) => id === "audit-exact-same-title"),
+      ...song.value.tagIds.filter((id) => id === "on" || id === "off"),
     ]),
   ].flatMap((id) => {
     const tag = props.tags.get(id);
@@ -136,11 +121,10 @@ function pickFromRow(event: MouseEvent) {
 function deleteSong() {
   try {
     edit.change((next) => {
-      const gone = deleteCatalogItems(
+      deleteCatalogItems(
         next.data,
         deletionFor(next.data, [{ kind: "track", id: song.value.id }]),
       );
-      next.favoriteIds = next.favoriteIds.filter((id) => !gone.has(id));
     });
   } catch (error) {
     notify(errorMessage(error));

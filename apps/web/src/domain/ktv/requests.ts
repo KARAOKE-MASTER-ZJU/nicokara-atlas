@@ -95,7 +95,7 @@ function identity(video?: Resource) {
 
 export const ktvEligible = (video?: Resource) => Boolean(identity(video));
 
-// Collections can contain a whole song, one version, or individual video parts.
+// 收藏可以是整首歌（或未挂歌的资源卡片），也可以是单个资源分 P
 export function buildKtvChoices(
   results: readonly CatalogResult[],
   picks: readonly CatalogPick[] | readonly string[],
@@ -107,29 +107,22 @@ export function buildKtvChoices(
     picks.map((pick) => (typeof pick === "string" ? pick : pick.id)),
   );
   const candidates = new Map<string, KtvCandidate>();
-  for (const { song, versions } of results) {
+  for (const { song, resources } of results) {
     const selectPreferred = (id: string, resources: readonly Resource[]) => {
       if (!wanted.has(id)) return;
       const usable = resources.filter(
         (video) => ktvEligible(video) && !rejected.has(video.id),
       );
       const video = preferredResource(
-        sortedResources(usable, time),
+        sortedResources(usable),
         preferences.get(song.id),
       );
       if (video) candidates.set(id, { video, trackTitle: song.title });
     };
-    if (wanted.has(song.id))
-      selectPreferred(
-        song.id,
-        versions.flatMap((entry) => entry.resources),
-      );
-    for (const { version, resources } of versions) {
-      selectPreferred(version.id, resources);
-      for (const video of resources) {
-        if (wanted.has(video.id) && ktvEligible(video))
-          candidates.set(video.id, { video, trackTitle: song.title });
-      }
+    selectPreferred(song.id, resources);
+    for (const video of resources) {
+      if (wanted.has(video.id) && ktvEligible(video))
+        candidates.set(video.id, { video, trackTitle: song.title });
     }
   }
   const choices = new Map<string, KtvCandidate & { picks: CatalogPick[] }>();

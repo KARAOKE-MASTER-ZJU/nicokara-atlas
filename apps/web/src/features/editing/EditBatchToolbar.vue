@@ -31,7 +31,7 @@ function remove() {
   if (!state || !props.picks.length) return;
   const groups = deletionFor(state.data, props.picks);
   const summary = [
-    groups.tracks.size ? groups.tracks.size + " 首歌曲" : "",
+    groups.songs.size ? groups.songs.size + " 首歌曲" : "",
     groups.videos.size ? groups.videos.size + " 个资源" : "",
   ]
     .filter(Boolean)
@@ -47,8 +47,7 @@ function remove() {
     return;
   try {
     edit.change((next) => {
-      const deleted = deleteCatalogItems(next.data, groups);
-      next.favoriteIds = next.favoriteIds.filter((id) => !deleted.has(id));
+      deleteCatalogItems(next.data, groups);
     });
     emit("clear");
     notify("已删除 " + summary + "，保存后生效");

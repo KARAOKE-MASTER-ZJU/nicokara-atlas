@@ -10,75 +10,46 @@ export const filterDimensions = [
 
 export type FilterDimension = (typeof filterDimensions)[number]["id"];
 
+// 侧栏默认分组，编辑模式下即使为空也会显示
 export const sidebarGroups = {
   song: ["企划", "系列与组合", "歌手/乐队", "收录状态", "歌曲自定义"],
-  resource: ["UP主", "人声", "视频类型", "审核状态", "个性化标签"],
-  shared: ["自定义标签"],
+  resource: ["UP主", "人声", "视频类型", "个性化标签"],
 } satisfies Record<SidebarScope, string[]>;
 
-type SidebarGroups = Tag["deletedGroups"];
+const defaultGroups = {
+  song: {
+    series: "企划",
+    performer: "歌手/乐队",
+    attribute: "歌曲自定义",
+    uploader: "歌曲自定义",
+    custom: "歌曲自定义",
+  },
+  video: {
+    series: "个性化标签",
+    performer: "个性化标签",
+    attribute: "个性化标签",
+    uploader: "UP主",
+    custom: "个性化标签",
+  },
+} as const;
 
-function defaultPlacement(tag: Tag): { scope: SidebarScope; group: string } {
-  if (tag.id.startsWith("uploader-"))
-    return { scope: "resource", group: "UP主" };
-  if (["on", "off", "vocal-unmarked"].includes(tag.id))
-    return { scope: "resource", group: "人声" };
-  if (tag.id === "live") return { scope: "resource", group: "视频类型" };
-  if (tag.id === "pending-review")
-    return { scope: "resource", group: "审核状态" };
-  if (tag.id.startsWith("performer-"))
-    return { scope: "song", group: "歌手/乐队" };
-  if (
-    ["unrecorded", "new-recorded-song", "pending-resource-search"].includes(
-      tag.id,
-    )
-  )
-    return { scope: "song", group: "收录状态" };
-  if (
-    tag.scope === "track" &&
-    (tag.category === "企划" || tag.id.startsWith("metadata-project:"))
-  )
-    return { scope: "song", group: "企划" };
-  if (
-    tag.scope === "track" &&
-    (tag.category === "系列与组合" || tag.category === "シリーズ")
-  )
-    return { scope: "song", group: "系列与组合" };
-  if (tag.id.startsWith("custom-") && !tag.sidebarScope)
-    return { scope: "shared", group: "自定义标签" };
-  if (tag.scope === "track" || tag.scope === "songVersion")
-    return { scope: "song", group: tag.category || "歌曲自定义" };
-  if (tag.scope === "video")
-    return { scope: "resource", group: tag.category || "个性化标签" };
-  return { scope: "shared", group: tag.category || "自定义标签" };
-}
+const dimensions = {
+  series: "series",
+  performer: "performers",
+  uploader: "uploaders",
+  attribute: "attributes",
+  custom: "attributes",
+} as const satisfies Record<Tag["kind"], FilterDimension>;
 
-export function dimensionFor(
-  scope: SidebarScope,
-  group: string,
-): FilterDimension {
-  if (scope === "song") {
-    if (group === "企划" || group === "系列与组合") return "series";
-    if (group === "歌手/乐队") return "performers";
-  }
-  if (scope === "resource" && group === "UP主") return "uploaders";
-  return "attributes";
-}
-
-const sidebarGroupKey = (scope: SidebarScope, group: string) =>
-  scope + ":" + group;
-
-export function placeTag(tag: Tag, deleted?: SidebarGroups) {
-  const fallback = defaultPlacement(tag);
-  const scope =
-    tag.sidebarScope && Object.hasOwn(sidebarGroups, tag.sidebarScope)
-      ? tag.sidebarScope
-      : fallback.scope;
-  const requested = tag.sidebarGroup || fallback.group;
-  const group = deleted?.[scope]?.includes(requested) ? "其他标签" : requested;
-  const dimension = dimensionFor(scope, group);
-  const filterKey =
-    dimension === "series" ? dimension : sidebarGroupKey(scope, group);
+/**
+ * 标签在侧栏中的位置：范围由标签本身决定，分组为空时按类型取默认分组
+ * 系列类标签共用一个筛选组（任选其一），其余按「范围:分组」各成一组
+ */
+export function placeTag(tag: Tag) {
+  const scope: SidebarScope = tag.scope === "video" ? "resource" : "song";
+  const group = tag.group || defaultGroups[tag.scope][tag.kind];
+  const dimension = dimensions[tag.kind];
+  const filterKey = dimension === "series" ? dimension : scope + ":" + group;
   return { scope, group, dimension, filterKey };
 }
 
@@ -86,12 +57,11 @@ export function groupFilterSelections(
   tags: ReadonlyMap<string, Tag>,
   selected: readonly string[],
 ) {
-  const deleted = tags.get("settings-sidebar-groups")?.deletedGroups;
   const groups = new Map<string, Tag[]>();
   for (const id of selected) {
     const tag = tags.get(id);
     if (!tag) continue;
-    const { filterKey } = placeTag(tag, deleted);
+    const { filterKey } = placeTag(tag);
     const members = groups.get(filterKey);
     if (members) members.push(tag);
     else groups.set(filterKey, [tag]);
@@ -154,29 +124,24 @@ export function makeFilterGroups(
     manualOrder?: boolean;
   } = {},
 ) {
-  const deleted = tags.get("settings-sidebar-groups")?.deletedGroups;
   const groups = new Map<string, FilterOptionGroup>();
   const terms = searchTerms(query);
   function groupFor(scope: SidebarScope, name: string) {
-    const key = sidebarGroupKey(scope, name);
+    const key = scope + ":" + name;
     const group = groups.get(key) ?? { key, name, scope, labels: [] };
     if (!groups.has(key)) groups.set(key, group);
     return group;
   }
   for (const scope of Object.keys(sidebarGroups) as SidebarScope[]) {
     for (const name of sidebarGroups[scope]) {
-      if (
-        dimensionFor(scope, name) === dimension &&
-        !deleted?.[scope]?.includes(name)
-      )
-        groupFor(scope, name);
+      const kind = defaultKind(scope, name);
+      if (kind && dimensions[kind] === dimension) groupFor(scope, name);
     }
   }
   for (const tag of tags.values()) {
-    if (tag.id === "settings-sidebar-groups" || tag.mergedInto) continue;
     if (!editing && !baseline.songs.get(tag.id) && !chosen.has(tag.id))
       continue;
-    const placement = placeTag(tag, deleted);
+    const placement = placeTag(tag);
     if (
       placement.dimension !== dimension ||
       !matchesTerms([tag.name, ...(tag.aliases ?? [])].map(foldText), terms)
@@ -203,11 +168,34 @@ export function makeFilterGroups(
     group.labels.sort(
       (a, b) =>
         (manualOrder
-          ? (tags.get(a.id)?.sidebarOrder ?? Infinity) -
-            (tags.get(b.id)?.sidebarOrder ?? Infinity)
+          ? (tags.get(a.id)?.order ?? Infinity) -
+            (tags.get(b.id)?.order ?? Infinity)
           : 0) ||
         (baseline.songs.get(b.id) ?? 0) - (baseline.songs.get(a.id) ?? 0) ||
         a.name.localeCompare(b.name),
     );
   return visible;
+}
+
+/** 默认分组对应的标签类型，决定它出现在哪个筛选维度下 */
+const groupKinds: Record<string, Tag["kind"]> = {
+  "song:企划": "series",
+  "song:系列与组合": "series",
+  "song:歌手/乐队": "performer",
+  "song:收录状态": "attribute",
+  "song:歌曲自定义": "custom",
+  "resource:UP主": "uploader",
+  "resource:人声": "attribute",
+  "resource:视频类型": "attribute",
+  "resource:个性化标签": "custom",
+};
+export const defaultKind = (scope: SidebarScope, group: string) =>
+  groupKinds[scope + ":" + group];
+
+/** 分组所属的筛选维度：默认分组按其类型，自定义分组归入「属性」 */
+export function dimensionFor(
+  scope: SidebarScope,
+  group: string,
+): FilterDimension {
+  return dimensions[defaultKind(scope, group) ?? "custom"];
 }

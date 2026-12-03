@@ -15,7 +15,7 @@ export function errorMessage(error: unknown) {
 }
 
 interface ApiRequestOptions {
-  readonly method?: "GET" | "POST" | "PATCH" | "PUT";
+  readonly method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   readonly body?: unknown;
   readonly timeout?: number;
   readonly cache?: RequestCache;
@@ -23,7 +23,7 @@ interface ApiRequestOptions {
 
 const requestTooLarge = () =>
   new ApiError(
-    "本次修改超过同步大小限制，请减少单次操作或拆分导入，本机修改已保留",
+    "本次修改超过大小限制，请分几次保存，编辑内容已保留",
     413,
     "REQUEST_TOO_LARGE",
   );
@@ -49,7 +49,9 @@ export async function apiRequest(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<unknown> {
-  const library = path === "/library" || path.startsWith("/library?");
+  // 读整个曲库和批量保存的数据量较大：放宽超时，保存时大于 1MiB 压缩上传
+  const library =
+    path === "/changes" || path === "/library" || path.startsWith("/library?");
   const payload =
     options.body === undefined ? undefined : JSON.stringify(options.body);
   const headers: Record<string, string> =

@@ -1,18 +1,93 @@
 -- 数据库结构的唯一来源：服务启动时整份执行，测试也从这里取表定义。
 -- 所有语句必须可重复执行（if not exists / add column if not exists）。
 
--- 曲库
-create table if not exists library_state (
-  id text primary key check (id = 'main'),
-  data jsonb not null,
-  version text not null
+-- 曲库（见 docs/redesign.md §3）
+create table if not exists tags (
+  id text primary key,
+  name text not null,
+  scope text not null check (scope in ('song', 'video')),
+  kind text not null default 'custom' check (kind in ('series', 'performer', 'attribute', 'uploader', 'custom')),
+  sidebar_group text,
+  sort_order integer,
+  aliases text[] not null default '{}',
+  uploader_mid bigint,
+  updated_at timestamptz not null default now()
 );
-create table if not exists library_history (
-  version text primary key,
-  data jsonb not null,
-  saved_at timestamptz not null default now()
+create unique index if not exists tags_uploader_mid on tags (uploader_mid) where uploader_mid is not null;
+insert into tags (id, name, scope, kind, sidebar_group) values
+  ('on', 'On Vocal', 'video', 'attribute', '人声'),
+  ('off', 'Off Vocal', 'video', 'attribute', '人声'),
+  ('vocal-unmarked', '未标注Vocal', 'video', 'attribute', '人声'),
+  ('live', 'LIVE', 'video', 'attribute', '视频类型')
+on conflict (id) do nothing;
+
+create table if not exists songs (
+  id text primary key,
+  title text not null,
+  artist text not null default '',
+  aliases text[] not null default '{}',
+  group_id text,
+  note text not null default '',
+  review text not null default 'unreviewed' check (review in ('unreviewed', 'reviewed', 'rejected')),
+  external_ref text unique,
+  created_by text,
+  reviewed_by text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
-create index if not exists library_history_saved_at on library_history (saved_at desc, version);
+create index if not exists songs_title on songs (lower(title));
+create index if not exists songs_group on songs (group_id) where group_id is not null;
+
+create table if not exists videos (
+  id text primary key,
+  bvid text not null,
+  page integer not null default 1 check (page >= 1),
+  song_id text references songs(id) on delete set null,
+  title text not null,
+  part_title text not null default '',
+  uploader_name text not null default '',
+  uploader_mid bigint,
+  duration_sec integer,
+  priority real not null default 0,
+  review text not null default 'unreviewed' check (review in ('unreviewed', 'reviewed', 'rejected')),
+  available boolean not null default true,
+  checked_at timestamptz,
+  unavailable_reason text,
+  source text not null,
+  note text not null default '',
+  created_by text,
+  reviewed_by text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (bvid, page)
+);
+create index if not exists videos_song on videos (song_id);
+create index if not exists videos_review on videos (review);
+
+create table if not exists song_tags (
+  song_id text not null references songs(id) on delete cascade,
+  tag_id text not null references tags(id) on delete cascade,
+  primary key (song_id, tag_id)
+);
+create table if not exists video_tags (
+  video_id text not null references videos(id) on delete cascade,
+  tag_id text not null references tags(id) on delete cascade,
+  primary key (video_id, tag_id)
+);
+
+-- 每次写入一条；before / after 为整条记录（含 tagIds），可据此撤回
+create table if not exists audit_log (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  actor text not null,
+  action text not null check (action in ('create', 'update', 'delete', 'revert')),
+  entity text not null check (entity in ('song', 'video', 'tag')),
+  entity_id text not null,
+  before jsonb,
+  after jsonb,
+  reverts bigint references audit_log(id)
+);
+create index if not exists audit_log_entity on audit_log (entity, entity_id, id desc);
 
 -- 账户
 create table if not exists profiles (
@@ -42,17 +117,6 @@ create table if not exists admin_sessions (
   admin_id uuid not null references admins(id) on delete cascade,
   expires_at timestamptz not null
 );
-create table if not exists account_activity (
-  id uuid primary key,
-  created_at timestamptz not null default now(),
-  actor_id text not null,
-  actor_name text not null,
-  actor_kind text not null,
-  action text not null,
-  details jsonb not null
-);
-create index if not exists account_activity_time on account_activity (created_at desc);
-
 -- 收藏
 create table if not exists user_favorites (
   profile_id uuid not null references profiles(id) on delete cascade,
@@ -70,10 +134,17 @@ create table if not exists user_favorite_collections (
 );
 create table if not exists user_resource_preferences (
   profile_id uuid not null,
-  track_id text not null,
+  song_id text not null,
   video_id text not null,
-  primary key (profile_id, track_id)
+  primary key (profile_id, song_id)
 );
+-- 旧库的列名是 track_id
+do $$ begin
+  if exists (select 1 from information_schema.columns
+             where table_name = 'user_resource_preferences' and column_name = 'track_id') then
+    alter table user_resource_preferences rename column track_id to song_id;
+  end if;
+end $$;
 
 -- 点歌
 create table if not exists ktv_batches (

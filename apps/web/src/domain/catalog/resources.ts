@@ -1,50 +1,22 @@
 import type { Resource } from "./model.ts";
 
 export function resourceUnavailable(resource: Resource) {
-  return (
-    resource.available === false ||
-    resource.resourceCheck?.status === "unavailable" ||
-    resource.tagIds.includes("resource-unavailable")
-  );
+  return !resource.available;
 }
 
-export function resourcePriority(resource: Resource, now: number) {
-  const metadata = resource.weightMetadata;
-  if (metadata?.version !== "favorites-time365-collection5-v1") return 0;
-  const published = Number(metadata.publishedDate),
-    favorites = Number(metadata.favorites);
-  if (
-    !Number.isFinite(published) ||
-    published <= 0 ||
-    !Number.isFinite(favorites)
-  )
-    return 0;
-  const ageDays = Math.max(0, (now / 1000 - published) / 86400);
-  const songs = Math.max(1, Number(metadata.songCount) || 1);
-  return (
-    Math.round(
-      Math.max(0, favorites) *
-        (0.5 + 0.5 * 2 ** (-ageDays / 365)) *
-        (1 + Math.max(songs - 4, 0) / 4) ** -0.75 *
-        100,
-    ) / 100
-  );
-}
-
-export function sortedResources(
-  resources: readonly Resource[],
-  now: number,
-): Resource[] {
+/**
+ * 同一首歌内的资源顺序：已审核在前，再按权重从高到低
+ * 未审核的资源照常显示，只是排在后面
+ */
+export function sortedResources(resources: readonly Resource[]): Resource[] {
   const unique = new Map<string, Resource>();
   for (const resource of resources)
     if (!unique.has(resource.id)) unique.set(resource.id, resource);
-  return [...unique.values()]
-    .map((resource) => ({
-      resource,
-      priority: resourcePriority(resource, now),
-    }))
-    .sort((a, b) => b.priority - a.priority)
-    .map((entry) => entry.resource);
+  return [...unique.values()].sort(
+    (a, b) =>
+      Number(a.review !== "reviewed") - Number(b.review !== "reviewed") ||
+      b.priority - a.priority,
+  );
 }
 
 export function preferredResource(

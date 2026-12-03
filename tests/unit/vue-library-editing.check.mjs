@@ -1,244 +1,240 @@
+// 编辑模式的行为检查：在网页的编辑逻辑里改草稿，算出修改列表，
+// 提交给真实的服务端接口（内存 PostgreSQL），再读回来看结果。
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { tokenHash } from "#atlas-server/dist/modules/accounts/credentials.js";
+import { createTestApp } from "../helpers/server-api.mjs";
+import { openTestDatabase } from "../helpers/database.mjs";
+import { parseCatalog } from "../../apps/web/src/domain/catalog/snapshot.ts";
+import { draftFrom } from "../../apps/web/src/domain/library/document.ts";
+import { draftChanges } from "../../apps/web/src/domain/library/changes.ts";
 import {
-  create,
-  parse,
-  validateLibrary,
-} from "@atlas/shared/rules/backup-data";
-import {
-  draftFrom,
-  favoritesForOwner,
-} from "../../apps/web/src/domain/library/document.ts";
-import {
-  deletionFor,
   deleteCatalogItems,
+  deletionFor,
   renameSong,
 } from "../../apps/web/src/domain/library/edit-songs.ts";
 import { moveResource } from "../../apps/web/src/domain/library/move-resource.ts";
-import { baselineForLocalSave } from "../../apps/web/src/domain/library/local-baseline.ts";
+import {
+  assignTag,
+  editTag,
+  makeTag,
+  prepareTags,
+} from "../../apps/web/src/domain/library/edit-tags.ts";
 
-function library() {
-  return {
-    tags: [
-      {
-        id: "performer-choir",
-        name: "旧合唱团",
-        scope: "songVersion",
-        category: "performer",
+async function server() {
+  const db = await openTestDatabase();
+  const profile = randomUUID();
+  await db.query(
+    "INSERT INTO profiles(id,username,must_change_password) VALUES($1,'editor',false)",
+    [profile],
+  );
+  await db.query(
+    "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
+    [tokenHash("t"), profile],
+  );
+  const api = createTestApp(db);
+  const call = async (method, url, body) => {
+    const response = await api.inject({
+      method,
+      url: "https://test.local/api" + url,
+      headers: {
+        Cookie: "__Host-atlas_session=t",
+        ...(body ? { "Content-Type": "application/json" } : {}),
       },
-    ],
-    tracks: [
-      { id: "source-song", title: "源曲", aliases: [], tagIds: [] },
-      { id: "destination-song", title: "目标曲", aliases: [], tagIds: [] },
-    ],
-    versions: [
-      {
-        id: "source-credit",
-        trackId: "source-song",
-        displayName: "旧合唱团",
-        tagIds: ["performer-choir"],
-      },
-      {
-        id: "destination-credit",
-        trackId: "destination-song",
-        displayName: "旧合唱团",
-        tagIds: ["performer-choir"],
-      },
-    ],
-    videos: [
-      {
-        id: "part-one",
-        songVersionId: "source-credit",
-        title: "原声",
-        url: "https://www.bilibili.com/video/BV1111111111/?p=1",
-        tagIds: [],
-        note: "保留备注",
-      },
-      {
-        id: "part-two",
-        songVersionId: "destination-credit",
-        title: "伴奏",
-        url: "https://www.bilibili.com/video/BV1111111111/?p=2",
-        tagIds: [],
-      },
-    ],
+      ...(body ? { payload: JSON.stringify(body) } : {}),
+    });
+    return { status: response.statusCode, body: response.json() };
   };
+  const read = async () => parseCatalog((await call("GET", "/library")).body);
+  const submit = (changes) => call("POST", "/changes", { changes });
+  /** 读取 → 在草稿上编辑 → 提交差异 → 返回读回的曲库 */
+  async function editAndSave(operation) {
+    const original = draftFrom(await read());
+    const draft = draftFrom(original);
+    operation(draft);
+    prepareTags(draft);
+    const changes = draftChanges(original, draft);
+    const saved = await submit(changes);
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    return { changes, library: await read() };
+  }
+  return { db, submit, read, editAndSave };
 }
 
-test("移动资源保留收藏所指的 ID、链接、标签和备注，允许同源的不同分 P，不覆盖相同分 P", () => {
-  const fixture = library();
-  fixture.videos.push({
-    ...fixture.videos[0],
-    id: "same-part",
-    songVersionId: "destination-credit",
-    url: fixture.videos[0].url + "&share_source=copy_web",
-  });
-  assert.throws(
-    () =>
-      moveResource(
-        fixture,
-        "part-one",
-        "destination-song",
-        "destination-credit",
-        () => "unused",
-      ),
-    /已包含同一资源/,
-  );
-  assert.equal(
-    fixture.videos.find((item) => item.id === "part-one").songVersionId,
-    "source-credit",
-  );
-  fixture.videos.pop();
-  const moving = structuredClone(fixture.videos[0]);
-  moveResource(
-    fixture,
-    moving.id,
-    "destination-song",
-    "destination-credit",
-    () => "unused",
-  );
-  assert.deepEqual(
-    fixture.videos.find((item) => item.id === moving.id),
-    { ...moving, songVersionId: "destination-credit" },
-  );
-  assert.equal(
-    fixture.videos.find((item) => item.id === "part-two").songVersionId,
-    "destination-credit",
-  );
+const seed = [
+  { type: "tag.create", id: "t_band", data: { name: "乐队", scope: "song" } },
+  {
+    type: "song.create",
+    id: "s_source",
+    data: { title: "源曲", artist: "歌手", tagIds: ["t_band"] },
+  },
+  { type: "song.create", id: "s_target", data: { title: "目标曲" } },
+  {
+    type: "video.create",
+    id: "v_one",
+    data: {
+      bvid: "BV1111111111",
+      page: 1,
+      title: "原声",
+      songId: "s_source",
+      note: "保留备注",
+      tagIds: ["on"],
+    },
+  },
+  {
+    type: "video.create",
+    id: "v_two",
+    data: { bvid: "BV1111111111", page: 2, title: "伴奏", songId: "s_source" },
+  },
+];
+
+test("移动资源后它的链接、标签和备注不变，只换了所属歌曲", async () => {
+  const { db, submit, editAndSave } = await server();
+  try {
+    await submit(seed);
+    const { library } = await editAndSave((draft) =>
+      moveResource(draft, "v_one", "s_target"),
+    );
+    const moved = library.videos.find((video) => video.id === "v_one");
+    assert.equal(moved.songId, "s_target");
+    assert.equal(moved.url, "https://www.bilibili.com/video/BV1111111111/");
+    assert.deepEqual(moved.tagIds, ["on"]);
+    assert.equal(moved.note, "保留备注");
+  } finally {
+    await db.end();
+  }
 });
 
-test("移动非 B 站资源时，相同路径下的不同视频参数或不同站点不视为重复", () => {
-  for (const url of [
-    "https://example.test/watch?v=2",
-    "https://another.test/watch?v=1",
-  ]) {
-    const fixture = library();
-    fixture.videos[0].url = "https://example.test/watch?v=1";
-    fixture.videos[1].url = url;
-    moveResource(
-      fixture,
-      "part-one",
-      "destination-song",
-      "destination-credit",
-      () => "unused",
+test("改歌名、演唱者和别名，别名去重并去掉空白", async () => {
+  const { db, submit, editAndSave } = await server();
+  try {
+    await submit(seed);
+    const { library } = await editAndSave((draft) =>
+      renameSong(draft, "s_source", {
+        title: " 新名字 ",
+        artist: "甲、 乙 、",
+        aliases: "别名、别名、 另一个 ",
+      }),
+    );
+    const song = library.songs.find((item) => item.id === "s_source");
+    assert.deepEqual(
+      [song.title, song.artist, song.aliases],
+      ["新名字", "甲、乙", ["别名", "另一个"]],
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("删除整首歌时连同它的资源一起删除，另一首歌不受影响", async () => {
+  const { db, submit, editAndSave } = await server();
+  try {
+    await submit(seed);
+    const { library } = await editAndSave((draft) =>
+      deleteCatalogItems(
+        draft,
+        deletionFor(draft, [{ kind: "track", id: "s_source" }]),
+      ),
+    );
+    assert.deepEqual(
+      library.songs.map((song) => song.id),
+      ["s_target"],
+    );
+    assert.deepEqual(library.videos, []);
+  } finally {
+    await db.end();
+  }
+});
+
+test("新建的标签用上才会保存，没用上的直接丢弃", async () => {
+  const { db, submit, editAndSave } = await server();
+  try {
+    await submit(seed);
+    const { library } = await editAndSave((draft) => {
+      makeTag(draft, "用上的标签", "t_used");
+      makeTag(draft, "没用上的标签", "t_unused");
+      assignTag(draft, { kind: "track", id: "s_target" }, "t_used");
+    });
+    const names = library.tags.map((tag) => tag.name);
+    assert.ok(names.includes("用上的标签"));
+    assert.ok(!names.includes("没用上的标签"));
+    assert.deepEqual(
+      library.songs.find((song) => song.id === "s_target").tagIds,
+      ["t_used"],
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("把标签改成已有标签的名字会合并：原来挂的地方改挂到已有标签，旧名留作别名", async () => {
+  const { db, submit, editAndSave } = await server();
+  try {
+    await submit([
+      ...seed,
+      {
+        type: "tag.create",
+        id: "t_dup",
+        data: { name: "旧称", scope: "song" },
+      },
+      { type: "song.update", id: "s_target", data: { tagIds: ["t_dup"] } },
+    ]);
+    const { library } = await editAndSave((draft) =>
+      editTag(draft, "t_dup", "乐队", "企划", []),
     );
     assert.equal(
-      fixture.videos.find((item) => item.id === "part-one").songVersionId,
-      "destination-credit",
+      library.tags.find((tag) => tag.id === "t_dup"),
+      undefined,
     );
-  }
-});
-
-test("行内修改歌手默认只修改当前歌曲，显式联动才更新共享原唱", () => {
-  for (const syncRelated of [false, true]) {
-    const fixture = library();
-    renameSong(
-      fixture,
-      "source-song",
-      {
-        title: "新曲名",
-        performers: [{ id: "performer-choir", name: "新合唱团" }],
-        originals: [],
-        syncRelated,
-      },
-      () => "local",
+    assert.deepEqual(
+      library.songs.find((song) => song.id === "s_target").tagIds,
+      ["t_band"],
     );
-    const names = fixture.versions.map(
-      (version) =>
-        fixture.tags.find((tag) => tag.id === version.tagIds[0]).name,
-    );
-    assert.deepEqual(names, [
-      "新合唱团",
-      syncRelated ? "新合唱团" : "旧合唱团",
+    assert.deepEqual(library.tags.find((tag) => tag.id === "t_band").aliases, [
+      "旧称",
     ]);
-    assert.deepEqual(
-      fixture.versions.map((version) => version.displayName),
-      names,
-    );
-    assert.deepEqual(
-      fixture.tracks.map((song) => song.title),
-      ["新曲名", "目标曲"],
-    );
+  } finally {
+    await db.end();
   }
 });
 
-test("删除整首歌时其原唱、资源和指向它们的收藏都可一并清除，另一首歌保持完整", () => {
-  const fixture = library();
-  const savedFavorites = [
-    "source-song",
-    "source-credit",
-    "part-one",
-    "destination-song",
-    "part-two",
-  ];
-  const removed = deleteCatalogItems(
-    fixture,
-    deletionFor(fixture, [{ kind: "track", id: "source-song" }]),
-  );
-  const data = validateLibrary(fixture);
-  assert.deepEqual(
-    data.tracks.map((item) => item.id),
-    ["destination-song"],
-  );
-  assert.deepEqual(
-    data.versions.map((item) => item.id),
-    ["destination-credit"],
-  );
-  assert.deepEqual(
-    data.videos.map((item) => item.id),
-    ["part-two"],
-  );
-  assert.deepEqual(
-    savedFavorites.filter((id) => !removed.has(id)),
-    ["destination-song", "part-two"],
-  );
+test("没有改动时不提交任何修改", async () => {
+  const { db, submit, read } = await server();
+  try {
+    await submit(seed);
+    const original = draftFrom(await read());
+    assert.deepEqual(draftChanges(original, draftFrom(original)), []);
+  } finally {
+    await db.end();
+  }
 });
 
-test("完整备份保留尚未载入的收藏，同一账号可恢复，其他账号保留自己的收藏", () => {
-  const backup = parse(
-    JSON.parse(
-      JSON.stringify(
-        create(
-          library(),
-          ["part-one", "stale-cloud-id"],
-          { pageSize: 20 },
-          "原账号",
-        ),
-      ),
-    ),
-  );
-  const current = ["destination-song"];
-  assert.deepEqual(
-    favoritesForOwner(
-      current,
-      "原账号",
-      backup.favorites,
-      backup.favoritesOwner,
-    ),
-    ["part-one", "stale-cloud-id"],
-  );
-  assert.deepEqual(
-    favoritesForOwner(
-      current,
-      "另一账号",
-      backup.favorites,
-      backup.favoritesOwner,
-    ),
-    current,
-  );
-});
-
-test("本机第一次编辑以保存前的云端快照为基准，后续保存不改写旧版留下的基准", () => {
-  const before = library(),
-    edited = draftFrom(before);
-  edited.tracks[0].title = "本机修改";
-  const version = "2026-11-26T05:00:00.000Z";
-  const first = baselineForLocalSave(null, false, version, before);
-  assert.deepEqual(JSON.parse(first), { version, data: before });
-  assert.equal(baselineForLocalSave(first, true, version, edited), first);
-  const compact = JSON.stringify({
-    version,
-    lastKnown: "旧客户端只保留部分基准",
-  });
-  assert.equal(baselineForLocalSave(compact, true, version, edited), compact);
+test("别人先改过同一首歌时，基于旧副本的保存整批不生效", async () => {
+  const { db, submit, read } = await server();
+  try {
+    await submit(seed);
+    const original = draftFrom(await read());
+    await submit([
+      { type: "song.update", id: "s_target", data: { note: "别人改的" } },
+    ]);
+    const draft = draftFrom(original);
+    renameSong(draft, "s_target", { title: "我的", artist: "", aliases: "" });
+    moveResource(draft, "v_two", "s_target");
+    const result = await submit(draftChanges(original, draft));
+    assert.equal(result.status, 409);
+    assert.equal(result.body.code, "STALE");
+    const library = await read();
+    assert.equal(
+      library.songs.find((song) => song.id === "s_target").title,
+      "目标曲",
+    );
+    assert.equal(
+      library.videos.find((video) => video.id === "v_two").songId,
+      "s_source",
+      "同一批里的其他修改也没有生效",
+    );
+  } finally {
+    await db.end();
+  }
 });

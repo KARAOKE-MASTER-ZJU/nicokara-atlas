@@ -13,12 +13,6 @@ import type {
   FavoriteSnapshot,
 } from "@/services/api/favorites-client.ts";
 import { ApiError, errorMessage } from "@/services/api/http.ts";
-import {
-  readRestoredFavorites,
-  writeRestoredFavorites,
-} from "@/services/storage/catalog-cache.ts";
-import { localCollections } from "@/domain/favorites/local-restore.ts";
-import type { OwnedFavorites } from "@/domain/library/document.ts";
 
 const defaultCollection: FavoriteCollection = {
   id: "default",
@@ -34,7 +28,6 @@ type Scope = { username: string; epoch: number };
 export const useFavoritesStore = defineStore("favorites", () => {
   const account = useAccountStore();
   const snapshot = shallowRef<FavoriteSnapshot>(empty);
-  const restored = shallowRef<readonly string[] | null>(null);
   const preferences = shallowRef<ReadonlyMap<string, string>>(new Map());
   const activeId = ref("default");
   const busy = ref(false),
@@ -42,24 +35,16 @@ export const useFavoritesStore = defineStore("favorites", () => {
     preferenceBusy = ref(false),
     preferenceLoading = ref(false);
   const loadError = ref("");
-  const collections = computed(() =>
-    restored.value
-      ? localCollections(snapshot.value.collections, restored.value)
-      : snapshot.value.collections,
-  );
+  const collections = computed(() => snapshot.value.collections);
   const active = computed(
     () =>
       collections.value.find((item) => item.id === activeId.value) ??
       defaultCollection,
   );
-  const favoriteIds = computed(
-    () => new Set(restored.value ?? snapshot.value.favorites),
-  );
+  const favoriteIds = computed(() => new Set(snapshot.value.favorites));
   const activeIds = computed(() => new Set(active.value.itemIds));
   let loadRevision = 0;
   let loadedEpoch = -1;
-  let localRevision = 0;
-  let snapshotReady: Promise<unknown> = Promise.resolve();
 
   const owner = () =>
     account.profile && !account.profile.mustChangePassword
@@ -67,32 +52,6 @@ export const useFavoritesStore = defineStore("favorites", () => {
       : null;
   const current = (scope: Scope) =>
     owner()?.epoch === scope.epoch && owner()?.username === scope.username;
-
-  function installLocalFavorites(value: OwnedFavorites) {
-    if (owner()?.username !== value.owner) return;
-    localRevision++;
-    restored.value = value.ids;
-  }
-
-  async function replaceLocalFavorites(scope: Scope, ids: readonly string[]) {
-    await writeRestoredFavorites(scope.username, ids);
-    if (current(scope)) installLocalFavorites({ owner: scope.username, ids });
-  }
-
-  async function updateLocalMembership(
-    scope: Scope,
-    touched: readonly string[],
-  ) {
-    if (!restored.value || !current(scope)) return;
-    const changed = new Set(touched),
-      remote = new Set(snapshot.value.favorites);
-    const ids = restored.value.filter(
-      (id) => !changed.has(id) || remote.has(id),
-    );
-    await replaceLocalFavorites(scope, [
-      ...new Set([...ids, ...touched.filter((id) => remote.has(id))]),
-    ]);
-  }
 
   function apply(value: FavoriteSnapshot) {
     snapshot.value = value;
@@ -144,8 +103,6 @@ export const useFavoritesStore = defineStore("favorites", () => {
     () => {
       const scope = owner();
       loadedEpoch = -1;
-      const revision = ++localRevision;
-      restored.value = null;
       snapshot.value = empty;
       preferences.value = new Map();
       activeId.value = "default";
@@ -155,29 +112,13 @@ export const useFavoritesStore = defineStore("favorites", () => {
         preferenceLoading.value =
           false;
       loadError.value = "";
-      snapshotReady = Promise.resolve();
       if (scope) {
         void loadResourcePreferences(scope);
-        const local = readRestoredFavorites(scope.username)
-          .then((ids) => {
-            if (current(scope) && localRevision === revision)
-              restored.value = ids;
-          })
-          .catch(() => {});
-        snapshotReady = Promise.all([refresh(scope).catch(() => {}), local]);
+        void refresh(scope).catch(() => {});
       }
     },
     { immediate: true, flush: "sync" },
   );
-
-  async function favoritesForSnapshot(username: string) {
-    const scope = owner();
-    if (!scope || scope.username !== username)
-      throw new Error("请先登录原账号");
-    await snapshotReady;
-    if (!current(scope)) throw new Error("账号已更换，请重试");
-    return [...favoriteIds.value];
-  }
 
   async function mutate(operation: (scope: Scope) => Promise<void>) {
     const scope = owner();
@@ -240,23 +181,11 @@ export const useFavoritesStore = defineStore("favorites", () => {
           mode: bulk ? "add" : "replace",
         });
       }
-      await updateLocalMembership(scope, itemIds);
     });
   }
 
   function reorder(collection: FavoriteCollection, itemIds: readonly string[]) {
     return mutate(async (scope) => {
-      if (restored.value) {
-        const collectionIds = new Set(collection.itemIds);
-        let position = 0;
-        await replaceLocalFavorites(
-          scope,
-          restored.value.map((id) =>
-            collectionIds.has(id) ? (itemIds[position++] ?? id) : id,
-          ),
-        );
-        return;
-      }
       try {
         await updateCollection(scope, {
           action: "reorder",
@@ -293,7 +222,6 @@ export const useFavoritesStore = defineStore("favorites", () => {
         } finally {
           if (current(scope)) await refresh(scope);
         }
-      await updateLocalMembership(scope, ids);
     });
   }
 
@@ -301,18 +229,18 @@ export const useFavoritesStore = defineStore("favorites", () => {
     return setFavorites([id], !favoriteIds.value.has(id));
   }
 
-  async function togglePreference(trackId: string, resourceId: string) {
+  async function togglePreference(songId: string, resourceId: string) {
     const scope = owner();
     if (!scope || preferenceBusy.value || preferenceLoading.value) return;
     const videoId =
-      preferences.value.get(trackId) === resourceId ? null : resourceId;
+      preferences.value.get(songId) === resourceId ? null : resourceId;
     preferenceBusy.value = true;
     try {
-      await setResourcePreference(trackId, videoId);
+      await setResourcePreference(songId, videoId);
       if (!current(scope)) return;
       const next = new Map(preferences.value);
-      if (videoId) next.set(trackId, videoId);
-      else next.delete(trackId);
+      if (videoId) next.set(songId, videoId);
+      else next.delete(songId);
       preferences.value = next;
       return videoId;
     } catch (error) {
@@ -343,7 +271,5 @@ export const useFavoritesStore = defineStore("favorites", () => {
     setFavorites,
     toggleFavorite,
     togglePreference,
-    installLocalFavorites,
-    favoritesForSnapshot,
   };
 });

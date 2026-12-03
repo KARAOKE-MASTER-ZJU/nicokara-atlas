@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { createPool } from "../dist/infra/db/database.js";
-import { readLibrary } from "../dist/modules/library/read.js";
-import { saveLibrary } from "../dist/modules/library/write.js";
+import { readCatalog } from "../dist/modules/catalog/read.js";
 import { createTestApp } from "../../../tests/helpers/server-api.mjs";
 import {
   hashPassword,
@@ -26,12 +25,6 @@ const isolated = createPool(
     (process.env.DATABASE_URL.includes("?") ? "&" : "?") +
     `options=${encodeURIComponent("-c search_path=" + schema)}`,
 );
-const fixture = {
-  tags: [],
-  tracks: [{ id: "test-track", title: "Test", aliases: [], tagIds: [] }],
-  versions: [],
-  videos: [],
-};
 const api = createTestApp(isolated);
 const request = (route, method = "GET", data, headers = {}) =>
   api.inject({
@@ -44,17 +37,7 @@ try {
   await isolated.query(
     await readFile(new URL("../resources/schema.sql", import.meta.url), "utf8"),
   );
-  const initial = await saveLibrary(isolated, fixture, null);
-  const results = await Promise.allSettled([
-    saveLibrary(isolated, { ...fixture, marker: "A" }, initial.version),
-    saveLibrary(isolated, { ...fixture, marker: "B" }, initial.version),
-  ]);
-  assert.equal(results.filter((x) => x.status === "fulfilled").length, 1);
-  assert.equal(
-    results.find((x) => x.status === "rejected").reason.code,
-    "LIBRARY_CONFLICT",
-  );
-  const current = await readLibrary(isolated);
+  const current = await readCatalog(isolated);
   const initialPassword = "first-password-local-test";
   const registration = await request("/users/register", "POST", {
     username: "测试用户",
@@ -71,44 +54,59 @@ try {
     (await request("/users/session", "GET", undefined, cookie)).statusCode,
     200,
   );
-  const invalid = {
-    ...fixture,
-    versions: [
-      { id: "invalid", trackId: "missing", displayName: "Test", tagIds: [] },
-    ],
-  };
+  const song = { type: "song.create", data: { title: "Test" } };
+  // 关联到不存在的歌曲：整批拒绝，曲库不变
   assert.equal(
     (
       await request(
-        "/library",
-        "PUT",
-        { data: invalid, expectedVersion: current.version },
+        "/changes",
+        "POST",
+        {
+          changes: [
+            song,
+            {
+              type: "video.create",
+              data: { bvid: "BV1xx411c7mD", title: "T", songId: "s_missing" },
+            },
+          ],
+        },
         cookie,
       )
     ).statusCode,
     400,
   );
-  assert.equal((await readLibrary(isolated)).version, current.version);
+  assert.equal((await readCatalog(isolated)).version, current.version);
   assert.equal(
-    (
-      await request("/library", "PUT", {
-        data: fixture,
-        expectedVersion: current.version,
-      })
-    ).statusCode,
+    (await request("/changes", "POST", { changes: [song] })).statusCode,
     401,
   );
   assert.equal(
     (
       await request(
-        "/library",
-        "PUT",
-        { data: fixture, expectedVersion: current.version },
+        "/changes",
+        "POST",
+        { changes: [song] },
         { ...cookie, Origin: "https://evil.test" },
       )
     ).statusCode,
     403,
   );
+  // 两个人基于同一份拷贝修改同一首歌：只有先到的成功
+  const created = await (
+    await request("/changes", "POST", { changes: [song] }, cookie)
+  ).json();
+  const [{ id: songId, updatedAt }] = created.records;
+  const edits = await Promise.all(
+    ["A", "B"].map((title) =>
+      request(
+        "/songs/" + songId,
+        "PATCH",
+        { expected: updatedAt, title },
+        cookie,
+      ),
+    ),
+  );
+  assert.deepEqual(edits.map((edit) => edit.statusCode).sort(), [200, 409]);
   assert.equal(
     (
       await request(
@@ -312,10 +310,10 @@ try {
     JSON.stringify({
       success: true,
       checks: [
-        "atomic concurrent saves",
         "invalid relation rejection",
         "cross-origin rejection",
         "authenticated library writes",
+        "concurrent edits of one record",
         "account-scoped favorites",
         "password and session authentication",
         "encrypted backup integrity",

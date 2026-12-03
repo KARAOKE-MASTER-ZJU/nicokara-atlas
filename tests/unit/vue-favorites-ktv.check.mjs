@@ -15,41 +15,37 @@ function video(id, part, tag, options = {}) {
     title: id,
     url: "https://www.bilibili.com/video/BV0000000001/?p=" + part,
     tagIds: [tag],
+    available: true,
+    review: "reviewed",
+    priority: 0,
     ...options,
   };
 }
-function song(id, resources, versionId = id + "-version") {
-  return {
-    song: { id, title: id },
-    versions: [{ version: { id: versionId }, resources }],
-  };
+function song(id, resources) {
+  return { song: { id, title: id }, resources };
 }
 
-test("收藏按已保存的顺序显示，单独收藏的版本或资源不会带入同曲其他资源", () => {
+test("收藏按已保存的顺序显示，收藏整首歌显示全部资源，单独收藏的资源不会带入同曲其他资源", () => {
   const a1 = video("a-one", 1, "on"),
     a2 = video("a-two", 2, "off"),
     b1 = video("b-one", 3, "on"),
     c1 = video("c-one", 4, "off");
-  const results = [song("a", [a1, a2]), song("b", [b1]), song("c", [c1])];
-  const saved = ["b-version", "a-two"];
+  const b2 = video("b-two", 5, "off");
+  const results = [song("a", [a1, a2]), song("b", [b1, b2]), song("c", [c1])];
+  const saved = ["b", "a-two"];
   const grouped = groupFavoriteItems(
     saved,
     new Map([
-      ["b-version", "b"],
+      ["b", "b"],
       ["a-two", "a"],
     ]),
   );
   assert.deepEqual(
     projectFavorites(results, new Set(saved), [...grouped.keys()]).map(
-      (entry) => [
-        entry.song.id,
-        entry.versions.flatMap((version) =>
-          version.resources.map((item) => item.id),
-        ),
-      ],
+      (entry) => [entry.song.id, entry.resources.map((item) => item.id)],
     ),
     [
-      ["b", ["b-one"]],
+      ["b", ["b-one", "b-two"]],
       ["a", ["a-two"]],
     ],
   );
@@ -111,13 +107,7 @@ test("全合集点歌沿用确认顺序和可用偏好，批量多选沿用手�
     ),
     ["b-on", "a-preferred"],
   );
-  const collection = [
-    "a-on",
-    "b-version",
-    "a-preferred",
-    "a-duplicate",
-    "missing",
-  ];
+  const collection = ["a-on", "b", "a-preferred", "a-duplicate", "missing"];
   assert.deepEqual(
     buildKtvChoices(results, collection, preferences, 0).map(
       ({ video }) => video.id,

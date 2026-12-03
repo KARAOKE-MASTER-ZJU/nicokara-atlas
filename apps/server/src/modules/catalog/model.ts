@@ -1,0 +1,186 @@
+import { randomBytes } from "node:crypto";
+import {
+  bvidPattern,
+  reviewStates,
+  tagKinds,
+  tagScopes,
+} from "@atlas/shared/rules/catalog";
+import type {
+  ReviewState,
+  SongFields,
+  TagFields,
+  VideoFields,
+} from "@atlas/shared/rules/catalog";
+import type { Actor } from "@/modules/accounts/model.js";
+
+export type Entity = "song" | "video" | "tag";
+
+/**
+ * 构造带状态码与错误码的异常
+ * @param status HTTP 状态码
+ * @param message 返回给客户端的提示
+ * @param code 机器可读的错误码
+ */
+export const fail = (status: number, message: string, code?: string) =>
+  Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
+
+/** 操作日志里记录的操作者，如 user:<id>、admin:<id> */
+export const actorKey = (actor: Actor) =>
+  (actor.kind || "user") + ":" + actor.id;
+
+/**
+ * 确认操作者可以编辑曲库，并返回日志里使用的操作者标识
+ * 目前所有已登录账号都能编辑；用户分级（profiles.role）后只改这里
+ * @param actor 当前登录账号
+ */
+export function requireEditor(actor: Actor) {
+  return actorKey(actor);
+}
+
+/**
+ * 生成记录 id：前缀加 16 位随机小写字母数字
+ * @param prefix s（歌曲）、v（资源）或 t（标签）
+ */
+export function newId(prefix: "s" | "v" | "t") {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  return (
+    prefix +
+    "_" +
+    [...randomBytes(16)].map((byte) => alphabet[byte % 36]).join("")
+  );
+}
+
+const idPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** 校验客户端指定的记录 id */
+export function checkId(value: unknown, label = "id"): string {
+  if (typeof value !== "string" || !idPattern.test(value))
+    throw fail(400, label + " 格式不正确");
+  return value;
+}
+
+function text(value: unknown, label: string, max: number, required = false) {
+  if (typeof value !== "string") throw fail(400, label + "必须是文字");
+  const trimmed = value.trim();
+  if (required && !trimmed) throw fail(400, label + "不能为空");
+  if (trimmed.length > max) throw fail(400, label + "过长");
+  return trimmed;
+}
+
+function texts(value: unknown, label: string) {
+  if (!Array.isArray(value) || value.length > 50)
+    throw fail(400, label + "格式不正确");
+  return [
+    ...new Set(value.map((item) => text(item, label, 200)).filter(Boolean)),
+  ];
+}
+
+function ids(value: unknown, label: string) {
+  if (!Array.isArray(value) || value.length > 200)
+    throw fail(400, label + "格式不正确");
+  return [...new Set(value.map((item) => checkId(item, label)))];
+}
+
+function nullableId(value: unknown, label: string) {
+  return value === null ? null : checkId(value, label);
+}
+
+function review(value: unknown): ReviewState {
+  if (!reviewStates.includes(value as ReviewState))
+    throw fail(400, "审核状态不正确");
+  return value as ReviewState;
+}
+
+function integer(value: unknown, label: string, min: number, max: number) {
+  if (!Number.isInteger(value) || (value as number) < min)
+    throw fail(400, label + "不正确");
+  if ((value as number) > max) throw fail(400, label + "过大");
+  return value as number;
+}
+
+function nullableInteger(
+  value: unknown,
+  label: string,
+  min: number,
+  max: number,
+) {
+  return value === null ? null : integer(value, label, min, max);
+}
+
+/**
+ * 只取出请求里出现的字段并逐个校验，未出现的字段保持不变
+ * @param value 请求中的 data
+ * @param fields 字段名到校验函数的映射
+ */
+function pick<T>(
+  value: unknown,
+  fields: { [K in keyof T]-?: (input: unknown) => T[K] },
+): T {
+  if (!record(value)) throw fail(400, "data 格式不正确");
+  const result: Partial<T> = {};
+  for (const key of Object.keys(value)) {
+    if (!Object.hasOwn(fields, key)) throw fail(400, "不支持的字段：" + key);
+    result[key as keyof T] = fields[key as keyof T](value[key]);
+  }
+  return result as T;
+}
+
+export const parseSongFields = (value: unknown) =>
+  pick<SongFields>(value, {
+    title: (v) => text(v, "曲名", 200, true),
+    artist: (v) => text(v, "演唱者", 200),
+    aliases: (v) => texts(v, "别名"),
+    groupId: (v) => nullableId(v, "同曲组"),
+    note: (v) => text(v, "备注", 2000),
+    review,
+    tagIds: (v) => ids(v, "标签"),
+  });
+
+export const parseVideoFields = (value: unknown) =>
+  pick<VideoFields & { bvid?: string; page?: number }>(value, {
+    bvid: (v) => {
+      if (typeof v !== "string" || !bvidPattern.test(v))
+        throw fail(400, "BV 号格式不正确");
+      return v;
+    },
+    page: (v) => integer(v, "分 P", 1, 9999),
+    songId: (v) => nullableId(v, "歌曲"),
+    title: (v) => text(v, "视频标题", 500, true),
+    partTitle: (v) => text(v, "分 P 标题", 500),
+    uploaderName: (v) => text(v, "UP 主", 200),
+    uploaderMid: (v) => nullableInteger(v, "UP 主编号", 1, 2 ** 53 - 1),
+    durationSec: (v) => nullableInteger(v, "时长", 0, 86400),
+    priority: (v) => {
+      if (typeof v !== "number" || !Number.isFinite(v))
+        throw fail(400, "排序权重不正确");
+      return v;
+    },
+    review,
+    available: (v) => {
+      if (typeof v !== "boolean") throw fail(400, "可用状态不正确");
+      return v;
+    },
+    note: (v) => text(v, "备注", 2000),
+    tagIds: (v) => ids(v, "标签"),
+  });
+
+export const parseTagFields = (value: unknown) =>
+  pick<TagFields>(value, {
+    name: (v) => text(v, "标签名", 100, true),
+    scope: (v) => {
+      if (!tagScopes.includes(v as never)) throw fail(400, "标签范围不正确");
+      return v as TagFields["scope"];
+    },
+    kind: (v) => {
+      if (!tagKinds.includes(v as never)) throw fail(400, "标签类型不正确");
+      return v as TagFields["kind"];
+    },
+    group: (v) => (v === null ? null : text(v, "分组", 50) || null),
+    order: (v) => nullableInteger(v, "排序", 0, 1_000_000),
+    aliases: (v) => texts(v, "别名"),
+    uploaderMid: (v) => nullableInteger(v, "UP 主编号", 1, 2 ** 53 - 1),
+  });
+
+export { record as isRecord };

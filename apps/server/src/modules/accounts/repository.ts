@@ -1,7 +1,6 @@
-import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import type { DatabaseQuery } from "@/infra/db/database.js";
-import type { AccountIdentity, Actor, UserAccount } from "./model.js";
+import type { AccountIdentity, UserAccount } from "./model.js";
 
 /**
  * 按令牌哈希查询未过期的普通用户会话
@@ -211,31 +210,4 @@ export async function findAdminActor(db: DatabaseQuery, hash: string) {
       [hash],
     )
   ).rows[0];
-}
-
-/**
- * 在当前事务中写入一条账号操作审计记录
- * @param client 事务内的数据库连接
- * @param actor 操作者信息，为空时跳过写入
- * @param action 操作标识，如 `library.edit`
- * @param details 序列化为 JSONB 的操作详情
- */
-export async function recordActivity(
-  client: PoolClient,
-  actor: Actor | null | undefined,
-  action: string,
-  details: unknown,
-) {
-  if (!actor) return;
-  await client.query(
-    "INSERT INTO account_activity(id,actor_id,actor_name,actor_kind,action,details) VALUES($1,$2,$3,$4,$5,$6)",
-    [
-      randomUUID(),
-      actor.id,
-      actor.username,
-      actor.kind || "user",
-      action,
-      JSON.stringify(details),
-    ],
-  );
 }

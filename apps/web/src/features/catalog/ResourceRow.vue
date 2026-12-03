@@ -38,26 +38,17 @@ const unavailable = computed(() => resourceUnavailable(props.resource));
 const url = computed(() =>
   unavailable.value ? undefined : safeResourceUrl(props.resource.url),
 );
-const status = computed(() =>
-  props.resource.resourceCheck?.reasonCode === "owner_only"
-    ? "仅 UP 主自己可见"
-    : "资源不可用",
-);
-const failedAt = computed(
-  () =>
-    props.resource.resourceCheck?.unavailableAt ??
-    props.resource.resourceCheck?.checkedAt,
-);
+const status = computed(() => "资源不可用");
+const duration = computed(() => {
+  const seconds = props.resource.durationSec;
+  if (seconds === null) return "";
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+});
 const metadata = computed(() =>
   [
-    props.resource.platform?.toLowerCase() === "bilibili"
-      ? ""
-      : props.resource.platform,
-    props.resource.duration,
-    props.resource.uploader ? "UP 主：" + props.resource.uploader : "",
-    unavailable.value && failedAt.value
-      ? "失效检测：" + new Date(failedAt.value).toLocaleString("zh-CN")
-      : "",
+    duration.value,
+    props.resource.uploaderName ? "UP 主：" + props.resource.uploaderName : "",
+    props.resource.review === "unreviewed" ? "未审核" : "",
   ]
     .filter(Boolean)
     .join(" · "),
@@ -169,16 +160,7 @@ function chooseResource(event: MouseEvent) {
             }}</span></template
           >
           <span v-if="unavailable" class="video-resource-status"
-            ><span
-              class="mini-tag"
-              :title="
-                failedAt
-                  ? '失效检测时间：' +
-                    new Date(failedAt).toLocaleString('zh-CN')
-                  : undefined
-              "
-              >{{ status }}</span
-            ></span
+            ><span class="mini-tag">{{ status }}</span></span
           >
         </span>
       </div>

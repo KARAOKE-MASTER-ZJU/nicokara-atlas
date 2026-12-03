@@ -16,13 +16,7 @@ const edit = useEditingStore(),
   notify = useNotice();
 const source = edit.draft?.data;
 const tag = source?.tags.find((item) => item.id === props.id);
-const placement =
-  tag &&
-  placeTag(
-    tag,
-    source?.tags.find((item) => item.id === "settings-sidebar-groups")
-      ?.deletedGroups,
-  );
+const placement = tag && placeTag({ ...tag, scope: tag.scope ?? "song" });
 const groupOptions =
   placement && source
     ? [...new Set([placement.group, ...groupsIn(source, placement.scope)])]

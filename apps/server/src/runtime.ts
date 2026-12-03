@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Pool } from "pg";
 import { resolveRuntimePaths } from "./runtime-paths.js";
-import { startHistoryRetention } from "./modules/library/history.js";
 import { initializeSearchRuntime } from "./infra/bilibili/runtime.js";
 import { startKtvBatchRunner } from "./modules/ktv/batch-runner.js";
 
@@ -15,6 +14,5 @@ export async function initializeRuntime(pool: Pool) {
 
   await initializeSearchRuntime(pool);
 
-  startHistoryRetention(pool);
   startKtvBatchRunner(pool);
 }

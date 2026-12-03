@@ -79,8 +79,8 @@ export async function readPreferences(): Promise<ReadonlyMap<string, string>> {
 }
 
 export async function setResourcePreference(
-  trackId: string,
+  songId: string,
   videoId: string | null,
 ) {
-  await apiRequest("/resource-preferences", { body: { trackId, videoId } });
+  await apiRequest("/resource-preferences", { body: { songId, videoId } });
 }

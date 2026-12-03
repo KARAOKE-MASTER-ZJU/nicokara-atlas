@@ -178,14 +178,12 @@ function incoming(body, encoding = "gzip") {
   stream.headers = { "content-encoding": encoding };
   return stream;
 }
-test("a large library write fits the gateway and preserves the complete JSON document", async (t) => {
-  const data = { large: "歌曲".repeat(2200000) },
-    payload = { data, expectedVersion: "v1" },
+test("a large batch of library changes fits the gateway and arrives complete", async (t) => {
+  const payload = { changes: [{ note: "歌曲".repeat(2200000) }] },
     original = JSON.stringify(payload);
   assert.ok(Buffer.byteLength(original) > requestLimits.wire);
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    assert.equal(url, "/api/library");
-    assert.equal(options.method, "PUT");
+    assert.equal(url, "/api/changes");
     assert.ok(options.body.byteLength < requestLimits.wire);
     const decoded = await readRequestBody(
       incoming(
@@ -196,10 +194,7 @@ test("a large library write fits the gateway and preserves the complete JSON doc
     assert.equal(decoded.toString(), original);
     return Response.json({ version: "v2" });
   });
-  assert.equal(
-    (await apiRequest("/library", { method: "PUT", body: payload })).version,
-    "v2",
-  );
+  assert.equal((await apiRequest("/changes", { body: payload })).version, "v2");
 });
 test("gzip reader rejects malformed, unsupported and over-limit request bodies", async () => {
   await assert.rejects(
@@ -227,14 +222,11 @@ test("an HTML gateway size rejection is exposed as a size error, not a retryable
     async () => new Response("<html>too large</html>", { status: 413 }),
   );
   await assert.rejects(
-    apiRequest("/library", {
-      method: "PUT",
-      body: { data: {}, expectedVersion: "v1" },
-    }),
+    apiRequest("/changes", { body: { changes: [] } }),
     (error) =>
       error.status === 413 &&
       error.code === "REQUEST_TOO_LARGE" &&
-      /本机修改已保留/.test(error.message),
+      /编辑内容已保留/.test(error.message),
   );
 });
 test("a library response interrupted mid-body is still a retryable timeout", async (t) => {

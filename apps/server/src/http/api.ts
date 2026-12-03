@@ -7,7 +7,7 @@ import { accountRoutes } from "./routes/accounts.js";
 import { favoriteRoutes } from "./routes/favorites.js";
 import { healthRoutes } from "./routes/health.js";
 import { ktvRoutes } from "./routes/ktv.js";
-import { libraryRoutes } from "./routes/library.js";
+import { catalogRoutes } from "./routes/catalog.js";
 
 /**
  * 注册全部业务 API 路由，并统一挂载跨域、写请求来源校验、限流与只读拦截钩子
@@ -79,7 +79,7 @@ export function registerApi(
       healthRoutes,
       accountRoutes,
       favoriteRoutes,
-      libraryRoutes,
+      catalogRoutes,
       ktvRoutes,
     ])
       api.register(register, { ...options, rateLimit });

@@ -328,23 +328,20 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
   }
 
   function queueTrack(id: string) {
-    const song = catalog.index.snapshot.tracks.find((item) => item.id === id);
+    const song = catalog.index.songs.get(id);
     if (!song) return;
-    const resources = (catalog.index.versionsBySong.get(id) ?? []).flatMap(
-      (version) => catalog.index.resourcesByVersion.get(version.id) ?? [],
-    );
     void ktv.addTrack(
       id,
       song.title,
-      sortedResources(resources, time),
+      sortedResources(catalog.index.resourcesBySong.get(id) ?? []),
       favorites.preferences.get(id),
     );
   }
   function queueVideo(id: string) {
     const video = catalog.index.snapshot.videos.find((item) => item.id === id);
     if (!video) return;
-    const song = catalog.index.snapshot.tracks.find(
-      (item) => item.id === catalog.index.songIdByItem.get(id),
+    const song = catalog.index.songs.get(
+      catalog.index.songIdByItem.get(id) ?? "",
     );
     void ktv.addVideo({ video, trackTitle: song?.title ?? "" });
   }

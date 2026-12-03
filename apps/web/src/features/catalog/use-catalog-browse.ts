@@ -57,14 +57,8 @@ export function useCatalogBrowse(
     resources: results.value.reduce(
       (sum, item) =>
         sum +
-        item.versions.reduce(
-          (versionSum, version) =>
-            versionSum +
-            version.resources.filter(
-              (resource) => !resourceUnavailable(resource),
-            ).length,
-          0,
-        ),
+        item.resources.filter((resource) => !resourceUnavailable(resource))
+          .length,
       0,
     ),
   }));
@@ -84,15 +78,12 @@ export function useCatalogBrowse(
       entries.value.every(({ song }) => expanded.value.has(song.id)),
   );
 
-  const deletedGroups = computed(
-    () => index().tags.get("settings-sidebar-groups")?.deletedGroups,
-  );
   const dimensionCounts = computed(() => {
     const counts = new Map<FilterDimension, number>();
     for (const id of selection.value) {
       const tag = index().tags.get(id);
       if (!tag) continue;
-      const key = placeTag(tag, deletedGroups.value).dimension;
+      const key = placeTag(tag).dimension;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return counts;

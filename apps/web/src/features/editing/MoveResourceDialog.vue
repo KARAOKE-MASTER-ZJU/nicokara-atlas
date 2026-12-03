@@ -19,49 +19,34 @@ const edit = useEditingStore(),
 const open = ref(true),
   search = ref(""),
   track = ref(""),
-  original = ref(""),
   error = ref("");
+// 空字符串表示「取下，不挂到任何歌曲」
+const detach = "__detach__";
 const data = computed(() => edit.draft?.data);
 const video = computed(() =>
   data.value?.videos.find((item) => item.id === props.id),
 );
-const source = computed(() =>
-  data.value?.versions.find((item) => item.id === video.value?.songVersionId),
-);
 const candidates = computed(() =>
-  data.value && source.value
-    ? searchMoveTargets(data.value, source.value.trackId, search.value)
+  data.value && video.value
+    ? searchMoveTargets(data.value, video.value.songId, search.value)
     : [],
-);
-const originals = computed(
-  () =>
-    data.value?.versions.filter((item) => item.trackId === track.value) ?? [],
 );
 watch(search, () => {
   track.value = "";
-  original.value = "";
   error.value = "";
-});
-watch(track, () => {
-  error.value = "";
-  original.value =
-    originals.value.length === 1 ? (originals.value[0]?.id ?? "") : "";
 });
 
 function submit() {
   try {
-    const selected = edit.change((next) =>
-      moveResource(next.data, props.id, track.value, original.value, () =>
-        crypto.randomUUID(),
-      ),
+    const target = track.value === detach ? null : track.value;
+    const song = edit.change((next) =>
+      moveResource(next.data, props.id, target),
     );
     ui.close();
     notify(
-      "已移动到「" +
-        selected.track.title +
-        "」· " +
-        selected.version.displayName +
-        "，请保存编辑。",
+      song
+        ? "已移动到「" + song.title + "」，请保存编辑。"
+        : "已取下，资源不再挂在任何歌曲下，请保存编辑。",
     );
   } catch (failure) {
     error.value = errorMessage(failure);
@@ -87,7 +72,7 @@ function submit() {
       name="targetSearch"
       input-id="resource-move-search"
       type="search"
-      placeholder="输入歌名、别名或原唱"
+      placeholder="输入歌名、别名或演唱者"
       autocomplete="off"
       autofocus
     />
@@ -100,6 +85,9 @@ function submit() {
         required
       >
         <option value="">请选择目标歌曲</option>
+        <option v-if="video?.songId" :value="detach">
+          取下，不挂到任何歌曲
+        </option>
         <option
           v-for="option in candidates.slice(0, 50)"
           :key="option.id"
@@ -114,27 +102,7 @@ function submit() {
         ? "共 " + candidates.length + " 首，显示前 50 首，请搜索缩小范围。"
         : candidates.length + " 首可选歌曲"
     }}</small>
-    <label class="dialog-field"
-      >目标原唱<select
-        id="resource-move-version"
-        v-model="original"
-        name="original"
-        :required="!!originals.length"
-        :disabled="!track"
-      >
-        <option v-if="!track" value="">请先选择歌曲</option>
-        <option v-else-if="!originals.length" value="">
-          沿用当前原唱：{{ source?.displayName || "待确认原唱" }}
-        </option>
-        <option v-else-if="originals.length > 1" value="">
-          请选择目标原唱
-        </option>
-        <option v-for="option in originals" :key="option.id" :value="option.id">
-          {{ option.displayName }}
-        </option>
-      </select></label
-    >
-    <p class="dialog-hint">保留资源链接、标签、备注和收藏。保存编辑后生效。</p>
+    <p class="dialog-hint">保留资源链接、标签和备注。保存编辑后生效。</p>
     <StatusMessage :text="error" data-resource-move-error tone="error" />
     <template #actions="{ dismiss }">
       <button type="button" data-resource-move-cancel @click="dismiss">

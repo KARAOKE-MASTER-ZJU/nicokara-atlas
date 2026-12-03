@@ -11,11 +11,7 @@ const emit = defineEmits<{ toggle: [] }>();
 const edit = useEditingStore(),
   notify = useNotice();
 const tags = computed(() =>
-  relatedTagIds(
-    props.song,
-    edit.index.versionsBySong.get(props.song.id) ?? [],
-    edit.index.tags,
-  ).flatMap((id) => {
+  relatedTagIds(props.song, edit.index.tags).flatMap((id) => {
     const tag = edit.index.tags.get(id);
     return tag ? [tag] : [];
   }),
@@ -23,17 +19,8 @@ const tags = computed(() =>
 function remove(id: string) {
   try {
     edit.change(({ data }) => {
-      const versions = data.versions.filter(
-        (item) => item.trackId === props.song.id,
-      );
-      const versionIds = new Set(versions.map((item) => item.id));
-      const items = [
-        ...data.tracks.filter((item) => item.id === props.song.id),
-        ...versions,
-        ...data.videos.filter((item) => versionIds.has(item.songVersionId)),
-      ];
-      for (const item of items)
-        item.tagIds = item.tagIds.filter((tag) => tag !== id);
+      const song = data.songs.find((item) => item.id === props.song.id);
+      if (song) song.tagIds = song.tagIds.filter((tag) => tag !== id);
     });
   } catch (error) {
     notify(errorMessage(error));

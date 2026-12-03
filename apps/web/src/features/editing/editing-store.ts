@@ -1,35 +1,37 @@
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef } from "vue";
-import { equal } from "@atlas/shared/rules/library-changes";
-import { draftFrom } from "@/domain/library/document.ts";
+import { draftFrom, draftSnapshot } from "@/domain/library/document.ts";
 import type { LibraryDraft } from "@/domain/library/document.ts";
+import { draftChanges } from "@/domain/library/changes.ts";
 import { assignTag, prepareTags } from "@/domain/library/edit-tags.ts";
 import { editableNames, renameSong } from "@/domain/library/edit-songs.ts";
+import type { SongNames } from "@/domain/library/edit-songs.ts";
 import { catalogForReading } from "@/domain/catalog/snapshot.ts";
 import { indexCatalog } from "@/domain/catalog/index.ts";
-import { hasVersion, saveVersion } from "@/services/storage/catalog-history.ts";
+import { saveChanges } from "@/services/api/catalog-client.ts";
+import { ApiError } from "@/services/api/http.ts";
 import { useAccountStore } from "@/features/account/account-store.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
-import { useFavoritesStore } from "@/features/favorites/favorites-store.ts";
 
 interface Draft {
   data: LibraryDraft;
-  favoriteIds: readonly string[];
   readonly owner: string;
 }
 
 type InlineTarget =
-  | {
-      readonly id: string;
-      readonly mode: "name";
-      values: ReturnType<typeof editableNames>;
-    }
+  | { readonly id: string; readonly mode: "name"; values: SongNames }
   | { readonly id: string; readonly mode: "tag"; values: { tagId: string } };
 
+const same = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * 编辑模式：在草稿上修改，可以撤销；退出时把改动一次性提交给服务器
+ * 别人先改过同一条记录时整批不生效，提示刷新后重做
+ */
 export const useEditingStore = defineStore("editing", () => {
   const account = useAccountStore(),
-    catalog = useCatalogStore(),
-    favorites = useFavoritesStore();
+    catalog = useCatalogStore();
   const draft = shallowRef<Draft | null>(null),
     original = shallowRef<Draft | null>(null);
   const undoStack = shallowRef<readonly Draft[]>([]);
@@ -44,12 +46,16 @@ export const useEditingStore = defineStore("editing", () => {
   const dirty = computed(
     () =>
       !!draft.value &&
-      (inlineDirty.value || !equal(draft.value, original.value)),
+      (inlineDirty.value || !same(draft.value.data, original.value?.data)),
   );
   const canUndo = computed(() => !!undoStack.value.length);
   const index = computed(() =>
     draft.value
-      ? indexCatalog(catalogForReading(draft.value.data))
+      ? indexCatalog(
+          catalogForReading(
+            draftSnapshot(draft.value.data, catalog.saved.version),
+          ),
+        )
       : catalog.index,
   );
 
@@ -76,8 +82,7 @@ export const useEditingStore = defineStore("editing", () => {
     const form = inline.value;
     if (!form) return;
     change((next) => {
-      if (form.mode === "name")
-        renameSong(next.data, form.id, form.values, () => crypto.randomUUID());
+      if (form.mode === "name") renameSong(next.data, form.id, form.values);
       else if (
         !form.values.tagId ||
         !assignTag(next.data, { id: form.id, kind: "track" }, form.values.tagId)
@@ -91,23 +96,12 @@ export const useEditingStore = defineStore("editing", () => {
   async function begin() {
     const owner = account.profile?.username;
     if (!owner || active.value || busy.value) return;
-    if (catalog.state === "loading") throw new Error("请等待曲库载入完成");
-    if (catalog.storageError) throw new Error(catalog.storageError);
+    if (!catalog.online) throw new Error("本地预览没有连接服务器，不能编辑");
+    if (catalog.state !== "ready") throw new Error("请等待曲库载入完成");
     busy.value = true;
     try {
       await catalog.whenStable();
-      const favoriteIds = await favorites.favoritesForSnapshot(owner);
-      const value: Draft = {
-        data: draftFrom(catalog.snapshot),
-        favoriteIds,
-        owner,
-      };
-      try {
-        if (!(await hasVersion()))
-          await saveVersion("初始版本", value.data, value.favoriteIds, owner);
-      } catch {
-        /* History is independent of the editable catalog. */
-      }
+      const value: Draft = { data: draftFrom(catalog.saved), owner };
       if (account.profile?.username === owner)
         original.value = draft.value = value;
     } finally {
@@ -123,11 +117,11 @@ export const useEditingStore = defineStore("editing", () => {
     if (
       inlineDirty.value &&
       inline.value &&
-      !next.data.tracks.some((track) => track.id === inline.value?.id)
+      !next.data.songs.some((song) => song.id === inline.value?.id)
     ) {
       throw new Error("请先应用或取消当前行内修改");
     }
-    if (!equal(next, before)) {
+    if (!same(next.data, before.data)) {
       undoStack.value = [...undoStack.value, before].slice(-30);
       draft.value = next;
     }
@@ -157,6 +151,10 @@ export const useEditingStore = defineStore("editing", () => {
     undoStack.value = [];
   }
 
+  /**
+   * 提交改动并重新读取曲库
+   * @returns 保存成功（或没有改动）时为 true
+   */
   async function save() {
     if (!draft.value || busy.value) return false;
     if (inlineDirty.value) applyInline();
@@ -168,28 +166,29 @@ export const useEditingStore = defineStore("editing", () => {
     ) {
       throw new Error("请重新登录当前账号再保存");
     }
-    if (!dirty.value) {
+    const next = draftFrom(value.data);
+    prepareTags(next);
+    const changes = draftChanges(original.value!.data, next);
+    if (!changes.length) {
       discard();
       return true;
     }
-    const next = draftFrom(value.data);
-    prepareTags(next);
-    const restored = equal(value.favoriteIds, original.value?.favoriteIds)
-      ? undefined
-      : { owner: value.owner, ids: value.favoriteIds };
     busy.value = true;
     try {
-      await catalog.saveLocal(next, restored);
-      if (restored) favorites.installLocalFavorites(restored);
-      try {
-        await saveVersion("编辑保存", next, value.favoriteIds, value.owner);
-      } catch {
-        window.alert("版本备份失败，但本次修改仍会保存");
-      }
+      await saveChanges(changes);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "STALE")
+        throw new ApiError(
+          "有人先修改了其中的记录，本次修改未保存。请退出编辑、刷新后重做",
+          409,
+          "STALE",
+        );
+      throw error;
     } finally {
       busy.value = false;
     }
     discard();
+    await catalog.reload();
     return true;
   }
 

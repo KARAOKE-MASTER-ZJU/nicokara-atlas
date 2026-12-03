@@ -23,15 +23,12 @@ export function projectFavorites(
   const ranks = new Map(order.map((id, index) => [id, index]));
   return results
     .flatMap((result) => {
-      const versions = result.versions.flatMap((entry) => {
-        if (ids.has(result.song.id) || ids.has(entry.version.id))
-          return [entry];
-        const resources = entry.resources.filter((resource) =>
-          ids.has(resource.id),
-        );
-        return resources.length ? [{ ...entry, resources }] : [];
-      });
-      return versions.length ? [{ song: result.song, versions }] : [];
+      // 收藏了整首歌（或未挂歌的资源卡片）时显示全部资源，否则只显示收藏的资源
+      if (ids.has(result.song.id)) return [result];
+      const resources = result.resources.filter((resource) =>
+        ids.has(resource.id),
+      );
+      return resources.length ? [{ song: result.song, resources }] : [];
     })
     .sort(
       (a, b) =>

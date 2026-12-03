@@ -1,195 +1,126 @@
+import { uploaderTagId, videoUrl } from "@atlas/shared/rules/catalog";
 import type {
-  CatalogSnapshot,
-  Resource,
-  Song,
-  SongVersion,
-  Tag,
-} from "./model.ts";
-
-const tagScopes = new Set(["track", "songVersion", "video", "custom"]);
-const vocalTags = [
-  { id: "live", name: "LIVE", category: "视频类型", scope: "video" },
-  { id: "on", name: "On Vocal", category: "人声", scope: "video" },
-  { id: "off", name: "Off Vocal", category: "人声", scope: "video" },
-  {
-    id: "vocal-unmarked",
-    name: "未标注Vocal",
-    category: "人声",
-    scope: "video",
-  },
-  {
-    id: "vocal-pending-confirmation",
-    name: "Vocal待确认",
-    category: "人声",
-    scope: "video",
-  },
-  { id: "custom-time-anomaly", name: "时间异常", scope: "video" },
-] as const satisfies readonly Tag[];
+  CatalogDocument,
+  CatalogVideo,
+} from "@atlas/shared/rules/catalog";
+import type { CatalogSnapshot, Resource, Song, Tag } from "./model.ts";
 
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
-
-const strings = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((entry) => typeof entry === "string");
-
-function records(
+const list = (
   value: unknown,
-): value is (Record<string, unknown> & { id: string })[] {
-  const ids = new Set<string>();
-  return (
-    Array.isArray(value) &&
-    value.every((entry) => {
-      if (
-        !object(entry) ||
-        typeof entry.id !== "string" ||
-        !entry.id ||
-        ids.has(entry.id)
-      )
-        return false;
-      ids.add(entry.id);
-      return true;
-    })
-  );
-}
+  check: (item: Record<string, unknown>) => boolean,
+) => Array.isArray(value) && value.every((item) => object(item) && check(item));
+const strings = (value: unknown) =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+const tagged = (item: Record<string, unknown>) =>
+  typeof item.id === "string" && strings(item.tagIds);
 
-export function parseCatalog(
-  value: unknown,
-  source: "library" | "seed" = "library",
-): CatalogSnapshot {
-  if (!object(value)) throw new Error("未读取到曲库数据");
-  const seed = source === "seed";
-  const { tracks, versions, videos } = value;
-  const tags = seed ? value.performerTags : value.tags;
+/**
+ * 校验接口返回的曲库并补上视频链接
+ * @param value GET /api/library 的响应
+ */
+export function parseCatalog(value: unknown): CatalogSnapshot {
+  if (!object(value) || typeof value.version !== "string")
+    throw new Error("未读取到曲库数据");
+  const { songs, videos, tags } = value as unknown as CatalogDocument;
   if (
-    !records(tags) ||
-    !tags.every(
-      (tag) => typeof tag.name === "string" && tagScopes.has(String(tag.scope)),
+    !list(
+      tags,
+      (tag) => typeof tag.id === "string" && typeof tag.name === "string",
     ) ||
-    !records(tracks) ||
-    !tracks.every(
-      (track) =>
-        typeof track.title === "string" &&
-        strings(track.aliases) &&
-        strings(track.tagIds),
-    ) ||
-    !records(versions) ||
-    !versions.every(
-      (version) =>
-        typeof version.trackId === "string" &&
-        typeof version.displayName === "string" &&
-        strings(version.tagIds),
-    ) ||
-    !records(videos) ||
-    !videos.every(
+    !list(songs, (song) => tagged(song) && typeof song.title === "string") ||
+    !list(
+      videos,
       (video) =>
-        typeof video.songVersionId === "string" &&
-        typeof video.title === "string" &&
-        typeof video.url === "string" &&
-        strings(video.tagIds),
+        tagged(video) &&
+        typeof video.bvid === "string" &&
+        typeof video.page === "number",
     )
   )
     throw new Error("曲库数据格式不正确");
-  const trackIds = new Set(tracks.map((track) => track.id)),
-    versionIds = new Set(versions.map((version) => version.id));
-  if (
-    versions.some((version) => !trackIds.has(String(version.trackId))) ||
-    videos.some((video) => !versionIds.has(String(video.songVersionId)))
-  )
-    throw new Error("曲库记录的关联不完整");
-  return catalogForReading(
-    {
-      tags: tags as unknown as Tag[],
-      tracks: tracks as unknown as Song[],
-      versions: versions as unknown as SongVersion[],
-      videos: videos as unknown as Resource[],
-    },
-    seed,
-  );
+  return {
+    version: value.version,
+    tags,
+    songs,
+    videos: videos.map(withUrl),
+  };
 }
 
-// Display derived labels without mutating the source snapshot or browser storage.
-export function catalogForReading(
-  snapshot: CatalogSnapshot,
-  seed = false,
-): CatalogSnapshot {
-  const tags = new Map(snapshot.tags.map((tag) => [tag.id, tag]));
-  for (const tag of vocalTags) {
-    if (tags.has(tag.id)) continue;
-    if (seed || (tag.id !== "live" && tag.id !== "custom-time-anomaly"))
-      tags.set(tag.id, tag);
-  }
-  const unrecorded = tags.get("unrecorded");
-  tags.set("unrecorded", {
-    ...unrecorded,
-    id: "unrecorded",
-    scope: "track",
-    name: unrecorded?.userEdited ? unrecorded.name : "未收录",
-    category: unrecorded?.userEdited ? unrecorded.category : "收录状态",
-  });
-  const project = tags.get("metadata-project:idolmaster");
-  if (project && !project.userEdited)
-    tags.set(project.id, { ...project, name: "アイドルマスター", aliases: [] });
+export const withUrl = (video: CatalogVideo): Resource => ({
+  ...video,
+  url: videoUrl(video.bvid, video.page),
+});
 
-  const redirects = new Map(
-    [...tags.values()].flatMap((tag) =>
-      tag.mergedInto ? [[tag.id, tag.mergedInto] as const] : [],
+// 只用于展示和筛选的标签，不写回服务器
+export const unrecordedTag: Tag = {
+  id: "unrecorded",
+  name: "未收录",
+  scope: "song",
+  kind: "attribute",
+  group: "收录状态",
+  order: null,
+  aliases: [],
+  uploaderMid: null,
+  updatedAt: "",
+};
+
+/**
+ * 补上展示用的派生标签，不修改原快照：
+ * - 没有可用资源的歌曲带「未收录」，方便打轴的人找还没做的歌
+ * - 有 UP 主编号但还没有 UP 主标签的资源，补一个以编号命名的 UP 主标签
+ * - 没挂到歌曲的资源各自生成一张卡片
+ */
+export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
+  const tags = new Map(snapshot.tags.map((tag) => [tag.id, tag]));
+  tags.set(unrecordedTag.id, unrecordedTag);
+  const byMid = new Map(
+    snapshot.tags.flatMap((tag) =>
+      tag.uploaderMid ? [[tag.uploaderMid, tag.id] as const] : [],
     ),
   );
-  const recordedVersions = new Set(
-    snapshot.videos.map((video) => video.songVersionId),
-  );
-  const recordedSongs = new Set(
-    snapshot.versions
-      .filter((version) => recordedVersions.has(version.id))
-      .map((version) => version.trackId),
-  );
-
-  function canonicalId(id: string) {
-    const seen = new Set<string>();
-    for (
-      let to = redirects.get(id);
-      to && !seen.has(id);
-      to = redirects.get(id)
-    ) {
-      seen.add(id);
-      id = to;
-    }
-    return id;
-  }
-
-  function labels(ids: readonly string[]) {
-    return [...new Set(ids.map(canonicalId))];
-  }
-
+  const recorded = new Set<string>();
   const videos = snapshot.videos.map((video) => {
-    const uid = String(video.uploaderId ?? "");
-    const ids = labels(video.tagIds);
-    if (/^[1-9]\d*$/.test(uid)) {
-      const id = "uploader-" + uid;
-      if (!tags.has(id))
-        tags.set(id, {
-          id,
-          name: video.uploader || "UID " + uid,
-          scope: "video",
-          category: "UP主",
-        });
-      const canonical = canonicalId(id);
-      if (!ids.includes(canonical)) ids.push(canonical);
+    if (video.songId && video.available) recorded.add(video.songId);
+    if (!video.uploaderMid) return video;
+    let id = byMid.get(video.uploaderMid);
+    if (!id) {
+      id = uploaderTagId(video.uploaderMid);
+      byMid.set(video.uploaderMid, id);
+      tags.set(id, {
+        id,
+        name: video.uploaderName || "UID " + video.uploaderMid,
+        scope: "video",
+        kind: "uploader",
+        group: null,
+        order: null,
+        aliases: [],
+        uploaderMid: video.uploaderMid,
+        updatedAt: "",
+      });
     }
-    return { ...video, tagIds: ids };
+    return video.tagIds.includes(id)
+      ? video
+      : { ...video, tagIds: [...video.tagIds, id] };
   });
-
-  return {
-    tags: [...tags.values()],
-    tracks: snapshot.tracks.map((track) => {
-      const ids = track.tagIds.filter((id) => id !== "unrecorded");
-      if (!recordedSongs.has(track.id)) ids.push("unrecorded");
-      return { ...track, tagIds: labels(ids) };
-    }),
-    versions: snapshot.versions.map((version) => ({
-      ...version,
-      tagIds: labels(version.tagIds),
-    })),
-    videos,
-  };
+  const songs: Song[] = snapshot.songs.map((song) =>
+    recorded.has(song.id)
+      ? song
+      : { ...song, tagIds: [...song.tagIds, "unrecorded"] },
+  );
+  for (const video of videos)
+    if (!video.songId)
+      songs.push({
+        id: video.id,
+        title: video.title,
+        artist: "",
+        aliases: video.partTitle ? [video.partTitle] : [],
+        groupId: null,
+        note: "",
+        review: video.review,
+        tagIds: [],
+        updatedAt: video.updatedAt,
+        unattached: true,
+      });
+  return { version: snapshot.version, tags: [...tags.values()], songs, videos };
 }

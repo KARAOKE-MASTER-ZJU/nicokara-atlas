@@ -45,9 +45,9 @@ export function useCatalogSelection(
     picks.value = next;
   }
   function resources(entry: CatalogResult) {
-    return entry.versions
-      .flatMap((version) => version.resources)
-      .filter((item) => editing() || !resourceUnavailable(item));
+    return entry.resources.filter(
+      (item) => editing() || !resourceUnavailable(item),
+    );
   }
   function addResources(next: Map<string, CatalogPick>, entry: CatalogResult) {
     for (const item of resources(entry)) {

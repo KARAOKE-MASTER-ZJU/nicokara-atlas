@@ -1,74 +1,37 @@
-export type TagScope = "track" | "songVersion" | "video" | "custom";
-export type SidebarScope = "song" | "resource" | "shared";
+import type {
+  CatalogSong,
+  CatalogTag,
+  CatalogVideo,
+} from "@atlas/shared/rules/catalog";
 
-export interface Tag {
-  readonly id: string;
-  readonly name: string;
-  readonly scope: TagScope;
-  readonly category?: string;
-  readonly status?: string;
-  readonly aliases?: readonly string[];
-  readonly sidebarScope?: SidebarScope;
-  readonly sidebarGroup?: string;
-  readonly sidebarOrder?: number;
-  readonly mergedInto?: string;
-  readonly userEdited?: boolean;
-  readonly deletedGroups?: Partial<Record<SidebarScope, readonly string[]>>;
+export type {
+  ReviewState,
+  TagKind,
+  TagScope,
+} from "@atlas/shared/rules/catalog";
+export type SidebarScope = "song" | "resource";
+
+export type Tag = CatalogTag;
+
+// unattached：还没挂到歌曲的资源，以一张「歌曲」卡片展示，id 即资源 id
+export interface Song extends CatalogSong {
+  readonly unattached?: true;
 }
 
-interface TaggedRecord {
-  readonly id: string;
-  readonly tagIds: readonly string[];
-}
-
-export interface Song extends TaggedRecord {
-  readonly title: string;
-  readonly aliases: readonly string[];
-  readonly importReview?: { readonly status?: string };
-}
-
-export interface SongVersion extends TaggedRecord {
-  readonly trackId: string;
-  readonly displayName: string;
-  readonly bandoriCoverSource?: unknown;
-  readonly bandoriCoverCredits?: readonly {
-    readonly performerNames: readonly string[];
-  }[];
-}
-
-export interface Resource extends TaggedRecord {
-  readonly songVersionId: string;
-  readonly title: string;
+export interface Resource extends CatalogVideo {
   readonly url: string;
-  readonly platform?: string;
-  readonly duration?: string | number;
-  readonly uploader?: string;
-  readonly uploaderId?: number | string;
-  readonly available?: boolean;
-  readonly resourceCheck?: {
-    readonly status?: string;
-    readonly reasonCode?: string;
-    readonly unavailableAt?: string;
-    readonly checkedAt?: string;
-  };
-  readonly weightMetadata?: {
-    readonly version?: string;
-    readonly publishedDate?: number;
-    readonly favorites?: number;
-    readonly songCount?: number;
-  };
 }
 
 export interface CatalogSnapshot {
+  readonly version: string;
   readonly tags: readonly Tag[];
-  readonly tracks: readonly Song[];
-  readonly versions: readonly SongVersion[];
+  readonly songs: readonly Song[];
   readonly videos: readonly Resource[];
 }
 
 export const emptyCatalog: CatalogSnapshot = {
+  version: "0",
   tags: [],
-  tracks: [],
-  versions: [],
+  songs: [],
   videos: [],
 };

@@ -166,85 +166,58 @@ export async function removeCollection(
 }
 
 /**
- * 查询用户的全部曲目视频偏好记录
+ * 查询用户的全部歌曲优先资源记录
  * @param db 数据库查询对象
  * @param owner 用户 ID
- * @returns track_id 与 video_id 记录列表
+ * @returns song_id 与 video_id 记录列表
  */
 export async function readResourcePreferences(
   db: DatabaseQuery,
   owner: string,
 ) {
-  const result = await db.query<{ track_id: string; video_id: string }>(
-    "SELECT track_id,video_id FROM user_resource_preferences WHERE profile_id=$1",
+  const result = await db.query<{ song_id: string; video_id: string }>(
+    "SELECT song_id,video_id FROM user_resource_preferences WHERE profile_id=$1",
     [owner],
   );
   return result.rows;
 }
 
 /**
- * 删除用户对指定曲目的优先视频偏好
+ * 删除用户对指定歌曲的优先资源
  * @param db 数据库查询对象
  * @param owner 用户 ID
- * @param trackId 曲目 ID
+ * @param songId 歌曲 ID
  */
 export async function deleteResourcePreference(
   db: DatabaseQuery,
   owner: string,
-  trackId: string,
+  songId: string,
 ) {
   await db.query(
-    "DELETE FROM user_resource_preferences WHERE profile_id=$1 AND track_id=$2",
-    [owner, trackId],
+    "DELETE FROM user_resource_preferences WHERE profile_id=$1 AND song_id=$2",
+    [owner, songId],
   );
 }
 
 /**
- * 原子校验视频仍属于目标曲目并保存用户的优先视频偏好
+ * 校验资源仍挂在目标歌曲下，并保存用户的优先资源
  * @param db 数据库查询对象
  * @param owner 用户 ID
- * @param trackId 曲目 ID
- * @param videoId 视频资源 ID
+ * @param songId 歌曲 ID
+ * @param videoId 资源 ID
  * @returns 校验通过并写入成功时返回 true，否则返回 false
  */
 export async function writeResourcePreference(
   db: DatabaseQuery,
   owner: string,
-  trackId: string,
+  songId: string,
   videoId: string,
 ) {
-  // 在单条 SQL 中对照当前主曲库 JSONB 校验 videoId -> songVersionId -> trackId 归属并 upsert
   const result = await db.query(
-    `INSERT INTO user_resource_preferences(profile_id,track_id,video_id)
-      SELECT $1,$2,$3 FROM library_state l WHERE l.id='main' AND EXISTS (
-        SELECT 1 FROM jsonb_array_elements(l.data->'videos') AS video(value)
-        JOIN jsonb_array_elements(l.data->'versions') AS version(value) ON version.value->>'id'=video.value->>'songVersionId'
-        WHERE video.value->>'id'=$3 AND version.value->>'trackId'=$2)
-      ON CONFLICT(profile_id,track_id) DO UPDATE SET video_id=EXCLUDED.video_id RETURNING video_id`,
-    [owner, trackId, videoId],
+    `INSERT INTO user_resource_preferences(profile_id,song_id,video_id)
+      SELECT $1,$2,id FROM videos WHERE id=$3 AND song_id=$2
+      ON CONFLICT(profile_id,song_id) DO UPDATE SET video_id=EXCLUDED.video_id RETURNING video_id`,
+    [owner, songId, videoId],
   );
   return result.rows.length > 0;
-}
-
-/**
- * 合并曲目或演唱版本时，将旧条目 ID 的收藏记录迁移至目标 ID
- * @param client 事务内的数据库连接
- * @param from 被合并的旧条目 ID
- * @param to 保留的目标条目 ID
- */
-export async function remapFavoriteItem(
-  client: PoolClient,
-  from: string,
-  to: string,
-) {
-  // 复制时保留原收藏时间，目标 ID 已存在收藏则跳过，随后清理旧 ID 记录
-  await client.query(
-    `INSERT INTO user_favorites (profile_id, item_id, created_at)
-       SELECT profile_id, $2, created_at
-       FROM user_favorites
-       WHERE item_id = $1
-       ON CONFLICT DO NOTHING`,
-    [from, to],
-  );
-  await client.query("DELETE FROM user_favorites WHERE item_id=$1", [from]);
 }
