@@ -12,6 +12,7 @@ import {
   writeStatus,
 } from "./settings.js";
 import type { AvailabilityStatus } from "./settings.js";
+import { finishRun, startRun, updateRun } from "@/modules/status/runs.js";
 
 // 失效检查写入时的操作者
 const checker: Actor = { id: "checker", username: "失效检查", kind: "system" };
@@ -28,15 +29,15 @@ export type VideoState = { id: string; page: number; available: boolean };
 /**
  * 按一次查询结果更新同一个视频的若干分 P：可用状态变化记入操作日志，
  * 并记下失效原因与检查时间；查不清时什么都不改
- * @returns 可用状态发生变化的分 P 数
+ * @returns 可用状态发生变化的分 P
  */
 export async function applyAvailability(
   pool: Pool,
   rows: readonly VideoState[],
   state: Availability,
 ) {
-  if (state.status === "unknown") return 0;
-  let changed = 0;
+  const changed: string[] = [];
+  if (state.status === "unknown") return changed;
   for (const row of rows) {
     const available = state.status === "ok" && state.pages.includes(row.page);
     const reason =
@@ -51,7 +52,7 @@ export async function applyAvailability(
         [{ type: "video.update", id: row.id, data: { available } }],
         checker,
       );
-      changed++;
+      changed.push(row.id);
     }
     await pool.query(
       "UPDATE videos SET unavailable_reason=$2,checked_at=now() WHERE id=$1",
@@ -124,13 +125,28 @@ async function sweep(
         settings.checkIntervalHours * 3600_000 <=
         started;
     if (!due) return { ran: false, status };
+    const dueVideos = await pool.query<{ count: number }>(
+      `SELECT count(DISTINCT bvid)::int AS count FROM videos WHERE review<>'rejected'
+        AND (checked_at IS NULL OR checked_at < now()-$1::int*interval '1 hour')`,
+      [settings.recheckHours],
+    );
     status = {
       ...emptyStatus,
       lastFinishedAt: status.lastFinishedAt,
       runningSince: new Date(started).toISOString(),
+      due: dueVideos.rows[0]!.count,
     };
   }
   status = { ...status, pausedUntil: null };
+  status.runId ??= await startRun(pool, "availability", "失效检查");
+  const runId = status.runId;
+  const progress = () => ({
+    due: Math.max(status.due, status.processed),
+    processed: status.processed,
+    checked: status.checked,
+    changed: status.changed,
+    unknown: status.unknown,
+  });
 
   let unknownInRow = 0;
   for (let round = 0; round < VIDEOS_PER_ROUND; round++) {
@@ -146,8 +162,10 @@ async function sweep(
         ...status,
         runningSince: null,
         lastFinishedAt: new Date(now()).toISOString(),
+        runId: null,
       };
       await writeStatus(pool, status);
+      await finishRun(pool, runId, progress());
       return { ran: true, status };
     }
     // 同一个视频的分 P 一次请求就能确认，不论各自是否到期
@@ -157,7 +175,12 @@ async function sweep(
     );
     const state = await readers.availability(bvid, signal);
     if (state.status === "unknown") {
-      status = { ...status, unknown: status.unknown + 1 };
+      status = {
+        ...status,
+        unknown: status.unknown + 1,
+        processed: status.processed + 1,
+      };
+      await updateRun(pool, runId, progress());
       // 过一段时间再试，不在这次检查里反复卡住
       await pool.query(
         `UPDATE videos SET checked_at=now()-greatest($2::int-$3::int,0)*interval '1 hour'
@@ -179,8 +202,10 @@ async function sweep(
     status = {
       ...status,
       checked: status.checked + rows.rows.length,
-      changed: status.changed + changed,
+      changed: status.changed + changed.length,
+      processed: status.processed + 1,
     };
+    await updateRun(pool, runId, progress(), changed);
   }
   await writeStatus(pool, status);
   return { ran: true, status };

@@ -9,6 +9,7 @@ import { healthRoutes } from "./routes/health.js";
 import { ktvRoutes } from "./routes/ktv.js";
 import { catalogRoutes } from "./routes/catalog.js";
 import { submissionRoutes } from "./routes/submissions.js";
+import { statusRoutes } from "./routes/status.js";
 import { subscriptionRoutes } from "./routes/subscriptions.js";
 
 /**
@@ -84,6 +85,7 @@ export function registerApi(
       catalogRoutes,
       submissionRoutes,
       subscriptionRoutes,
+      statusRoutes,
       ktvRoutes,
     ])
       api.register(register, { ...options, rateLimit });

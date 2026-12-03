@@ -10,7 +10,10 @@ import {
 } from "@/modules/catalog/model.js";
 import { parseSubmission } from "@/modules/submissions/links.js";
 import { collectVideos } from "@/modules/submissions/service.js";
-import type { SubmissionReaders } from "@/modules/submissions/service.js";
+import type {
+  PartResult,
+  SubmissionReaders,
+} from "@/modules/submissions/service.js";
 import {
   applyAvailability,
   availabilityRunning,
@@ -19,6 +22,7 @@ import {
 } from "./availability.js";
 import type { VideoState } from "./availability.js";
 import { readSettings } from "./settings.js";
+import { finishRun, startRun, updateRun } from "@/modules/status/runs.js";
 
 export type SubscriptionKind =
   | "uploader"
@@ -306,8 +310,16 @@ async function scan(
     skipped: 0,
     failed: 0,
   };
+  // 状态页「最近动态」的一条记录，扫描过程中按页更新进度
+  const run = await startRun(
+    pool,
+    "subscription",
+    subscription.name,
+    subscription.id,
+  );
   if (subscription.kind === "video")
-    return scanVideo(pool, subscription, readers, signal);
+    return scanVideo(pool, subscription, readers, run, signal);
+  let pages = 0;
   // 最新在前的来源平时只读到没有新视频为止；每隔几次（设置项）完整读一遍，
   // 顺带确认库里这些视频还在
   const { fullScanEvery } = await readSettings(pool);
@@ -373,7 +385,9 @@ async function scan(
         );
         counts.created += results.filter((r) => r.status === "created").length;
         counts.failed += results.filter((r) => r.status === "failed").length;
+        await updateRun(pool, run, { pages, ...counts }, createdIds(results));
       }
+      await updateRun(pool, run, { pages: ++pages, ...counts });
       if (result.finished) {
         complete = true;
         fullPass = !incremental;
@@ -387,17 +401,20 @@ async function scan(
       complete,
       sinceFull: fullPass ? 0 : sinceFull + 1,
     });
+    await finishRun(pool, run, { pages, ...counts });
   } catch (error) {
-    await finish(
-      pool,
-      subscription.id,
-      counts,
-      (error as Error).message || "扫描失败",
-      { complete, sinceFull: sinceFull + 1 },
-    );
+    const message = (error as Error).message || "扫描失败";
+    await finish(pool, subscription.id, counts, message, {
+      complete,
+      sinceFull: sinceFull + 1,
+    });
+    await finishRun(pool, run, { pages, ...counts }, message);
   }
   return counts;
 }
+
+const createdIds = (results: readonly PartResult[]) =>
+  results.flatMap((r) => (r.status === "created" ? [r.id] : []));
 
 /**
  * 扫描一个视频的分 P：已收录的（含被排除的）跳过，新出现的分 P 收录为未审核
@@ -406,6 +423,7 @@ async function scanVideo(
   pool: Pool,
   subscription: Row,
   readers: SubmissionReaders,
+  run: string,
   signal?: AbortSignal,
 ): Promise<ScanResult> {
   const counts: ScanResult = {
@@ -416,6 +434,7 @@ async function scanVideo(
     failed: 0,
   };
   let error: string | null = null;
+  let created: string[] = [];
   try {
     const results = await collectVideos(
       pool,
@@ -446,6 +465,7 @@ async function scanVideo(
     }
     counts.found = results.filter((r) => r.status !== "failed").length;
     counts.created = results.filter((r) => r.status === "created").length;
+    created = createdIds(results);
     counts.known = results.filter(
       (r) => r.status === "exists" || r.status === "rejected",
     ).length;
@@ -453,6 +473,7 @@ async function scanVideo(
     error = (cause as Error).message || "扫描失败";
   }
   await finish(pool, subscription.id, counts, error, { complete: true });
+  await finishRun(pool, run, { pages: 1, ...counts }, error, created);
   return counts;
 }
 
@@ -490,6 +511,9 @@ export async function runDueSubscription(
   return claimed ? scan(pool, claimed, readers, signal) : null;
 }
 
+/** 后台任务是否在本进程里运行，以及下一轮的时间（状态页显示） */
+export const backgroundJobs = { enabled: false, nextRoundAt: 0 };
+
 /**
  * 在服务进程内定时运行订阅扫描和失效检查（docs/redesign.md §6）
  * 每轮最多扫描一个到期订阅、检查一批资源；请求都经过共享的 B 站限速
@@ -506,7 +530,10 @@ export function startBackgroundJobs(
   } = {},
 ) {
   let running = false;
+  backgroundJobs.enabled = true;
+  backgroundJobs.nextRoundAt = Date.now() + 60 * 1000;
   const tick = async () => {
+    backgroundJobs.nextRoundAt = Date.now() + intervalMs;
     if (running) return;
     running = true;
     try {
@@ -527,6 +554,7 @@ export function startBackgroundJobs(
   first.unref();
   timer.unref();
   return () => {
+    backgroundJobs.enabled = false;
     clearTimeout(first);
     clearInterval(timer);
   };

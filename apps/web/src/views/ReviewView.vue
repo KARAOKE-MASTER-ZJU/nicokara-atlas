@@ -22,6 +22,7 @@ import type {
 } from "@/services/api/submissions-client.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 
+const props = defineProps<{ initialTab?: ReviewTab }>();
 const catalog = useCatalogStore(),
   notify = useNotice();
 const snapshot = shallowRef<CatalogSnapshot>(emptyCatalog);
@@ -29,7 +30,7 @@ const reports = shallowRef<readonly OpenReport[]>([]);
 const loading = ref(true),
   busy = ref(false),
   error = ref("");
-const tab = ref<ReviewTab>("unreviewed");
+const tab = ref<ReviewTab>(props.initialTab ?? "unreviewed");
 const selected = ref(new Set<string>());
 const limit = ref(100);
 // 正在为哪条资源选歌 / 新建歌曲

@@ -5,6 +5,7 @@ import ActionToast from "./components/ui/ActionToast.vue";
 import CatalogView from "./views/CatalogView.vue";
 import ReviewView from "./views/ReviewView.vue";
 import SubscriptionsView from "./views/SubscriptionsView.vue";
+import StatusView from "./views/StatusView.vue";
 import AccountDialogs from "./features/account/AccountDialogs.vue";
 import KtvDialogs from "./features/ktv/KtvDialogs.vue";
 import EditCoordinator from "./features/editing/EditCoordinator.vue";
@@ -37,8 +38,10 @@ const {
 const accountDialogs = useTemplateRef("accountDialogs"),
   ktvDialogs = useTemplateRef("ktvDialogs");
 const coordinator = useTemplateRef("coordinator");
-type View = "library" | "favorites" | "review" | "subscriptions";
+type View = "library" | "favorites" | "status" | "review" | "subscriptions";
 const view = ref<View>("library");
+// 从状态页点数字进审核页时，直接打开对应分类
+const reviewTab = ref<"unreviewed" | "reported" | "rejected">("unreviewed");
 // 审核页角标：待审核与被报错的资源数（去重）；非管理员不显示审核入口
 const reportedVideos = ref<readonly string[]>([]);
 watch(
@@ -80,11 +83,24 @@ function leaveEditing(next: () => void) {
   if (edit.active || edit.busy) coordinator.value?.exit(next);
   else next();
 }
-function navigate(next: View) {
+function navigate(
+  next: View,
+  tab: "unreviewed" | "reported" | "rejected" = "unreviewed",
+) {
   leaveEditing(() => {
-    if (next !== "library" && !accountDialogs.value?.requireAccount()) return;
+    // 曲库和状态页不用登录
+    if (
+      next !== "library" &&
+      next !== "status" &&
+      !accountDialogs.value?.requireAccount()
+    )
+      return;
+    reviewTab.value = tab;
     view.value = next;
   });
+}
+function openReview(tab: "unreviewed" | "reported" | "rejected") {
+  navigate("review", tab);
 }
 function toggleEditing() {
   if (edit.active) {
@@ -114,6 +130,7 @@ function showAccount() {
 watch(
   () => account.profile,
   (value) => {
+    if (view.value === "status") return;
     if (
       !value ||
       value.mustChangePassword ||
@@ -149,6 +166,7 @@ onMounted(async () => {
     :viewer-name="account.profile?.username ?? ''"
     :view="view"
     :review-count="reviewCount"
+    :show-status="catalog.online"
     :room="ktv.room?.roomId"
     :editing="edit.active"
     :edit-busy="edit.busy"
@@ -171,7 +189,11 @@ onMounted(async () => {
       重试失败项
     </button>
   </div>
-  <ReviewView v-if="view === 'review' && account.isAdmin" />
+  <ReviewView
+    v-if="view === 'review' && account.isAdmin"
+    :initial-tab="reviewTab"
+  />
+  <StatusView v-else-if="view === 'status'" @review="openReview" />
   <SubscriptionsView v-else-if="view === 'subscriptions' && account.isAdmin" />
   <CatalogView
     v-show="view === 'library' || view === 'favorites'"

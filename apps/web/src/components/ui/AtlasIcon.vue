@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Activity,
   Check,
   ChevronDown,
   CircleAlert,
@@ -42,6 +43,7 @@ const icons = {
   unlinked: Unlink,
   refresh: RotateCw,
   rss: Rss,
+  activity: Activity,
   trash: Trash2,
   "check-circle": CircleCheck,
   alert: CircleAlert,

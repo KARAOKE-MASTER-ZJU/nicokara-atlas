@@ -2,9 +2,11 @@
 defineProps<{
   skin: "pink" | "blue";
   viewerName: string;
-  view: "library" | "favorites" | "review" | "subscriptions";
+  view: "library" | "favorites" | "status" | "review" | "subscriptions";
   // 管理员才有审核页；数字为待审核资源数
   reviewCount?: number | null;
+  // 连着服务端时才有状态页
+  showStatus?: boolean;
   room?: string;
   editing: boolean;
   editBusy: boolean;
@@ -12,7 +14,9 @@ defineProps<{
 }>();
 const emit = defineEmits<{
   setSkin: [value: "pink" | "blue"];
-  navigate: [view: "library" | "favorites" | "review" | "subscriptions"];
+  navigate: [
+    view: "library" | "favorites" | "status" | "review" | "subscriptions",
+  ];
   account: [];
   ktv: [];
   edit: [];
@@ -48,6 +52,15 @@ const emit = defineEmits<{
           @click="emit('navigate', 'favorites')"
         >
           收藏
+        </button>
+        <button
+          v-if="showStatus"
+          type="button"
+          data-page="status"
+          :aria-current="view === 'status' ? 'page' : undefined"
+          @click="emit('navigate', 'status')"
+        >
+          状态
         </button>
         <button
           v-if="reviewCount != null"

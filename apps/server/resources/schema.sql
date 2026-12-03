@@ -107,6 +107,25 @@ create table if not exists app_settings (
   updated_at timestamptz not null default now()
 );
 
+-- 后台任务与收录的运行记录，状态页「最近动态」读它（见 modules/status/runs.ts），保留 90 天
+create table if not exists task_runs (
+  id bigserial primary key,
+  kind text not null check (kind in ('subscription', 'availability', 'submission')),
+  -- 订阅编号 / 提交人编号；失效检查为空
+  subject text,
+  -- 订阅名 / 提交人用户名 / 「失效检查」
+  label text not null,
+  status text not null default 'running' check (status in ('running', 'done', 'failed')),
+  progress jsonb not null default '{}',
+  -- 本次收录（失效检查为状态有变化）的资源，最多记 500 个
+  video_ids text[] not null default '{}',
+  error text,
+  started_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  finished_at timestamptz
+);
+create index if not exists task_runs_started on task_runs (started_at desc);
+
 -- 用户对资源的报错，与审核状态无关；管理员处理后标为已解决（resolved）或忽略（ignored）
 create table if not exists reports (
   id bigserial primary key,

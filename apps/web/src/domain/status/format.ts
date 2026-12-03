@@ -1,0 +1,73 @@
+import type { TaskRun } from "@/services/api/status-client.ts";
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const dayStart = (ms: number) => {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+};
+
+/** 时刻：今天只写时分，前后一天写「昨天 / 明天」，再远写日期 */
+export function clock(iso: string, now = Date.now()) {
+  const at = new Date(iso);
+  const time = pad(at.getHours()) + ":" + pad(at.getMinutes());
+  const days = Math.round((dayStart(at.getTime()) - dayStart(now)) / 86400_000);
+  if (days === 0) return time;
+  if (days === 1) return "明天 " + time;
+  if (days === -1) return "昨天 " + time;
+  return at.getMonth() + 1 + "月" + at.getDate() + "日 " + time;
+}
+
+/** 多久以前 */
+export function ago(iso: string, now = Date.now()) {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60000);
+  if (minutes < 1) return "刚刚";
+  if (minutes < 60) return minutes + " 分钟前";
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return hours + " 小时前";
+  return Math.floor(hours / 24) + " 天前";
+}
+
+/** 持续了多久（服务已运行多久） */
+export function duration(iso: string, now = Date.now()) {
+  const minutes = Math.max(Math.floor((now - Date.parse(iso)) / 60000), 0);
+  if (minutes < 60) return minutes + " 分钟";
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return hours + " 小时";
+  return Math.floor(hours / 24) + " 天";
+}
+
+export function runTitle(run: TaskRun) {
+  if (run.kind === "subscription") return "订阅「" + run.label + "」";
+  if (run.kind === "availability") return "失效检查";
+  return run.label ? "手动添加 · " + run.label : "手动添加";
+}
+
+/** 一条记录的结果数字；为 0 的次要项不写 */
+export function runSummary(run: TaskRun) {
+  const p = (key: string) => run.progress[key] ?? 0;
+  const optional = (label: string, key: string) =>
+    p(key) ? label + " " + p(key) : "";
+  const parts =
+    run.kind === "availability"
+      ? [
+          "已查 " + p("processed") + " / " + p("due") + " 个视频",
+          optional("状态变化", "changed"),
+          optional("查不清", "unknown"),
+        ]
+      : run.kind === "subscription"
+        ? [
+            run.status === "running" ? "已读 " + p("pages") + " 页" : "",
+            "新收录 " + p("created"),
+            "已在库 " + p("known"),
+            optional("跳过非卡拉 OK", "skipped"),
+            optional("失败", "failed"),
+          ]
+        : [
+            "新收录 " + p("created"),
+            optional("已在库", "known"),
+            optional("已排除", "excluded"),
+            optional("失败", "failed"),
+          ];
+  return parts.filter(Boolean).join(" · ");
+}

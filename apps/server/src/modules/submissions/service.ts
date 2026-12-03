@@ -3,6 +3,7 @@ import type { DetailedVideo, SourceResult } from "@atlas/bilibili";
 import type { CatalogChange } from "@atlas/shared/rules/catalog";
 import type { Actor } from "@/modules/accounts/model.js";
 import { applyChanges } from "@/modules/catalog/changes.js";
+import { recordSubmission } from "@/modules/status/runs.js";
 import {
   canReview,
   checkId,
@@ -115,6 +116,7 @@ export async function submitLinks(
     source: "submission",
     signal,
   });
+  await recordSubmission(pool, actor, results);
   return { results };
 }
 

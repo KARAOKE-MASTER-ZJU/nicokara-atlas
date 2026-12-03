@@ -5,6 +5,7 @@ import { initializeSearchRuntime } from "./infra/bilibili/runtime.js";
 import { startKtvBatchRunner } from "./modules/ktv/batch-runner.js";
 import { startBackgroundJobs } from "./modules/subscriptions/service.js";
 import { bilibiliReaders } from "./modules/submissions/readers.js";
+import { closeInterruptedRuns } from "./modules/status/runs.js";
 
 /**
  * 初始化运行时环境
@@ -15,6 +16,7 @@ export async function initializeRuntime(pool: Pool) {
   await pool.query(await readFile(resolveRuntimePaths().schema, "utf8"));
 
   await initializeSearchRuntime(pool);
+  await closeInterruptedRuns(pool);
 
   startKtvBatchRunner(pool);
   // 订阅扫描与失效检查；READ_ONLY 时不跑，避免迁移期间写入
