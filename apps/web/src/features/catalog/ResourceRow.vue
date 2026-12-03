@@ -193,16 +193,6 @@ function chooseResource(event: MouseEvent) {
             ><span class="mini-tag">{{ status }}</span></span
           >
         </span>
-        <button
-          v-if="catalog.online && !batch && !editing"
-          type="button"
-          class="text-button report-link"
-          :data-report-video="resource.id"
-          title="报错：歌曲关联错误、链接失效或标签有误"
-          @click="submissions.openReport(resource)"
-        >
-          报错
-        </button>
       </div>
     </div>
     <ResourceEditControls
@@ -254,6 +244,17 @@ function chooseResource(event: MouseEvent) {
       >
         <AtlasIcon name="copy" />
       </button>
+      <button
+        v-if="catalog.online && !batch"
+        type="button"
+        class="video-copy report-button"
+        :data-report-video="resource.id"
+        aria-label="报错"
+        title="报错：歌曲关联错误、链接失效或标签有误"
+        @click="submissions.openReport(resource)"
+      >
+        <AtlasIcon name="flag" />
+      </button>
     </div>
     <BatchPickBox
       v-if="batch"
@@ -277,13 +278,10 @@ function chooseResource(event: MouseEvent) {
   .report-badge {
     color: var(--danger);
   }
-  .report-link {
-    min-block-size: 0;
-    padding: 0;
+  .report-button {
     color: var(--muted);
-    font-size: var(--text-small);
   }
-  .report-link:hover {
+  .report-button:hover {
     color: var(--danger);
   }
   .video-row {

@@ -9,7 +9,8 @@ defineProps<{
     | "star"
     | "mic"
     | "edit"
-    | "search";
+    | "search"
+    | "flag";
 }>();
 </script>
 
@@ -48,6 +49,7 @@ defineProps<{
       <rect x="9" y="2" width="6" height="12" rx="3" />
       <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
     </template>
+    <path v-else-if="name === 'flag'" d="M5 21V4h12l-2 4 2 4H5" />
     <template v-else-if="name === 'search'">
       <circle cx="11" cy="11" r="7" />
       <path d="m20 20-3.5-3.5" />
