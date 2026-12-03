@@ -368,7 +368,7 @@ test("preferences belong to the signed-in account and reject malformed input", a
   }
 });
 
-test("普通账号可以编辑和新建，但写入的都是未审核，也不能改审核状态", async () => {
+test("普通账号新建与编辑直接生效（已审核），但不能审核或排除", async () => {
   const { db, call, library } = await setup();
   try {
     const created = await call(
@@ -378,32 +378,32 @@ test("普通账号可以编辑和新建，但写入的都是未审核，也不�
       "member",
     );
     assert.equal(created.status, 201);
-    assert.equal(songOf(await library("?all=1"), "s_m").review, "unreviewed");
+    assert.equal(songOf(await library("?all=1"), "s_m").review, "reviewed");
     assert.equal(
       (await call("PATCH", "/songs/s_m", { title: "改名" }, "member")).status,
       200,
     );
-    const approve = await call(
+    const exclude = await call(
       "PATCH",
       "/songs/s_m",
-      { review: "reviewed" },
+      { review: "rejected" },
       "member",
     );
-    assert.equal(approve.status, 403);
-    assert.equal(approve.body.code, "REVIEW_FORBIDDEN");
-    const direct = await call(
+    assert.equal(exclude.status, 403);
+    assert.equal(exclude.body.code, "REVIEW_FORBIDDEN");
+    const excludedAtBirth = await call(
       "POST",
       "/songs",
-      { title: "想直接过审", review: "reviewed" },
+      { title: "直接建成已排除", review: "rejected" },
       "member",
     );
-    assert.equal(direct.status, 403);
+    assert.equal(excludedAtBirth.status, 403);
     assert.equal(
-      (await call("PATCH", "/songs/s_m", { review: "reviewed" })).status,
+      (await call("PATCH", "/songs/s_m", { review: "rejected" })).status,
       200,
-      "管理员可以审核",
+      "管理员可以排除",
     );
-    assert.equal(songOf(await library(), "s_m").review, "reviewed");
+    assert.equal(songOf(await library("?all=1"), "s_m").review, "rejected");
   } finally {
     await db.end();
   }

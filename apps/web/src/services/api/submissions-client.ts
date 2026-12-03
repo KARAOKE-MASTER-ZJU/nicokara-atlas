@@ -34,7 +34,7 @@ export const SUBMISSION_BATCH = 5;
 
 export async function submitLinks(
   links: readonly string[],
-  options: { songId?: string; review?: "reviewed" | "unreviewed" } = {},
+  options: { songId?: string } = {},
 ) {
   return (
     (await apiRequest("/submissions", {

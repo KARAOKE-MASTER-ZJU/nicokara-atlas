@@ -32,18 +32,20 @@ type Fields = Record<string, unknown>;
 interface Context {
   client: PoolClient;
   actor: string;
-  // 可以审核：新建时默认已审核，并可以改审核状态（见 canReview）
+  // 可以审核：改审核状态、排除（见 canReview）
   reviewer: boolean;
 }
 
 const reviewDenied = () =>
-  fail(403, "只有管理员可以审核或直接标为已审核", "REVIEW_FORBIDDEN");
+  fail(403, "只有管理员可以审核或排除", "REVIEW_FORBIDDEN");
 
-/** 新建记录的审核状态：管理员默认已审核，其他人只能是未审核 */
+/**
+ * 新建记录的审核状态（docs/redesign.md §4）：审核只用来确认机器的判断，
+ * 人新建的默认已审核；机器收录（订阅扫描）明确传 unreviewed；直接建成已排除要管理员
+ */
 function initialReview(context: Context, requested: unknown) {
-  if (requested === undefined)
-    return context.reviewer ? "reviewed" : "unreviewed";
-  if (requested !== "unreviewed" && !context.reviewer) throw reviewDenied();
+  if (requested === undefined) return "reviewed";
+  if (requested === "rejected" && !context.reviewer) throw reviewDenied();
   return requested;
 }
 

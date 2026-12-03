@@ -115,9 +115,10 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
     await call("PATCH", "/videos/" + id("BV1cc411c7mC"), {
       review: "rejected",
     });
-    await call("PATCH", "/videos/" + id("BV1aa411c7mA"), {
-      review: "reviewed",
-    });
+    // 模拟订阅收录（机器判断）的资源：等人确认
+    await db.query(
+      "UPDATE videos SET review='unreviewed' WHERE bvid='BV1bb411c7mB'",
+    );
     await call(
       "POST",
       "/reports",

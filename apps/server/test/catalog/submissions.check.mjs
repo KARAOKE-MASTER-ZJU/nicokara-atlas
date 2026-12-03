@@ -159,7 +159,7 @@ test("人声按标题判断，判断不了标未标注，LIVE 单独标出", () 
   assert.ok(autoTags("合集", "迷星叫 LIVE").includes("live"));
 });
 
-test("收录一个视频：读详情、挂歌、标注，默认未审核", async () => {
+test("收录一个视频：读详情、挂歌、标注；人手动添加的直接算已审核", async () => {
   const { db, call, video } = await setup();
   try {
     const result = await call("POST", "/submissions", {
@@ -172,7 +172,7 @@ test("收录一个视频：读详情、挂歌、标注，默认未审核", async
     );
     const saved = await video("BV1aa411c7mA");
     assert.equal(saved.songId, "s_haru");
-    assert.equal(saved.review, "unreviewed");
+    assert.equal(saved.review, "reviewed");
     assert.deepEqual(saved.tagIds, ["off"]);
     assert.equal(saved.uploaderName, "字幕组甲");
     assert.equal(saved.uploaderMid, 101);
@@ -249,13 +249,12 @@ test("重复提交已收录的分 P 不会重复入库，返回已有记录", as
   }
 });
 
-test("为指定歌曲找资源：单 P 视频直接挂到这首歌，并可直接算已审核", async () => {
+test("为指定歌曲找资源：单 P 视频直接挂到这首歌", async () => {
   const { db, call, video } = await setup();
   try {
     await call("POST", "/submissions", {
       links: ["BV1bb411c7mB"],
       songId: "s_haru_cover",
-      review: "reviewed",
     });
     const saved = await video("BV1bb411c7mB");
     assert.equal(saved.songId, "s_haru_cover");
@@ -377,23 +376,17 @@ test("任何人都能报错；报错不改变审核状态，由管理员标为�
   }
 });
 
-test("所有人收录的都是未审核；只有管理员能直接标为已审核", async () => {
+test("普通账号手动添加的也直接算已审核；请求里的审核状态被忽略", async () => {
   const { db, call, video } = await setup();
   try {
-    const denied = await call(
+    const result = await call(
       "POST",
       "/submissions",
-      { links: ["BV1aa411c7mA"], review: "reviewed" },
+      { links: ["BV1aa411c7mA"], review: "unreviewed" },
       "member",
     );
-    assert.equal(denied.status, 403);
-    assert.equal(
-      await video("BV1aa411c7mA"),
-      undefined,
-      "被拒绝时什么都没写入",
-    );
-    await call("POST", "/submissions", { links: ["BV1aa411c7mA"] }, "member");
-    assert.equal((await video("BV1aa411c7mA")).review, "unreviewed");
+    assert.equal(result.status, 200);
+    assert.equal((await video("BV1aa411c7mA")).review, "reviewed");
   } finally {
     await db.end();
   }

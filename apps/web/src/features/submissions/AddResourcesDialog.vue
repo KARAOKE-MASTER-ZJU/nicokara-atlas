@@ -29,7 +29,6 @@ const song = submissions.adding?.song;
 const open = ref(true),
   text = ref(""),
   // 所有人收录的默认都是未审核；只有管理员能勾选直接算已审核
-  reviewed = ref(false),
   busy = ref(false),
   cancelled = ref(false),
   progress = ref(""),
@@ -175,9 +174,6 @@ async function submit() {
       collectedResults.push(
         ...(await submitLinks(videos.slice(i, i + SUBMISSION_BATCH), {
           songId: song?.id,
-          ...(account.isAdmin && reviewed.value
-            ? { review: "reviewed" as const }
-            : {}),
         })),
       );
       results.value = [...collectedResults];
@@ -318,13 +314,6 @@ function dismiss() {
           placeholder="https://www.bilibili.com/video/BV…&#10;BV1xx411c7mD"
         ></textarea>
       </label>
-      <label v-if="account.isAdmin" class="check-option"
-        ><input
-          v-model="reviewed"
-          type="checkbox"
-          name="reviewed"
-        />直接标为已审核（仅管理员）</label
-      >
       <p class="dialog-hint">
         {{
           song
@@ -522,12 +511,6 @@ function dismiss() {
   .more {
     justify-self: start;
     padding-inline: 0;
-    font-size: var(--text-small);
-  }
-  .check-option {
-    display: flex;
-    align-items: center;
-    gap: 7px;
     font-size: var(--text-small);
   }
   .stats {

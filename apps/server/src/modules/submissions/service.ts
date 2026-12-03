@@ -5,7 +5,6 @@ import type { Actor } from "@/modules/accounts/model.js";
 import { applyChanges } from "@/modules/catalog/changes.js";
 import { recordSubmission } from "@/modules/status/runs.js";
 import {
-  canReview,
   checkId,
   fail,
   isRecord,
@@ -74,7 +73,7 @@ const MAX_LINKS = 5;
  * 收录资源：读取视频详情，逐个分 P 匹配歌曲、标注人声与 LIVE，写入曲库
  * - 已收录的分 P 跳过并返回已有记录；被排除过的返回 rejected，不再收录
  * - 指定 songId 时，单 P 视频或指定了分 P 的链接直接挂到这首歌；多 P 视频仍按规则匹配
- * - 默认写成未审核；review 为 reviewed 时直接算已审核
+ * - 人手动添加的写成已审核（审核只用来确认机器的判断，见 docs/redesign.md §4）
  * - 一个视频失败不影响同一请求里的其他视频
  */
 export async function submitLinks(
@@ -89,13 +88,6 @@ export async function submitLinks(
     throw fail(400, "请粘贴要收录的视频链接");
   if (input.links.length > MAX_LINKS)
     throw fail(400, `一次最多提交 ${MAX_LINKS} 个视频`);
-  // 所有人收录的都是未审核；只有管理员可以多传 review: "reviewed"
-  if (input.review !== undefined && input.review !== "unreviewed") {
-    if (input.review !== "reviewed") throw fail(400, "审核状态不正确");
-    if (!canReview(actor))
-      throw fail(403, "只有管理员可以直接标为已审核", "REVIEW_FORBIDDEN");
-  }
-  const review = input.review === "reviewed" ? "reviewed" : "unreviewed";
   const songId =
     input.songId === undefined || input.songId === null
       ? null
@@ -111,7 +103,8 @@ export async function submitLinks(
   const results = await collectVideos(pool, targets, {
     actor,
     readers,
-    review,
+    // 人手动添加的直接算已审核；订阅扫描收录的才等人确认（docs/redesign.md §4）
+    review: "reviewed",
     songId,
     source: "submission",
     signal,

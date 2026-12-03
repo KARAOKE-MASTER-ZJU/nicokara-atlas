@@ -57,8 +57,8 @@ export function createSongFromVideo(
     aliases: [],
     groupId: null,
     note: "",
-    // 实际状态由服务器按账号决定：管理员新建的直接算已审核
-    review: "unreviewed" as const,
+    // 人新建的直接算已审核（docs/redesign.md §4）
+    review: "reviewed" as const,
     tagIds: [],
     updatedAt: "",
   };
