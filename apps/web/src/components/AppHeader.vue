@@ -6,6 +6,7 @@ defineProps<{
   room?: string;
   editing: boolean;
   editBusy: boolean;
+  canAdd?: boolean;
 }>();
 const emit = defineEmits<{
   setSkin: [value: "pink" | "blue"];
@@ -13,6 +14,7 @@ const emit = defineEmits<{
   account: [];
   ktv: [];
   edit: [];
+  add: [];
 }>();
 </script>
 
@@ -47,6 +49,14 @@ const emit = defineEmits<{
         </button>
       </nav>
       <div class="topbar-tools">
+        <button
+          v-if="canAdd && !editing"
+          type="button"
+          data-add-resources
+          @click="emit('add')"
+        >
+          添加资源
+        </button>
         <button
           type="button"
           data-edit-mode

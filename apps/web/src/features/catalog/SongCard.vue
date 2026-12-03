@@ -20,9 +20,14 @@ import TrackEditTags from "@/features/editing/TrackEditTags.vue";
 import { useEditingStore } from "@/features/editing/editing-store.ts";
 import { useTagDrop } from "@/features/editing/use-tag-drop.ts";
 import {
+  createSongFromVideo,
   deletionFor,
   deleteCatalogItems,
 } from "@/domain/library/edit-songs.ts";
+import { localId } from "@/domain/library/document.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
+import { useCatalogStore } from "./catalog-store.ts";
+import { useSubmissionStore } from "@/features/submissions/submission-store.ts";
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
 
@@ -58,7 +63,23 @@ const emit = defineEmits<{
 
 const song = computed(() => props.entry.song);
 const edit = useEditingStore(),
-  notify = useNotice();
+  notify = useNotice(),
+  account = useAccountStore(),
+  catalog = useCatalogStore(),
+  submissions = useSubmissionStore();
+const canFind = computed(
+  () => !!account.profile && catalog.online && !song.value.unattached,
+);
+function makeSong() {
+  try {
+    edit.change((next) =>
+      createSongFromVideo(next.data, song.value.id, localId("s")),
+    );
+    notify("已建为新歌曲，可以修改歌名和演唱者");
+  } catch (error) {
+    notify(errorMessage(error));
+  }
+}
 const article = useTemplateRef("article");
 const drop = useTagDrop("track", () => song.value.id);
 const { highlighted } = drop;
@@ -192,8 +213,11 @@ function focusEditorTrigger() {
             >{{ credits.short }}</span
           >
         </div>
+        <span v-if="song.unattached" class="mini-tag unattached-tag"
+          >未挂到歌曲</span
+        >
         <TrackEditTags
-          v-if="editing"
+          v-if="editing && !song.unattached"
           :song="song"
           @toggle="toggleEditor('tag')"
         />
@@ -226,6 +250,17 @@ function focusEditorTrigger() {
         <div class="track-buttons">
           <template v-if="editing">
             <button
+              v-if="song.unattached"
+              type="button"
+              class="text-button"
+              :data-make-song="song.id"
+              :disabled="edit.busy"
+              @click="makeSong"
+            >
+              建为歌曲
+            </button>
+            <button
+              v-else
               type="button"
               class="icon-button song-action-icon"
               :data-edit-song-name="song.id"
@@ -272,6 +307,17 @@ function focusEditorTrigger() {
               @click="emit('copy', preferredUrl, false)"
             >
               <AtlasIcon name="copy" />
+            </button>
+            <button
+              v-if="canFind && !ordering && !batch"
+              type="button"
+              class="icon-button song-action-icon"
+              :data-find-resources="song.id"
+              aria-label="为这首歌找资源"
+              title="为这首歌找资源"
+              @click="submissions.openAdd(song)"
+            >
+              <AtlasIcon name="search" />
             </button>
             <button
               v-if="!ordering"

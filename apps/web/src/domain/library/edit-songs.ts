@@ -38,6 +38,63 @@ export function renameSong(data: LibraryDraft, id: string, names: SongNames) {
   ];
 }
 
+/**
+ * 把一条未挂歌的资源建成一首新歌并挂上；歌名先用分 P 标题或视频标题，之后可以改
+ * @returns 新歌曲
+ */
+export function createSongFromVideo(
+  data: LibraryDraft,
+  videoId: string,
+  id: string,
+) {
+  const video = data.videos.find((item) => item.id === videoId);
+  if (!video) throw new Error("资源已不存在，请刷新后重试");
+  if (video.songId) throw new Error("这个资源已经挂在歌曲下");
+  const song = {
+    id,
+    title: (video.partTitle || video.title).trim(),
+    artist: "",
+    aliases: [],
+    groupId: null,
+    note: "",
+    review: "reviewed" as const,
+    tagIds: [],
+    updatedAt: "",
+  };
+  data.songs.push(song);
+  video.songId = id;
+  return song;
+}
+
+/**
+ * 批量审核选中的资源（选中歌曲时包括它的全部资源）
+ * @returns 改动的资源数
+ */
+export function reviewVideos(
+  data: LibraryDraft,
+  picks: readonly CatalogPick[],
+  review: "reviewed" | "rejected",
+) {
+  const cards = new Set(
+    picks.filter((item) => item.kind === "track").map((item) => item.id),
+  );
+  const videos = new Set(
+    picks.filter((item) => item.kind === "video").map((item) => item.id),
+  );
+  let changed = 0;
+  for (const video of data.videos) {
+    const picked =
+      videos.has(video.id) ||
+      cards.has(video.id) ||
+      (video.songId !== null && cards.has(video.songId));
+    if (picked && video.review !== review) {
+      video.review = review;
+      changed++;
+    }
+  }
+  return changed;
+}
+
 /** 选中项对应要删除的歌曲与资源：删除歌曲时连同它的资源一起删除 */
 export function deletionFor(data: LibraryDraft, picks: readonly CatalogPick[]) {
   const pickedSongs = new Set(

@@ -13,7 +13,7 @@ export type FilterDimension = (typeof filterDimensions)[number]["id"];
 // 侧栏默认分组，编辑模式下即使为空也会显示
 export const sidebarGroups = {
   song: ["企划", "系列与组合", "歌手/乐队", "收录状态", "歌曲自定义"],
-  resource: ["UP主", "人声", "视频类型", "个性化标签"],
+  resource: ["UP主", "人声", "视频类型", "审核状态", "个性化标签"],
 } satisfies Record<SidebarScope, string[]>;
 
 const defaultGroups = {
@@ -187,6 +187,7 @@ const groupKinds: Record<string, Tag["kind"]> = {
   "resource:UP主": "uploader",
   "resource:人声": "attribute",
   "resource:视频类型": "attribute",
+  "resource:审核状态": "attribute",
   "resource:个性化标签": "custom",
 };
 export const defaultKind = (scope: SidebarScope, group: string) =>

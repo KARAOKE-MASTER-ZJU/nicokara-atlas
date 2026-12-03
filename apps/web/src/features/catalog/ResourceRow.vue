@@ -13,6 +13,11 @@ import { openResource } from "@/services/browser/resource-actions.ts";
 import BatchPickBox from "./BatchPickBox.vue";
 import ResourceEditControls from "@/features/editing/ResourceEditControls.vue";
 import { useTagDrop } from "@/features/editing/use-tag-drop.ts";
+import { useEditingStore } from "@/features/editing/editing-store.ts";
+import { useCatalogStore } from "./catalog-store.ts";
+import { useSubmissionStore } from "@/features/submissions/submission-store.ts";
+import { isDerivedTag } from "@/domain/catalog/snapshot.ts";
+import { reportKinds } from "@/services/api/submissions-client.ts";
 
 const props = defineProps<{
   resource: Resource;
@@ -48,7 +53,6 @@ const metadata = computed(() =>
   [
     duration.value,
     props.resource.uploaderName ? "UP 主：" + props.resource.uploaderName : "",
-    props.resource.review === "unreviewed" ? "未审核" : "",
   ]
     .filter(Boolean)
     .join(" · "),
@@ -73,10 +77,25 @@ const vocal = computed(() =>
         ["on", "off", "vocal-pending-confirmation"].includes(tag.id),
       ),
 );
-const audit = computed(() =>
-  labels.value.filter((tag) =>
-    ["audit-pending-delete", "audit-pending-recheck"].includes(tag.id),
-  ),
+const catalog = useCatalogStore(),
+  edit = useEditingStore(),
+  submissions = useSubmissionStore();
+const review = computed(
+  () =>
+    ({ unreviewed: "未审核", rejected: "已拒绝", reviewed: "" })[
+      props.resource.review
+    ],
+);
+// 编辑模式下显示还没处理的报错
+const reports = computed(() =>
+  props.editing
+    ? (edit.reports.get(props.resource.id) ?? []).map(
+        (report) =>
+          "被报错：" +
+          reportKinds[report.kind] +
+          (report.note ? "（" + report.note + "）" : ""),
+      )
+    : [],
 );
 const pick = computed(() => "video:" + props.resource.id);
 const drop = useTagDrop("video", () => props.resource.id);
@@ -85,6 +104,7 @@ const editableTags = computed(() =>
   labels.value.filter(
     (tag) =>
       !tag.id.startsWith("uploader-") &&
+      !isDerivedTag(tag.id) &&
       tag.id !== "resource-unavailable" &&
       (!unavailable.value ||
         !["on", "off", "vocal-unmarked", "vocal-pending-confirmation"].includes(
@@ -154,10 +174,18 @@ function chooseResource(event: MouseEvent) {
             :labels="editableTags"
             variant="tags"
           />
-          <template v-else
-            ><span v-for="tag in audit" :key="tag.id" class="mini-tag">{{
-              tag.name
-            }}</span></template
+          <span
+            v-if="review"
+            class="mini-tag review-badge"
+            :data-review="resource.review"
+            >{{ review }}</span
+          >
+          <span
+            v-for="text in reports"
+            :key="text"
+            class="mini-tag report-badge"
+            data-open-report
+            >{{ text }}</span
           >
           <span v-if="unavailable" class="video-resource-status"
             ><span class="mini-tag">{{ status }}</span></span
@@ -190,6 +218,17 @@ function chooseResource(event: MouseEvent) {
         @click="emit('prefer')"
       >
         <AtlasIcon name="star" />
+      </button>
+      <button
+        v-if="catalog.online && !batch"
+        type="button"
+        class="video-copy report-button"
+        :data-report-video="resource.id"
+        aria-label="报错"
+        title="报错：挂错歌、链接失效或标签不对"
+        @click="submissions.openReport(resource)"
+      >
+        报错
       </button>
       <button
         v-if="ktv && !batch && ktvEligible(resource)"
@@ -229,6 +268,17 @@ function chooseResource(event: MouseEvent) {
 
 <style scoped>
 @layer components {
+  .review-badge {
+    color: var(--warning, #b26a00);
+  }
+  .review-badge[data-review="rejected"],
+  .report-badge {
+    color: var(--danger);
+  }
+  .report-button {
+    font-size: var(--text-small);
+    color: var(--muted);
+  }
   .video-row {
     display: flex;
     align-items: center;

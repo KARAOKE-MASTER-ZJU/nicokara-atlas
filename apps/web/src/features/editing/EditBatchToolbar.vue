@@ -3,6 +3,7 @@ import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import {
   deletionFor,
   deleteCatalogItems,
+  reviewVideos,
 } from "@/domain/library/edit-songs.ts";
 import { batchTags } from "@/domain/library/edit-tags.ts";
 import { errorMessage } from "@/services/api/http.ts";
@@ -56,6 +57,23 @@ function remove() {
   }
 }
 
+function review(value: "reviewed" | "rejected") {
+  try {
+    const changed = edit.change((next) =>
+      reviewVideos(next.data, props.picks, value),
+    );
+    notify(
+      changed
+        ? (value === "reviewed" ? "已通过 " : "已拒绝 ") +
+            changed +
+            " 个资源，保存后生效"
+        : "所选资源已经是这个状态",
+    );
+  } catch (error) {
+    notify(errorMessage(error));
+  }
+}
+
 function openTags() {
   if (!edit.draft || !batchTags(edit.draft.data, props.picks).length) {
     notify("所选条目没有可删除的标签");
@@ -91,6 +109,22 @@ function openTags() {
         清空选择
       </button>
     </div>
+    <button
+      type="button"
+      data-batch-approve
+      :disabled="edit.busy || !picks.length"
+      @click="review('reviewed')"
+    >
+      通过审核
+    </button>
+    <button
+      type="button"
+      data-batch-reject
+      :disabled="edit.busy || !picks.length"
+      @click="review('rejected')"
+    >
+      拒绝
+    </button>
     <button
       type="button"
       data-batch-delete

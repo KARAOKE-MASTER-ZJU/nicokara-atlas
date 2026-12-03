@@ -7,6 +7,7 @@ import {
 } from "@/domain/catalog/facets.ts";
 import type { SidebarScope, Song, Tag } from "@/domain/catalog/model.ts";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
+import { isDerivedTag } from "@/domain/catalog/snapshot.ts";
 import type {
   EditingResource,
   EditingSong,
@@ -20,9 +21,9 @@ const normalized = (name: string) =>
 const dataScope = (scope: SidebarScope) =>
   scope === "resource" ? "video" : "song";
 
-/** 可以从歌曲或资源上手动摘掉的标签：UP 主标签和「未收录」由数据决定 */
+/** 可以从歌曲或资源上手动摘掉的标签：UP 主、「未收录」和审核状态由数据决定 */
 export const removable = (id: string, tags?: ReadonlyMap<string, Tag>) =>
-  id !== "unrecorded" &&
+  !isDerivedTag(id) &&
   !id.startsWith("uploader-") &&
   tags?.get(id)?.kind !== "uploader";
 

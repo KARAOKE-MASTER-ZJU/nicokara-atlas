@@ -121,7 +121,11 @@ export type CatalogChange =
   | {
       readonly type: "video.create";
       readonly id?: string;
-      readonly data: VideoFields & { bvid: string; page?: number };
+      readonly data: VideoFields & {
+        bvid: string;
+        page?: number;
+        source?: string;
+      };
     }
   | {
       readonly type: "video.update";

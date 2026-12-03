@@ -8,6 +8,7 @@ import type {
 import { transaction } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
 import {
+  actorKey,
   checkId,
   fail,
   isRecord,
@@ -169,6 +170,13 @@ async function update(
   }
   if (entity !== "tag" && tagIds)
     await repository.replaceTags(client, entity, current.id, tagIds);
+  // 审核过（通过或拒绝）就关闭这条资源上未处理的报错
+  if (
+    entity === "video" &&
+    extra.reviewed_by &&
+    columns.review !== "unreviewed"
+  )
+    await repository.resolveReports(client, current.id);
   const after = (await repository.readOne(client, entity, current.id))!;
   if (action === "update" && same(after, current)) return after;
   await repository.writeAudit(client, {
@@ -254,8 +262,11 @@ async function applyOne(context: Context, change: unknown) {
   const id = checkId(change.id);
   if (verb === "update") {
     const fields = parsers[entity](change.data);
-    if (entity === "video" && ("bvid" in fields || "page" in fields))
-      throw fail(400, "资源的 BV 号和分 P 不能修改");
+    if (
+      entity === "video" &&
+      ("bvid" in fields || "page" in fields || "source" in fields)
+    )
+      throw fail(400, "资源的 BV 号、分 P 和来源不能修改");
     const current = await lockExpected(context, entity, id, change.expected);
     return update(context, entity, current, fields);
   }
@@ -299,6 +310,42 @@ export async function applyChanges(
     }
     return { version: await repository.currentVersion(client), records };
   });
+}
+
+/**
+ * 报错：记一条报错，并把资源退回未审核（未登录也可以报错）
+ * @param pool 数据库连接池
+ * @param input { videoId, kind, note }
+ * @param actor 当前登录账号；未登录为 null
+ */
+export async function reportVideo(
+  pool: Pick<Pool, "connect">,
+  input: unknown,
+  actor: Actor | null,
+) {
+  if (!isRecord(input)) throw fail(400, "报错格式不正确");
+  const videoId = checkId(input.videoId, "资源");
+  const kinds = ["wrong_song", "dead_link", "wrong_tag", "other"];
+  if (!kinds.includes(input.kind as string)) throw fail(400, "请选择报错类型");
+  const note = input.note === undefined ? "" : input.note;
+  if (typeof note !== "string" || note.length > 500)
+    throw fail(400, "说明最多 500 字");
+  const reporter = actor ? actorKey(actor) : "guest";
+  await transaction(pool, async (client) => {
+    const current = await repository.lockOne(client, "video", videoId);
+    if (!current) throw fail(404, "资源不存在", "NOT_FOUND");
+    await repository.insertReport(client, {
+      videoId,
+      kind: input.kind as string,
+      note: note.trim(),
+      reporter,
+    });
+    if (current.review !== "unreviewed")
+      await update({ client, actor: reporter }, "video", current, {
+        review: "unreviewed",
+      });
+  });
+  return { reported: true };
 }
 
 /**

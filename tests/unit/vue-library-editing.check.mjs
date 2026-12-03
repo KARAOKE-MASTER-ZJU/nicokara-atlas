@@ -10,9 +10,11 @@ import { parseCatalog } from "../../apps/web/src/domain/catalog/snapshot.ts";
 import { draftFrom } from "../../apps/web/src/domain/library/document.ts";
 import { draftChanges } from "../../apps/web/src/domain/library/changes.ts";
 import {
+  createSongFromVideo,
   deleteCatalogItems,
   deletionFor,
   renameSong,
+  reviewVideos,
 } from "../../apps/web/src/domain/library/edit-songs.ts";
 import { moveResource } from "../../apps/web/src/domain/library/move-resource.ts";
 import {
@@ -234,6 +236,59 @@ test("别人先改过同一首歌时，基于旧副本的保存整批不生效",
       "s_source",
       "同一批里的其他修改也没有生效",
     );
+  } finally {
+    await db.end();
+  }
+});
+
+test("编辑模式里审核：拒绝的资源前台不再显示，通过的变成已审核", async () => {
+  const { db, submit, read, editAndSave } = await server();
+  try {
+    await submit([
+      ...seed,
+      {
+        type: "video.create",
+        id: "v_new",
+        data: {
+          bvid: "BV1222222222",
+          title: "新收录",
+          songId: "s_target",
+          review: "unreviewed",
+        },
+      },
+    ]);
+    await editAndSave((draft) => {
+      reviewVideos(draft, [{ kind: "video", id: "v_new" }], "reviewed");
+      reviewVideos(draft, [{ kind: "track", id: "s_source" }], "rejected");
+    });
+    const library = await read();
+    assert.deepEqual(
+      library.videos.map((video) => [video.id, video.review]),
+      [["v_new", "reviewed"]],
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("把没挂歌的资源建成一首新歌，资源挂到新歌下", async () => {
+  const { db, submit, editAndSave } = await server();
+  try {
+    await submit([
+      {
+        type: "video.create",
+        id: "v_loose",
+        data: { bvid: "BV1333333333", title: "某首歌 卡拉OK" },
+      },
+    ]);
+    const { library } = await editAndSave((draft) =>
+      createSongFromVideo(draft, "v_loose", "s_made"),
+    );
+    assert.equal(
+      library.songs.find((song) => song.id === "s_made").title,
+      "某首歌 卡拉OK",
+    );
+    assert.equal(library.videos[0].songId, "s_made");
   } finally {
     await db.end();
   }

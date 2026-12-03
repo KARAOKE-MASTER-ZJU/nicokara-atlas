@@ -1,0 +1,88 @@
+import { apiRequest } from "./http.ts";
+
+export type PartResult =
+  | {
+      readonly bvid: string;
+      readonly page: number;
+      readonly status: "created" | "exists";
+      readonly id: string;
+      readonly songId: string | null;
+      readonly title: string;
+    }
+  | {
+      readonly link: string;
+      readonly page?: number;
+      readonly status: "failed";
+      readonly message: string;
+    };
+
+/** 一次最多提交的视频数，与服务端一致 */
+export const SUBMISSION_BATCH = 5;
+
+export async function submitLinks(
+  links: readonly string[],
+  options: { songId?: string; review?: "reviewed" | "unreviewed" } = {},
+) {
+  return (
+    (await apiRequest("/submissions", {
+      body: { links, ...options },
+      timeout: 60000,
+    })) as { results: PartResult[] }
+  ).results;
+}
+
+export async function expandLink(link: string, page: number, after?: string) {
+  return (await apiRequest("/submissions/expand", {
+    body: { link, page, after },
+    timeout: 30000,
+  })) as {
+    items: { link: string; title: string }[];
+    finished: boolean;
+    page: number;
+    after?: string;
+  };
+}
+
+export type ReportKind = "wrong_song" | "dead_link" | "wrong_tag" | "other";
+export const reportKinds: Record<ReportKind, string> = {
+  wrong_song: "挂错歌",
+  dead_link: "链接失效",
+  wrong_tag: "标签不对",
+  other: "其他",
+};
+
+export async function reportVideo(
+  videoId: string,
+  kind: ReportKind,
+  note: string,
+) {
+  await apiRequest("/reports", { body: { videoId, kind, note } });
+}
+
+export interface OpenReport {
+  readonly id: string;
+  readonly videoId: string;
+  readonly kind: ReportKind;
+  readonly note: string;
+  readonly createdAt: string;
+}
+
+export async function readReports() {
+  return (await apiRequest("/reports")) as OpenReport[];
+}
+
+export interface SearchHit {
+  readonly bvid: string;
+  readonly title: string;
+  readonly author?: string;
+}
+
+/** B 站关键词搜索（公开接口，走服务端的限速与缓存） */
+export async function searchBilibili(keyword: string) {
+  const result = (await apiRequest(
+    "/bilibili-search?" + new URLSearchParams({ keyword }),
+    { timeout: 60000 },
+  )) as { success?: boolean; items?: SearchHit[]; message?: string };
+  if (!result.success) throw new Error(result.message || "B 站搜索失败");
+  return result.items ?? [];
+}

@@ -65,23 +65,49 @@ export const unrecordedTag: Tag = {
   updatedAt: "",
 };
 
+const reviewTag = (id: string, name: string, order: number): Tag => ({
+  id,
+  name,
+  scope: "video",
+  kind: "attribute",
+  group: "审核状态",
+  order,
+  aliases: [],
+  uploaderMid: null,
+  updatedAt: "",
+});
+// 资源的审核状态，用来筛选「只看已审核」或找出待审核的资源
+export const reviewTags = {
+  reviewed: reviewTag("review-reviewed", "已审核", 0),
+  unreviewed: reviewTag("review-unreviewed", "未审核", 1),
+  rejected: reviewTag("review-rejected", "已拒绝", 2),
+};
+export const isDerivedTag = (id: string) =>
+  id === "unrecorded" || id.startsWith("review-");
+
 /**
  * 补上展示用的派生标签，不修改原快照：
  * - 没有可用资源的歌曲带「未收录」，方便打轴的人找还没做的歌
+ * - 每条资源带审核状态标签
  * - 有 UP 主编号但还没有 UP 主标签的资源，补一个以编号命名的 UP 主标签
  * - 没挂到歌曲的资源各自生成一张卡片
  */
 export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
   const tags = new Map(snapshot.tags.map((tag) => [tag.id, tag]));
   tags.set(unrecordedTag.id, unrecordedTag);
+  for (const tag of Object.values(reviewTags)) tags.set(tag.id, tag);
   const byMid = new Map(
     snapshot.tags.flatMap((tag) =>
       tag.uploaderMid ? [[tag.uploaderMid, tag.id] as const] : [],
     ),
   );
   const recorded = new Set<string>();
-  const videos = snapshot.videos.map((video) => {
-    if (video.songId && video.available) recorded.add(video.songId);
+  const videos = snapshot.videos.map((source) => {
+    if (source.songId && source.available) recorded.add(source.songId);
+    const video = {
+      ...source,
+      tagIds: [...source.tagIds, reviewTags[source.review].id],
+    };
     if (!video.uploaderMid) return video;
     let id = byMid.get(video.uploaderMid);
     if (!id) {

@@ -1,0 +1,237 @@
+import type { Pool } from "pg";
+import type { DetailedVideo, SourceResult } from "@atlas/bilibili";
+import type { CatalogChange } from "@atlas/shared/rules/catalog";
+import type { Actor } from "@/modules/accounts/model.js";
+import { applyChanges } from "@/modules/catalog/changes.js";
+import {
+  checkId,
+  fail,
+  isRecord,
+  requireEditor,
+} from "@/modules/catalog/model.js";
+import { autoTags, matchSong, partText } from "./match.js";
+import type { SongIdentity } from "./match.js";
+import { parseSubmission } from "./links.js";
+
+/** 读取一个视频的详情（全部分 P、UP 主、排序权重）；失败时抛错 */
+export type VideoReader = (
+  id: string,
+  signal?: AbortSignal,
+) => Promise<DetailedVideo>;
+/** 读取合集 / 收藏夹 / UP 主投稿列表的一页 */
+export type SourceReader = (query: {
+  kind: string;
+  input: string;
+  page: number;
+  after?: string;
+  signal?: AbortSignal;
+}) => Promise<SourceResult>;
+
+export interface SubmissionReaders {
+  readonly video: VideoReader;
+  readonly source: SourceReader;
+}
+
+export type PartResult =
+  | {
+      readonly bvid: string;
+      readonly page: number;
+      readonly status: "created" | "exists";
+      readonly id: string;
+      readonly songId: string | null;
+      readonly title: string;
+    }
+  | {
+      readonly link: string;
+      readonly page?: number;
+      readonly status: "failed";
+      readonly message: string;
+    };
+
+const MAX_LINKS = 5;
+
+/**
+ * 收录资源：读取视频详情，逐个分 P 匹配歌曲、标注人声与 LIVE，写入曲库
+ * - 已收录的分 P 跳过并返回已有记录
+ * - 指定 songId 时，单 P 视频或指定了分 P 的链接直接挂到这首歌；多 P 视频仍按规则匹配
+ * - 默认写成未审核；review 为 reviewed 时直接算已审核
+ * - 一个视频失败不影响同一请求里的其他视频
+ */
+export async function submitLinks(
+  pool: Pool,
+  input: unknown,
+  actor: Actor,
+  readers: SubmissionReaders,
+  signal?: AbortSignal,
+): Promise<{ results: PartResult[] }> {
+  requireEditor(actor);
+  if (!isRecord(input) || !Array.isArray(input.links) || !input.links.length)
+    throw fail(400, "请粘贴要收录的视频链接");
+  if (input.links.length > MAX_LINKS)
+    throw fail(400, `一次最多提交 ${MAX_LINKS} 个视频`);
+  const review = input.review === "reviewed" ? "reviewed" : "unreviewed";
+  const songId =
+    input.songId === undefined || input.songId === null
+      ? null
+      : checkId(input.songId, "歌曲");
+  const targets = input.links.map((line) => {
+    if (typeof line !== "string") throw fail(400, "链接格式不正确");
+    const target = parseSubmission(line);
+    if (target.kind !== "video")
+      throw fail(400, "合集、收藏夹和 UP 主链接请先展开成视频列表");
+    return { line, ...target };
+  });
+
+  const songs = (
+    await pool.query<SongIdentity>(
+      "SELECT id,title,artist,aliases FROM songs WHERE review<>'rejected'",
+    )
+  ).rows;
+  const forced = songId ? songs.find((song) => song.id === songId) : null;
+  if (songId && !forced) throw fail(400, "歌曲不存在", "SONG_MISSING");
+
+  const results: PartResult[] = [];
+  for (const target of targets) {
+    let video: DetailedVideo;
+    try {
+      video = await readers.video(target.id, signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      results.push({
+        link: target.line,
+        status: "failed",
+        message: (error as Error).message || "视频详情读取失败",
+      });
+      continue;
+    }
+    const parts =
+      target.page === null
+        ? video.parts
+        : video.parts.filter((part) => Number(part.page) === target.page);
+    if (!parts.length) {
+      results.push({
+        link: target.line,
+        page: target.page ?? undefined,
+        status: "failed",
+        message: "视频没有这个分 P",
+      });
+      continue;
+    }
+    const existing = new Map(
+      (
+        await pool.query<{ page: number; id: string; song_id: string | null }>(
+          "SELECT page,id,song_id FROM videos WHERE bvid=$1",
+          [video.bvid],
+        )
+      ).rows.map((row) => [row.page, row]),
+    );
+    const changes: CatalogChange[] = [];
+    const created: PartResult[] = [];
+    for (const part of parts) {
+      const page = Number(part.page);
+      const partTitle = String(part.part ?? "");
+      const title = partText(video.title, partTitle, video.parts.length);
+      const known = existing.get(page);
+      if (known) {
+        results.push({
+          bvid: video.bvid,
+          page,
+          status: "exists",
+          id: known.id,
+          songId: known.song_id,
+          title,
+        });
+        continue;
+      }
+      const song =
+        forced && (target.page !== null || video.parts.length === 1)
+          ? forced
+          : matchSong(songs, title);
+      const id = "v_" + video.bvid + "_" + page;
+      changes.push({
+        type: "video.create",
+        id,
+        data: {
+          bvid: video.bvid,
+          page,
+          title: video.title,
+          partTitle: video.parts.length > 1 ? partTitle : "",
+          uploaderName: video.author ?? "",
+          uploaderMid: Number(video.uploaderId) || null,
+          durationSec: Number(part.duration) || null,
+          priority: Number(video.videoWeight) || 0,
+          review,
+          songId: song?.id ?? null,
+          tagIds: autoTags(
+            video.title,
+            partTitle,
+            song ? [song.title, ...song.aliases] : [],
+          ),
+          source: "submission",
+        },
+      });
+      created.push({
+        bvid: video.bvid,
+        page,
+        status: "created",
+        id,
+        songId: song?.id ?? null,
+        title,
+      });
+    }
+    if (!changes.length) continue;
+    try {
+      await applyChanges(pool, changes, actor);
+      results.push(...created);
+    } catch (error) {
+      results.push({
+        link: target.line,
+        status: "failed",
+        message: (error as Error).message,
+      });
+    }
+  }
+  return { results };
+}
+
+/**
+ * 展开合集 / 收藏夹 / UP 主链接的一页，返回其中的视频；网页按页取完后分批提交
+ * @param input { link, page?, after? }
+ */
+export async function expandLink(
+  input: unknown,
+  actor: Actor,
+  readers: SubmissionReaders,
+  signal?: AbortSignal,
+) {
+  requireEditor(actor);
+  if (!isRecord(input) || typeof input.link !== "string")
+    throw fail(400, "请粘贴合集、收藏夹或 UP 主链接");
+  const target = parseSubmission(input.link);
+  if (target.kind === "video")
+    return {
+      items: [{ link: input.link.trim(), title: "" }],
+      finished: true,
+      page: 1,
+    };
+  const page = Number(input.page ?? 1);
+  if (!Number.isInteger(page) || page < 1 || page > 1000)
+    throw fail(400, "页码不正确");
+  const result = await readers.source({
+    kind: target.kind,
+    input: target.input,
+    page,
+    after: typeof input.after === "string" ? input.after : undefined,
+    signal,
+  });
+  if (!result.items)
+    throw fail(502, result.message || "列表读取失败", result.code);
+  return {
+    items: result.items
+      .filter((item) => item.bvid && !item.unavailable)
+      .map((item) => ({ link: item.bvid!, title: item.title ?? "" })),
+    finished: result.finished ?? true,
+    page: result.page ?? page,
+    after: result.nextSourceCursor,
+  };
+}

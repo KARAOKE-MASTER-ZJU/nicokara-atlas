@@ -7,6 +7,9 @@ import AccountDialogs from "./features/account/AccountDialogs.vue";
 import KtvDialogs from "./features/ktv/KtvDialogs.vue";
 import EditCoordinator from "./features/editing/EditCoordinator.vue";
 import EditDialogs from "./features/editing/EditDialogs.vue";
+import AddResourcesDialog from "./features/submissions/AddResourcesDialog.vue";
+import ReportDialog from "./features/submissions/ReportDialog.vue";
+import { useSubmissionStore } from "./features/submissions/submission-store.ts";
 import { useAccountStore } from "./features/account/account-store.ts";
 import { useCatalogStore } from "./features/catalog/catalog-store.ts";
 import { useKtvStore } from "./features/ktv/ktv-store.ts";
@@ -20,6 +23,7 @@ const catalog = useCatalogStore(),
   account = useAccountStore(),
   ktv = useKtvStore();
 const edit = useEditingStore();
+const submissions = useSubmissionStore();
 provideEditingUi();
 const { text: notice, notify } = provideNotice();
 const accountDialogs = useTemplateRef("accountDialogs"),
@@ -109,6 +113,8 @@ onMounted(async () => {
     @navigate="navigate"
     @account="showAccount"
     @edit="toggleEditing"
+    :can-add="!!account.profile && catalog.online"
+    @add="account.profile && submissions.openAdd()"
     @ktv="ktvDialogs?.showRoom()"
   />
   <EditCoordinator ref="coordinator" />
@@ -137,6 +143,8 @@ onMounted(async () => {
   />
   <KtvDialogs ref="ktvDialogs" />
   <EditDialogs />
+  <AddResourcesDialog v-if="submissions.adding" />
+  <ReportDialog v-if="submissions.reporting" />
   <ActionToast :text="notice" />
 </template>
 

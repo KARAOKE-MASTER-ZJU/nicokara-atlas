@@ -75,6 +75,18 @@ create table if not exists video_tags (
   primary key (video_id, tag_id)
 );
 
+-- 用户对资源的报错；报错后资源退回未审核，审核通过或拒绝时关闭
+create table if not exists reports (
+  id bigserial primary key,
+  video_id text not null references videos(id) on delete cascade,
+  kind text not null check (kind in ('wrong_song', 'dead_link', 'wrong_tag', 'other')),
+  note text not null default '',
+  reporter text not null,
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz
+);
+create index if not exists reports_open on reports (video_id) where resolved_at is null;
+
 -- 每次写入一条；before / after 为整条记录（含 tagIds），可据此撤回
 create table if not exists audit_log (
   id bigserial primary key,

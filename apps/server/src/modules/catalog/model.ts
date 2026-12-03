@@ -139,7 +139,7 @@ export const parseSongFields = (value: unknown) =>
   });
 
 export const parseVideoFields = (value: unknown) =>
-  pick<VideoFields & { bvid?: string; page?: number }>(value, {
+  pick<VideoFields & { bvid?: string; page?: number; source?: string }>(value, {
     bvid: (v) => {
       if (typeof v !== "string" || !bvidPattern.test(v))
         throw fail(400, "BV 号格式不正确");
@@ -164,6 +164,7 @@ export const parseVideoFields = (value: unknown) =>
     },
     note: (v) => text(v, "备注", 2000),
     tagIds: (v) => ids(v, "标签"),
+    source: (v) => text(v, "来源", 50, true),
   });
 
 export const parseTagFields = (value: unknown) =>

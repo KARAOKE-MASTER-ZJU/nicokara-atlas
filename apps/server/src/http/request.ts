@@ -2,6 +2,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import type { FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import type { KtvClient } from "@/modules/ktv/client.js";
+import type { SubmissionReaders } from "@/modules/submissions/service.js";
 import { resolveActor } from "@/modules/accounts/service.js";
 import { readToken } from "./session.js";
 import type { createRateLimit } from "./rate-limit.js";
@@ -11,6 +12,7 @@ export interface ApiOptions {
   pool: Pool; // 数据库连接池
   readOnly: boolean; // 全局只读模式开关
   ktv?: KtvClient; // 可选的 KTV 点歌客户端
+  readers: SubmissionReaders; // 收录资源时读取 B 站视频与列表（测试可替换）
   rateLimit: ReturnType<typeof createRateLimit>; // 限流检查函数
 }
 

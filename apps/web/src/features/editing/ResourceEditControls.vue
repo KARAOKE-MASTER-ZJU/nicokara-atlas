@@ -32,6 +32,14 @@ function remove(id: string) {
     if (item) item.tagIds = item.tagIds.filter((tag) => tag !== id);
   });
 }
+function setReview(review: "reviewed" | "rejected") {
+  change((next) => {
+    const item = next.data.videos.find(
+      (video) => video.id === props.resource.id,
+    );
+    if (item) item.review = review;
+  });
+}
 function removeVideo() {
   change((next) => {
     deleteCatalogItems(
@@ -44,6 +52,25 @@ function removeVideo() {
 
 <template>
   <div v-if="variant === 'actions'" class="video-edit-actions">
+    <button
+      v-if="resource.review !== 'reviewed'"
+      type="button"
+      :data-approve-video="resource.id"
+      :disabled="edit.busy"
+      @click="setReview('reviewed')"
+    >
+      通过
+    </button>
+    <button
+      v-if="resource.review !== 'rejected'"
+      type="button"
+      :data-reject-video="resource.id"
+      :disabled="edit.busy"
+      title="拒绝后前台不再显示，可在操作历史中撤回"
+      @click="setReview('rejected')"
+    >
+      拒绝
+    </button>
     <button
       type="button"
       :data-move-video="resource.id"

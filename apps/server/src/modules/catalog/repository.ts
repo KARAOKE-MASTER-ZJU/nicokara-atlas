@@ -282,6 +282,46 @@ export async function deleteOne(
   await client.query(`DELETE FROM ${tables[entity]} WHERE id=$1`, [id]);
 }
 
+/** 记一条报错 */
+export async function insertReport(
+  client: PoolClient,
+  report: { videoId: string; kind: string; note: string; reporter: string },
+) {
+  await client.query(
+    "INSERT INTO reports(video_id,kind,note,reporter) VALUES($1,$2,$3,$4)",
+    [report.videoId, report.kind, report.note, report.reporter],
+  );
+}
+
+/** 关闭一条资源上全部未处理的报错 */
+export async function resolveReports(client: PoolClient, videoId: string) {
+  await client.query(
+    "UPDATE reports SET resolved_at=now() WHERE video_id=$1 AND resolved_at IS NULL",
+    [videoId],
+  );
+}
+
+/** 未处理的报错，按资源分组 */
+export async function openReports(db: DatabaseQuery) {
+  const result = await db.query<{
+    id: string;
+    video_id: string;
+    kind: string;
+    note: string;
+    created_at: string;
+  }>(
+    `SELECT id::text,video_id,kind,note,to_json(created_at)#>>'{}' AS created_at
+      FROM reports WHERE resolved_at IS NULL ORDER BY id`,
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    videoId: row.video_id,
+    kind: row.kind,
+    note: row.note,
+    createdAt: row.created_at,
+  }));
+}
+
 /** 写一条操作日志，返回日志编号 */
 export async function writeAudit(
   client: PoolClient,

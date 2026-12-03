@@ -1,0 +1,338 @@
+// 收录与报错的行为检查：B 站读取用假数据，数据库用 PGlite，只看接口结果与读回的曲库。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { tokenHash } from "../../dist/modules/accounts/credentials.js";
+import { matchSong, autoTags } from "../../dist/modules/submissions/match.js";
+import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
+import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
+
+const videos = {
+  BV1aa411c7mA: {
+    bvid: "BV1aa411c7mA",
+    title: "【KTV字幕】春日影 - MyGO!!!!! Off Vocal",
+    author: "字幕组甲",
+    uploaderId: "101",
+    videoWeight: 42.5,
+    parts: [{ page: 1, part: "", duration: 270 }],
+  },
+  BV1bb411c7mB: {
+    bvid: "BV1bb411c7mB",
+    title: "春日影 卡拉OK",
+    author: "字幕组乙",
+    uploaderId: "102",
+    videoWeight: 3,
+    parts: [{ page: 1, part: "", duration: 260 }],
+  },
+  BV1cc411c7mC: {
+    bvid: "BV1cc411c7mC",
+    title: "MyGO!!!!! 歌回合集",
+    author: "字幕组甲",
+    uploaderId: "101",
+    videoWeight: 10,
+    parts: [
+      { page: 1, part: "春日影 MyGO!!!!! on vocal", duration: 270 },
+      { page: 2, part: "迷星叫 MyGO!!!!! LIVE", duration: 250 },
+      { page: 3, part: "碧天伴走 Off Vocal", duration: 240 },
+    ],
+  },
+};
+const readers = {
+  async video(id) {
+    if (!videos[id]) throw new Error("视频不存在或不可见");
+    return videos[id];
+  },
+  async source({ page }) {
+    return {
+      page,
+      items:
+        page === 1
+          ? [
+              { bvid: "BV1aa411c7mA", title: "a" },
+              { bvid: "BV1xx", unavailable: true },
+            ]
+          : [{ bvid: "BV1bb411c7mB", title: "b" }],
+      finished: page === 2,
+    };
+  },
+};
+
+async function setup() {
+  const db = await openTestDatabase();
+  const profile = randomUUID();
+  await db.query(
+    "INSERT INTO profiles(id,username,must_change_password) VALUES($1,'editor',false)",
+    [profile],
+  );
+  await db.query(
+    "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
+    [tokenHash("t"), profile],
+  );
+  const api = createTestApp(db, { readers });
+  const call = async (method, url, body, signedIn = true) => {
+    const response = await api.inject({
+      method,
+      url: "https://test.local/api" + url,
+      headers: {
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(signedIn ? { Cookie: "__Host-atlas_session=t" } : {}),
+      },
+      ...(body ? { payload: JSON.stringify(body) } : {}),
+    });
+    return { status: response.statusCode, body: response.json() };
+  };
+  await call("POST", "/changes", {
+    changes: [
+      {
+        type: "song.create",
+        id: "s_haru",
+        data: { title: "春日影", artist: "MyGO!!!!!" },
+      },
+      {
+        type: "song.create",
+        id: "s_haru_cover",
+        data: { title: "春日影", artist: "另一位歌手" },
+      },
+      {
+        type: "song.create",
+        id: "s_mei",
+        data: { title: "迷星叫", artist: "MyGO!!!!!" },
+      },
+      {
+        type: "song.create",
+        id: "s_heki",
+        data: { title: "碧天伴走", artist: "MyGO!!!!!" },
+      },
+    ],
+  });
+  const library = async () => (await call("GET", "/library?all=1")).body;
+  const video = async (bvid, page = 1) =>
+    (await library()).videos.find((v) => v.bvid === bvid && v.page === page);
+  return { db, call, library, video };
+}
+
+test("自动挂歌只在曲名和演唱者都对上、且只对上一首时发生", () => {
+  const songs = [
+    { id: "a", title: "春日影", artist: "MyGO!!!!!", aliases: [] },
+    { id: "b", title: "春日影", artist: "另一位歌手", aliases: [] },
+    { id: "c", title: "MASK", artist: "", aliases: [] },
+  ];
+  assert.equal(matchSong(songs, "春日影 - MyGO!!!!! Off Vocal")?.id, "a");
+  assert.equal(matchSong(songs, "春日影 另一位歌手 翻唱")?.id, "b");
+  assert.equal(matchSong(songs, "春日影 卡拉OK"), null, "只有曲名");
+  assert.equal(
+    matchSong(songs, "MASK 某歌手"),
+    null,
+    "没填演唱者的歌不自动匹配",
+  );
+  assert.equal(
+    matchSong(
+      [
+        ...songs,
+        { id: "d", title: "春日影", artist: "MyGO!!!!!", aliases: [] },
+      ],
+      "春日影 MyGO!!!!!",
+    ),
+    null,
+    "对上多首时不猜",
+  );
+});
+
+test("人声按标题判断，判断不了标未标注，LIVE 单独标出", () => {
+  assert.deepEqual(autoTags("春日影 Off Vocal", ""), ["off"]);
+  assert.deepEqual(autoTags("春日影 卡拉OK", ""), ["vocal-unmarked"]);
+  assert.ok(autoTags("合集", "迷星叫 LIVE").includes("live"));
+});
+
+test("收录一个视频：读详情、挂歌、标注，默认未审核", async () => {
+  const { db, call, video } = await setup();
+  try {
+    const result = await call("POST", "/submissions", {
+      links: ["https://www.bilibili.com/video/BV1aa411c7mA/"],
+    });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.deepEqual(
+      result.body.results.map(({ status, songId }) => [status, songId]),
+      [["created", "s_haru"]],
+    );
+    const saved = await video("BV1aa411c7mA");
+    assert.equal(saved.songId, "s_haru");
+    assert.equal(saved.review, "unreviewed");
+    assert.deepEqual(saved.tagIds, ["off"]);
+    assert.equal(saved.uploaderName, "字幕组甲");
+    assert.equal(saved.uploaderMid, 101);
+    assert.equal(saved.durationSec, 270);
+    assert.equal(saved.priority, 42.5);
+  } finally {
+    await db.end();
+  }
+});
+
+test("只有曲名对上的资源不挂歌，但照样收录，可以按标题搜到", async () => {
+  const { db, call, video } = await setup();
+  try {
+    await call("POST", "/submissions", { links: ["BV1bb411c7mB"] });
+    const saved = await video("BV1bb411c7mB");
+    assert.equal(saved.songId, null);
+    assert.equal(saved.title, "春日影 卡拉OK");
+  } finally {
+    await db.end();
+  }
+});
+
+test("多 P 视频按各分 P 的标题分别匹配；带 ?p= 只收那一 P", async () => {
+  const { db, call, library } = await setup();
+  try {
+    await call("POST", "/submissions", {
+      links: ["https://www.bilibili.com/video/BV1cc411c7mC/?p=2"],
+    });
+    let parts = (await library()).videos.filter(
+      (v) => v.bvid === "BV1cc411c7mC",
+    );
+    assert.deepEqual(
+      parts.map((v) => v.page),
+      [2],
+    );
+    await call("POST", "/submissions", { links: ["BV1cc411c7mC"] });
+    parts = (await library()).videos
+      .filter((v) => v.bvid === "BV1cc411c7mC")
+      .sort((a, b) => a.page - b.page);
+    assert.deepEqual(
+      parts.map((v) => [
+        v.page,
+        v.songId,
+        v.tagIds.filter((t) => t !== "vocal-unmarked"),
+      ]),
+      [
+        [1, "s_haru", ["on"]],
+        [2, "s_mei", ["live"]],
+        [3, null, ["off"]], // 分 P 标题里没有演唱者
+      ],
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("重复提交已收录的分 P 不会重复入库，返回已有记录", async () => {
+  const { db, call, library } = await setup();
+  try {
+    await call("POST", "/submissions", { links: ["BV1aa411c7mA"] });
+    const again = await call("POST", "/submissions", {
+      links: ["BV1aa411c7mA"],
+    });
+    assert.deepEqual(
+      again.body.results.map((r) => r.status),
+      ["exists"],
+    );
+    assert.equal(
+      (await library()).videos.filter((v) => v.bvid === "BV1aa411c7mA").length,
+      1,
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("为指定歌曲找资源：单 P 视频直接挂到这首歌，并可直接算已审核", async () => {
+  const { db, call, video } = await setup();
+  try {
+    await call("POST", "/submissions", {
+      links: ["BV1bb411c7mB"],
+      songId: "s_haru_cover",
+      review: "reviewed",
+    });
+    const saved = await video("BV1bb411c7mB");
+    assert.equal(saved.songId, "s_haru_cover");
+    assert.equal(saved.review, "reviewed");
+  } finally {
+    await db.end();
+  }
+});
+
+test("一个视频读取失败不影响同一批里的其他视频", async () => {
+  const { db, call } = await setup();
+  try {
+    const result = await call("POST", "/submissions", {
+      links: ["BV1zz411c7mZ", "BV1aa411c7mA"],
+    });
+    assert.deepEqual(
+      result.body.results.map((r) => r.status),
+      ["failed", "created"],
+    );
+    assert.match(result.body.results[0].message, /不存在/);
+  } finally {
+    await db.end();
+  }
+});
+
+test("合集链接按页展开成视频列表，跳过不可用的视频", async () => {
+  const { db, call } = await setup();
+  try {
+    const link = "https://space.bilibili.com/101/lists/1?type=season";
+    const first = await call("POST", "/submissions/expand", { link });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.deepEqual(
+      first.body.items.map((i) => i.link),
+      ["BV1aa411c7mA"],
+    );
+    assert.equal(first.body.finished, false);
+    const second = await call("POST", "/submissions/expand", { link, page: 2 });
+    assert.deepEqual(
+      second.body.items.map((i) => i.link),
+      ["BV1bb411c7mB"],
+    );
+    assert.equal(second.body.finished, true);
+  } finally {
+    await db.end();
+  }
+});
+
+test("未登录不能收录", async () => {
+  const { db, call, library } = await setup();
+  try {
+    const result = await call(
+      "POST",
+      "/submissions",
+      { links: ["BV1aa411c7mA"] },
+      false,
+    );
+    assert.equal(result.status, 401);
+    assert.deepEqual((await library()).videos, []);
+  } finally {
+    await db.end();
+  }
+});
+
+test("任何人都能报错：资源退回未审核；审核后报错关闭", async () => {
+  const { db, call, video } = await setup();
+  try {
+    await call("POST", "/submissions", {
+      links: ["BV1aa411c7mA"],
+      review: "reviewed",
+    });
+    const { id } = await video("BV1aa411c7mA");
+    const report = await call(
+      "POST",
+      "/reports",
+      { videoId: id, kind: "wrong_song", note: "其实是翻唱版" },
+      false,
+    );
+    assert.equal(report.status, 200, JSON.stringify(report.body));
+    assert.equal((await video("BV1aa411c7mA")).review, "unreviewed");
+    const open = (await call("GET", "/reports")).body;
+    assert.deepEqual(
+      open.map((r) => [r.videoId, r.kind, r.note]),
+      [[id, "wrong_song", "其实是翻唱版"]],
+    );
+    await call("PATCH", "/videos/" + id, { review: "reviewed" });
+    assert.deepEqual((await call("GET", "/reports")).body, []);
+    assert.equal(
+      (await call("GET", "/reports", undefined, false)).status,
+      401,
+      "报错列表只给编辑者看",
+    );
+  } finally {
+    await db.end();
+  }
+});

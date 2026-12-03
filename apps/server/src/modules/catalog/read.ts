@@ -25,6 +25,12 @@ export function readCatalog(
 
 const entities = new Set<Entity>(["song", "video", "tag"]);
 
+/** 未处理的报错（编辑者查看） */
+export async function readOpenReports(pool: Pool, actor: Actor) {
+  requireEditor(actor);
+  return repository.openReports(pool);
+}
+
 /**
  * 查询一条记录的操作历史
  * @param pool 数据库连接池

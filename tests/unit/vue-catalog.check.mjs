@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { indexCatalog } from "../../apps/web/src/domain/catalog/index.ts";
+import { catalogForReading } from "../../apps/web/src/domain/catalog/snapshot.ts";
 import {
   countCatalogTags,
   searchCatalog,
@@ -223,5 +224,33 @@ test("移动端点开 B 站分 P 保持分 P 编号与浏览器回退", () => {
   assert.equal(
     bilibiliPlaybackTarget(url, "Windows Chrome/130.0", 0),
     undefined,
+  );
+});
+
+test("按审核状态筛选：只看已审核时未审核的资源不出现，没挂歌的资源也能按标题搜到", () => {
+  const index = indexCatalog(
+    catalogForReading({
+      version: "1",
+      tags: [],
+      songs: [song("s", "星图", "歌手 A", [])],
+      videos: [
+        video("ok", "s", "星图 KTV", []),
+        { ...video("new", "s", "星图 新收录", []), review: "unreviewed" },
+        { ...video("loose", null, "无名曲 卡拉OK", []), review: "unreviewed" },
+      ],
+    }),
+  );
+  const ids = (query, selected) =>
+    searchCatalog(index, query, selected).flatMap(({ resources }) =>
+      resources.map((resource) => resource.id),
+    );
+  assert.deepEqual(ids("", ["review-reviewed"]), ["ok"]);
+  assert.deepEqual(ids("", ["review-unreviewed"]), ["new", "loose"]);
+  assert.deepEqual(
+    searchCatalog(index, "无名曲", []).map(({ song }) => [
+      song.id,
+      song.unattached,
+    ]),
+    [["loose", true]],
   );
 });

@@ -9,6 +9,8 @@ import { corsPreflight, setApiCors } from "./cors.js";
 import { logFault } from "./logging.js";
 import { sendError } from "./response.js";
 import { registerBilibili } from "./routes/bilibili.js";
+import { bilibiliReaders } from "@/modules/submissions/readers.js";
+import type { SubmissionReaders } from "@/modules/submissions/service.js";
 
 /**
  * 创建并装配 Fastify HTTP 应用实例，监听端口由 main 负责
@@ -22,12 +24,14 @@ export function createHttpApp(
     readOnly = false,
     allowedOrigins = [],
     ktv,
+    readers = bilibiliReaders,
     logger = true,
     assetDirectory = resolveRuntimePaths().webDirectory,
   }: {
     readOnly?: boolean;
     allowedOrigins?: string[];
     ktv?: KtvClient;
+    readers?: SubmissionReaders;
     logger?: boolean;
     assetDirectory?: string;
   } = {},
@@ -78,7 +82,11 @@ export function createHttpApp(
   );
 
   // 注册业务 API 与公开 B 站路由，并记录每个路径支持的方法
-  const methods = registerApi(app, { pool, readOnly, ktv }, allowedOrigins);
+  const methods = registerApi(
+    app,
+    { pool, readOnly, ktv, readers },
+    allowedOrigins,
+  );
   const publicMethods = registerBilibili(app, allowedOrigins);
   // 兜底路由：处理 CORS 预检、已知路径的 405/403，其余请求交给静态资源服务
   app.setNotFoundHandler(async (request, reply) => {
