@@ -1,0 +1,325 @@
+# 重构设计：核心站点 + 外部采集
+
+状态：草案（2026-12-03）。本文定下数据结构、审核模型、接口边界和实施顺序，确认后按「实施步骤」分批改代码。
+
+## 1. 目标
+
+网站只做三件事：**查歌、收藏、点歌**，外加一条通用的资源收录流水线。曲库理论上歌越多越好，因此采用「先上线、后审核」：新资源立即可搜，带「未审核」标记，由管理员（以后加上受信任用户）事后巡查。
+
+不再做的事：
+
+- 三个企划（LoveLive! / BanG Dream! / IDOL M@STER）的目录采集与合并，移到外部项目。
+- 按歌名批量搜 B 站、批量导入核对、通用任务中心。
+- 人声检测模型（PANNs）。
+- 浏览器端整份曲库编辑、本机版本历史、增量同步与逐字段冲突处理。
+- 继承旧曲库数据。旧数据逐步打补丁积累了大量错误，新版从空库开始，见 §10。
+
+## 2. 边界
+
+分界原则：**通用的 B 站资源维护在本后端，特定企划的歌曲目录在外部。**
+
+| 能力                                | 位置     | 说明                                |
+| ----------------------------------- | -------- | ----------------------------------- |
+| 检索、筛选、收藏、点歌、账户        | 本项目   | 核心                                |
+| 曲库逐条编辑、审核、操作日志与回退  | 本项目   |                                     |
+| 资源提交（BV 号 / 分 P / 合集链接） | 本项目   | 所有来源的唯一写入口，见 §5         |
+| 订阅：UP 主投稿 / 合集 / 收藏夹     | 本项目   | 低频定时，结果走提交流水线，见 §6   |
+| 资源失效检查                        | 本项目   | 低频轮转，见 §6                     |
+| 单曲「重新检索」                    | 本项目   | 同步搜索、人工勾选，走提交流水线    |
+| 三个企划的歌曲目录、缺轴清单        | 外部项目 | 通过 API 按 `external_ref` 写入歌曲 |
+| karalive / bilikara 作为收录来源    | 以后     | 只是提交接口多两个调用方            |
+| AI 辅助识别                         | 以后     | 不在本次范围                        |
+
+外部项目与本项目之间只有 HTTP + API Key，互不依赖代码。
+
+## 3. 数据模型
+
+### 3.1 歌曲：曲名 + 演唱者 一条
+
+基本单位是 **歌曲条目 = 曲名 + 演唱者**，去掉原来的「歌曲 → 演唱版本」两层。原唱和翻唱是两个独立条目，各自挂资源、各算各的收录状态（例：`ALIVE – ClariS` 与 `ALIVE – Morfonica`）。同一首歌的不同演唱可以用 `group_id` 串起来，仅用于「看到一个顺带看到另一个」，**不共享资源，也不参与自动匹配**。
+
+```sql
+create table songs (
+  id            text primary key,          -- s_ 前缀 + 随机串，与视频 id 不重名
+  title         text not null,
+  artist        text not null default '',  -- 署名原文，用于显示和匹配
+  aliases       text[] not null default '{}',
+  group_id      text,                      -- 同曲组，可空
+  note          text not null default '',
+  review        text not null default 'unreviewed', -- unreviewed | reviewed | rejected
+  external_ref  text unique,               -- 外部来源编号，如 llfans:123，可空
+  created_by    text,                      -- actor，见 §7
+  reviewed_by   text,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create index on songs (lower(title));
+```
+
+### 3.2 视频资源
+
+一条记录对应一个 `BV号 + 分P`。`song_id` 为空即「未归类」。
+
+```sql
+create table videos (
+  id             text primary key,         -- v_ 前缀 + 随机串
+  bvid           text not null,
+  page           int  not null default 1,
+  song_id        text references songs(id) on delete set null,
+  title          text not null,            -- 视频标题
+  part_title     text not null default '', -- 分 P 标题
+  uploader_name  text not null default '',
+  uploader_mid   bigint,
+  duration_sec   int,
+  priority       real not null default 0,   -- 排序权重，沿用现有播放量等权重算法
+  review         text not null default 'unreviewed',
+  match          text,                     -- auto | manual | null
+  available      boolean not null default true,
+  checked_at     timestamptz,
+  unavailable_reason text,
+  source         text not null,            -- manual | submission | subscription:<id> | external:<name>
+  note           text not null default '',
+  created_by     text,
+  reviewed_by    text,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  unique (bvid, page)
+);
+create index on videos (song_id);
+create index on videos (review);
+```
+
+`url` 不入库，由 `bvid + page` 生成。
+
+### 3.3 标签
+
+```sql
+create table tags (
+  id          text primary key,
+  name        text not null,
+  scope       text not null,          -- song | video
+  kind        text not null,          -- series | performer | attribute | uploader | custom
+  sidebar_group text,                 -- 侧栏分组（企划、歌手/乐队、人声……）
+  aliases     text[] not null default '{}',
+  uploader_mid bigint                 -- kind = uploader 时
+);
+create table song_tags  (song_id  text references songs(id)  on delete cascade, tag_id text references tags(id) on delete cascade, primary key (song_id, tag_id));
+create table video_tags (video_id text references videos(id) on delete cascade, tag_id text references tags(id) on delete cascade, primary key (video_id, tag_id));
+```
+
+筛选维度不变：系列（series）、歌手（performer）、属性（attribute：On/Off Vocal、LIVE 等）、UP 主（uploader）。`artist` 是署名原文，`performer` 标签供筛选；一首多人合唱可挂多个 performer 标签。
+
+标签只是可多选的描述，**不构成歌曲的归属层级**：anisong、gal、日音、二偶三偶、某个企划都只是标签，一首歌可以同时有多个，也可以一个都没有。
+
+### 3.4 订阅、日志、举报、API Key
+
+```sql
+create table subscriptions (
+  id           text primary key,
+  kind         text not null,          -- uploader | season | series | favlist
+  target_id    text not null,
+  name         text not null default '',
+  enabled      boolean not null default true,
+  interval_hours int not null default 24,
+  cursor       jsonb,                  -- 增量游标（上次看到的最新 BV / 发布时间）
+  last_run_at  timestamptz,
+  last_result  jsonb,                  -- 新增/重复/跳过计数
+  last_error   text,
+  unique (kind, target_id)
+);
+
+create table audit_log (
+  id         bigserial primary key,
+  at         timestamptz not null default now(),
+  actor      text not null,
+  action     text not null,            -- create | update | delete | review | revert
+  entity     text not null,            -- song | video | tag | subscription
+  entity_id  text not null,
+  before     jsonb,
+  after      jsonb
+);
+create index on audit_log (entity, entity_id);
+
+create table reports (
+  id         bigserial primary key,
+  video_id   text references videos(id) on delete cascade,
+  kind       text not null,            -- wrong_song | dead_link | wrong_tag | other
+  note       text not null default '',
+  reporter   text,
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz
+);
+
+create table api_keys (
+  id         text primary key,
+  name       text not null,
+  key_hash   text not null,
+  owner      text not null,            -- 所属账户的 actor，权限随该账户，见 §7
+  created_at timestamptz not null default now(),
+  revoked_at timestamptz
+);
+```
+
+### 3.5 沿用的表
+
+`profiles`、`user_sessions`、`admins`、`admin_sessions`、`user_favorites`、`user_favorite_collections`、`user_resource_preferences`、`account_activity` 结构沿用，数据清空。
+
+- 收藏的 `item_id` 可以是歌曲 id，也可以是未挂歌的视频 id（靠 `s_` / `v_` 前缀区分）。
+- `profiles` 现在就加 `role text not null default 'user'`（user | trusted | admin），先不用；账户合并（`admins` 并入 `profiles`）在分级时再做。
+
+## 4. 审核与可见性
+
+| `review`     | 前台能否搜到 | 显示                                           |
+| ------------ | ------------ | ---------------------------------------------- |
+| `unreviewed` | 能           | 带「未审核」标记，同一首歌内排在已审核资源之后 |
+| `reviewed`   | 能           | 正常                                           |
+| `rejected`   | 不能         | 只在管理视图出现                               |
+
+`available = false` 的资源前台默认隐藏，管理视图可见。
+
+- **未挂歌的资源**（`song_id` 为空）不做特殊分组，和歌曲一样参与搜索与筛选，显示为一张以视频标题为名的卡片。
+- 筛选：选了歌曲层面的标签（系列、歌手等），没有这些标签的歌和未挂歌的资源自然不出现；选资源层面的标签（UP 主、人声），未挂歌的资源照常参与。
+- 搜索：关键词可以同时命中文字（曲名、演唱者、别名、视频标题）和**标签名 / 标签别名**，例如「Palette 偶像大师」里的「偶像大师」按标签理解。具体的搜索排序与意图解析不在本次重构范围，但数据和接口要保证搜索能拿到每条歌曲、资源的完整标签（`/api/library` 已包含）。
+- 前台筛选增加「审核状态」，默认全部，可切「只看已审核」。
+- 每个资源有「报错」按钮：写入 `reports`，并把该资源退回 `unreviewed`。
+- 管理端审核视图就是 `review = unreviewed` 的筛选，可按来源、提交人、是否挂歌筛选，支持批量通过 / 拒绝、就地改歌和改标签、「从此视频新建歌曲」。
+- 所有写操作记进 `audit_log`，任意一条可回退（把 `before` 写回，再记一条 `revert`）。
+
+## 5. 收录流水线
+
+`POST /api/submissions` 是所有资源进入曲库的唯一入口。网页手动导入、单曲重新检索、订阅、外部项目和以后的 karalive / bilikara 都走这里。
+
+1. **解析输入**：BV / av 号、带 `?p=` 的视频链接、合集链接 → 若干个 `bvid`。
+2. **拉取信息**：标题、UP 主、分 P 列表、时长、播放量等（`packages/bilibili` 的视频详情）。
+3. **去重**：`(bvid, page)` 已存在的分 P 跳过，并在结果里返回已有记录。
+4. **过滤**：只对订阅来源要求标题含卡拉 OK 关键词（沿用现有关键词规则），手动提交不过滤。
+5. **提取曲名与演唱者**：从视频标题 / 分 P 标题提取（沿用 `search-rules` 里的提取规则）。
+6. **匹配**：**曲名和演唱者都对上、且只对上一个条目**，才自动挂上（`match = auto`）。只有曲名、同名多条、演唱者对不上，一律不挂（`song_id` 为空），留给审核。不猜原唱 / 翻唱。
+7. **自动标签**：标题关键词判断 On / Off Vocal 与 LIVE，判断不了标「人声未标注」；按 `uploader_mid` 确保 UP 主标签存在并挂上。
+8. **写入**：请求可带可选的 `review` 字段（`unreviewed` / `reviewed`）。调用方有审核权限（管理员，以后含受信任用户）时按该字段写入，省略时网页手动添加默认 `reviewed`、API 调用默认 `unreviewed`；没有审核权限的调用方一律 `unreviewed`。
+
+返回每个分 P 的结果：`created`（含是否挂上歌曲）/ `exists` / `skipped`（附原因）。
+
+现有 `resource-attribution`（约 600 行）只保留第 5、6 步需要的部分。
+
+## 6. 订阅与失效检查
+
+在服务进程内跑一个简单的定时循环（不需要独立 systemd 单元和任务队列）：
+
+- **订阅**：每轮取到期且启用的订阅，按 `kind` 拉 UP 主投稿 / 合集 / 收藏夹列表，从游标处增量向后取，新 BV 交给 §5 流水线（`source = subscription:<id>`），更新 `cursor`、`last_result`、`last_error`。全局限速，一次只跑一个订阅。
+- **失效检查**：每轮取 `checked_at` 最旧的一批视频，批量查询视频状态，失效的置 `available = false` 并写原因，**不删除**；恢复的置回 `true`。顺带刷新 `priority`。
+- 管理端只有一张订阅列表：名称、类型、上次运行时间与结果、错误，加「立即扫描」按钮。
+
+## 7. 权限
+
+actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:subscription`。
+
+| 角色       | 能做的事                                                                                                         | 现在               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------- | ------------------ |
+| 游客       | 浏览、点歌                                                                                                       | 有                 |
+| 用户       | 收藏、报错；以后可提交（进未审核）                                                                               | 有（提交暂不开放） |
+| 受信任用户 | 审核、编辑歌曲与标签，自己提交的直接算已审核                                                                     | 以后               |
+| 管理员     | 全部，含删除、回退、订阅、API Key                                                                                | 有                 |
+| API Key    | 归属于某个账户，权限与该账户相同。外部企划项目使用一个专门的管理员账户的 key，因此可以自行决定写入时是否直接过审 | 新增               |
+
+现在只实现游客 / 用户 / 管理员 / API Key。数据从一开始记录 `created_by`、`reviewed_by`，以后加分级只改权限判断，不改表。
+
+## 8. 接口
+
+### 读
+
+| 方法 | 路径           | 说明                                                                                                                                                             |
+| ---- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET  | `/api/library` | 一次返回 `{version, songs, videos, tags}`，前端本地筛选；`version` 取 `audit_log` 最大 id，支持 ETag。前台不含 `rejected` 与失效资源，管理员加 `?all=1` 全部返回 |
+
+### 曲库写（管理员；受信任用户以后）
+
+| 方法                  | 路径                           | 说明                                                                                                   |
+| --------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| POST / PATCH / DELETE | `/api/songs`、`/api/songs/:id` | 逐条增改删                                                                                             |
+| PUT                   | `/api/songs/by-ref/:ref`       | 按 `external_ref` 写入（外部项目）。可带 `review`，规则同 §5 第 8 步；已存在时只更新未被人工改过的字段 |
+| PATCH / DELETE        | `/api/videos/:id`              | 改歌、改标签、改审核状态、改可用性                                                                     |
+| POST / PATCH / DELETE | `/api/tags`、`/api/tags/:id`   |                                                                                                        |
+| POST                  | `/api/review`                  | 批量 `{entity, ids, action: approve \| reject}`                                                        |
+| GET                   | `/api/audit?entity=&id=`       | 查看某条的历史                                                                                         |
+| POST                  | `/api/audit/:id/revert`        | 回退                                                                                                   |
+
+「未被人工改过」的判断：该字段最近一次 `audit_log` 的 actor 是同一个 API Key。
+
+### 收录
+
+| 方法                        | 路径                         | 说明                                                          |
+| --------------------------- | ---------------------------- | ------------------------------------------------------------- |
+| POST                        | `/api/submissions`           | `{links: string[]}`，见 §5                                    |
+| GET                         | `/api/bilibili/search?q=`    | 管理员单曲重新检索，同步返回候选，勾选后调 `/api/submissions` |
+| POST                        | `/api/reports`               | `{videoId, kind, note}`，任何人                               |
+| GET / POST / PATCH / DELETE | `/api/subscriptions[/:id]`   | 管理员                                                        |
+| POST                        | `/api/subscriptions/:id/run` | 立即扫描                                                      |
+
+### 保留
+
+`/api/users/*`、`/api/admin/*`、`/api/favorites*`、`/api/favorite-collections`、`/api/resource-preferences`、`/api/ktv/*`、`/api/health`。
+
+### 删除
+
+`PUT/PATCH /api/library`、`/api/resource-jobs`、`/api/resource-checks`、`/api/import-reviews`、`/api/schedules`、`/api/vocal-jobs`。
+
+## 9. 点歌
+
+- 复制链接、karalive 单首点歌保留。
+- 抽出「目标平台」接口（提交单首、查询房间），karalive 是第一个实现，以后 bilikara 加一个实现即可。
+- 批量点歌：karalive 已提供 `POST /api/addSongs?roomId=`（`{songs}`，每批 1–20 首，按顺序追加；整批先校验，任一首不合法则整批不入队并返回 `index`；按歌曲 `id` 去重，已存在的放进 `skippedIds`）。本项目据此删掉服务端批量队列（`ktv_batches` 及批量执行器）：
+  - 浏览器把选中的歌按 20 首一批，**顺序**调用本项目的薄转发 `POST /api/ktv/songs`，由它原样转给 karalive，前端显示进度。
+  - 每首歌的 `id` 在提交前生成并存进 localStorage。中断或失败后用同一批 `id` 重试即可，已加入的会落进 `skippedIds`，不会重复点歌；因此不必依赖 `request-id`。
+  - 返回 `index` 的整批失败：把该首标为失败，剩余的重新提交。
+  - 关闭网页后，剩下的批次不再继续，重新打开后可以按保存的 `id` 续点。对点歌场景这已经够用。
+
+## 10. 冷启动（不迁移）
+
+旧曲库不继承，新版从空库开始：
+
+- 新的建表 SQL 从零写，不保留旧表与兼容代码；`library_state`、`library_history`、`metadata_*`、各类任务表全部删除。
+- 账户、收藏等数据同样清空（目前只有开发者自己在用）。
+- **回灌（可选）**：一个一次性脚本，从旧的 `imported-data.json` 或线上导出里只取 BV 号和分 P，逐批调 `POST /api/submissions`。旧的歌名、标签、归属一律不带，全部按新规则重新解析、匹配，进入未审核。歌曲条目由外部项目或手工建立后，再在审核视图里把资源挂上去。
+
+## 11. 删除清单（第 1 步）
+
+后端（`apps/server/src`）：
+
+- `modules/metadata/`（约 12,200 行）
+- `modules/schedules/`、`workers/`
+- `modules/vocal/`
+- `modules/resources/` 中的 `queue/`、`search/` 批量部分、`checks/`、`imports/` 的队列与核对部分（解析与匹配挪到新流水线）
+- `cli/` 下的修数据脚本
+- 对应 `http/routes/`：`resources.ts`、`schedules.ts`、`vocal.ts`
+
+其他：
+
+- `scripts/metadata/`、`scripts/vocal-detect/`、`scripts/legacy/`
+- `ops/ecs/systemd/metadata`、`nicokara-vocal.service`、`nicokara-scheduler.service`
+- 相关测试与 `package.json` 脚本
+
+前端（`apps/web/src`）：
+
+- 任务中心（`features/tasks/`）、导入核对（`features/imports/`）、定时任务（`features/schedules/`）
+- 本机版本历史、JSON 备份恢复、同名核对（`features/backup/`）
+- 同步与冲突处理（`features/sync/`、`services/sync/`）
+- `features/editing/` 改为逐条调接口（第 2 步）
+
+删除前会在分支上生成逐文件清单供核对。
+
+## 12. 实施步骤
+
+| 步骤 | 内容                                                                     | 完成后的状态                                                     |
+| ---- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| 0    | 本文档                                                                   | 设计确认                                                         |
+| 1    | 按 §11 删除                                                              | 只剩检索、收藏、点歌、账户和整份曲库编辑；生产的企划自动更新停止 |
+| 2    | 新建表、逐条读写接口、操作日志；前端改为直接调接口，去掉同步             | 空库，曲库按条维护                                               |
+| 3    | 提交流水线、审核状态、报错、审核视图、单曲重新检索；可选回灌旧 BV 链接   | **第一个完整可用版本**                                           |
+| 4    | 订阅与失效检查                                                           | 资源自动增长                                                     |
+| 5    | 点歌目标平台抽象；批量点歌改为分批调 karalive `addSongs`，删除服务端队列 |                                                                  |
+| 6    | 外部企划项目（独立仓库）：三个采集器 + 缺轴清单                          | 企划目录恢复自动更新                                             |
+
+## 13. 待确认
+
+暂无。
