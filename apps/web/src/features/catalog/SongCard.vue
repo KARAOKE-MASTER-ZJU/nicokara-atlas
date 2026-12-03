@@ -371,6 +371,7 @@ function focusEditorTrigger() {
         :resource="resource"
         :tags="tags"
         :preferred="preferredId === resource.id"
+        :preferable="!song.unattached"
         :track-id="song.id"
         :preference-busy="preferenceBusy"
         :ktv="ktv"

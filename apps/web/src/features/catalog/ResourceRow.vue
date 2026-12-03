@@ -23,6 +23,8 @@ const props = defineProps<{
   resource: Resource;
   tags: ReadonlyMap<string, Tag>;
   preferred: boolean;
+  // 未关联歌曲的资源自成一张卡片，只有它自己，偏好没有意义
+  preferable?: boolean;
   trackId: string;
   preferenceBusy: boolean;
   batch?: {
@@ -191,6 +193,16 @@ function chooseResource(event: MouseEvent) {
             ><span class="mini-tag">{{ status }}</span></span
           >
         </span>
+        <button
+          v-if="catalog.online && !batch && !editing"
+          type="button"
+          class="text-button report-link"
+          :data-report-video="resource.id"
+          title="报错：歌曲关联错误、链接失效或标签有误"
+          @click="submissions.openReport(resource)"
+        >
+          报错
+        </button>
       </div>
     </div>
     <ResourceEditControls
@@ -207,6 +219,7 @@ function chooseResource(event: MouseEvent) {
         >
       </span>
       <button
+        v-if="preferable !== false"
         type="button"
         class="resource-preference"
         :aria-pressed="preferred"
@@ -218,17 +231,6 @@ function chooseResource(event: MouseEvent) {
         @click="emit('prefer')"
       >
         <AtlasIcon name="star" />
-      </button>
-      <button
-        v-if="catalog.online && !batch"
-        type="button"
-        class="video-copy report-button"
-        :data-report-video="resource.id"
-        aria-label="报错"
-        title="报错：歌曲关联错误、链接失效或标签有误"
-        @click="submissions.openReport(resource)"
-      >
-        报错
       </button>
       <button
         v-if="ktv && !batch && ktvEligible(resource)"
@@ -275,9 +277,14 @@ function chooseResource(event: MouseEvent) {
   .report-badge {
     color: var(--danger);
   }
-  .report-button {
-    font-size: var(--text-small);
+  .report-link {
+    min-block-size: 0;
+    padding: 0;
     color: var(--muted);
+    font-size: var(--text-small);
+  }
+  .report-link:hover {
+    color: var(--danger);
   }
   .video-row {
     display: flex;
