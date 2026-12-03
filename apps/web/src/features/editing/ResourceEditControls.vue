@@ -68,7 +68,7 @@ function removeVideo() {
       type="button"
       :data-reject-video="resource.id"
       :disabled="edit.busy"
-      title="拒绝后前台不再显示，可在操作历史中撤回"
+      title="拒绝后该资源不在曲库中显示"
       @click="setReview('rejected')"
     >
       拒绝

@@ -49,7 +49,7 @@ export function createSongFromVideo(
 ) {
   const video = data.videos.find((item) => item.id === videoId);
   if (!video) throw new Error("资源已不存在，请刷新后重试");
-  if (video.songId) throw new Error("这个资源已经挂在歌曲下");
+  if (video.songId) throw new Error("该资源已关联歌曲");
   const song = {
     id,
     title: (video.partTitle || video.title).trim(),

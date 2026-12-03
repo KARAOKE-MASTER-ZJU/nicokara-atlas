@@ -58,9 +58,9 @@ export async function expandLink(link: string, page: number, after?: string) {
 
 export type ReportKind = "wrong_song" | "dead_link" | "wrong_tag" | "other";
 export const reportKinds: Record<ReportKind, string> = {
-  wrong_song: "挂错歌",
+  wrong_song: "歌曲关联错误",
   dead_link: "链接失效",
-  wrong_tag: "标签不对",
+  wrong_tag: "标签有误",
   other: "其他",
 };
 

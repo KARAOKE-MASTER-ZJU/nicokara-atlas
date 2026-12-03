@@ -225,7 +225,7 @@ function chooseResource(event: MouseEvent) {
         class="video-copy report-button"
         :data-report-video="resource.id"
         aria-label="报错"
-        title="报错：挂错歌、链接失效或标签不对"
+        title="报错：歌曲关联错误、链接失效或标签有误"
         @click="submissions.openReport(resource)"
       >
         报错

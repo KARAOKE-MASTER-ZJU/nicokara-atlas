@@ -27,7 +27,7 @@ async function submit() {
     await reportVideo(resource.id, kind.value, note.value);
     open.value = false;
     submissions.close();
-    notify("已收到报错，这个资源会重新进入审核");
+    notify("已收到报错，该资源将重新进入审核");
     void catalog.reload();
   } catch (failure) {
     error.value = errorMessage(failure);
@@ -67,7 +67,7 @@ async function submit() {
         name="note"
         rows="3"
         maxlength="500"
-        placeholder="例如：这是翻唱版，应该挂到另一首歌"
+        placeholder="例如：这是翻唱版本，应归入另一首歌曲"
       ></textarea>
     </label>
     <StatusMessage :text="error" tone="error" />

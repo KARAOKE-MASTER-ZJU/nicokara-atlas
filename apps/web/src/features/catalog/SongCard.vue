@@ -75,7 +75,7 @@ function makeSong() {
     edit.change((next) =>
       createSongFromVideo(next.data, song.value.id, localId("s")),
     );
-    notify("已建为新歌曲，可以修改歌名和演唱者");
+    notify("已新建歌曲，请补充歌名和演唱者");
   } catch (error) {
     notify(errorMessage(error));
   }
@@ -214,7 +214,7 @@ function focusEditorTrigger() {
           >
         </div>
         <span v-if="song.unattached" class="mini-tag unattached-tag"
-          >未挂到歌曲</span
+          >未关联歌曲</span
         >
         <TrackEditTags
           v-if="editing && !song.unattached"
@@ -257,7 +257,7 @@ function focusEditorTrigger() {
               :disabled="edit.busy"
               @click="makeSong"
             >
-              建为歌曲
+              新建为歌曲
             </button>
             <button
               v-else

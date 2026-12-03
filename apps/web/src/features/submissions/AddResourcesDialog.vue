@@ -136,8 +136,8 @@ function summaryText() {
     "已收录 " +
     created +
     " 个资源" +
-    (linked ? "（挂到歌曲 " + linked + " 个）" : "") +
-    (exists ? "，" + exists + " 个之前已收录" : "")
+    (linked ? "（已关联歌曲 " + linked + " 个）" : "") +
+    (exists ? "，另有 " + exists + " 个此前已收录" : "")
   );
 }
 
@@ -287,10 +287,10 @@ function dismiss() {
         :disabled="searching"
         @click="search(false)"
       >
-        搜索更多（多换几个关键词、翻更多页，需要几十秒）
+        搜索更多（扩大关键词与页数，约需数十秒）
       </button>
       <p class="dialog-hint">
-        单 P 视频会直接挂到这首歌；多 P 视频按各分 P 标题匹配。
+        单 P 视频将直接关联到本曲；多 P 视频会按各分 P 的标题分别匹配。
       </p>
     </template>
     <label class="dialog-field"
@@ -310,11 +310,11 @@ function dismiss() {
       />直接标为已审核（仅管理员）</label
     >
     <p v-if="!song" class="dialog-hint">
-      曲名和演唱者都对上、且只对上一首歌时会自动挂上；其余的先不挂，可以按标题搜到，审核时再处理。
+      收录时会按视频标题自动关联曲库中曲名与演唱者均一致的歌曲；无法确定的资源同样会收录，可通过标题搜索，并在审核时归类。
     </p>
     <StatusMessage :text="progress" tone="muted" />
     <div v-if="pendingCandidates.length" class="candidates" data-candidates>
-      <strong>以下资源曲库里有同名歌曲，要挂上吗？</strong>
+      <strong>以下资源在曲库中有同名歌曲，是否关联？</strong>
       <div v-for="item in pendingCandidates" :key="item.id" class="candidate">
         <a
           :href="videoLink(item.bvid, item.page)"
@@ -331,18 +331,18 @@ function dismiss() {
             :disabled="attaching === item.id"
             @click="attach(item, choice.id)"
           >
-            挂到「{{ choice.title
+            关联到「{{ choice.title
             }}{{ choice.artist ? " · " + choice.artist : "" }}」
           </button>
           <button type="button" class="text-button" @click="skip(item)">
-            不挂
+            不关联
           </button>
         </div>
       </div>
     </div>
     <div v-if="results" class="result-summary" data-submission-summary>
-      新收录 {{ summary.created }} 个（挂到歌曲
-      {{ summary.attached }} 个），已收录过 {{ summary.exists }} 个，失败
+      新收录 {{ summary.created }} 个（已关联歌曲
+      {{ summary.attached }} 个），此前已收录 {{ summary.exists }} 个，失败
       {{ summary.failed.length }} 个
       <ul v-if="results.length" class="result-list">
         <li v-for="(item, i) in results" :key="i" :data-status="item.status">
@@ -360,7 +360,7 @@ function dismiss() {
             <small>{{
               item.songId || attached.get(item.id)
                 ? "→ " + songTitle(item.songId || attached.get(item.id))
-                : "未挂歌"
+                : "未关联歌曲"
             }}</small></template
           >
         </li>

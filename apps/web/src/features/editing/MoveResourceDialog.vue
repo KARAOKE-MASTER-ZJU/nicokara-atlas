@@ -46,7 +46,7 @@ function submit() {
     notify(
       song
         ? "已移动到「" + song.title + "」，请保存编辑。"
-        : "已取下，资源不再挂在任何歌曲下，请保存编辑。",
+        : "已解除关联，请保存编辑。",
     );
   } catch (failure) {
     error.value = errorMessage(failure);
@@ -86,7 +86,7 @@ function submit() {
       >
         <option value="">请选择目标歌曲</option>
         <option v-if="video?.songId" :value="detach">
-          取下，不挂到任何歌曲
+          解除关联，不归入任何歌曲
         </option>
         <option
           v-for="option in candidates.slice(0, 50)"
