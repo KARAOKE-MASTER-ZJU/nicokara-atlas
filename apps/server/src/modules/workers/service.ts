@@ -1,0 +1,339 @@
+import { EventEmitter } from "node:events";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import type { Actor } from "@/modules/accounts/model.js";
+import {
+  actorKey,
+  canReview,
+  fail,
+  isRecord,
+} from "@/modules/catalog/model.js";
+import { finishRun, startRun, updateRun } from "@/modules/status/runs.js";
+
+/**
+ * 外部工作程序协议（docs/importer.md §4.2）：工作程序主动连本站，本站从不连它。
+ * 本站建任务 → 工作程序长轮询领走 → 报进度 → 报结束。进度与结果写进状态页的运行记录。
+ * 不只给企划导入用，以后别的独立进程也用同一套。
+ */
+
+// 多久没收到心跳算离线
+export const OFFLINE_AFTER_SECONDS = 180;
+// 领走的任务多久没有进度算中断，回到队列等别人领
+const STALE_MINUTES = 10;
+// 同一个任务最多被领几次
+const MAX_ATTEMPTS = 3;
+// 长轮询最多等多久
+export const MAX_WAIT_SECONDS = 25;
+// 任务种类：小写字母、数字、冒号、短横线，如 import:bandori
+const kindPattern = /^[a-z0-9][a-z0-9:-]{0,40}$/;
+const namePattern = /^[\w.-]{1,40}$/;
+
+export interface WorkerJob {
+  id: string;
+  kind: string;
+  label: string;
+  params: Record<string, unknown>;
+  status: "queued" | "running" | "done" | "failed";
+  requestedBy: string;
+  worker: string | null;
+  attempts: number;
+  runId: string | null;
+  result: unknown;
+  error: string | null;
+  createdAt: string;
+  claimedAt: string | null;
+  finishedAt: string | null;
+}
+
+const jobColumns = `id::text,kind,label,params,status,requested_by AS "requestedBy",
+  worker,attempts,run_id::text AS "runId",result,error,
+  to_json(created_at)#>>'{}' AS "createdAt",
+  to_json(claimed_at)#>>'{}' AS "claimedAt",
+  to_json(finished_at)#>>'{}' AS "finishedAt"`;
+
+// 有新任务时叫醒正在长轮询的工作程序（同一进程内）
+const signals = new EventEmitter();
+signals.setMaxListeners(0);
+
+function requireWorker(actor: Actor) {
+  if (!canReview(actor))
+    throw fail(
+      403,
+      "只有管理员或 API Key 可以使用工作程序接口",
+      "REVIEW_FORBIDDEN",
+    );
+}
+
+function workerName(value: unknown) {
+  if (typeof value !== "string" || !namePattern.test(value))
+    throw fail(400, "工作程序名称为 1 到 40 个字母、数字、点、下划线或短横线");
+  return value;
+}
+
+/** 心跳：登记工作程序在线、版本与能做的任务种类 */
+export async function heartbeat(
+  db: DatabaseQuery,
+  input: unknown,
+  actor: Actor,
+) {
+  requireWorker(actor);
+  if (!isRecord(input)) throw fail(400, "心跳格式不正确");
+  const name = workerName(input.name);
+  const version =
+    typeof input.version === "string" ? input.version.slice(0, 40) : "";
+  const capabilities = Array.isArray(input.capabilities)
+    ? input.capabilities.filter(
+        (item): item is string =>
+          typeof item === "string" && kindPattern.test(item),
+      )
+    : [];
+  await db.query(
+    `INSERT INTO workers(name,version,capabilities,key_id) VALUES($1,$2,$3,$4)
+      ON CONFLICT(name) DO UPDATE SET version=EXCLUDED.version,
+        capabilities=EXCLUDED.capabilities,key_id=EXCLUDED.key_id,last_seen_at=now()`,
+    [name, version, capabilities, actor.kind === "key" ? actor.id : null],
+  );
+  return { ok: true };
+}
+
+/** 工作程序列表与是否在线（管理员看） */
+export async function listWorkers(db: DatabaseQuery, actor: Actor) {
+  requireWorker(actor);
+  return (
+    await db.query<{
+      name: string;
+      version: string;
+      capabilities: string[];
+      lastSeenAt: string;
+      online: boolean;
+    }>(
+      `SELECT name,version,capabilities,to_json(last_seen_at)#>>'{}' AS "lastSeenAt",
+        last_seen_at > now()-$1::int*interval '1 second' AS online
+        FROM workers ORDER BY last_seen_at DESC`,
+      [OFFLINE_AFTER_SECONDS],
+    )
+  ).rows;
+}
+
+/**
+ * 建一个任务（本站内部或管理员）；同种类已有排队或进行中的就不再重复建
+ * @returns 新建或已有的任务
+ */
+export async function createJob(
+  db: DatabaseQuery,
+  input: { kind: string; label: string; params?: Record<string, unknown> },
+  requestedBy: string,
+) {
+  if (!kindPattern.test(input.kind)) throw fail(400, "任务种类不正确");
+  const existing = await db.query<WorkerJob>(
+    `SELECT ${jobColumns} FROM worker_jobs WHERE kind=$1 AND status IN ('queued','running')
+      ORDER BY created_at LIMIT 1`,
+    [input.kind],
+  );
+  if (existing.rows[0]) return { job: existing.rows[0], created: false };
+  const job = (
+    await db.query<WorkerJob>(
+      `INSERT INTO worker_jobs(kind,label,params,requested_by) VALUES($1,$2,$3,$4)
+        RETURNING ${jobColumns}`,
+      [
+        input.kind,
+        input.label,
+        JSON.stringify(input.params ?? {}),
+        requestedBy,
+      ],
+    )
+  ).rows[0]!;
+  signals.emit("job");
+  return { job, created: true };
+}
+
+/** 管理员手动建任务：{ kind, label?, params? } */
+export async function requestJob(
+  db: DatabaseQuery,
+  input: unknown,
+  actor: Actor,
+) {
+  requireWorker(actor);
+  if (!isRecord(input) || typeof input.kind !== "string")
+    throw fail(400, "请指定任务种类");
+  return createJob(
+    db,
+    {
+      kind: input.kind,
+      label:
+        typeof input.label === "string" && input.label.trim()
+          ? input.label.trim().slice(0, 60)
+          : input.kind,
+      params: isRecord(input.params) ? input.params : {},
+    },
+    actorKey(actor),
+  );
+}
+
+/** 最近的任务（管理员看），新的在前 */
+export async function listJobs(db: DatabaseQuery, actor: Actor, limit = 50) {
+  requireWorker(actor);
+  return (
+    await db.query<WorkerJob>(
+      `SELECT ${jobColumns} FROM worker_jobs ORDER BY created_at DESC LIMIT $1`,
+      [Math.min(Math.max(limit, 1), 200)],
+    )
+  ).rows;
+}
+
+/**
+ * 领走后太久没有进度的任务算中断：运行记录标为失败，任务回到队列；领过太多次的直接失败
+ */
+export async function expireStaleJobs(db: DatabaseQuery) {
+  const stale = await db.query<{
+    id: string;
+    run_id: string | null;
+    attempts: number;
+  }>(
+    `SELECT id::text,run_id::text,attempts FROM worker_jobs
+      WHERE status='running' AND heartbeat_at < now()-interval '${STALE_MINUTES} minutes'`,
+  );
+  for (const job of stale.rows) {
+    if (job.run_id)
+      await finishRun(db, job.run_id, {}, "工作程序没有响应，任务中断");
+    const giveUp = job.attempts >= MAX_ATTEMPTS;
+    await db.query(
+      `UPDATE worker_jobs SET status=$2,worker=NULL,run_id=NULL,
+        error=CASE WHEN $2='failed' THEN '工作程序多次中断' ELSE error END,
+        finished_at=CASE WHEN $2='failed' THEN now() ELSE NULL END
+        WHERE id=$1::bigint AND status='running'`,
+      [job.id, giveUp ? "failed" : "queued"],
+    );
+  }
+  if (stale.rows.length) signals.emit("job");
+}
+
+async function claimOne(db: DatabaseQuery, name: string, kinds: string[]) {
+  const claimed = await db.query<WorkerJob>(
+    `UPDATE worker_jobs SET status='running',worker=$1,attempts=attempts+1,
+        claimed_at=now(),heartbeat_at=now()
+      WHERE id=(SELECT id FROM worker_jobs WHERE status='queued' AND kind=ANY($2)
+        ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
+      RETURNING ${jobColumns}`,
+    [name, kinds],
+  );
+  const job = claimed.rows[0];
+  if (!job) return null;
+  const runId = await startRun(db, "job", job.label, job.kind);
+  await db.query(
+    "UPDATE worker_jobs SET run_id=$2::bigint WHERE id=$1::bigint",
+    [job.id, runId],
+  );
+  return { ...job, runId };
+}
+
+/**
+ * 领一个任务：只领心跳里报过的种类；没有就最多等 wait 秒（长轮询），仍没有返回 null
+ * @param input { name, wait? }
+ */
+export async function claimJob(
+  db: DatabaseQuery,
+  input: unknown,
+  actor: Actor,
+  signal?: AbortSignal,
+) {
+  requireWorker(actor);
+  if (!isRecord(input)) throw fail(400, "格式不正确");
+  const name = workerName(input.name);
+  const wait = Math.min(
+    Math.max(typeof input.wait === "number" ? input.wait : 0, 0),
+    MAX_WAIT_SECONDS,
+  );
+  const worker = (
+    await db.query<{ capabilities: string[] }>(
+      "UPDATE workers SET last_seen_at=now() WHERE name=$1 RETURNING capabilities",
+      [name],
+    )
+  ).rows[0];
+  if (!worker) throw fail(409, "请先发送心跳", "WORKER_UNKNOWN");
+  if (!worker.capabilities.length) return null;
+  const deadline = Date.now() + wait * 1000;
+  for (;;) {
+    await expireStaleJobs(db);
+    const job = await claimOne(db, name, worker.capabilities);
+    if (job) return job;
+    const left = deadline - Date.now();
+    if (left <= 0 || signal?.aborted) return null;
+    // 等新任务的信号，或者最多等 5 秒再查一次（别的进程建的任务收不到信号）
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        signals.off("job", done);
+        signal?.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, Math.min(left, 5000));
+      signals.on("job", done);
+      signal?.addEventListener("abort", done, { once: true });
+    });
+  }
+}
+
+const numbers = (value: unknown) =>
+  isRecord(value)
+    ? Object.fromEntries(
+        Object.entries(value).filter(
+          (entry): entry is [string, number] =>
+            typeof entry[1] === "number" && Number.isFinite(entry[1]),
+        ),
+      )
+    : {};
+
+/**
+ * 报进度或结束：只有领走它的工作程序能报
+ * @param input { name, progress?: {数字}, status?: "done" | "failed", error?, result? }
+ */
+export async function reportJob(
+  db: DatabaseQuery,
+  id: string,
+  input: unknown,
+  actor: Actor,
+) {
+  requireWorker(actor);
+  if (!isRecord(input)) throw fail(400, "格式不正确");
+  const name = workerName(input.name);
+  if (!/^\d{1,18}$/.test(id)) throw fail(404, "没有这个任务");
+  const job = (
+    await db.query<WorkerJob>(
+      `SELECT ${jobColumns} FROM worker_jobs WHERE id=$1::bigint FOR UPDATE`,
+      [id],
+    )
+  ).rows[0];
+  if (!job) throw fail(404, "没有这个任务");
+  if (job.status !== "running" || job.worker !== name)
+    throw fail(409, "这个任务已经不归你执行了", "JOB_LOST");
+  const progress = numbers(input.progress);
+  if (input.status === "done" || input.status === "failed") {
+    const error =
+      input.status === "failed"
+        ? typeof input.error === "string" && input.error.trim()
+          ? input.error.trim().slice(0, 500)
+          : "执行失败"
+        : null;
+    await db.query(
+      `UPDATE worker_jobs SET status=$2,error=$3,result=$4,finished_at=now(),heartbeat_at=now()
+        WHERE id=$1::bigint`,
+      [id, input.status, error, JSON.stringify(input.result ?? null)],
+    );
+    if (job.runId) await finishRun(db, job.runId, progress, error);
+  } else if (input.status !== undefined) {
+    throw fail(400, "状态只能是 done 或 failed");
+  } else {
+    await db.query(
+      "UPDATE worker_jobs SET heartbeat_at=now() WHERE id=$1::bigint",
+      [id],
+    );
+    if (job.runId) await updateRun(db, job.runId, progress);
+  }
+  await db.query("UPDATE workers SET last_seen_at=now() WHERE name=$1", [name]);
+  return (
+    await db.query<WorkerJob>(
+      `SELECT ${jobColumns} FROM worker_jobs WHERE id=$1::bigint`,
+      [id],
+    )
+  ).rows[0]!;
+}

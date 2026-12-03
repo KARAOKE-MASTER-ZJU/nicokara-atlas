@@ -40,6 +40,7 @@ export function duration(iso: string, now = Date.now()) {
 export function runTitle(run: TaskRun) {
   if (run.kind === "subscription") return "订阅「" + run.label + "」";
   if (run.kind === "availability") return "失效检查";
+  if (run.kind === "job") return run.label ?? "外部任务";
   return "手动添加";
 }
 
@@ -52,6 +53,11 @@ export function runAnchor(run: TaskRun) {
   }
   if (run.kind === "subscription")
     return "已读 " + (run.progress.pages ?? 0) + " 页";
+  const total = run.progress.total ?? 0;
+  if (run.kind === "job" && total)
+    return (
+      Math.floor((Math.min(run.progress.done ?? 0, total) / total) * 100) + "%"
+    );
   return "";
 }
 
@@ -60,6 +66,8 @@ export function runSummary(run: TaskRun) {
   const p = (key: string) => run.progress[key] ?? 0;
   const optional = (label: string, key: string) =>
     p(key) ? label + " " + p(key) : "";
+  if (run.kind === "job")
+    return p("total") ? "已处理 " + p("done") + " / " + p("total") : "";
   const parts =
     run.kind === "availability"
       ? [

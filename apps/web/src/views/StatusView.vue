@@ -162,9 +162,14 @@ const kindIcon = {
   subscription: "rss",
   availability: "activity",
   submission: "plus",
+  job: "server",
 } as const;
 
 function progressOf(run: TaskRun) {
+  if (run.kind === "job") {
+    const total = run.progress.total ?? 0;
+    return total ? Math.min((run.progress.done ?? 0) / total, 1) : null;
+  }
   if (run.kind !== "availability") return null;
   const due = run.progress.due ?? 0;
   return due ? Math.min((run.progress.processed ?? 0) / due, 1) : 0;

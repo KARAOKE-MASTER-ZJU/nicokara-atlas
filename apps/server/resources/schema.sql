@@ -125,6 +125,50 @@ create table if not exists task_runs (
   finished_at timestamptz
 );
 create index if not exists task_runs_started on task_runs (started_at desc);
+-- job：外部工作程序（企划导入等）领走执行的任务，见 worker_jobs
+alter table task_runs drop constraint if exists task_runs_kind_check;
+alter table task_runs add constraint task_runs_kind_check
+  check (kind in ('subscription', 'availability', 'submission', 'job'));
+
+-- API Key：给外部工作程序（企划导入等）用，权限等同管理员；只存哈希，明文只在生成时显示一次
+create table if not exists api_keys (
+  id text primary key,
+  name text not null,
+  key_hash text not null unique,
+  created_by text not null,
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz,
+  revoked_at timestamptz
+);
+
+-- 外部工作程序：按名字登记，心跳记在线时间与能做的任务种类
+create table if not exists workers (
+  name text primary key,
+  version text not null default '',
+  capabilities text[] not null default '{}',
+  key_id text,
+  last_seen_at timestamptz not null default now()
+);
+
+-- 交给外部工作程序的任务（docs/importer.md §4.2）：本站建任务，工作程序来领、报进度、报结束
+create table if not exists worker_jobs (
+  id bigserial primary key,
+  kind text not null,
+  label text not null,
+  params jsonb not null default '{}',
+  status text not null default 'queued' check (status in ('queued', 'running', 'done', 'failed')),
+  requested_by text not null,
+  worker text,
+  attempts integer not null default 0,
+  run_id bigint,
+  result jsonb,
+  error text,
+  created_at timestamptz not null default now(),
+  claimed_at timestamptz,
+  heartbeat_at timestamptz,
+  finished_at timestamptz
+);
+create index if not exists worker_jobs_queue on worker_jobs (created_at) where status in ('queued', 'running');
 
 -- 用户对资源的报错，与审核状态无关；管理员处理后标为已解决（resolved）或忽略（ignored）
 create table if not exists reports (

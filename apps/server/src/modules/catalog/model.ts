@@ -47,9 +47,9 @@ export const canReview = (actor: Actor) =>
 
 /**
  * 生成记录 id：前缀加 16 位随机小写字母数字
- * @param prefix s（歌曲）、v（资源）、t（标签）或 u（订阅）
+ * @param prefix s（歌曲）、v（资源）、t（标签）、u（订阅）或 k（API Key）
  */
-export function newId(prefix: "s" | "v" | "t" | "u") {
+export function newId(prefix: "s" | "v" | "t" | "u" | "k") {
   const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
   return (
     prefix +

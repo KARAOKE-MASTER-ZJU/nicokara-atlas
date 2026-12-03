@@ -1,3 +1,4 @@
+import { keyActor } from "@/modules/keys/service.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { transaction } from "@/infra/db/database.js";
@@ -219,6 +220,9 @@ export async function resolveActor(
   db: DatabaseQuery,
   token: string,
 ): Promise<Actor> {
+  // 外部工作程序用 API Key（Authorization: Bearer atk_…）
+  const key = await keyActor(db, token);
+  if (key) return key;
   try {
     return { ...(await userSession(db, token)), kind: "user" };
   } catch (error) {

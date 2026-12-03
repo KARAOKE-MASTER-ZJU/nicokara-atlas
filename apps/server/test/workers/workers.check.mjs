@@ -1,0 +1,236 @@
+// API Key 与外部工作程序协议的行为检查：数据库用 PGlite，只看接口结果与状态页。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { tokenHash } from "../../dist/modules/accounts/credentials.js";
+import { closeInterruptedRuns } from "../../dist/modules/status/runs.js";
+import { forgetSiteStatus } from "../../dist/modules/status/service.js";
+import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
+import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
+
+async function setup() {
+  const db = await openTestDatabase();
+  for (const [name, role, token] of [
+    ["admin", "admin", "admin-token"],
+    ["member", "user", "member-token"],
+  ]) {
+    const id = randomUUID();
+    await db.query(
+      "INSERT INTO profiles(id,username,must_change_password,role) VALUES($1,$2,false,$3)",
+      [id, name, role],
+    );
+    await db.query(
+      "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
+      [tokenHash(token), id],
+    );
+  }
+  const api = createTestApp(db, { readers: {} });
+  const call = async (method, url, body, token = "admin-token") => {
+    const response = await api.inject({
+      method,
+      url: "https://test.local/api" + url,
+      headers: {
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { payload: JSON.stringify(body) } : {}),
+    });
+    return {
+      status: response.statusCode,
+      body: response.body ? response.json() : null,
+    };
+  };
+  const status = async () => {
+    forgetSiteStatus();
+    return (await call("GET", "/status", undefined, null)).body;
+  };
+  return { db, call, status };
+}
+
+/** 管理员生成一个 Key，工作程序用它发心跳 */
+async function worker(call, capabilities = ["import:lovelive"]) {
+  const created = await call("POST", "/keys", { name: "导入程序" });
+  assert.equal(created.status, 201);
+  const token = created.body.token;
+  const as = (method, url, body) => call(method, url, body, token);
+  assert.equal(
+    (
+      await as("POST", "/workers/heartbeat", {
+        name: "importer-1",
+        version: "0.1.0",
+        capabilities,
+      })
+    ).status,
+    200,
+  );
+  return { token, key: created.body, as };
+}
+
+test("API Key：只有管理员能生成和吊销；明文只返回一次，吊销后立即失效", async () => {
+  const { db, call } = await setup();
+  try {
+    assert.equal(
+      (await call("POST", "/keys", { name: "x" }, "member-token")).status,
+      403,
+    );
+    const created = await call("POST", "/keys", { name: "导入程序" });
+    assert.equal(created.status, 201);
+    assert.match(created.body.token, /^atk_/);
+    const [listed] = (await call("GET", "/keys")).body;
+    assert.equal(listed.name, "导入程序");
+    assert.equal(listed.token, undefined, "列表里不再有明文");
+
+    const token = created.body.token;
+    assert.equal((await call("GET", "/workers", undefined, token)).status, 200);
+    assert.ok((await call("GET", "/keys")).body[0].lastUsedAt);
+    await call("DELETE", "/keys/" + created.body.id, {});
+    assert.equal((await call("GET", "/workers", undefined, token)).status, 401);
+    assert.equal(
+      (await call("GET", "/workers", undefined, "atk_forged")).status,
+      401,
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("工作程序领到任务、报进度、报结束；进度和结果出现在状态页", async () => {
+  const { db, call, status } = await setup();
+  try {
+    const { as } = await worker(call);
+    assert.equal(
+      (await as("POST", "/workers/jobs/claim", { name: "importer-1" })).status,
+      204,
+      "没有任务",
+    );
+    const requested = await call("POST", "/workers/jobs", {
+      kind: "import:lovelive",
+      label: "采集 LoveLive!",
+    });
+    assert.equal(requested.status, 201);
+    const again = await call("POST", "/workers/jobs", {
+      kind: "import:lovelive",
+    });
+    assert.equal(again.status, 200, "同种类已在排队，不重复建");
+    assert.equal(again.body.id, requested.body.id);
+
+    const claimed = await as("POST", "/workers/jobs/claim", {
+      name: "importer-1",
+    });
+    assert.equal(claimed.status, 200);
+    assert.equal(claimed.body.kind, "import:lovelive");
+    await as("PATCH", "/workers/jobs/" + claimed.body.id, {
+      name: "importer-1",
+      progress: { done: 40, total: 120 },
+    });
+    let [running] = (await status()).running;
+    assert.equal(running.kind, "job");
+    assert.equal(running.label, "采集 LoveLive!");
+    assert.deepEqual(running.progress, { done: 40, total: 120 });
+
+    const stranger = await call("PATCH", "/workers/jobs/" + claimed.body.id, {
+      name: "importer-2",
+      status: "done",
+    });
+    assert.equal(stranger.status, 409, "别的工作程序不能替它报结束");
+
+    const finished = await as("PATCH", "/workers/jobs/" + claimed.body.id, {
+      name: "importer-1",
+      status: "failed",
+      error: "llfans 返回 503",
+      progress: { done: 40, total: 120 },
+    });
+    assert.equal(finished.body.status, "failed");
+    const current = await status();
+    assert.deepEqual(current.running, []);
+    assert.equal(current.recent[0].error, "", "访客只看到失败");
+  } finally {
+    await db.end();
+  }
+});
+
+test("长轮询：等待中的工作程序在任务建好后马上领到", async () => {
+  const { db, call } = await setup();
+  try {
+    const { as } = await worker(call);
+    const waiting = as("POST", "/workers/jobs/claim", {
+      name: "importer-1",
+      wait: 10,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const started = Date.now();
+    await call("POST", "/workers/jobs", { kind: "import:lovelive" });
+    const claimed = await waiting;
+    assert.equal(claimed.status, 200);
+    assert.ok(Date.now() - started < 3000, "不用等到超时");
+  } finally {
+    await db.end();
+  }
+});
+
+test("只领自己报过的种类；没发心跳不能领；普通账号不能用", async () => {
+  const { db, call } = await setup();
+  try {
+    const { as } = await worker(call, ["import:bandori"]);
+    await call("POST", "/workers/jobs", { kind: "import:lovelive" });
+    assert.equal(
+      (await as("POST", "/workers/jobs/claim", { name: "importer-1" })).status,
+      204,
+    );
+    assert.equal(
+      (await as("POST", "/workers/jobs/claim", { name: "unknown" })).status,
+      409,
+    );
+    assert.equal(
+      (
+        await call(
+          "POST",
+          "/workers/heartbeat",
+          { name: "x", capabilities: [] },
+          "member-token",
+        )
+      ).status,
+      403,
+    );
+    const [online] = (await call("GET", "/workers")).body;
+    assert.equal(online.name, "importer-1");
+    assert.equal(online.online, true);
+  } finally {
+    await db.end();
+  }
+});
+
+test("领走后太久没有进度算中断：记录失败，任务回到队列让别人领；服务重启不影响它", async () => {
+  const { db, call, status } = await setup();
+  try {
+    const { as } = await worker(call);
+    await call("POST", "/workers/jobs", { kind: "import:lovelive" });
+    const first = await as("POST", "/workers/jobs/claim", {
+      name: "importer-1",
+    });
+    await closeInterruptedRuns(db);
+    assert.equal((await status()).running.length, 1, "本站重启不结束外部任务");
+
+    await db.query(
+      "UPDATE worker_jobs SET heartbeat_at=now()-interval '11 minutes'",
+    );
+    const second = await as("POST", "/workers/jobs/claim", {
+      name: "importer-1",
+    });
+    assert.equal(second.body.id, first.body.id, "同一个任务重新领");
+    assert.equal(second.body.attempts, 2);
+    const lost = await as("PATCH", "/workers/jobs/" + first.body.id, {
+      name: "importer-1",
+      progress: { done: 1 },
+    });
+    assert.equal(lost.status, 200, "重新领到的还是它，可以继续报");
+    const current = await status();
+    assert.equal(current.running.length, 1);
+    assert.equal(
+      current.recent.find((run) => run.kind === "job").status,
+      "failed",
+    );
+  } finally {
+    await db.end();
+  }
+});

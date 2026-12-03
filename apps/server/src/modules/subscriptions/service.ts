@@ -23,6 +23,7 @@ import {
 import type { VideoState } from "./availability.js";
 import { readSettings } from "./settings.js";
 import { finishRun, startRun, updateRun } from "@/modules/status/runs.js";
+import { expireStaleJobs } from "@/modules/workers/service.js";
 
 export type SubscriptionKind =
   | "uploader"
@@ -545,6 +546,11 @@ export function startBackgroundJobs(
       await runAvailability(pool, readers);
     } catch (error) {
       log("Availability check failed", error);
+    }
+    try {
+      await expireStaleJobs(pool);
+    } catch (error) {
+      log("Expiring worker jobs failed", error);
     } finally {
       running = false;
     }

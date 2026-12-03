@@ -80,4 +80,9 @@ test("最近动态的标题与结果：为 0 的次要数字不写；进行中�
   );
   assert.equal(runAnchor(run("availability", { due: 0, processed: 0 })), "0%");
   assert.equal(runAnchor(run("subscription", { pages: 3 })), "已读 3 页");
+  const job = run("job", { done: 30, total: 120 }, { label: "采集 LoveLive!" });
+  assert.equal(runTitle(job), "采集 LoveLive!");
+  assert.equal(runSummary(job), "已处理 30 / 120");
+  assert.equal(runAnchor(job), "25%");
+  assert.equal(runSummary(run("job", {})), "");
 });

@@ -1,7 +1,7 @@
 import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
 
-export type RunKind = "subscription" | "availability" | "submission";
+export type RunKind = "subscription" | "availability" | "submission" | "job";
 export type RunProgress = Record<string, number>;
 
 // 一条记录最多挂这么多个资源；更多的只计数
@@ -60,12 +60,12 @@ export async function finishRun(
 
 /**
  * 服务重启时，上次没跑完的订阅扫描已经中断，标为失败；
- * 失效检查跨多轮延续，重启后接着跑，不在这里结束
+ * 失效检查跨多轮延续、外部工作程序的任务在别的进程里跑，都不在这里结束
  */
 export async function closeInterruptedRuns(db: DatabaseQuery) {
   await db.query(
     `UPDATE task_runs SET status='failed',error='服务重启，扫描中断',finished_at=now()
-      WHERE status='running' AND kind<>'availability'`,
+      WHERE status='running' AND kind NOT IN ('availability','job')`,
   );
 }
 

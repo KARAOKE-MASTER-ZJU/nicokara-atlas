@@ -1,6 +1,7 @@
 import { apiRequest } from "./http.ts";
 
-export type RunKind = "subscription" | "availability" | "submission";
+// job：外部工作程序（企划导入等）执行的任务
+export type RunKind = "subscription" | "availability" | "submission" | "job";
 
 export interface TaskRun {
   readonly id: string;

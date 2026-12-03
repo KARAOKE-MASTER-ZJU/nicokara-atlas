@@ -96,13 +96,13 @@ interface ImportSong {
 
 ## 4. 本站要加的东西
 
-### 4.1 API Key
+### 4.1 API Key（已完成）
 
-- 表 `api_keys`：`id`、`profile_id`、`name`、`key_hash`、`created_at`、`last_used_at`、`revoked_at`。
-- 请求头 `Authorization: Bearer <key>`；Key 的权限等于它所属的账户。导入程序用一个专门的管理员账户的 Key。
-- 网页：管理员在「导入」页生成（只显示一次）与吊销。
+- 表 `api_keys`：`id`、`name`、`key_hash`、`created_by`、`created_at`、`last_used_at`、`revoked_at`。明文形如 `atk_…`，只在生成时返回一次，库里只存哈希。
+- 请求头 `Authorization: Bearer atk_…`。Key 本身就是一个操作者（操作日志里记为 `key:<id>`），权限等同管理员；不另外绑定账户，省掉「导入专用账户」。
+- 接口（管理员）：`GET /api/keys`、`POST /api/keys {name}`、`DELETE /api/keys/:id`（吊销，立即失效）。网页管理放在「导入」页（§4.5）。
 
-### 4.2 导入程序接口（通用的「外部工作程序」协议）
+### 4.2 导入程序接口（通用的「外部工作程序」协议，已完成）
 
 这组接口不只给企划导入用，以后 karalive / bilikara 收录等独立进程也用同一套。
 
@@ -113,8 +113,11 @@ interface ImportSong {
 | PATCH | `/api/workers/jobs/:id`   | 报进度 `{ progress }`，或结束 `{ status: "done" \| "failed", error? }`  |
 | POST  | `/api/import/catalogs`    | 交一次采集的目录 `{ jobId, source, songs, reviews, failures }`          |
 
-- 任务存在表 `worker_jobs`：`id`、`kind`（如 `import:bandori`）、`params`、`status`（queued / running / done / failed）、`requested_by`、`run_id`、`claimed_at`、`heartbeat_at`。领走后 10 分钟没有进度视为中断，可以重新领。
-- 任务的进度与结果同时写进状态页已有的 `task_runs`（新增 `kind = 'import'`），所以状态页的「后台任务」「最近动态」自动显示导入。
+- 任务存在表 `worker_jobs`：`id`、`kind`（如 `import:bandori`）、`label`、`params`、`status`（queued / running / done / failed）、`requested_by`、`worker`、`attempts`、`run_id`、`result`、`error`。同种类已有排队或进行中的任务时不重复建。
+- 工作程序只领心跳里报过的种类；长轮询最多等 25 秒，新任务建好时立即叫醒（同一进程内），否则每 5 秒再查一次。只有领走任务的工作程序能报进度与结束。
+- 领走后 10 分钟没有进度视为中断：运行记录标为失败，任务回到队列；同一任务领过 3 次仍中断就直接失败。本站重启不影响外部任务。
+- 管理员接口：`GET /api/workers`（在线与否：3 分钟内有心跳）、`GET /api/workers/jobs`、`POST /api/workers/jobs {kind, label?, params?}`。
+- 任务的进度（`{done, total}` 等数字）与结果同时写进状态页已有的 `task_runs`（新增 `kind = 'job'`），所以状态页的「后台任务」「最近动态」自动显示导入。
 
 ### 4.3 目录与导入
 
