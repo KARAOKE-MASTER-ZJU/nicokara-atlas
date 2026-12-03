@@ -170,6 +170,38 @@ create table if not exists worker_jobs (
 );
 create index if not exists worker_jobs_queue on worker_jobs (created_at) where status in ('queued', 'running');
 
+-- 企划导入（docs/importer.md §4.3、§4.4）：每个企划的采集计划
+create table if not exists import_sources (
+  id text primary key,
+  name text not null,
+  enabled boolean not null default false,
+  interval_hours integer not null default 168 check (interval_hours between 1 and 8760),
+  auto_import boolean not null default false,
+  last_requested_at timestamptz
+);
+insert into import_sources (id, name) values
+  ('lovelive', 'LoveLive!'),
+  ('imas', '偶像大师'),
+  ('bandori', 'BanG Dream!')
+on conflict (id) do nothing;
+
+-- 导入程序交来的一次采集结果：只存其中还没导入过的新歌，等确认后导入
+create table if not exists import_catalogs (
+  id bigserial primary key,
+  source text not null references import_sources(id) on delete cascade,
+  job_id bigint,
+  total integer not null,
+  songs jsonb not null,
+  reviews jsonb not null default '[]',
+  failures jsonb not null default '[]',
+  status text not null default 'pending' check (status in ('pending', 'imported', 'discarded', 'superseded')),
+  result jsonb,
+  received_at timestamptz not null default now(),
+  decided_at timestamptz,
+  decided_by text
+);
+create index if not exists import_catalogs_source on import_catalogs (source, received_at desc);
+
 -- 用户对资源的报错，与审核状态无关；管理员处理后标为已解决（resolved）或忽略（ignored）
 create table if not exists reports (
   id bigserial primary key,

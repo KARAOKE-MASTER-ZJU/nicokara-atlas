@@ -1,0 +1,460 @@
+import { createHash } from "node:crypto";
+import type { Pool } from "pg";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import type { Actor } from "@/modules/accounts/model.js";
+import { applyChanges } from "@/modules/catalog/changes.js";
+import {
+  actorKey,
+  canReview,
+  externalRefPattern,
+  fail,
+  isRecord,
+  newId,
+} from "@/modules/catalog/model.js";
+import { createJob } from "@/modules/workers/service.js";
+
+/**
+ * 企划导入（docs/importer.md）：导入程序把整份歌曲目录交上来，本站按外部编号挑出还没导入过的，
+ * 存成预览；确认后（或开了自动导入）新建这些歌。导入过的（含已排除的）以后不再碰
+ */
+
+// 一次目录最多多少首
+const MAX_SONGS = 20000;
+// 导入时每批写入多少首（一个事务）
+const SONGS_PER_BATCH = 200;
+// 导入程序可以给新标签指定的分区
+const tagKinds = ["series", "performer", "custom"] as const;
+
+export interface ImportTag {
+  name: string;
+  kind: (typeof tagKinds)[number];
+}
+export interface ImportSong {
+  ref: string;
+  group: string | null;
+  title: string;
+  artist: string;
+  aliases: string[];
+  tags: ImportTag[];
+  note: string;
+}
+export interface ImportSource {
+  id: string;
+  name: string;
+  enabled: boolean;
+  intervalHours: number;
+  autoImport: boolean;
+  lastRequestedAt: string | null;
+}
+export interface CatalogSummary {
+  id: string;
+  source: string;
+  total: number;
+  newSongs: number;
+  reviews: number;
+  failures: number;
+  status: "pending" | "imported" | "discarded" | "superseded";
+  result: { created: number; existing: number } | null;
+  receivedAt: string;
+  decidedAt: string | null;
+}
+
+const sourceColumns = `id,name,enabled,interval_hours AS "intervalHours",
+  auto_import AS "autoImport",to_json(last_requested_at)#>>'{}' AS "lastRequestedAt"`;
+const summaryColumns = `id::text,source,total,jsonb_array_length(songs) AS "newSongs",
+  jsonb_array_length(reviews) AS reviews,jsonb_array_length(failures) AS failures,
+  status,result,to_json(received_at)#>>'{}' AS "receivedAt",
+  to_json(decided_at)#>>'{}' AS "decidedAt"`;
+
+function requireAdmin(actor: Actor) {
+  if (!canReview(actor))
+    throw fail(403, "只有管理员可以管理企划导入", "REVIEW_FORBIDDEN");
+}
+
+const text = (value: unknown, label: string, max: number, required = false) => {
+  if (value === undefined || value === null) value = "";
+  if (typeof value !== "string") throw fail(400, label + "必须是文字");
+  const trimmed = value.trim();
+  if (required && !trimmed) throw fail(400, label + "不能为空");
+  return trimmed.slice(0, max);
+};
+
+/** 校验一首歌；不合法的整份目录不收，错误里带上第几首 */
+function parseSong(value: unknown, index: number): ImportSong {
+  try {
+    if (!isRecord(value)) throw fail(400, "格式不正确");
+    const ref = value.ref;
+    if (
+      typeof ref !== "string" ||
+      ref.length > 120 ||
+      !externalRefPattern.test(ref)
+    )
+      throw fail(400, "外部编号格式不正确");
+    const group =
+      value.group === undefined || value.group === null
+        ? null
+        : text(value.group, "同曲组", 120, true);
+    const list = (input: unknown, label: string) => {
+      if (input === undefined) return [];
+      if (!Array.isArray(input) || input.length > 50)
+        throw fail(400, label + "格式不正确");
+      return input;
+    };
+    const aliases = [
+      ...new Set(
+        list(value.aliases, "别名").map((item) => text(item, "别名", 200)),
+      ),
+    ].filter(Boolean);
+    const tags = list(value.tags, "标签").map((item) => {
+      if (!isRecord(item)) throw fail(400, "标签格式不正确");
+      if (!tagKinds.includes(item.kind as never))
+        throw fail(400, "标签分区只能是 series、performer 或 custom");
+      return {
+        name: text(item.name, "标签名", 100, true),
+        kind: item.kind as ImportTag["kind"],
+      };
+    });
+    return {
+      ref,
+      group,
+      title: text(value.title, "曲名", 200, true),
+      artist: text(value.artist, "演唱者", 200),
+      aliases,
+      tags,
+      note: text(value.note, "备注", 2000),
+    };
+  } catch (error) {
+    throw Object.assign(error as Error, {
+      message: `第 ${index + 1} 首：${(error as Error).message}`,
+      index,
+    });
+  }
+}
+
+/** 需要人看的情况与采集失败：只做展示，原样保存（限制大小） */
+const notes = (value: unknown) =>
+  Array.isArray(value) ? value.slice(0, 2000).filter(isRecord) : [];
+
+export async function listSources(db: DatabaseQuery, actor: Actor) {
+  requireAdmin(actor);
+  const sources = (
+    await db.query<ImportSource>(
+      `SELECT ${sourceColumns} FROM import_sources ORDER BY id`,
+    )
+  ).rows;
+  const latest = (
+    await db.query<CatalogSummary>(
+      `SELECT DISTINCT ON (source) ${summaryColumns} FROM import_catalogs
+        ORDER BY source,received_at DESC,id DESC`,
+    )
+  ).rows;
+  return sources.map((source) => ({
+    ...source,
+    latest: latest.find((row) => row.source === source.id) ?? null,
+  }));
+}
+
+/** 改采集计划：{ enabled?, intervalHours?, autoImport? } */
+export async function updateSource(
+  db: DatabaseQuery,
+  id: string,
+  input: unknown,
+  actor: Actor,
+) {
+  requireAdmin(actor);
+  if (!isRecord(input)) throw fail(400, "格式不正确");
+  const sets: string[] = [];
+  const values: unknown[] = [id];
+  const set = (column: string, value: unknown) => {
+    values.push(value);
+    sets.push(`${column}=$${values.length}`);
+  };
+  if (input.enabled !== undefined) {
+    if (typeof input.enabled !== "boolean") throw fail(400, "启用状态不正确");
+    set("enabled", input.enabled);
+  }
+  if (input.autoImport !== undefined) {
+    if (typeof input.autoImport !== "boolean")
+      throw fail(400, "自动导入不正确");
+    set("auto_import", input.autoImport);
+  }
+  if (input.intervalHours !== undefined) {
+    const hours = input.intervalHours;
+    if (
+      !Number.isInteger(hours) ||
+      (hours as number) < 1 ||
+      (hours as number) > 8760
+    )
+      throw fail(400, "采集间隔为 1–8760 小时");
+    set("interval_hours", hours);
+  }
+  if (!sets.length) throw fail(400, "没有要修改的设置");
+  const row = (
+    await db.query<ImportSource>(
+      `UPDATE import_sources SET ${sets.join(",")} WHERE id=$1 RETURNING ${sourceColumns}`,
+      values,
+    )
+  ).rows[0];
+  if (!row) throw fail(404, "没有这个企划");
+  return row;
+}
+
+/** 给一个企划建采集任务，交给导入程序（种类 import:<企划>） */
+async function requestCollection(
+  db: DatabaseQuery,
+  source: ImportSource,
+  requestedBy: string,
+) {
+  await db.query(
+    "UPDATE import_sources SET last_requested_at=now() WHERE id=$1",
+    [source.id],
+  );
+  return createJob(
+    db,
+    {
+      kind: "import:" + source.id,
+      label: "采集 " + source.name,
+      params: { source: source.id },
+    },
+    requestedBy,
+  );
+}
+
+/** 立即采集（管理员） */
+export async function runSource(db: DatabaseQuery, id: string, actor: Actor) {
+  requireAdmin(actor);
+  const source = (
+    await db.query<ImportSource>(
+      `SELECT ${sourceColumns} FROM import_sources WHERE id=$1`,
+      [id],
+    )
+  ).rows[0];
+  if (!source) throw fail(404, "没有这个企划");
+  return (await requestCollection(db, source, actorKey(actor))).job;
+}
+
+/** 后台循环顺带调用：启用且到期的企划建采集任务 */
+export async function requestDueCollections(db: DatabaseQuery) {
+  const due = (
+    await db.query<ImportSource>(
+      `SELECT ${sourceColumns} FROM import_sources WHERE enabled
+        AND (last_requested_at IS NULL
+          OR last_requested_at + interval_hours*interval '1 hour' <= now())`,
+    )
+  ).rows;
+  for (const source of due)
+    await requestCollection(db, source, "system:import");
+  return due.length;
+}
+
+/**
+ * 导入程序交来一份目录：按编号挑出还没导入过的新歌，存成预览。
+ * 开了自动导入、且这次采集没有失败时直接导入
+ * @param input { source, jobId?, songs, reviews?, failures? }
+ */
+export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
+  requireAdmin(actor);
+  if (!isRecord(input)) throw fail(400, "目录格式不正确");
+  const source = (
+    await pool.query<ImportSource>(
+      `SELECT ${sourceColumns} FROM import_sources WHERE id=$1`,
+      [input.source],
+    )
+  ).rows[0];
+  if (!source) throw fail(400, "没有这个企划");
+  if (!Array.isArray(input.songs) || input.songs.length > MAX_SONGS)
+    throw fail(400, `目录应为 0 到 ${MAX_SONGS} 首歌`);
+  const songs = input.songs.map(parseSong);
+  const reviews = notes(input.reviews);
+  // 同一份目录里编号重复的，只留第一首，其余记进需要人看
+  const seen = new Set<string>();
+  const unique = songs.filter((song) => {
+    if (!seen.has(song.ref)) return seen.add(song.ref);
+    reviews.push({ kind: "duplicate_ref", ref: song.ref, title: song.title });
+    return false;
+  });
+  const known = new Set(
+    (
+      await pool.query<{ ref: string }>(
+        "SELECT external_ref AS ref FROM songs WHERE external_ref=ANY($1)",
+        [unique.map((song) => song.ref)],
+      )
+    ).rows.map((row) => row.ref),
+  );
+  const fresh = unique.filter((song) => !known.has(song.ref));
+  const failures = notes(input.failures);
+  const jobId =
+    typeof input.jobId === "string" && /^\d{1,18}$/.test(input.jobId)
+      ? input.jobId
+      : null;
+  await pool.query(
+    "UPDATE import_catalogs SET status='superseded',decided_at=now() WHERE source=$1 AND status='pending'",
+    [source.id],
+  );
+  const id = (
+    await pool.query<{ id: string }>(
+      `INSERT INTO import_catalogs(source,job_id,total,songs,reviews,failures)
+        VALUES($1,$2,$3,$4,$5,$6) RETURNING id::text`,
+      [
+        source.id,
+        jobId,
+        songs.length,
+        JSON.stringify(fresh),
+        JSON.stringify(reviews),
+        JSON.stringify(failures),
+      ],
+    )
+  ).rows[0]!.id;
+  if (source.autoImport && !failures.length && fresh.length)
+    await applyCatalog(pool, id, actor);
+  return readSummary(pool, id);
+}
+
+async function readSummary(db: DatabaseQuery, id: string) {
+  const row = (
+    await db.query<CatalogSummary>(
+      `SELECT ${summaryColumns} FROM import_catalogs WHERE id=$1::bigint`,
+      [id],
+    )
+  ).rows[0];
+  if (!row) throw fail(404, "没有这份目录");
+  return row;
+}
+
+/** 一份目录的完整内容（管理员看预览） */
+export async function readCatalogPreview(
+  db: DatabaseQuery,
+  id: string,
+  actor: Actor,
+) {
+  requireAdmin(actor);
+  if (!/^\d{1,18}$/.test(id)) throw fail(404, "没有这份目录");
+  const row = (
+    await db.query<{
+      songs: ImportSong[];
+      reviews: unknown[];
+      failures: unknown[];
+    }>(
+      "SELECT songs,reviews,failures FROM import_catalogs WHERE id=$1::bigint",
+      [id],
+    )
+  ).rows[0];
+  if (!row) throw fail(404, "没有这份目录");
+  return { ...(await readSummary(db, id)), ...row };
+}
+
+const fold = (value: string) => value.normalize("NFKC").trim().toLowerCase();
+// 同曲组的编号换成本站的组 id（只能是字母数字）
+const groupId = (group: string) =>
+  "g_" + createHash("sha256").update(group).digest("hex").slice(0, 24);
+
+/**
+ * 导入一份待确认的目录：新歌写成已审核；标签按名字或别名找（忽略全角半角与大小写），找不到就新建。
+ * 每 200 首一个事务；导入时又被别人建了同编号的，算作已有
+ */
+export async function applyCatalog(pool: Pool, id: string, actor: Actor) {
+  requireAdmin(actor);
+  if (!/^\d{1,18}$/.test(id)) throw fail(404, "没有这份目录");
+  const claimed = (
+    await pool.query<{ songs: ImportSong[] }>(
+      `UPDATE import_catalogs SET status='imported',decided_at=now(),decided_by=$2
+        WHERE id=$1::bigint AND status='pending' RETURNING songs`,
+      [id, actorKey(actor)],
+    )
+  ).rows[0];
+  if (!claimed) throw fail(409, "这份目录已经处理过", "CATALOG_DECIDED");
+  const tags = new Map<string, string>();
+  for (const tag of (
+    await pool.query<{ id: string; name: string; aliases: string[] }>(
+      "SELECT id,name,aliases FROM tags WHERE scope='song' ORDER BY id",
+    )
+  ).rows)
+    for (const name of [tag.name, ...tag.aliases])
+      if (!tags.has(fold(name))) tags.set(fold(name), tag.id);
+  let created = 0,
+    existing = 0;
+  for (let i = 0; i < claimed.songs.length; i += SONGS_PER_BATCH) {
+    const batch = claimed.songs.slice(i, i + SONGS_PER_BATCH);
+    const taken = new Set(
+      (
+        await pool.query<{ ref: string }>(
+          "SELECT external_ref AS ref FROM songs WHERE external_ref=ANY($1)",
+          [batch.map((song) => song.ref)],
+        )
+      ).rows.map((row) => row.ref),
+    );
+    const changes: unknown[] = [];
+    const newTags = new Map<string, string>();
+    let batchCreated = 0;
+    for (const song of batch) {
+      if (taken.has(song.ref)) {
+        existing++;
+        continue;
+      }
+      const tagIds = song.tags.map((tag) => {
+        const key = fold(tag.name);
+        let tagId = tags.get(key) ?? newTags.get(key);
+        if (!tagId) {
+          tagId = newId("t");
+          newTags.set(key, tagId);
+          changes.push({
+            type: "tag.create",
+            id: tagId,
+            data: { name: tag.name, scope: "song", kind: tag.kind },
+          });
+        }
+        return tagId;
+      });
+      changes.push({
+        type: "song.create",
+        data: {
+          title: song.title,
+          artist: song.artist,
+          aliases: song.aliases,
+          groupId: song.group ? groupId(song.group) : null,
+          note: song.note,
+          tagIds: [...new Set(tagIds)],
+          externalRef: song.ref,
+          review: "reviewed",
+        },
+      });
+      batchCreated++;
+    }
+    try {
+      if (changes.length) await applyChanges(pool, changes, actor);
+    } catch (error) {
+      // 已写入的批次保留；目录回到待确认，再导入时它们算作已有
+      await pool.query(
+        "UPDATE import_catalogs SET status='pending',decided_at=NULL,decided_by=NULL,result=$2 WHERE id=$1::bigint",
+        [id, JSON.stringify({ created, existing })],
+      );
+      throw error;
+    }
+    created += batchCreated;
+    for (const [key, tagId] of newTags) tags.set(key, tagId);
+  }
+  const result = { created, existing };
+  await pool.query("UPDATE import_catalogs SET result=$2 WHERE id=$1::bigint", [
+    id,
+    JSON.stringify(result),
+  ]);
+  return readSummary(pool, id);
+}
+
+/** 放弃一份待确认的目录：这次不导入，下次采集还会再列出来 */
+export async function discardCatalog(
+  db: DatabaseQuery,
+  id: string,
+  actor: Actor,
+) {
+  requireAdmin(actor);
+  if (!/^\d{1,18}$/.test(id)) throw fail(404, "没有这份目录");
+  const result = await db.query(
+    `UPDATE import_catalogs SET status='discarded',decided_at=now(),decided_by=$2
+      WHERE id=$1::bigint AND status='pending'`,
+    [id, actorKey(actor)],
+  );
+  if (!result.rowCount)
+    throw fail(409, "这份目录已经处理过", "CATALOG_DECIDED");
+  return readSummary(db, id);
+}

@@ -1,0 +1,52 @@
+import type { FastifyPluginAsync } from "fastify";
+import {
+  applyCatalog,
+  discardCatalog,
+  listSources,
+  readCatalogPreview,
+  receiveCatalog,
+  runSource,
+  updateSource,
+} from "@/modules/importer/service.js";
+import { account } from "@/http/request.js";
+import type { ApiOptions, JsonRoute } from "@/http/request.js";
+
+type IdRoute = { Params: { id: string }; Body: Record<string, unknown> };
+
+/**
+ * 注册企划导入路由（docs/importer.md §4.3–4.5）：采集计划、目录预览与导入
+ */
+export const importerRoutes: FastifyPluginAsync<ApiOptions> = async (
+  app,
+  { pool },
+) => {
+  app.get("/api/import/sources", async (request) =>
+    listSources(pool, await account(pool, request)),
+  );
+  app.patch<IdRoute>("/api/import/sources/:id", async (request) =>
+    updateSource(
+      pool,
+      request.params.id,
+      request.body,
+      await account(pool, request),
+    ),
+  );
+  // 立即采集：建一个任务交给导入程序
+  app.post<IdRoute>("/api/import/sources/:id/run", async (request, reply) => {
+    reply.code(202);
+    return runSource(pool, request.params.id, await account(pool, request));
+  });
+  // 导入程序交目录
+  app.post<JsonRoute>("/api/import/catalogs", async (request) =>
+    receiveCatalog(pool, request.body, await account(pool, request)),
+  );
+  app.get<IdRoute>("/api/import/catalogs/:id", async (request) =>
+    readCatalogPreview(pool, request.params.id, await account(pool, request)),
+  );
+  app.post<IdRoute>("/api/import/catalogs/:id/apply", async (request) =>
+    applyCatalog(pool, request.params.id, await account(pool, request)),
+  );
+  app.post<IdRoute>("/api/import/catalogs/:id/discard", async (request) =>
+    discardCatalog(pool, request.params.id, await account(pool, request)),
+  );
+};

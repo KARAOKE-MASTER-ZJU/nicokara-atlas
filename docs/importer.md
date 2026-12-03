@@ -119,21 +119,30 @@ interface ImportSong {
 - 管理员接口：`GET /api/workers`（在线与否：3 分钟内有心跳）、`GET /api/workers/jobs`、`POST /api/workers/jobs {kind, label?, params?}`。
 - 任务的进度（`{done, total}` 等数字）与结果同时写进状态页已有的 `task_runs`（新增 `kind = 'job'`），所以状态页的「后台任务」「最近动态」自动显示导入。
 
-### 4.3 目录与导入
+### 4.3 目录与导入（已完成）
+
+接口（都要管理员或 API Key）：
+
+| 方法 | 路径                               | 说明                                                            |
+| ---- | ---------------------------------- | --------------------------------------------------------------- |
+| POST | `/api/import/catalogs`             | 导入程序交目录 `{ source, jobId?, songs, reviews?, failures? }` |
+| GET  | `/api/import/catalogs/:id`         | 预览：新歌列表、需要人看、失败                                  |
+| POST | `/api/import/catalogs/:id/apply`   | 确认导入                                                        |
+| POST | `/api/import/catalogs/:id/discard` | 放弃这次（下次采集还会再列出来）                                |
 
 本站收到目录后：
 
-1. 按编号逐首判断：编号不存在的是**新歌**；已存在的（含已排除的）是**已有**，忽略。
-2. 存成一次「导入预览」（表 `import_previews`：来源、目录摘要、新歌列表、reviews、failures、状态）。
-3. 该企划设为「自动导入」且采集没有失败时，直接导入；否则等管理员在网页上确认。
-4. 导入：新歌逐首新建，写成已审核。标签按名字找，找不到就新建（企划、系列名）。写入记在操作日志，操作者为导入程序的账户。已经被别人先建了同编号的，算作已有，跳过。
+1. 逐首校验（`ref` 格式 `来源:类型:编号`、曲名必填、标签分区只能是 series / performer / custom），有一首不合法就整份不收，错误里写明第几首。同一份目录里编号重复的只留第一首，其余记进「需要人看」。
+2. 按编号挑出**新歌**：编号已存在的（含已排除的）不再列出。
+3. 存成一份待确认的目录（表 `import_catalogs`），同一企划之前还没处理的目录标为「已被取代」。
+4. 该企划开了自动导入、且这次采集没有失败时，直接导入；否则等管理员确认。
+5. 导入：每 200 首一个事务，新歌写成已审核，`external_ref` 只能在新建时写入、之后不能改。同曲组按组编号算出本站的 `group_id`。**标签按名字或别名找**（忽略全角半角与大小写，所以站内改过名、旧名留作别名的标签也能对上），找不到就按导入程序给的分区新建。导入过程中被别人先建了同编号的，算作已有。中途出错时已写入的保留，目录回到待确认，再导入时它们算作已有。
 
-导入只发生在本站内部，确认导入时不需要导入程序在线。
+### 4.4 安排采集（已完成）
 
-### 4.4 安排采集
-
-- 表 `import_sources`：`id`（lovelive / imas / bandori）、`enabled`、`interval_hours`（默认 168）、`auto_import`（默认关）、`last_requested_at`。
-- 现有的后台循环（每 5 分钟一轮）顺带检查：到期的企划就建一个采集任务。导入程序只执行任务，不自己定时。
+- 表 `import_sources`：`lovelive`、`imas`、`bandori` 三行，`enabled`（默认关）、`interval_hours`（默认 168）、`auto_import`（默认关）、`last_requested_at`。
+- 接口：`GET /api/import/sources`（含每个企划最近一份目录的摘要）、`PATCH /api/import/sources/:id`、`POST /api/import/sources/:id/run`（立即采集）。
+- 现有的后台循环（每 5 分钟一轮）顺带检查：启用且到期的企划建一个 `import:<企划>` 任务（`params.source` 为企划）。导入程序只执行任务，不自己定时。
 
 ### 4.5 网页：「导入」页（管理员）
 

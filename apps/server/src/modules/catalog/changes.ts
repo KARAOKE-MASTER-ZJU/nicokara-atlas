@@ -83,6 +83,8 @@ function translateUnique(error: unknown): never {
     const constraint = (error as { constraint?: string }).constraint ?? "";
     if (constraint.startsWith("videos_bvid"))
       throw fail(409, "这个视频分 P 已经收录", "VIDEO_EXISTS");
+    if (constraint.startsWith("songs_external_ref"))
+      throw fail(409, "这个外部编号已经导入", "REF_EXISTS");
     if (constraint.startsWith("tags_uploader"))
       throw fail(409, "这个 UP 主已有标签", "UPLOADER_TAG_EXISTS");
     throw fail(409, "记录已存在", "DUPLICATE");
@@ -114,6 +116,10 @@ async function create(
     if (typeof columns.title !== "string") throw fail(400, "曲名不能为空");
     columns.review = initialReview(context, columns.review);
     extra.created_by = actor;
+    if (columns.externalRef !== undefined) {
+      extra.external_ref = columns.externalRef;
+      delete columns.externalRef;
+    }
     await checkTags(context, "song", tagIds ?? []);
   } else if (entity === "video") {
     if (typeof columns.bvid !== "string") throw fail(400, "BV 号不能为空");
@@ -281,6 +287,8 @@ async function applyOne(context: Context, change: unknown) {
       ("bvid" in fields || "page" in fields || "source" in fields)
     )
       throw fail(400, "资源的 BV 号、分 P 和来源不能修改");
+    if (entity === "song" && "externalRef" in fields)
+      throw fail(400, "歌曲的外部编号不能修改");
     const current = await lockExpected(context, entity, id, change.expected);
     return update(context, entity, current, fields);
   }

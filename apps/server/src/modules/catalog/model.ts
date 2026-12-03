@@ -135,8 +135,11 @@ function pick<T>(
   return result as T;
 }
 
+// 外部数据库里的编号：来源:类型:编号，如 llfans:version:123（docs/importer.md §2）
+export const externalRefPattern = /^[a-z0-9]+(:[\w.-]+)+$/;
+
 export const parseSongFields = (value: unknown) =>
-  pick<SongFields>(value, {
+  pick<SongFields & { externalRef?: string }>(value, {
     title: (v) => text(v, "曲名", 200, true),
     artist: (v) => text(v, "演唱者", 200),
     aliases: (v) => texts(v, "别名"),
@@ -144,6 +147,16 @@ export const parseSongFields = (value: unknown) =>
     note: (v) => text(v, "备注", 2000),
     review,
     tagIds: (v) => ids(v, "标签"),
+    // 只能在新建时给（企划导入），之后不能改
+    externalRef: (v) => {
+      if (
+        typeof v !== "string" ||
+        v.length > 120 ||
+        !externalRefPattern.test(v)
+      )
+        throw fail(400, "外部编号格式不正确");
+      return v;
+    },
   });
 
 export const parseVideoFields = (value: unknown) =>
