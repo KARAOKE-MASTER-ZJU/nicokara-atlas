@@ -1,19 +1,16 @@
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef } from "vue";
 import { equal } from "@atlas/shared/rules/library-changes";
-import { draftFrom } from "../../domain/library/document.ts";
-import type { LibraryDraft } from "../../domain/library/document.ts";
-import { assignTag, prepareTags } from "../../domain/library/edit-tags.ts";
-import { editableNames, renameSong } from "../../domain/library/edit-songs.ts";
-import { catalogForReading } from "../../domain/catalog/snapshot.ts";
-import { indexCatalog } from "../../domain/catalog/index.ts";
-import {
-  hasVersion,
-  saveVersion,
-} from "../../services/storage/catalog-history.ts";
-import { useAccountStore } from "../account/account-store.ts";
-import { useCatalogStore } from "../catalog/catalog-store.ts";
-import { useFavoritesStore } from "../favorites/favorites-store.ts";
+import { draftFrom } from "@/domain/library/document.ts";
+import type { LibraryDraft } from "@/domain/library/document.ts";
+import { assignTag, prepareTags } from "@/domain/library/edit-tags.ts";
+import { editableNames, renameSong } from "@/domain/library/edit-songs.ts";
+import { catalogForReading } from "@/domain/catalog/snapshot.ts";
+import { indexCatalog } from "@/domain/catalog/index.ts";
+import { hasVersion, saveVersion } from "@/services/storage/catalog-history.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
+import { useFavoritesStore } from "@/features/favorites/favorites-store.ts";
 
 interface Draft {
   data: LibraryDraft;

@@ -1,4 +1,4 @@
-import { canonicalVocalUrl } from "../classification.js";
+import { canonicalVocalUrl } from "@/modules/vocal/classification.js";
 
 interface VideoPart {
   page: number;

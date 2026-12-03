@@ -1,4 +1,4 @@
-import type { CatalogResult } from "../catalog/search.ts";
+import type { CatalogResult } from "@/domain/catalog/search.ts";
 
 export function groupFavoriteItems(
   itemIds: readonly string[],

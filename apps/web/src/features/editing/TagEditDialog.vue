@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import AppDialog from "../../components/ui/AppDialog.vue";
-import FormField from "../../components/ui/FormField.vue";
-import StatusMessage from "../../components/ui/StatusMessage.vue";
-import { placeTag } from "../../domain/catalog/facets.ts";
-import { editTag, groupsIn } from "../../domain/library/edit-tags.ts";
-import { useNotice } from "../../composables/notice.ts";
-import { errorMessage } from "../../services/api/http.ts";
+import AppDialog from "@/components/ui/AppDialog.vue";
+import FormField from "@/components/ui/FormField.vue";
+import StatusMessage from "@/components/ui/StatusMessage.vue";
+import { placeTag } from "@/domain/catalog/facets.ts";
+import { editTag, groupsIn } from "@/domain/library/edit-tags.ts";
+import { useNotice } from "@/composables/notice.ts";
+import { errorMessage } from "@/services/api/http.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
 

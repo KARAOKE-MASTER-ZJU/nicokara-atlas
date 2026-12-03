@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref, useTemplateRef } from "vue";
-import type { Song, SongVersion } from "../../domain/catalog/model.ts";
-import type { ManualIntent } from "../../services/api/tasks-client.ts";
-import { errorMessage } from "../../services/api/http.ts";
+import type { Song, SongVersion } from "@/domain/catalog/model.ts";
+import type { ManualIntent } from "@/services/api/tasks-client.ts";
+import { errorMessage } from "@/services/api/http.ts";
 
 const props = defineProps<{
   track: Song;

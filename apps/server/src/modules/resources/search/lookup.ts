@@ -1,7 +1,7 @@
 import { abortableSleep } from "@atlas/bilibili";
 import type { SearchIo, SearchQuery, SearchResult } from "@atlas/bilibili";
-import { searchBilibili } from "../../../infra/bilibili/runtime.js";
-import type { JobFailure } from "../queue/model.js";
+import { searchBilibili } from "@/infra/bilibili/runtime.js";
+import type { JobFailure } from "@/modules/resources/queue/model.js";
 
 export const RESOURCE_SEARCH_MAX_ATTEMPTS = 3;
 

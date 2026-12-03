@@ -1,8 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { createPool, transaction } from "../../../infra/db/database.js";
-import { storeCatalog } from "../storage/import-catalog.js";
-import { previewLibrary } from "../reconcile/preview-library.js";
-import { validateCatalog } from "../catalog.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { storeCatalog } from "@/modules/metadata/storage/import-catalog.js";
+import { previewLibrary } from "@/modules/metadata/reconcile/preview-library.js";
+import { validateCatalog } from "@/modules/metadata/catalog.js";
 
 export async function main(args: readonly string[]) {
   const value = (name: string) =>

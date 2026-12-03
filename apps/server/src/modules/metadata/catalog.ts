@@ -1,5 +1,5 @@
 import { key } from "./identity.js";
-import type { SourceReference } from "../library/model.js";
+import type { SourceReference } from "@/modules/library/model.js";
 
 /** Collection sidecar schema. Existing Library/Track/SongVersion remains unchanged. */
 export interface MetadataSource extends SourceReference {

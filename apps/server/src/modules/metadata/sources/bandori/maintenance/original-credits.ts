@@ -1,15 +1,15 @@
 import {
   replaceLockedLibrary,
   requireLockedLibrary,
-} from "../../../../library/repository.js";
-import { resolveRuntimePaths } from "../../../../../runtime-paths.js";
-import type { CreditEntry } from "../covers/original-credits.js";
+} from "@/modules/library/repository.js";
+import { resolveRuntimePaths } from "@/runtime-paths.js";
+import type { CreditEntry } from "@/modules/metadata/sources/bandori/covers/original-credits.js";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { resolve, join } from "node:path";
-import { createPool, transaction } from "../../../../../infra/db/database.js";
-import { validateLibrary } from "../../../../library/model.js";
-import { applyBandoriOriginalCredits } from "../covers/original-credits.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { validateLibrary } from "@/modules/library/model.js";
+import { applyBandoriOriginalCredits } from "@/modules/metadata/sources/bandori/covers/original-credits.js";
 
 export async function main(args: readonly string[]) {
   const manifest: { entries: CreditEntry[] } = JSON.parse(

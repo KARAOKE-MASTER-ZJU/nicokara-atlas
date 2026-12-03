@@ -7,9 +7,12 @@ import type {
   FujiId,
   MusicDetail,
   Taxonomy,
-} from "../types.js";
-import { FujiClient, sourceTaxonomy } from "../client.js";
-import { atomicJson } from "../../../collection/snapshot-files.js";
+} from "@/modules/metadata/sources/fuji/types.js";
+import {
+  FujiClient,
+  sourceTaxonomy,
+} from "@/modules/metadata/sources/fuji/client.js";
+import { atomicJson } from "@/modules/metadata/collection/snapshot-files.js";
 
 interface UnitRow {
   id: string;

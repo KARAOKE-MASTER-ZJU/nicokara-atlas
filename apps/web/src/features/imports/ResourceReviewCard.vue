@@ -3,13 +3,13 @@ import { computed, reactive, ref, useId, watch } from "vue";
 import {
   reviewDuration,
   reviewReason,
-} from "../../domain/imports/resource-reviews.ts";
+} from "@/domain/imports/resource-reviews.ts";
 import type {
   makeReviewMatcher,
   ResourceReview,
   ReviewChoice,
-} from "../../domain/imports/resource-reviews.ts";
-import { useCatalogStore } from "../catalog/catalog-store.ts";
+} from "@/domain/imports/resource-reviews.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 
 const props = defineProps<{
   review: ResourceReview;

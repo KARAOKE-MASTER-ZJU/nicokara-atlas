@@ -1,13 +1,13 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { python, work } from "../config.js";
+import { python, work } from "@/modules/vocal/config.js";
 import {
   canonicalVocalUrl,
   harmony,
   needsReviewDuration,
-} from "../classification.js";
-import type { PreparedAudio, VocalItem } from "../model.js";
+} from "@/modules/vocal/classification.js";
+import type { PreparedAudio, VocalItem } from "@/modules/vocal/model.js";
 import {
   cachedAudio,
   downloadPointer,

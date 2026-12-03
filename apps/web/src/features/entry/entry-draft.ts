@@ -1,4 +1,4 @@
-import { isRecord } from "../../services/api/http.ts";
+import { isRecord } from "@/services/api/http.ts";
 
 interface EntryDraft {
   title: string;

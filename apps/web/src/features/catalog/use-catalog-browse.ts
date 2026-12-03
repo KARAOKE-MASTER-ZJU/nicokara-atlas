@@ -4,19 +4,16 @@ import {
   filterDimensions,
   makeFilterGroups,
   placeTag,
-} from "../../domain/catalog/facets.ts";
-import type { FilterDimension } from "../../domain/catalog/facets.ts";
-import {
-  countCatalogTags,
-  searchCatalog,
-} from "../../domain/catalog/search.ts";
-import type { CatalogResult } from "../../domain/catalog/search.ts";
-import { resourceUnavailable } from "../../domain/catalog/resources.ts";
+} from "@/domain/catalog/facets.ts";
+import type { FilterDimension } from "@/domain/catalog/facets.ts";
+import { countCatalogTags, searchCatalog } from "@/domain/catalog/search.ts";
+import type { CatalogResult } from "@/domain/catalog/search.ts";
+import { resourceUnavailable } from "@/domain/catalog/resources.ts";
 import {
   readPreference,
   writePreference,
-} from "../../services/storage/preferences.ts";
-import type { CatalogIndex } from "../../domain/catalog/index.ts";
+} from "@/services/storage/preferences.ts";
+import type { CatalogIndex } from "@/domain/catalog/index.ts";
 
 export const pageSizes = [20, 50, 100, 500, 1000];
 

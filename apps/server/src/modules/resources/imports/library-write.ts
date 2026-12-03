@@ -1,13 +1,13 @@
-import type { LibraryData, LibraryRow } from "../../library/model.js";
+import type { LibraryData, LibraryRow } from "@/modules/library/model.js";
 import type { PoolClient } from "pg";
-import type { Actor } from "../../accounts/model.js";
-import { validateLibrary } from "../../library/model.js";
-import { recordActivity } from "../../accounts/repository.js";
+import type { Actor } from "@/modules/accounts/model.js";
+import { validateLibrary } from "@/modules/library/model.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
 import {
   enforceRecordingStatus,
   enforceUploaderTags,
-} from "../../library/tags.js";
-import * as libraryRepository from "../../library/repository.js";
+} from "@/modules/library/tags.js";
+import * as libraryRepository from "@/modules/library/repository.js";
 
 export async function saveImportedLibrary(
   client: PoolClient,

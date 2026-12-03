@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import type { DatabaseQuery } from "../../infra/db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
 import * as repository from "./execution-repository.js";
 import { nextScheduleTime } from "./configuration.js";
 import {

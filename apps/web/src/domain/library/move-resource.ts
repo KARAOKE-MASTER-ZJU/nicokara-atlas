@@ -1,5 +1,5 @@
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
-import type { CatalogSnapshot } from "../catalog/model.ts";
+import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 import type { LibraryDraft } from "./document.ts";
 
 function identity(value: string) {

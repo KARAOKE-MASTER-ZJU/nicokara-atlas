@@ -1,16 +1,16 @@
-import type { LibraryData } from "../../library/model.js";
+import type { LibraryData } from "@/modules/library/model.js";
 import type { Pool, PoolClient } from "pg";
-import type { DatabaseQuery } from "../../../infra/db/database.js";
-import type { Actor } from "../../accounts/model.js";
-import { transaction } from "../../../infra/db/database.js";
-import { recordActivity } from "../../accounts/repository.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import type { Actor } from "@/modules/accounts/model.js";
+import { transaction } from "@/infra/db/database.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
 import type { DetailedVideo } from "@atlas/bilibili";
 import { importPartId, type ReviewPart } from "./attribution.js";
 import type { ImportReview } from "./repository.js";
 import { appendImportPart, unclassifiedTrack } from "./parts.js";
 import { saveImportedLibrary } from "./library-write.js";
 import * as importRepository from "./repository.js";
-import * as libraryRepository from "../../library/repository.js";
+import * as libraryRepository from "@/modules/library/repository.js";
 
 export async function saveResourceReview(
   client: PoolClient,

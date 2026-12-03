@@ -1,30 +1,30 @@
 import { defineStore } from "pinia";
 import { computed, onScopeDispose, ref, shallowRef } from "vue";
-import type { CatalogPick } from "../../domain/catalog/selection.ts";
+import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import type {
   KtvCandidate,
   KtvChoice,
   KtvRoom,
   KtvSongInput,
-} from "../../domain/ktv/requests.ts";
+} from "@/domain/ktv/requests.ts";
 import {
   isResourceCheckFailure,
   ktvEligible,
   ktvSongTitle,
   parseKtvName,
   parseRoomId,
-} from "../../domain/ktv/requests.ts";
-import { preferredResource } from "../../domain/catalog/resources.ts";
-import type { Resource } from "../../domain/catalog/model.ts";
-import { ApiError, errorMessage } from "../../services/api/http.ts";
+} from "@/domain/ktv/requests.ts";
+import { preferredResource } from "@/domain/catalog/resources.ts";
+import type { Resource } from "@/domain/catalog/model.ts";
+import { ApiError, errorMessage } from "@/services/api/http.ts";
 import {
   confirmBatch,
   connectKtv,
   readBatch,
   submitBatch,
   submitKtvSong,
-} from "../../services/api/ktv-client.ts";
-import type { KtvProgress } from "../../services/api/ktv-client.ts";
+} from "@/services/api/ktv-client.ts";
+import type { KtvProgress } from "@/services/api/ktv-client.ts";
 import {
   persistKtvBatch,
   persistKtvPending,
@@ -32,8 +32,8 @@ import {
   restoreKtvBatch,
   restoreKtvPending,
   restoreKtvRoom,
-} from "../../services/storage/ktv-cache.ts";
-import type { SavedBatch } from "../../services/storage/ktv-cache.ts";
+} from "@/services/storage/ktv-cache.ts";
+import type { SavedBatch } from "@/services/storage/ktv-cache.ts";
 
 type AskToSkip = (code?: string) => Promise<boolean>;
 

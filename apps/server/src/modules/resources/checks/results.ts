@@ -1,13 +1,13 @@
 import type { Pool, PoolClient } from "pg";
-import { enforceResourceStatus } from "../../library/availability.js";
+import { enforceResourceStatus } from "@/modules/library/availability.js";
 import { resourceCheckEligible } from "./selection.js";
-import { transaction } from "../../../infra/db/database.js";
-import { validateLibrary } from "../../library/model.js";
-import { recordActivity } from "../../accounts/repository.js";
+import { transaction } from "@/infra/db/database.js";
+import { validateLibrary } from "@/modules/library/model.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
 import type { CheckEntry, CheckJob, Inspection } from "./model.js";
 import { applyResourceInspection } from "./inspection.js";
 import * as checkRepository from "./repository.js";
-import * as libraryRepository from "../../library/repository.js";
+import * as libraryRepository from "@/modules/library/repository.js";
 
 export async function finishResourceCheckBatch(
   pool: Pool,

@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import { transaction } from "../../infra/db/database.js";
+import { transaction } from "@/infra/db/database.js";
 import type { ScheduleConfig } from "./model.js";
 import { nextScheduleTime } from "./configuration.js";
 import {

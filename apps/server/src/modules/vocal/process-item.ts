@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { readLibraryData } from "../library/repository.js";
+import { readLibraryData } from "@/modules/library/repository.js";
 import { prepareAudio } from "./audio/download.js";
 import { cleanupVocalAudio } from "./audio/cache.js";
 import { canonicalVocalUrl, vocalEligible } from "./classification.js";

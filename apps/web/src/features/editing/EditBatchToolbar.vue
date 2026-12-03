@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { CatalogPick } from "../../domain/catalog/selection.ts";
+import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import {
   deletionFor,
   deleteCatalogItems,
-} from "../../domain/library/edit-songs.ts";
-import { batchTags } from "../../domain/library/edit-tags.ts";
-import { errorMessage } from "../../services/api/http.ts";
-import { useNotice } from "../../composables/notice.ts";
+} from "@/domain/library/edit-songs.ts";
+import { batchTags } from "@/domain/library/edit-tags.ts";
+import { errorMessage } from "@/services/api/http.ts";
+import { useNotice } from "@/composables/notice.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
 

@@ -1,21 +1,18 @@
 import { computed, ref, shallowRef, watch } from "vue";
-import type { CatalogIndex } from "../../domain/catalog/index.ts";
-import type { FilterDimension } from "../../domain/catalog/facets.ts";
+import type { CatalogIndex } from "@/domain/catalog/index.ts";
+import type { FilterDimension } from "@/domain/catalog/facets.ts";
 import {
   countFilterOptions,
   makeFilterGroups,
   placeTag,
-} from "../../domain/catalog/facets.ts";
-import {
-  countCatalogTags,
-  searchCatalog,
-} from "../../domain/catalog/search.ts";
+} from "@/domain/catalog/facets.ts";
+import { countCatalogTags, searchCatalog } from "@/domain/catalog/search.ts";
 import {
   chooseTaskResource,
   chooseTaskSongs,
   emptyTaskSelection,
   taskTargets,
-} from "../../domain/tasks/selection.ts";
+} from "@/domain/tasks/selection.ts";
 
 const pageLength = 30;
 

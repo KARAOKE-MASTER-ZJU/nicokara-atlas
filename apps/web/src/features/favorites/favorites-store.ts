@@ -1,24 +1,24 @@
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef, watch } from "vue";
-import { useAccountStore } from "../account/account-store.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 import {
   changeCollection,
   readFavorites,
   readPreferences,
   setDefaultFavorites,
   setResourcePreference,
-} from "../../services/api/favorites-client.ts";
+} from "@/services/api/favorites-client.ts";
 import type {
   FavoriteCollection,
   FavoriteSnapshot,
-} from "../../services/api/favorites-client.ts";
-import { ApiError, errorMessage } from "../../services/api/http.ts";
+} from "@/services/api/favorites-client.ts";
+import { ApiError, errorMessage } from "@/services/api/http.ts";
 import {
   readRestoredFavorites,
   writeRestoredFavorites,
-} from "../../services/storage/catalog-cache.ts";
-import { localCollections } from "../../domain/favorites/local-restore.ts";
-import type { OwnedFavorites } from "../../domain/library/document.ts";
+} from "@/services/storage/catalog-cache.ts";
+import { localCollections } from "@/domain/favorites/local-restore.ts";
+import type { OwnedFavorites } from "@/domain/library/document.ts";
 
 const defaultCollection: FavoriteCollection = {
   id: "default",

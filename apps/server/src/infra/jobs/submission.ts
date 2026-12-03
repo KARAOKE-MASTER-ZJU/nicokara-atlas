@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { transaction } from "../db/database.js";
+import { transaction } from "@/infra/db/database.js";
 import type { Pool, PoolClient } from "pg";
 
 interface Receipt {

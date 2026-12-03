@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import AppDialog from "../../components/ui/AppDialog.vue";
-import FormField from "../../components/ui/FormField.vue";
-import StatusMessage from "../../components/ui/StatusMessage.vue";
+import AppDialog from "@/components/ui/AppDialog.vue";
+import FormField from "@/components/ui/FormField.vue";
+import StatusMessage from "@/components/ui/StatusMessage.vue";
 import {
   moveResource,
   searchMoveTargets,
-} from "../../domain/library/move-resource.ts";
-import { useNotice } from "../../composables/notice.ts";
-import { errorMessage } from "../../services/api/http.ts";
+} from "@/domain/library/move-resource.ts";
+import { useNotice } from "@/composables/notice.ts";
+import { errorMessage } from "@/services/api/http.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
 

@@ -1,10 +1,10 @@
 import { mkdir } from "node:fs/promises";
-import { createPool } from "../infra/db/database.js";
-import { work } from "../modules/vocal/config.js";
-import * as repository from "../modules/vocal/repository.js";
-import { runVocalQueue } from "../modules/vocal/runner.js";
-import { PythonVocalModel } from "../modules/vocal/python-model.js";
-import { resolveRuntimePaths } from "../runtime-paths.js";
+import { createPool } from "@/infra/db/database.js";
+import { work } from "@/modules/vocal/config.js";
+import * as repository from "@/modules/vocal/repository.js";
+import { runVocalQueue } from "@/modules/vocal/runner.js";
+import { PythonVocalModel } from "@/modules/vocal/python-model.js";
+import { resolveRuntimePaths } from "@/runtime-paths.js";
 
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));

@@ -1,5 +1,5 @@
-import type { MetadataCatalog } from "../../catalog.js";
-import { key } from "../../identity.js";
+import type { MetadataCatalog } from "@/modules/metadata/catalog.js";
+import { key } from "@/modules/metadata/identity.js";
 
 // Preserve the source ensemble credit; split only the explicit multiplication separator.
 // Component names are source tokens, not inferred expansions of nicknames.

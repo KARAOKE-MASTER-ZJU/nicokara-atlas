@@ -1,13 +1,16 @@
 import type { Pool } from "pg";
 import { abortableSleep } from "@atlas/bilibili";
-import type { JobFailure, ResourceJob } from "../queue/model.js";
+import type {
+  JobFailure,
+  ResourceJob,
+} from "@/modules/resources/queue/model.js";
 import { searchResources } from "./lookup.js";
-import { monitorRunningJob } from "../queue/monitor.js";
+import { monitorRunningJob } from "@/modules/resources/queue/monitor.js";
 import type { SearchStep } from "./results.js";
 import { saveSearchFailure, saveSearchSuccess } from "./results.js";
-import * as queueRepository from "../queue/repository.js";
+import * as queueRepository from "@/modules/resources/queue/repository.js";
 import * as searchRepository from "./repository.js";
-import * as libraryRepository from "../../library/repository.js";
+import * as libraryRepository from "@/modules/library/repository.js";
 
 export function nextResourceStep(job: ResourceJob) {
   const index = job.completed;

@@ -1,22 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from "vue";
-import AppDialog from "../../components/ui/AppDialog.vue";
-import { useNotice } from "../../composables/notice.ts";
-import type { CatalogSnapshot } from "../../domain/catalog/model.ts";
-import { conflictKey } from "../../domain/library/sync-merge.ts";
-import type { ConflictChoice } from "../../domain/library/sync-merge.ts";
-import { errorMessage } from "../../services/api/http.ts";
-import { saveVersion } from "../../services/storage/catalog-history.ts";
+import AppDialog from "@/components/ui/AppDialog.vue";
+import { useNotice } from "@/composables/notice.ts";
+import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
+import { conflictKey } from "@/domain/library/sync-merge.ts";
+import type { ConflictChoice } from "@/domain/library/sync-merge.ts";
+import { errorMessage } from "@/services/api/http.ts";
+import { saveVersion } from "@/services/storage/catalog-history.ts";
 import type {
   ConflictBackup,
   ConflictResolution,
   ConflictReview,
-} from "../../services/sync/library-sync.ts";
-import { useAccountStore } from "../account/account-store.ts";
-import { downloadLibraryBackup } from "../backup/download-library-backup.ts";
-import { useCatalogStore } from "../catalog/catalog-store.ts";
-import { useEditingStore } from "../editing/editing-store.ts";
-import { useFavoritesStore } from "../favorites/favorites-store.ts";
+} from "@/services/sync/library-sync.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
+import { downloadLibraryBackup } from "@/features/backup/download-library-backup.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
+import { useEditingStore } from "@/features/editing/editing-store.ts";
+import { useFavoritesStore } from "@/features/favorites/favorites-store.ts";
 import ConflictFields from "./ConflictFields.vue";
 const props = defineProps<{
   inspect: () => Promise<ConflictReview>;

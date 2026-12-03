@@ -1,4 +1,7 @@
-import type { MetadataSource, MetadataTrack } from "../../../catalog.js";
+import type {
+  MetadataSource,
+  MetadataTrack,
+} from "@/modules/metadata/catalog.js";
 export interface PerformerCredit {
   name: string;
   kind: "group" | "person";

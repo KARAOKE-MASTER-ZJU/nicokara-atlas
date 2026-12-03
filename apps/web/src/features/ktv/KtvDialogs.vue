@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import AppDialog from "../../components/ui/AppDialog.vue";
-import ConfirmDialog from "../../components/ui/ConfirmDialog.vue";
-import FormField from "../../components/ui/FormField.vue";
-import StatusMessage from "../../components/ui/StatusMessage.vue";
-import { ktvOrigin } from "../../domain/ktv/requests.ts";
-import { errorMessage } from "../../services/api/http.ts";
-import { useAccountStore } from "../account/account-store.ts";
+import AppDialog from "@/components/ui/AppDialog.vue";
+import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
+import FormField from "@/components/ui/FormField.vue";
+import StatusMessage from "@/components/ui/StatusMessage.vue";
+import { ktvOrigin } from "@/domain/ktv/requests.ts";
+import { errorMessage } from "@/services/api/http.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 import { useKtvStore } from "./ktv-store.ts";
 
 const account = useAccountStore(),

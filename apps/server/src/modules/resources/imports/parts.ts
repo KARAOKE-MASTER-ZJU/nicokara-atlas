@@ -2,7 +2,7 @@ import type {
   LibraryData,
   LibraryVersion,
   LibraryVideo,
-} from "../../library/model.js";
+} from "@/modules/library/model.js";
 import { randomUUID } from "node:crypto";
 import type { BilibiliPart, BilibiliVideo } from "@atlas/bilibili";
 import {

@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
-import type { DatabaseQuery } from "../../../infra/db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { BilibiliPart, BilibiliVideo } from "@atlas/bilibili";
-import type { ImportJob } from "../queue/model.js";
+import type { ImportJob } from "@/modules/resources/queue/model.js";
 
 import type { ReviewStatus } from "./attribution.js";
 

@@ -1,5 +1,5 @@
-import type { DatabaseQuery } from "../../../infra/db/database.js";
-import { bilibili } from "../../../infra/bilibili/runtime.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import { bilibili } from "@/infra/bilibili/runtime.js";
 import * as queueRepository from "./repository.js";
 
 export async function latestResourceJob(pool: DatabaseQuery) {

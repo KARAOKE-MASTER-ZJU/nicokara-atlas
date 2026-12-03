@@ -1,15 +1,15 @@
 import type { Pool } from "pg";
-import type { LibraryData } from "../../library/model.js";
-import type { MetadataCatalog } from "../catalog.js";
-import * as libraryRepository from "../../library/repository.js";
+import type { LibraryData } from "@/modules/library/model.js";
+import type { MetadataCatalog } from "@/modules/metadata/catalog.js";
+import * as libraryRepository from "@/modules/library/repository.js";
 import * as repository from "./repository.js";
-import { queueImportedSongs } from "../../resources/search/queue-imported.js";
-import { transaction } from "../../../infra/db/database.js";
-import { previewLibrary } from "../reconcile/preview-library.js";
-import { validateLibrary } from "../../library/model.js";
-import { enforceRecordingStatus } from "../../library/tags.js";
-import { splitBandoriPerformerCredits } from "../sources/bandori/performers.js";
-import { key } from "../identity.js";
+import { queueImportedSongs } from "@/modules/resources/search/queue-imported.js";
+import { transaction } from "@/infra/db/database.js";
+import { previewLibrary } from "@/modules/metadata/reconcile/preview-library.js";
+import { validateLibrary } from "@/modules/library/model.js";
+import { enforceRecordingStatus } from "@/modules/library/tags.js";
+import { splitBandoriPerformerCredits } from "@/modules/metadata/sources/bandori/performers.js";
+import { key } from "@/modules/metadata/identity.js";
 
 export function repairMetadataSingerTags(
   library: LibraryData,

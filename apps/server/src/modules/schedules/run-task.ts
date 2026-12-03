@@ -1,12 +1,12 @@
 import type { Pool } from "pg";
-import type { Actor } from "../accounts/model.js";
-import { readLibraryData } from "../library/repository.js";
+import type { Actor } from "@/modules/accounts/model.js";
+import { readLibraryData } from "@/modules/library/repository.js";
 import {
   checkIdentity,
   resourceCheckEligible,
-} from "../resources/checks/selection.js";
-import { createResourceCheck } from "../resources/checks/service.js";
-import { createImportJob } from "../resources/imports/source.js";
+} from "@/modules/resources/checks/selection.js";
+import { createResourceCheck } from "@/modules/resources/checks/service.js";
+import { createImportJob } from "@/modules/resources/imports/source.js";
 import { executeMetadata } from "./metadata-process.js";
 import type { ScheduleResult, ScheduleRow } from "./model.js";
 import { refreshSubscriptionInfo } from "./subscriptions/info.js";

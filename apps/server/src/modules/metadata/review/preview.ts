@@ -1,4 +1,4 @@
-import type { LlSong } from "../sources/llfans/library.js";
+import type { LlSong } from "@/modules/metadata/sources/llfans/library.js";
 import {
   libraryDiff,
   writePreview,
@@ -7,17 +7,17 @@ import {
 } from "./preview-report.js";
 import { readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
-import { mergeFujiLibrary } from "../sources/fuji/library.js";
-import { mergeLlFansLibrary } from "../sources/llfans/library.js";
-import { mergeMetadataLibrary } from "../storage/library-import.js";
-import { appendBandoriCovers } from "../sources/bandori/covers/library.js";
-import { validateLibrary } from "../../library/model.js";
-import { enforceRecordingStatus } from "../../library/tags.js";
-import { selectLlFans } from "../sources/llfans/selection.js";
+import { mergeFujiLibrary } from "@/modules/metadata/sources/fuji/library.js";
+import { mergeLlFansLibrary } from "@/modules/metadata/sources/llfans/library.js";
+import { mergeMetadataLibrary } from "@/modules/metadata/storage/library-import.js";
+import { appendBandoriCovers } from "@/modules/metadata/sources/bandori/covers/library.js";
+import { validateLibrary } from "@/modules/library/model.js";
+import { enforceRecordingStatus } from "@/modules/library/tags.js";
+import { selectLlFans } from "@/modules/metadata/sources/llfans/selection.js";
 
-import type { LibraryData, LibraryRow } from "../../library/model.js";
-import type { FujiSong } from "../sources/fuji/types.js";
-import type { MetadataCatalog } from "../catalog.js";
+import type { LibraryData, LibraryRow } from "@/modules/library/model.js";
+import type { FujiSong } from "@/modules/metadata/sources/fuji/types.js";
+import type { MetadataCatalog } from "@/modules/metadata/catalog.js";
 
 interface PreviewOptions {
   library: string;

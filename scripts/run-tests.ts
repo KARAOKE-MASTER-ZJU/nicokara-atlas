@@ -55,7 +55,13 @@ else {
   buildServer();
   const result = spawnSync(
     process.execPath,
-    ["--test", "--test-timeout=30000", ...files],
+    [
+      "--import",
+      "./tests/helpers/web-source-alias.mjs",
+      "--test",
+      "--test-timeout=30000",
+      ...files,
+    ],
     { stdio: "inherit" },
   );
   if (result.error) throw result.error;

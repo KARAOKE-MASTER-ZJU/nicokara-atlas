@@ -4,7 +4,7 @@ import type {
   Song,
   SongVersion,
   Tag,
-} from "../catalog/model.ts";
+} from "@/domain/catalog/model.ts";
 
 type Editable<T> = { -readonly [K in keyof T]: T[K] };
 

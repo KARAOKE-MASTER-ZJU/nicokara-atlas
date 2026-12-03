@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
-import type { DatabaseQuery } from "../../../infra/db/database.js";
-import type { ResourceJob } from "../queue/model.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import type { ResourceJob } from "@/modules/resources/queue/model.js";
 
 export function writeAttribution(
   db: PoolClient,

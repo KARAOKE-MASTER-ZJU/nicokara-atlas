@@ -1,17 +1,17 @@
 import {
   replaceLockedLibrary,
   requireLockedLibrary,
-} from "../modules/library/repository.js";
+} from "@/modules/library/repository.js";
 import type { ReviewRow } from "./review-row.js";
-import type { LibraryData } from "../modules/library/model.js";
+import type { LibraryData } from "@/modules/library/model.js";
 import type { Pool } from "pg";
 import { writeFile, mkdir } from "node:fs/promises";
 
-import { createPool, transaction } from "../infra/db/database.js";
-import { appendSearchResources } from "../modules/resources/search/attribution.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { appendSearchResources } from "@/modules/resources/search/attribution.js";
 import { prepareNewResourceParts } from "@atlas/shared/rules/new-resource-rules";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
-import { recordActivity } from "../modules/accounts/repository.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
 export function reconcileSearchReviews(
   library: LibraryData,
   reviews: ReviewRow[],

@@ -1,6 +1,6 @@
 import { mkdir, readdir, writeFile, readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
-import { addTrack } from "../catalog.js";
+import { addTrack } from "@/modules/metadata/sources/fuji/catalog.js";
 import type {
   Cached,
   Credit,
@@ -10,21 +10,24 @@ import type {
   MusicDetail,
   ResponseData,
   Taxonomy,
-} from "../types.js";
+} from "@/modules/metadata/sources/fuji/types.js";
 import type { Candidate, Issue } from "./recording-selection.js";
-import type { LibraryData } from "../../../../library/model.js";
-import { FujiClient, apiUrl } from "../client.js";
+import type { LibraryData } from "@/modules/library/model.js";
+import { FujiClient, apiUrl } from "@/modules/metadata/sources/fuji/client.js";
 import { discCandidates, selectSong } from "./recording-selection.js";
-import { atomicJson, readJson } from "../../../collection/snapshot-files.js";
+import {
+  atomicJson,
+  readJson,
+} from "@/modules/metadata/collection/snapshot-files.js";
 import {
   idolmasterProject,
   sourceRef,
   emptyCatalog,
-} from "../../../catalog.js";
-import { key } from "../../../identity.js";
-import { validateCatalog } from "../../../catalog.js";
-import { previewLibrary } from "../../../reconcile/preview-library.js";
-import { validateLibrary } from "../../../../library/model.js";
+} from "@/modules/metadata/catalog.js";
+import { key } from "@/modules/metadata/identity.js";
+import { validateCatalog } from "@/modules/metadata/catalog.js";
+import { previewLibrary } from "@/modules/metadata/reconcile/preview-library.js";
+import { validateLibrary } from "@/modules/library/model.js";
 
 interface Failure {
   url: string;

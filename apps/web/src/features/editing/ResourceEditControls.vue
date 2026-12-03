@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import type { Resource, Tag } from "../../domain/catalog/model.ts";
+import type { Resource, Tag } from "@/domain/catalog/model.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
 import {
   deletionFor,
   deleteCatalogItems,
-} from "../../domain/library/edit-songs.ts";
-import { useNotice } from "../../composables/notice.ts";
-import { errorMessage } from "../../services/api/http.ts";
+} from "@/domain/library/edit-songs.ts";
+import { useNotice } from "@/composables/notice.ts";
+import { errorMessage } from "@/services/api/http.ts";
 
 const props = defineProps<{
   resource: Resource;

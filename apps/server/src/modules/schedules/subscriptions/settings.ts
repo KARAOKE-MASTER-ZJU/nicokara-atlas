@@ -1,12 +1,16 @@
 import type { Pool, PoolClient } from "pg";
-import type { DatabaseQuery } from "../../../infra/db/database.js";
-import { transaction } from "../../../infra/db/database.js";
-import type { Actor } from "../../accounts/model.js";
-import { recordActivity } from "../../accounts/repository.js";
-import { invalid, nextScheduleTime, validateTiming } from "../configuration.js";
-import type { ScheduleConfig } from "../model.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import { transaction } from "@/infra/db/database.js";
+import type { Actor } from "@/modules/accounts/model.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
+import {
+  invalid,
+  nextScheduleTime,
+  validateTiming,
+} from "@/modules/schedules/configuration.js";
+import type { ScheduleConfig } from "@/modules/schedules/model.js";
 import * as repository from "./repository.js";
-import { lockEdits } from "../repository.js";
+import { lockEdits } from "@/modules/schedules/repository.js";
 
 export async function readSubscriptionTiming(
   db: DatabaseQuery,

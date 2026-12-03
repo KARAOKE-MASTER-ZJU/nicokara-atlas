@@ -6,14 +6,14 @@ import {
   llFansSingerKey,
 } from "./credits.js";
 import type { CleanVersion, Review } from "./credits.js";
-import { excludedLlSongs } from "../../reconcile/llfans-fuji.js";
+import { excludedLlSongs } from "@/modules/metadata/reconcile/llfans-fuji.js";
 import type {
   MetadataCatalog,
   MetadataPerformer,
   MetadataTrack,
   MetadataVersion,
   MetadataSource,
-} from "../../catalog.js";
+} from "@/modules/metadata/catalog.js";
 
 type Catalog = Omit<MetadataCatalog, "tracks" | "versions" | "performers"> & {
   tracks: (MetadataTrack & { llfans: CleanVersion })[];

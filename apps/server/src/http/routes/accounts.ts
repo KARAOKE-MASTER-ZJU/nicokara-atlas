@@ -7,10 +7,10 @@ import {
   logoutUser,
   registerUser,
   userSession,
-} from "../../modules/accounts/service.js";
-import type { ApiOptions, JsonRoute } from "../request.js";
-import { badRequest } from "../response.js";
-import { readToken, sendSession, sessionCookie } from "../session.js";
+} from "@/modules/accounts/service.js";
+import type { ApiOptions, JsonRoute } from "@/http/request.js";
+import { badRequest } from "@/http/response.js";
+import { readToken, sendSession, sessionCookie } from "@/http/session.js";
 
 function username(value: unknown) {
   if (typeof value !== "string") throw badRequest("用户名格式不正确");

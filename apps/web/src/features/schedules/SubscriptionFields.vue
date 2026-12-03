@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, useId, useTemplateRef } from "vue";
-import TaskField from "../tasks/TaskField.vue";
+import TaskField from "@/features/tasks/TaskField.vue";
 
 const props = defineProps<{ busy: boolean }>();
 const values = defineModel<{ id: number; input: string }[]>({ required: true });

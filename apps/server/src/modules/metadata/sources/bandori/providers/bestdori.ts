@@ -1,6 +1,6 @@
-import type { HttpClient } from "../../../collection/http-client.js";
-import { robotsPolicy } from "../../../collection/access-policy.js";
-import { atomicJson } from "../../../collection/snapshot-files.js";
+import type { HttpClient } from "@/modules/metadata/collection/http-client.js";
+import { robotsPolicy } from "@/modules/metadata/collection/access-policy.js";
+import { atomicJson } from "@/modules/metadata/collection/snapshot-files.js";
 import {
   sourceReference,
   type SongEvidence,

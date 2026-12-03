@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import AppDialog from "../../components/ui/AppDialog.vue";
-import StatusMessage from "../../components/ui/StatusMessage.vue";
-import type { SidebarScope } from "../../domain/catalog/model.ts";
+import AppDialog from "@/components/ui/AppDialog.vue";
+import StatusMessage from "@/components/ui/StatusMessage.vue";
+import type { SidebarScope } from "@/domain/catalog/model.ts";
 import {
   deleteTagGroup,
   groupMembers,
   groupsIn,
-} from "../../domain/library/edit-tags.ts";
-import { errorMessage } from "../../services/api/http.ts";
+} from "@/domain/library/edit-tags.ts";
+import { errorMessage } from "@/services/api/http.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
 

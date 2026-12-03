@@ -1,10 +1,10 @@
 import { validateLibrary } from "@atlas/shared/rules/backup-data";
-import type { CatalogSnapshot } from "../../domain/catalog/model.ts";
-import type { OwnedFavorites } from "../../domain/library/document.ts";
+import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
+import type { OwnedFavorites } from "@/domain/library/document.ts";
 import {
   baselineForLocalSave,
   baselineVersion,
-} from "../../domain/library/local-baseline.ts";
+} from "@/domain/library/local-baseline.ts";
 import { openAtlasDatabase } from "./indexed-db.ts";
 import { readPreference } from "./preferences.ts";
 

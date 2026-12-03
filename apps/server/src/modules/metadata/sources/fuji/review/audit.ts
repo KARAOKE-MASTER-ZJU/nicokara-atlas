@@ -1,11 +1,17 @@
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
-import type { LibraryRow, LibraryVideo } from "../../../../library/model.js";
-import type { DirectoryRow, Overrides } from "../types.js";
-import { sync } from "../sync.js";
-import { labels, planDirectory } from "../directory.js";
-import { createPool } from "../../../../../infra/db/database.js";
+import type { LibraryRow, LibraryVideo } from "@/modules/library/model.js";
+import type {
+  DirectoryRow,
+  Overrides,
+} from "@/modules/metadata/sources/fuji/types.js";
+import { sync } from "@/modules/metadata/sources/fuji/sync.js";
+import {
+  labels,
+  planDirectory,
+} from "@/modules/metadata/sources/fuji/directory.js";
+import { createPool } from "@/infra/db/database.js";
 
 const group = <T>(items: T[], key: (item: T) => string) => {
   const map = new Map<string, T[]>();

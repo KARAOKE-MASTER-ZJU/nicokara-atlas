@@ -1,7 +1,7 @@
 import { validateLibrary } from "@atlas/shared/rules/backup-data";
 import { apply, diff, equal } from "@atlas/shared/rules/library-changes";
 import type { LibraryConflict } from "@atlas/shared/rules/library-changes";
-import type { CatalogSnapshot } from "../catalog/model.ts";
+import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 import { draftFrom } from "./document.ts";
 
 export type ConflictChoice = {

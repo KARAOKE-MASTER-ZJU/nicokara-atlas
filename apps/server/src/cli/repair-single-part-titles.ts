@@ -1,19 +1,19 @@
 import {
   replaceLockedLibrary,
   requireLockedLibrary,
-} from "../modules/library/repository.js";
+} from "@/modules/library/repository.js";
 import type { DetailedVideo } from "@atlas/bilibili";
 import type {
   LibraryData,
   LibraryVideo,
   LibraryRow,
-} from "../modules/library/model.js";
+} from "@/modules/library/model.js";
 import type { Pool } from "pg";
 
 import { mkdir, writeFile } from "node:fs/promises";
-import { createPool, transaction } from "../infra/db/database.js";
-import { recordActivity } from "../modules/accounts/repository.js";
-import { bilibili } from "../infra/bilibili/runtime.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
+import { bilibili } from "@/infra/bilibili/runtime.js";
 
 // Only repair the exact generated duplicate; never overwrite an edited title.
 export function duplicateTitleCandidates(data: LibraryData) {

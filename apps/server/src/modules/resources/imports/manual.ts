@@ -1,15 +1,18 @@
-import type { LibraryData, LibraryRow } from "../../library/model.js";
+import type { LibraryData, LibraryRow } from "@/modules/library/model.js";
 import type { Pool, PoolClient } from "pg";
-import type { Actor } from "../../accounts/model.js";
-import { acceptTaskSubmission } from "../../../infra/jobs/submission.js";
+import type { Actor } from "@/modules/accounts/model.js";
+import { acceptTaskSubmission } from "@/infra/jobs/submission.js";
 import { parseImportSource } from "@atlas/bilibili";
 import type { DetailedVideo } from "@atlas/bilibili";
-import type { ImportJob, ManualSource } from "../queue/model.js";
+import type {
+  ImportJob,
+  ManualSource,
+} from "@/modules/resources/queue/model.js";
 import { appendImportPart } from "./parts.js";
 import { saveImportedLibrary } from "./library-write.js";
 import { enqueueImport } from "./enqueue.js";
-import * as queueRepository from "../queue/repository.js";
-import * as libraryRepository from "../../library/repository.js";
+import * as queueRepository from "@/modules/resources/queue/repository.js";
+import * as libraryRepository from "@/modules/library/repository.js";
 
 export async function createManualImportJob(
   pool: Pool,

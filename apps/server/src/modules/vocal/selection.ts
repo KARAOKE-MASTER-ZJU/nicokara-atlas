@@ -1,5 +1,5 @@
-import { resourceUnavailable } from "../library/availability.js";
-import type { LibraryVideo } from "../library/model.js";
+import { resourceUnavailable } from "@/modules/library/availability.js";
+import type { LibraryVideo } from "@/modules/library/model.js";
 import { canonicalVocalUrl, vocalEligible } from "./classification.js";
 import type { VocalItem, VocalJob } from "./model.js";
 

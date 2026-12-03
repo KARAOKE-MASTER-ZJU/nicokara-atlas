@@ -1,4 +1,7 @@
-import type { MetadataCatalog, MetadataSource } from "../../../catalog.js";
+import type {
+  MetadataCatalog,
+  MetadataSource,
+} from "@/modules/metadata/catalog.js";
 interface TitleGroup {
   project: string;
   title: string;

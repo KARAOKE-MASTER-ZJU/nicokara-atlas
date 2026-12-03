@@ -1,16 +1,19 @@
-import type { LibraryData, LibraryRow } from "../../library/model.js";
+import type { LibraryData, LibraryRow } from "@/modules/library/model.js";
 import type { Pool, PoolClient } from "pg";
-import { transaction } from "../../../infra/db/database.js";
-import { validateLibrary } from "../../library/model.js";
-import { recordActivity } from "../../accounts/repository.js";
-import type { JobFailure, ResourceJob } from "../queue/model.js";
+import { transaction } from "@/infra/db/database.js";
+import { validateLibrary } from "@/modules/library/model.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
+import type {
+  JobFailure,
+  ResourceJob,
+} from "@/modules/resources/queue/model.js";
 import type { ResourceCandidates } from "./attribution.js";
-import { saveResourceReview } from "../imports/reviews.js";
+import { saveResourceReview } from "@/modules/resources/imports/reviews.js";
 import { appendSearchResources } from "./attribution.js";
 import { RESOURCE_SEARCH_MAX_ATTEMPTS } from "./lookup.js";
-import * as queueRepository from "../queue/repository.js";
+import * as queueRepository from "@/modules/resources/queue/repository.js";
 import * as searchRepository from "./repository.js";
-import * as libraryRepository from "../../library/repository.js";
+import * as libraryRepository from "@/modules/library/repository.js";
 
 async function persistSearchAttribution(
   client: PoolClient,

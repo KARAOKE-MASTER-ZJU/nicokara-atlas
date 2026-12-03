@@ -6,28 +6,28 @@ import {
 import {
   lockLibrary,
   replaceLockedLibrary,
-} from "../../../library/repository.js";
+} from "@/modules/library/repository.js";
 import {
   validateLibrary,
   type LibraryData,
   type LibraryTag,
-} from "../../../library/model.js";
+} from "@/modules/library/model.js";
 import {
   enforceRecordingStatus,
   cleanupUnusedLibraryTags,
-} from "../../../library/tags.js";
-import { queueImportedSongs } from "../../../resources/search/queue-imported.js";
-import { finalImportUpdates } from "../../storage/import-stats.js";
-import { key } from "../../identity.js";
+} from "@/modules/library/tags.js";
+import { queueImportedSongs } from "@/modules/resources/search/queue-imported.js";
+import { finalImportUpdates } from "@/modules/metadata/storage/import-stats.js";
+import { key } from "@/modules/metadata/identity.js";
 import {
   applyLlLibraryPolicy,
   bigBangSourceBindings,
-} from "../../reconcile/llfans-fuji.js";
-import { persistReconciliation } from "../../reconcile/references.js";
+} from "@/modules/metadata/reconcile/llfans-fuji.js";
+import { persistReconciliation } from "@/modules/metadata/reconcile/references.js";
 import {
   hasSourceId,
   removeTracksWithoutVideos,
-} from "../../reconcile/merge.js";
+} from "@/modules/metadata/reconcile/merge.js";
 import { labels, excludedFujiSongIds } from "./directory.js";
 import type { FujiSong } from "./types.js";
 

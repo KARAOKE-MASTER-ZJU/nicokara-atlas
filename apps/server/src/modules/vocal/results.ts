@@ -1,8 +1,8 @@
 import type { Pool } from "pg";
-import { transaction } from "../../infra/db/database.js";
-import { recordActivity } from "../accounts/repository.js";
-import * as libraryRepository from "../library/repository.js";
-import { validateLibrary } from "../library/model.js";
+import { transaction } from "@/infra/db/database.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
+import * as libraryRepository from "@/modules/library/repository.js";
+import { validateLibrary } from "@/modules/library/model.js";
 import { applyVocalResult, classifyVocal } from "./classification.js";
 import type { VocalItem, VocalJob, VocalResult } from "./model.js";
 import * as repository from "./repository.js";

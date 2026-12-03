@@ -6,22 +6,22 @@ import {
 import {
   lockLibrary,
   replaceLockedLibrary,
-} from "../../../library/repository.js";
-import { validateLibrary } from "../../../library/model.js";
-import type { LibraryData, LibraryTag } from "../../../library/model.js";
+} from "@/modules/library/repository.js";
+import { validateLibrary } from "@/modules/library/model.js";
+import type { LibraryData, LibraryTag } from "@/modules/library/model.js";
 import {
   enforceRecordingStatus,
   cleanupUnusedLibraryTags,
-} from "../../../library/tags.js";
-import { finalImportUpdates } from "../../storage/import-stats.js";
-import { queueImportedSongs } from "../../../resources/search/queue-imported.js";
+} from "@/modules/library/tags.js";
+import { finalImportUpdates } from "@/modules/metadata/storage/import-stats.js";
+import { queueImportedSongs } from "@/modules/resources/search/queue-imported.js";
 import {
   applyLlLibraryPolicy,
   bigBangSourceBindings,
   excludedLlSongs,
-} from "../../reconcile/llfans-fuji.js";
-import { hasSourceId } from "../../reconcile/merge.js";
-import { persistReconciliation } from "../../reconcile/references.js";
+} from "@/modules/metadata/reconcile/llfans-fuji.js";
+import { hasSourceId } from "@/modules/metadata/reconcile/merge.js";
+import { persistReconciliation } from "@/modules/metadata/reconcile/references.js";
 import { splitLlFansSingers, llFansSingerKey } from "./credits.js";
 
 export interface LlSong {

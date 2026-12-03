@@ -5,9 +5,9 @@ import {
   readAccount,
   signIn,
   signOut,
-} from "../../services/api/account-client.ts";
-import type { AccountProfile } from "../../services/api/account-client.ts";
-import { ApiError, errorMessage } from "../../services/api/http.ts";
+} from "@/services/api/account-client.ts";
+import type { AccountProfile } from "@/services/api/account-client.ts";
+import { ApiError, errorMessage } from "@/services/api/http.ts";
 
 export const useAccountStore = defineStore("account", () => {
   const session = shallowRef<{ profile: AccountProfile | null; epoch: number }>(

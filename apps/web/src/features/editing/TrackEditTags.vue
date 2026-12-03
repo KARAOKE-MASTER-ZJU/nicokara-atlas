@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { relatedTagIds } from "../../domain/library/edit-tags.ts";
-import type { Song } from "../../domain/catalog/model.ts";
+import { relatedTagIds } from "@/domain/library/edit-tags.ts";
+import type { Song } from "@/domain/catalog/model.ts";
 import { useEditingStore } from "./editing-store.ts";
-import { useNotice } from "../../composables/notice.ts";
-import { errorMessage } from "../../services/api/http.ts";
+import { useNotice } from "@/composables/notice.ts";
+import { errorMessage } from "@/services/api/http.ts";
 
 const props = defineProps<{ song: Song }>();
 const emit = defineEmits<{ toggle: [] }>();

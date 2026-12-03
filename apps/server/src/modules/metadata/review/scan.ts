@@ -1,15 +1,18 @@
-import { scanFujiCatalog } from "../sources/fuji/review/catalog-scan.js";
+import { scanFujiCatalog } from "@/modules/metadata/sources/fuji/review/catalog-scan.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
-import { HttpClient } from "../collection/http-client.js";
-import { atomicJson, readJson } from "../collection/snapshot-files.js";
+import { HttpClient } from "@/modules/metadata/collection/http-client.js";
+import {
+  atomicJson,
+  readJson,
+} from "@/modules/metadata/collection/snapshot-files.js";
 import {
   projects,
   emptyCatalog,
   review,
   type MetadataProject,
   type MetadataCatalog,
-} from "../catalog.js";
+} from "@/modules/metadata/catalog.js";
 import { report, formatReport } from "./report.js";
 
 type WikiPage = { ns: number; title: string; pageid: number };

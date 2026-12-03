@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { LibraryData } from "../../library/model.js";
-import type { LibraryPolicyReport } from "../reconcile/merge.js";
+import type { LibraryData } from "@/modules/library/model.js";
+import type { LibraryPolicyReport } from "@/modules/metadata/reconcile/merge.js";
 function compareRows<T extends { id: string }>(before: T[], after: T[]) {
   const old = new Map(before.map((row) => [row.id, row]));
   const next = new Set(after.map((row) => row.id));

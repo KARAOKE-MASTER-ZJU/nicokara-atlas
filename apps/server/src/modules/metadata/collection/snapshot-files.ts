@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { key as metadataKey } from "../identity.js";
+import { key as metadataKey } from "@/modules/metadata/identity.js";
 
 export async function readJson<T>(file: string, fallback: T): Promise<T> {
   try {

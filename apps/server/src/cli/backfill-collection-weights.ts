@@ -1,8 +1,8 @@
-import type { LibraryVideo } from "../modules/library/model.js";
-import { bilibili } from "../infra/bilibili/runtime.js";
-import { createPool } from "../infra/db/database.js";
-import { readLibrary } from "../modules/library/read.js";
-import { saveLibraryChanges } from "../modules/library/write.js";
+import type { LibraryVideo } from "@/modules/library/model.js";
+import { bilibili } from "@/infra/bilibili/runtime.js";
+import { createPool } from "@/infra/db/database.js";
+import { readLibrary } from "@/modules/library/read.js";
+import { saveLibraryChanges } from "@/modules/library/write.js";
 
 export async function collectionWeightChanges(
   videos: LibraryVideo[],

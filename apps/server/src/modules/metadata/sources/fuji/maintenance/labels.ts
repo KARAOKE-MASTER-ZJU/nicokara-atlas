@@ -1,10 +1,10 @@
 import fs from "node:fs/promises";
 import assert from "node:assert/strict";
-import type { LibraryRow } from "../../../../library/model.js";
-import type { FujiSong } from "../types.js";
-import { createPool, transaction } from "../../../../../infra/db/database.js";
-import { importFujiLibrary } from "../library.js";
-import { labels } from "../directory.js";
+import type { LibraryRow } from "@/modules/library/model.js";
+import type { FujiSong } from "@/modules/metadata/sources/fuji/types.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { importFujiLibrary } from "@/modules/metadata/sources/fuji/library.js";
+import { labels } from "@/modules/metadata/sources/fuji/directory.js";
 
 export async function main(_args: readonly string[]) {
   const root =

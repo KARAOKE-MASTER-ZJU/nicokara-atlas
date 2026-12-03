@@ -1,4 +1,4 @@
-import type { CatalogSnapshot } from "../../domain/catalog/model.ts";
+import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 import { openAtlasDatabase } from "./indexed-db.ts";
 
 export interface HistorySummary {

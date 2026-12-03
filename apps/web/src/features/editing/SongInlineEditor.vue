@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef } from "vue";
-import FormField from "../../components/ui/FormField.vue";
-import StatusMessage from "../../components/ui/StatusMessage.vue";
-import { errorMessage } from "../../services/api/http.ts";
-import { relatedTagIds } from "../../domain/library/edit-tags.ts";
+import FormField from "@/components/ui/FormField.vue";
+import StatusMessage from "@/components/ui/StatusMessage.vue";
+import { errorMessage } from "@/services/api/http.ts";
+import { relatedTagIds } from "@/domain/library/edit-tags.ts";
 import { useEditingStore } from "./editing-store.ts";
 
 const props = defineProps<{ id: string }>();

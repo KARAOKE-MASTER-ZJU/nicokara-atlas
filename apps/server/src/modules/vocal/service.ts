@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import type { DatabaseQuery } from "../../infra/db/database.js";
-import { acceptTaskSubmission } from "../../infra/jobs/submission.js";
-import type { Actor } from "../accounts/model.js";
-import { recordActivity } from "../accounts/repository.js";
-import { readLibraryData } from "../library/repository.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import { acceptTaskSubmission } from "@/infra/jobs/submission.js";
+import type { Actor } from "@/modules/accounts/model.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
+import { readLibraryData } from "@/modules/library/repository.js";
 import type { VocalJob } from "./model.js";
 import * as repository from "./repository.js";
 import { pendingVocalItems } from "./selection.js";

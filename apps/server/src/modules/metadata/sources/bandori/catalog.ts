@@ -5,9 +5,9 @@ import type {
   MetadataSource,
   MetadataVersion,
   MetadataPerformer,
-} from "../../catalog.js";
-import { key } from "../../identity.js";
-import { review } from "../../catalog.js";
+} from "@/modules/metadata/catalog.js";
+import { key } from "@/modules/metadata/identity.js";
+import { review } from "@/modules/metadata/catalog.js";
 
 interface Track extends MetadataTrack {
   aliases: string[];

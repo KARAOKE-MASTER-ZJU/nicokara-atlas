@@ -1,8 +1,8 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { atomicJson } from "../../collection/snapshot-files.js";
-import { key } from "../../identity.js";
+import { atomicJson } from "@/modules/metadata/collection/snapshot-files.js";
+import { key } from "@/modules/metadata/identity.js";
 import type {
   Cached,
   Credit,

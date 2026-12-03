@@ -1,4 +1,4 @@
-import { remapFavoriteItem } from "../../favorites/repository.js";
+import { remapFavoriteItem } from "@/modules/favorites/repository.js";
 import type { PoolClient } from "pg";
 import type { LibraryPolicyReport } from "./merge.js";
 

@@ -1,10 +1,10 @@
 import type { Pool } from "pg";
-import type { DatabaseQuery } from "../../infra/db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { BatchRow } from "./model.js";
 import type { KtvClient } from "./client.js";
 import * as repository from "./repository.js";
 import { createKtvClient } from "./client.js";
-import { transaction } from "../../infra/db/database.js";
+import { transaction } from "@/infra/db/database.js";
 import { isDeepStrictEqual } from "node:util";
 import { uuidPattern } from "./model.js";
 const fail = (message: string, status = 400) =>

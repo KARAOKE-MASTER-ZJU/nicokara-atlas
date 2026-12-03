@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from "vue";
-import SearchField from "../components/ui/SearchField.vue";
-import FilterDrawer from "../components/ui/FilterDrawer.vue";
-import AtlasIcon from "../components/ui/AtlasIcon.vue";
-import AtlasPager from "../components/ui/AtlasPager.vue";
-import FilterPanel from "../components/ui/FilterPanel.vue";
-import SongCard from "../features/catalog/SongCard.vue";
-import BatchToolbar from "../features/catalog/BatchToolbar.vue";
-import FavoriteCollectionsBar from "../features/favorites/FavoriteCollectionsBar.vue";
-import FavoriteDialogs from "../features/favorites/FavoriteDialogs.vue";
-import FavoriteOrderControls from "../features/favorites/FavoriteOrderControls.vue";
-import EditBatchToolbar from "../features/editing/EditBatchToolbar.vue";
-import TagCreator from "../features/editing/TagCreator.vue";
-import { useSidebarTagEditor } from "../features/editing/use-sidebar-tag-editor.ts";
-import { useCatalogPage } from "../features/catalog/use-catalog-page.ts";
-import { pageSizes } from "../features/catalog/use-catalog-browse.ts";
+import SearchField from "@/components/ui/SearchField.vue";
+import FilterDrawer from "@/components/ui/FilterDrawer.vue";
+import AtlasIcon from "@/components/ui/AtlasIcon.vue";
+import AtlasPager from "@/components/ui/AtlasPager.vue";
+import FilterPanel from "@/components/ui/FilterPanel.vue";
+import SongCard from "@/features/catalog/SongCard.vue";
+import BatchToolbar from "@/features/catalog/BatchToolbar.vue";
+import FavoriteCollectionsBar from "@/features/favorites/FavoriteCollectionsBar.vue";
+import FavoriteDialogs from "@/features/favorites/FavoriteDialogs.vue";
+import FavoriteOrderControls from "@/features/favorites/FavoriteOrderControls.vue";
+import EditBatchToolbar from "@/features/editing/EditBatchToolbar.vue";
+import TagCreator from "@/features/editing/TagCreator.vue";
+import { useSidebarTagEditor } from "@/features/editing/use-sidebar-tag-editor.ts";
+import { useCatalogPage } from "@/features/catalog/use-catalog-page.ts";
+import { pageSizes } from "@/features/catalog/use-catalog-browse.ts";
 
 const props = defineProps<{
   loading: boolean;

@@ -44,6 +44,9 @@ export default defineConfig(async ({ command, isPreview }) => {
     root: webRoot,
     envDir: repoRoot,
     base: "/",
+    resolve: {
+      alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+    },
     plugins: [vue(), ...(development ? [development.routes] : [])],
     server: {
       host: "127.0.0.1",

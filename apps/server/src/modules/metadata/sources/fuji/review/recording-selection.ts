@@ -4,7 +4,7 @@ import type {
   DirectoryRow,
   MusicDetail,
   Taxonomy,
-} from "../types.js";
+} from "@/modules/metadata/sources/fuji/types.js";
 
 export interface Candidate {
   songId: string;

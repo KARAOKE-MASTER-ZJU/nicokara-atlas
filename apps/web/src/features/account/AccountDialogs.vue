@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import AppDialog from "../../components/ui/AppDialog.vue";
-import FormField from "../../components/ui/FormField.vue";
-import StatusMessage from "../../components/ui/StatusMessage.vue";
-import { useNotice } from "../../composables/notice.ts";
-import { errorMessage } from "../../services/api/http.ts";
-import { useFavoritesStore } from "../favorites/favorites-store.ts";
+import AppDialog from "@/components/ui/AppDialog.vue";
+import FormField from "@/components/ui/FormField.vue";
+import StatusMessage from "@/components/ui/StatusMessage.vue";
+import { useNotice } from "@/composables/notice.ts";
+import { errorMessage } from "@/services/api/http.ts";
+import { useFavoritesStore } from "@/features/favorites/favorites-store.ts";
 import { useAccountStore } from "./account-store.ts";
 
 type Mode = "login" | "register" | "account" | "password";

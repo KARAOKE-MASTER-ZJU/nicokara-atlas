@@ -1,8 +1,8 @@
 import type {
   FilterDimension,
   FilterOptionGroup,
-} from "../../domain/catalog/facets.ts";
-import type { SidebarScope } from "../../domain/catalog/model.ts";
+} from "@/domain/catalog/facets.ts";
+import type { SidebarScope } from "@/domain/catalog/model.ts";
 
 export interface FilterPanelEditor {
   highlighted(key: string): boolean;

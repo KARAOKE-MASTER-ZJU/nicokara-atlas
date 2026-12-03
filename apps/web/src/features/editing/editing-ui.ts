@@ -1,7 +1,7 @@
 import { inject, provide, ref, shallowRef } from "vue";
 import type { InjectionKey } from "vue";
-import type { SidebarScope } from "../../domain/catalog/model.ts";
-import type { CatalogPick } from "../../domain/catalog/selection.ts";
+import type { SidebarScope } from "@/domain/catalog/model.ts";
+import type { CatalogPick } from "@/domain/catalog/selection.ts";
 
 export type EditPrompt =
   | { kind: "tag" | "resource"; id: string }

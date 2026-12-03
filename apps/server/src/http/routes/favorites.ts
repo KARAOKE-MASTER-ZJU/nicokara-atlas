@@ -1,19 +1,19 @@
 import type { FastifyPluginAsync } from "fastify";
-import { userSession } from "../../modules/accounts/service.js";
+import { userSession } from "@/modules/accounts/service.js";
 import {
   changeFavoriteCollections,
   listFavoriteCollections,
   setFavoritesBatch,
-} from "../../modules/favorites/service.js";
+} from "@/modules/favorites/service.js";
 import {
   listResourcePreferences,
   setResourcePreference,
-} from "../../modules/favorites/preferences.js";
-import { listFavoriteItems } from "../../modules/favorites/repository.js";
-import { account } from "../request.js";
-import type { ApiOptions, JsonRoute } from "../request.js";
-import { badRequest } from "../response.js";
-import { readToken } from "../session.js";
+} from "@/modules/favorites/preferences.js";
+import { listFavoriteItems } from "@/modules/favorites/repository.js";
+import { account } from "@/http/request.js";
+import type { ApiOptions, JsonRoute } from "@/http/request.js";
+import { badRequest } from "@/http/response.js";
+import { readToken } from "@/http/session.js";
 
 export const favoriteRoutes: FastifyPluginAsync<ApiOptions> = async (
   app,

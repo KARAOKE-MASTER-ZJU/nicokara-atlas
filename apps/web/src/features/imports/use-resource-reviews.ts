@@ -2,17 +2,17 @@ import { computed, ref, shallowRef, watch } from "vue";
 import type {
   ResourceReviews,
   ReviewChoice,
-} from "../../domain/imports/resource-reviews.ts";
-import { errorMessage } from "../../services/api/http.ts";
+} from "@/domain/imports/resource-reviews.ts";
+import { errorMessage } from "@/services/api/http.ts";
 import {
   readResourceReviews,
   resolveResourceReview,
-} from "../../services/api/imports-client.ts";
+} from "@/services/api/imports-client.ts";
 import {
   readPreference,
   writePreference,
-} from "../../services/storage/preferences.ts";
-import { useVisibleTaskRead } from "../tasks/use-visible-task-read.ts";
+} from "@/services/storage/preferences.ts";
+import { useVisibleTaskRead } from "@/features/tasks/use-visible-task-read.ts";
 
 const collapseKey = "atlas-import-reviews-collapsed";
 const pageSize = 30;

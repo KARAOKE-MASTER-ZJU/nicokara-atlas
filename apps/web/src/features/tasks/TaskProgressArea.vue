@@ -7,12 +7,12 @@ import type {
   TaskJob,
   TaskLane,
   VocalJob,
-} from "../../domain/tasks/model.ts";
+} from "@/domain/tasks/model.ts";
 import {
   presentCheck,
   presentResource,
   presentVocal,
-} from "../../domain/tasks/progress.ts";
+} from "@/domain/tasks/progress.ts";
 import TaskProgressCard from "./TaskProgressCard.vue";
 
 const props = defineProps<{

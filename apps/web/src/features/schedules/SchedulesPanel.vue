@@ -1,9 +1,6 @@
 <script setup lang="ts">
-import {
-  scheduleFrequency,
-  taskRunning,
-} from "../../domain/schedules/model.ts";
-import TaskSurface from "../tasks/TaskSurface.vue";
+import { scheduleFrequency, taskRunning } from "@/domain/schedules/model.ts";
+import TaskSurface from "@/features/tasks/TaskSurface.vue";
 import ScheduleActions from "./ScheduleActions.vue";
 import ScheduleCard from "./ScheduleCard.vue";
 import ScheduleForm from "./ScheduleForm.vue";

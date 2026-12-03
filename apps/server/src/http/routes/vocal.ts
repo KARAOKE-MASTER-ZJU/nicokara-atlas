@@ -1,13 +1,13 @@
 import type { FastifyPluginAsync } from "fastify";
-import { deleteFinishedTasks } from "../../infra/jobs/history.js";
+import { deleteFinishedTasks } from "@/infra/jobs/history.js";
 import {
   createVocalJob,
   listVocalJobs,
   cancelVocalJob,
   setVocalJobPaused,
-} from "../../modules/vocal/service.js";
-import { account } from "../request.js";
-import type { ApiOptions, JsonRoute } from "../request.js";
+} from "@/modules/vocal/service.js";
+import { account } from "@/http/request.js";
+import type { ApiOptions, JsonRoute } from "@/http/request.js";
 
 export const vocalRoutes: FastifyPluginAsync<ApiOptions> = async (
   app,

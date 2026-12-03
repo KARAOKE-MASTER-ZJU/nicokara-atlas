@@ -1,4 +1,4 @@
-import type { CatalogSnapshot } from "../catalog/model.ts";
+import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 
 export function baselineVersion(raw: string | null): string | null {
   try {

@@ -1,13 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { activeTask } from "../../domain/tasks/model.ts";
-import type {
-  TaskControl,
-  TaskJob,
-  TaskLane,
-} from "../../domain/tasks/model.ts";
-import { resourceJobLabel } from "../../domain/tasks/progress.ts";
-import type { ProgressCard } from "../../domain/tasks/progress.ts";
+import { activeTask } from "@/domain/tasks/model.ts";
+import type { TaskControl, TaskJob, TaskLane } from "@/domain/tasks/model.ts";
+import { resourceJobLabel } from "@/domain/tasks/progress.ts";
+import type { ProgressCard } from "@/domain/tasks/progress.ts";
 
 const props = defineProps<{
   card: ProgressCard;

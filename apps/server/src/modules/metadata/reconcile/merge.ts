@@ -2,7 +2,7 @@ import type {
   LibraryData,
   LibraryTrack,
   LibraryVersion,
-} from "../../library/model.js";
+} from "@/modules/library/model.js";
 
 export interface ItemRemap {
   from: string;

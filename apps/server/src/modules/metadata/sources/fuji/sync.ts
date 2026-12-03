@@ -1,6 +1,9 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { atomicJson, readJson } from "../../collection/snapshot-files.js";
+import {
+  atomicJson,
+  readJson,
+} from "@/modules/metadata/collection/snapshot-files.js";
 import { FujiClient, sourceTaxonomy } from "./client.js";
 import { writeSelection } from "./catalog.js";
 import { labels, planDirectory } from "./directory.js";

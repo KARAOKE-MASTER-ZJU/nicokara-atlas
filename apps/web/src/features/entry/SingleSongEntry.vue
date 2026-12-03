@@ -7,14 +7,14 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
-import { entryTagSuggestions } from "../../domain/entry/record-songs.ts";
-import type { RecordingResult } from "../../domain/entry/record-songs.ts";
-import type { SongEntry } from "../../domain/entry/song-csv.ts";
-import { errorMessage } from "../../services/api/http.ts";
-import { useCatalogStore } from "../catalog/catalog-store.ts";
+import { entryTagSuggestions } from "@/domain/entry/record-songs.ts";
+import type { RecordingResult } from "@/domain/entry/record-songs.ts";
+import type { SongEntry } from "@/domain/entry/song-csv.ts";
+import { errorMessage } from "@/services/api/http.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import { restoreEntryDraft, storeEntryDraft } from "./entry-draft.ts";
-import { useAccountStore } from "../account/account-store.ts";
-import TaskField from "../tasks/TaskField.vue";
+import { useAccountStore } from "@/features/account/account-store.ts";
+import TaskField from "@/features/tasks/TaskField.vue";
 import EntryActionRow from "./EntryActionRow.vue";
 
 const props = defineProps<{

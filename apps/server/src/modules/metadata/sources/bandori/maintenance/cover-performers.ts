@@ -1,15 +1,15 @@
 import {
   replaceLockedLibrary,
   requireLockedLibrary,
-} from "../../../../library/repository.js";
-import type { MetadataCatalog } from "../../../catalog.js";
-import type { BandoriCollectionReport } from "../providers/evidence.js";
+} from "@/modules/library/repository.js";
+import type { MetadataCatalog } from "@/modules/metadata/catalog.js";
+import type { BandoriCollectionReport } from "@/modules/metadata/sources/bandori/providers/evidence.js";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { resolve, join } from "node:path";
-import { createPool, transaction } from "../../../../../infra/db/database.js";
-import { validateLibrary } from "../../../../library/model.js";
-import { applyBandoriCoverPerformers } from "../covers/performers.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { validateLibrary } from "@/modules/library/model.js";
+import { applyBandoriCoverPerformers } from "@/modules/metadata/sources/bandori/covers/performers.js";
 
 export async function main(args: readonly string[]) {
   const root = process.env.BANDORI_OUTPUT_ROOT || "outputs";

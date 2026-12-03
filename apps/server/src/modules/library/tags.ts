@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
 import { enforceResourceStatus } from "./availability.js";
-import type { Library, Tag } from "../../types.js";
+import type { Library, Tag } from "@/types.js";
 import type { LibraryData } from "./model.js";
 
 export function enforceReviewTags(

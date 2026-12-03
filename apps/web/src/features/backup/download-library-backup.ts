@@ -1,8 +1,8 @@
 import { create } from "@atlas/shared/rules/backup-data";
-import type { CatalogSnapshot } from "../../domain/catalog/model.ts";
-import { downloadText } from "../../services/browser/download.ts";
-import { readPreference } from "../../services/storage/preferences.ts";
-import { pageSizes } from "../catalog/use-catalog-browse.ts";
+import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
+import { downloadText } from "@/services/browser/download.ts";
+import { readPreference } from "@/services/storage/preferences.ts";
+import { pageSizes } from "@/features/catalog/use-catalog-browse.ts";
 
 export function downloadLibraryBackup(
   document: CatalogSnapshot,

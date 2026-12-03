@@ -1,18 +1,18 @@
 import type { Pool, PoolClient } from "pg";
-import type { DatabaseQuery } from "../../../infra/db/database.js";
-import type { Actor } from "../../accounts/model.js";
-import { transaction } from "../../../infra/db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import type { Actor } from "@/modules/accounts/model.js";
+import { transaction } from "@/infra/db/database.js";
 import type { DetailedVideo, SourceInput } from "@atlas/bilibili";
 import { detectImportSource, parseImportSource } from "@atlas/bilibili";
-import type { LibraryRow } from "../../library/model.js";
+import type { LibraryRow } from "@/modules/library/model.js";
 import { appendImportPart, unclassifiedTrack } from "./parts.js";
 import { saveImportedLibrary } from "./library-write.js";
 import { saveResourceReview } from "./reviews.js";
 import { choosePartDestination, planVideoParts } from "./attribution.js";
 import { enqueueImport } from "./enqueue.js";
-import * as queueRepository from "../queue/repository.js";
+import * as queueRepository from "@/modules/resources/queue/repository.js";
 import * as importRepository from "./repository.js";
-import * as libraryRepository from "../../library/repository.js";
+import * as libraryRepository from "@/modules/library/repository.js";
 
 export async function createImportJob(
   pool: Pool,

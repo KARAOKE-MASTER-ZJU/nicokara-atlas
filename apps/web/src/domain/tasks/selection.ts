@@ -1,4 +1,4 @@
-import type { CatalogIndex } from "../catalog/index.ts";
+import type { CatalogIndex } from "@/domain/catalog/index.ts";
 
 export interface TaskSelection {
   readonly songs: ReadonlySet<string>;

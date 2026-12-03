@@ -2,22 +2,22 @@ import type {
   LibraryData,
   LibraryTrack,
   LibraryVideo,
-} from "../../library/model.js";
+} from "@/modules/library/model.js";
 import { randomUUID } from "node:crypto";
-import { validateLibrary } from "../../library/model.js";
+import { validateLibrary } from "@/modules/library/model.js";
 import type { BilibiliVideo, DetailedVideo } from "@atlas/bilibili";
 import {
   enforceRecordingStatus,
   enforceUploaderTags,
-} from "../../library/tags.js";
+} from "@/modules/library/tags.js";
 import {
   planSourceImport,
   prepareAssignedResourceParts,
   tagNewResources,
 } from "@atlas/shared/rules/new-resource-rules";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
-import type { ReviewPart } from "../imports/attribution.js";
-import { ensureResourceTags } from "../imports/parts.js";
+import type { ReviewPart } from "@/modules/resources/imports/attribution.js";
+import { ensureResourceTags } from "@/modules/resources/imports/parts.js";
 
 export interface Attribution {
   item: DetailedVideo;

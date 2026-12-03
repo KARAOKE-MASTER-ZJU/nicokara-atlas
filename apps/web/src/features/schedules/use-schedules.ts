@@ -6,22 +6,22 @@ import {
   newSubscription,
   scheduleTitle,
   taskRunning,
-} from "../../domain/schedules/model.ts";
+} from "@/domain/schedules/model.ts";
 import type {
   ScheduleAction,
   ScheduleDraft,
   ScheduledTask,
   Schedules,
-} from "../../domain/schedules/model.ts";
-import { saveSubscriptionSources } from "../../domain/schedules/save-subscriptions.ts";
-import { errorMessage } from "../../services/api/http.ts";
+} from "@/domain/schedules/model.ts";
+import { saveSubscriptionSources } from "@/domain/schedules/save-subscriptions.ts";
+import { errorMessage } from "@/services/api/http.ts";
 import {
   controlSchedule,
   controlSubscriptions,
   readSchedules,
   saveSchedule,
-} from "../../services/api/schedules-client.ts";
-import { useVisibleTaskRead } from "../tasks/use-visible-task-read.ts";
+} from "@/services/api/schedules-client.ts";
+import { useVisibleTaskRead } from "@/features/tasks/use-visible-task-read.ts";
 
 export function useSchedules(active: () => boolean) {
   const data = shallowRef<Schedules>({

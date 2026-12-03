@@ -1,4 +1,4 @@
-import type { CatalogPick } from "../catalog/selection.ts";
+import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import type { EditingTag, LibraryDraft } from "./document.ts";
 
 type Rename = { id: string; name: string };

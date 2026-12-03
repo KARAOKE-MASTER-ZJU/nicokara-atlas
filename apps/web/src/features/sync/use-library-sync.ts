@@ -1,10 +1,10 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-import { libraryTransport } from "../../services/api/catalog-client.ts";
-import { createLibrarySync } from "../../services/sync/library-sync.ts";
-import type { SyncState } from "../../services/sync/library-sync.ts";
-import { useAccountStore } from "../account/account-store.ts";
-import { useCatalogStore } from "../catalog/catalog-store.ts";
-import { useEditingStore } from "../editing/editing-store.ts";
+import { libraryTransport } from "@/services/api/catalog-client.ts";
+import { createLibrarySync } from "@/services/sync/library-sync.ts";
+import type { SyncState } from "@/services/sync/library-sync.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
+import { useEditingStore } from "@/features/editing/editing-store.ts";
 
 const retryDelays = [2000, 5000, 10000];
 

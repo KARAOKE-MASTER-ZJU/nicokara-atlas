@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { resolveRuntimePaths } from "../../runtime-paths.js";
-import type { LibraryData, LibraryVideo } from "../library/model.js";
-import { resourceUnavailable } from "../library/availability.js";
+import { resolveRuntimePaths } from "@/runtime-paths.js";
+import type { LibraryData, LibraryVideo } from "@/modules/library/model.js";
+import { resourceUnavailable } from "@/modules/library/availability.js";
 import type { VocalItem, VocalPolicy, VocalResult } from "./model.js";
 
 export const vocalPolicy = JSON.parse(

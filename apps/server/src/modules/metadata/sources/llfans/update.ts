@@ -4,15 +4,12 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import type { Pool } from "pg";
 import { sourceTrack } from "@atlas/shared/rules/import-review";
-import { createPool, transaction } from "../../../../infra/db/database.js";
-import {
-  metadataEntrypoint,
-  resolveRuntimePaths,
-} from "../../../../runtime-paths.js";
-import { storeCatalog } from "../../storage/import-catalog.js";
-import { readLibraryData } from "../../../library/repository.js";
-import { hasSourceId } from "../../reconcile/merge.js";
-import { bindSources } from "../../reconcile/references.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { metadataEntrypoint, resolveRuntimePaths } from "@/runtime-paths.js";
+import { storeCatalog } from "@/modules/metadata/storage/import-catalog.js";
+import { readLibraryData } from "@/modules/library/repository.js";
+import { hasSourceId } from "@/modules/metadata/reconcile/merge.js";
+import { bindSources } from "@/modules/metadata/reconcile/references.js";
 import type {
   ArtistDictionary,
   GraphQLResponse,

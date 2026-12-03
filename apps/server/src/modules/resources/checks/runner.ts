@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import type { SearchAdmission } from "@atlas/bilibili";
 import { readIneligibleVideoIds } from "./selection.js";
-import { bilibili } from "../../../infra/bilibili/runtime.js";
+import { bilibili } from "@/infra/bilibili/runtime.js";
 import type { CheckEntry, CheckItem, CheckJob, Inspection } from "./model.js";
 import { inspectVideo } from "./lookup.js";
 import { finishResourceCheckBatch } from "./results.js";

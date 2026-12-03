@@ -1,8 +1,8 @@
 import fs from "node:fs";
-import { createPool } from "../infra/db/database.js";
-import { readLibrary } from "../modules/library/read.js";
-import { saveLibrary } from "../modules/library/write.js";
-import { relabelVocals } from "../modules/vocal/maintenance.js";
+import { createPool } from "@/infra/db/database.js";
+import { readLibrary } from "@/modules/library/read.js";
+import { saveLibrary } from "@/modules/library/write.js";
+import { relabelVocals } from "@/modules/vocal/maintenance.js";
 
 export async function main(args: readonly string[]) {
   const pool = createPool();

@@ -3,7 +3,7 @@ import {
   inferSiblingVocalTags,
 } from "@atlas/shared/rules/tag-rules";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
-import type { LibraryData, LibraryVideo } from "../library/model.js";
+import type { LibraryData, LibraryVideo } from "@/modules/library/model.js";
 
 function titleEvidence(library: LibraryData) {
   const tracks = new Map(library.tracks.map((track) => [track.id, track]));

@@ -1,4 +1,4 @@
-import { projects, type MetadataCatalog } from "../catalog.js";
+import { projects, type MetadataCatalog } from "@/modules/metadata/catalog.js";
 interface Progress {
   status: string;
   detailsProcessed?: number;

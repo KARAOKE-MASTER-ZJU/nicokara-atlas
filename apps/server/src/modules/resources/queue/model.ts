@@ -1,11 +1,11 @@
-import type { Actor } from "../../accounts/model.js";
+import type { Actor } from "@/modules/accounts/model.js";
 import type {
   BilibiliFailure,
   SearchResult,
   SourceInput,
   SourceItem,
 } from "@atlas/bilibili";
-import type { Job } from "../../../infra/jobs/model.js";
+import type { Job } from "@/infra/jobs/model.js";
 
 export interface ResourceFailure extends BilibiliFailure {
   status?: number;

@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { songCredits } from "../../domain/catalog/credits.ts";
+import { songCredits } from "@/domain/catalog/credits.ts";
 import type {
   Resource,
   Song,
   SongVersion,
   Tag,
-} from "../../domain/catalog/model.ts";
+} from "@/domain/catalog/model.ts";
 import {
   resourceUnavailable,
   safeResourceUrl,
-} from "../../domain/catalog/resources.ts";
-import { openResource } from "../../services/browser/resource-actions.ts";
+} from "@/domain/catalog/resources.ts";
+import { openResource } from "@/services/browser/resource-actions.ts";
 
 const props = defineProps<{
   song: Song;

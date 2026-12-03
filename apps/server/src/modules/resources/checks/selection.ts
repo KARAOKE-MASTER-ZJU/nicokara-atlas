@@ -1,6 +1,6 @@
-import type { DatabaseQuery } from "../../../infra/db/database.js";
-import type { LibraryVideo } from "../../library/model.js";
-import { resourceUnavailable } from "../../library/availability.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import type { LibraryVideo } from "@/modules/library/model.js";
+import { resourceUnavailable } from "@/modules/library/availability.js";
 
 export function resourceCheckEligible(
   video: LibraryVideo | undefined,

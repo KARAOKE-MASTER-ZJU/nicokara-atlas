@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SyncState } from "../../services/sync/library-sync.ts";
+import type { SyncState } from "@/services/sync/library-sync.ts";
 
 defineProps<{ state: SyncState }>();
 const emit = defineEmits<{ retry: []; conflict: [] }>();

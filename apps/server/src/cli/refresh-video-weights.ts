@@ -2,9 +2,9 @@ import type { VideoView, Weighted } from "@atlas/bilibili";
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { createPool } from "../infra/db/database.js";
-import { readLibrary } from "../modules/library/read.js";
-import { saveLibraryChanges } from "../modules/library/write.js";
+import { createPool } from "@/infra/db/database.js";
+import { readLibrary } from "@/modules/library/read.js";
+import { saveLibraryChanges } from "@/modules/library/write.js";
 import { applyVideoWeight, WEIGHT_VERSION } from "@atlas/bilibili";
 
 interface RefreshCheckpoint {

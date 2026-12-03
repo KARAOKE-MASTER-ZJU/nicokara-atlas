@@ -1,15 +1,18 @@
 import { validateLibrary } from "@atlas/shared/rules/backup-data";
 import { diff } from "@atlas/shared/rules/library-changes";
 import type { LibraryConflict } from "@atlas/shared/rules/library-changes";
-import type { CatalogSnapshot } from "../../domain/catalog/model.ts";
+import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 import {
   libraryMerge,
   resolveLibraryMerge,
-} from "../../domain/library/sync-merge.ts";
-import type { ConflictChoice } from "../../domain/library/sync-merge.ts";
-import type { CloudCatalog, LibraryTransport } from "../api/catalog-client.ts";
-import { ApiError, errorMessage, isRecord } from "../api/http.ts";
-import type { CatalogCache } from "../storage/catalog-cache.ts";
+} from "@/domain/library/sync-merge.ts";
+import type { ConflictChoice } from "@/domain/library/sync-merge.ts";
+import type {
+  CloudCatalog,
+  LibraryTransport,
+} from "@/services/api/catalog-client.ts";
+import { ApiError, errorMessage, isRecord } from "@/services/api/http.ts";
+import type { CatalogCache } from "@/services/storage/catalog-cache.ts";
 
 export type SyncStatus =
   | "local"

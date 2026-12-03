@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted, watch } from "vue";
-import { createTaskPoller } from "../../services/tasks/task-poller.ts";
-import type { TaskPollerOptions } from "../../services/tasks/task-poller.ts";
+import { createTaskPoller } from "@/services/tasks/task-poller.ts";
+import type { TaskPollerOptions } from "@/services/tasks/task-poller.ts";
 
 export function useVisibleTaskRead<S>(
   active: () => boolean,

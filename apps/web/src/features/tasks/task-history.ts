@@ -1,4 +1,4 @@
-import { isRecord } from "../../services/api/http.ts";
+import { isRecord } from "@/services/api/http.ts";
 
 export const taskSections = [
   { id: "resources", label: "资源操作" },

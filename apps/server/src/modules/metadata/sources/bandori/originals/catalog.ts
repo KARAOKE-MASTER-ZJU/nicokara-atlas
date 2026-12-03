@@ -1,5 +1,8 @@
-import type { MetadataCatalog, MetadataTrack } from "../../../catalog.js";
-import { key } from "../../../identity.js";
+import type {
+  MetadataCatalog,
+  MetadataTrack,
+} from "@/modules/metadata/catalog.js";
+import { key } from "@/modules/metadata/identity.js";
 
 export function originalCatalog(catalog: MetadataCatalog) {
   const tracks = catalog.tracks.filter(

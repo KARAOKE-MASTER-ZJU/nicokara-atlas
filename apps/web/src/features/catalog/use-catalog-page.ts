@@ -7,30 +7,30 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
-import { useFavoriteDrag } from "../favorites/use-favorite-drag.ts";
-import { useFavoriteOrder } from "../favorites/use-favorite-order.ts";
+import { useFavoriteDrag } from "@/features/favorites/use-favorite-drag.ts";
+import { useFavoriteOrder } from "@/features/favorites/use-favorite-order.ts";
 import { useCatalogSelection } from "./use-catalog-selection.ts";
-import { useAccountStore } from "../account/account-store.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 import { useCatalogStore } from "./catalog-store.ts";
-import { useFavoritesStore } from "../favorites/favorites-store.ts";
-import { useKtvStore } from "../ktv/ktv-store.ts";
+import { useFavoritesStore } from "@/features/favorites/favorites-store.ts";
+import { useKtvStore } from "@/features/ktv/ktv-store.ts";
 import { useCatalogBrowse } from "./use-catalog-browse.ts";
-import { useNotice } from "../../composables/notice.ts";
+import { useNotice } from "@/composables/notice.ts";
 import {
   groupFavoriteItems,
   projectFavorites,
-} from "../../domain/favorites/order.ts";
-import { searchCatalog } from "../../domain/catalog/search.ts";
-import { sortedResources } from "../../domain/catalog/resources.ts";
-import { pickKey } from "../../domain/catalog/selection.ts";
-import { buildKtvChoices } from "../../domain/ktv/requests.ts";
-import { copyResourceText } from "../../services/browser/resource-actions.ts";
-import { errorMessage } from "../../services/api/http.ts";
-import type FilterDrawer from "../../components/ui/FilterDrawer.vue";
-import type FavoriteDialogs from "../favorites/FavoriteDialogs.vue";
-import type { CatalogResult } from "../../domain/catalog/search.ts";
-import { useEditingStore } from "../editing/editing-store.ts";
-import { useEditingUi } from "../editing/editing-ui.ts";
+} from "@/domain/favorites/order.ts";
+import { searchCatalog } from "@/domain/catalog/search.ts";
+import { sortedResources } from "@/domain/catalog/resources.ts";
+import { pickKey } from "@/domain/catalog/selection.ts";
+import { buildKtvChoices } from "@/domain/ktv/requests.ts";
+import { copyResourceText } from "@/services/browser/resource-actions.ts";
+import { errorMessage } from "@/services/api/http.ts";
+import type FilterDrawer from "@/components/ui/FilterDrawer.vue";
+import type FavoriteDialogs from "@/features/favorites/FavoriteDialogs.vue";
+import type { CatalogResult } from "@/domain/catalog/search.ts";
+import { useEditingStore } from "@/features/editing/editing-store.ts";
+import { useEditingUi } from "@/features/editing/editing-ui.ts";
 
 type CatalogPage = Readonly<{ view: "library" | "favorites" }>;
 interface CatalogEvents {

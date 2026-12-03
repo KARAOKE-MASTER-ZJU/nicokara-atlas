@@ -7,7 +7,7 @@ import type {
   TaskQueues,
   TaskStatus,
   VocalJob,
-} from "../../domain/tasks/model.ts";
+} from "@/domain/tasks/model.ts";
 import { apiRequest, isRecord } from "./http.ts";
 
 type Json = Record<string, unknown>;

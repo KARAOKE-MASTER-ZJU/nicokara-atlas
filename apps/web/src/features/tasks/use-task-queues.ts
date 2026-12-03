@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from "vue";
-import { activeTask, blankQueues } from "../../domain/tasks/model.ts";
+import { activeTask, blankQueues } from "@/domain/tasks/model.ts";
 import type {
   CheckJob,
   ResourceJob,
@@ -8,7 +8,7 @@ import type {
   TaskLane,
   TaskQueues,
   VocalJob,
-} from "../../domain/tasks/model.ts";
+} from "@/domain/tasks/model.ts";
 import {
   controlTask,
   readTaskQueues,
@@ -17,15 +17,15 @@ import {
   startSearchTask,
   startSourceTask,
   startVocalTask,
-} from "../../services/api/tasks-client.ts";
-import type { ManualIntent } from "../../services/api/tasks-client.ts";
+} from "@/services/api/tasks-client.ts";
+import type { ManualIntent } from "@/services/api/tasks-client.ts";
 import {
   readPreference,
   writePreference,
-} from "../../services/storage/preferences.ts";
-import { createTaskRequestIds } from "../../services/tasks/request-ids.ts";
-import { createTaskPoller } from "../../services/tasks/task-poller.ts";
-import { useAccountStore } from "../account/account-store.ts";
+} from "@/services/storage/preferences.ts";
+import { createTaskRequestIds } from "@/services/tasks/request-ids.ts";
+import { createTaskPoller } from "@/services/tasks/task-poller.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 
 type Submission = TaskLane | "manual";
 

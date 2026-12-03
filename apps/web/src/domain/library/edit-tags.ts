@@ -1,7 +1,12 @@
 import { addExclusiveVideoTag } from "@atlas/shared/rules/tag-rules";
-import { placeTag, sidebarGroups } from "../catalog/facets.ts";
-import type { SidebarScope, Song, SongVersion, Tag } from "../catalog/model.ts";
-import type { CatalogPick } from "../catalog/selection.ts";
+import { placeTag, sidebarGroups } from "@/domain/catalog/facets.ts";
+import type {
+  SidebarScope,
+  Song,
+  SongVersion,
+  Tag,
+} from "@/domain/catalog/model.ts";
+import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import type { EditingTag, LibraryDraft } from "./document.ts";
 
 const settingsId = "settings-sidebar-groups";

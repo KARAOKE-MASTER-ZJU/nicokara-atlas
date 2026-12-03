@@ -1,4 +1,4 @@
-import { bilibiliPlaybackTarget } from "../../domain/catalog/playback.ts";
+import { bilibiliPlaybackTarget } from "@/domain/catalog/playback.ts";
 
 export function openResource(event: MouseEvent) {
   if (

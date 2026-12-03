@@ -1,4 +1,4 @@
-import { defaultSubscriptionTiming } from "../../domain/schedules/model.ts";
+import { defaultSubscriptionTiming } from "@/domain/schedules/model.ts";
 import type {
   MetadataSource,
   ScheduleAction,
@@ -8,7 +8,7 @@ import type {
   ScheduledTask,
   Schedules,
   SourceInfo,
-} from "../../domain/schedules/model.ts";
+} from "@/domain/schedules/model.ts";
 import { apiRequest, isRecord } from "./http.ts";
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");

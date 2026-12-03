@@ -1,16 +1,16 @@
-import type { LibraryData } from "../../library/model.js";
+import type { LibraryData } from "@/modules/library/model.js";
 import {
   append as appendImportedTrack,
   sourceTrack as findSourceTrack,
 } from "@atlas/shared/rules/import-review";
-import { key } from "../identity.js";
+import { key } from "@/modules/metadata/identity.js";
 import {
   review,
   validateCatalog,
   type MetadataCatalog,
   type MetadataReview,
-} from "../catalog.js";
-import { splitBandoriPerformerCredits } from "../sources/bandori/performers.js";
+} from "@/modules/metadata/catalog.js";
+import { splitBandoriPerformerCredits } from "@/modules/metadata/sources/bandori/performers.js";
 // Conservative preview adapter for existing Track/SongVersion/Tag UI data. It only appends;
 // existing title matches are queued for review rather than modifying manual records.
 export function previewLibrary(catalog: MetadataCatalog, library: LibraryData) {

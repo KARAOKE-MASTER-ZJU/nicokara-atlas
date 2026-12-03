@@ -1,4 +1,4 @@
-import type { LibraryData } from "../../library/model.js";
+import type { LibraryData } from "@/modules/library/model.js";
 
 // Count the committed business result, not temporary tag ordering during merge.
 function normalized(value: unknown, key = ""): unknown {

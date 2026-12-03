@@ -1,5 +1,5 @@
 import { readAllSubscriptions } from "./repository.js";
-import { createPool } from "../../../infra/db/database.js";
+import { createPool } from "@/infra/db/database.js";
 import { refreshSubscriptionInfo } from "./info.js";
 export async function main(_args: readonly string[]) {
   const pool = createPool();

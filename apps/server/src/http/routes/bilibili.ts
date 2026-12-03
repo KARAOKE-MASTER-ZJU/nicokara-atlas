@@ -1,11 +1,11 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { searchCacheKey, searchPreflightHeaders } from "@atlas/bilibili";
 import type { BilibiliResult } from "@atlas/bilibili";
-import { bilibili, searchBilibili } from "../../infra/bilibili/runtime.js";
-import { corsPreflight } from "../cors.js";
-import { logFault } from "../logging.js";
-import { queryValue, requestOrigin } from "../request.js";
-import type { QueryRoute } from "../request.js";
+import { bilibili, searchBilibili } from "@/infra/bilibili/runtime.js";
+import { corsPreflight } from "@/http/cors.js";
+import { logFault } from "@/http/logging.js";
+import { queryValue, requestOrigin } from "@/http/request.js";
+import type { QueryRoute } from "@/http/request.js";
 
 const searchPath = "/api/bilibili-search";
 const collectionPath = "/api/bilibili-collection";

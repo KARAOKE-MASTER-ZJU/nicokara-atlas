@@ -3,21 +3,21 @@ import type {
   LibraryData,
   LibraryTag,
   LibraryTrack,
-} from "../../../../library/model.js";
+} from "@/modules/library/model.js";
 import type {
   MetadataCatalog,
   MetadataTrack,
   MetadataVersion,
-} from "../../../catalog.js";
-import type { OriginalCreditSource } from "../providers/moegirl.js";
-import * as libraryRepository from "../../../../library/repository.js";
-import * as repository from "../../../storage/repository.js";
-import { queueImportedSongs } from "../../../../resources/search/queue-imported.js";
-import { excludeTaggedBandoriTracks } from "../originals/titles.js";
+} from "@/modules/metadata/catalog.js";
+import type { OriginalCreditSource } from "@/modules/metadata/sources/bandori/providers/moegirl.js";
+import * as libraryRepository from "@/modules/library/repository.js";
+import * as repository from "@/modules/metadata/storage/repository.js";
+import { queueImportedSongs } from "@/modules/resources/search/queue-imported.js";
+import { excludeTaggedBandoriTracks } from "@/modules/metadata/sources/bandori/originals/titles.js";
 import { createHash } from "node:crypto";
-import { transaction } from "../../../../../infra/db/database.js";
-import { validateLibrary } from "../../../../library/model.js";
-import { enforceRecordingStatus } from "../../../../library/tags.js";
+import { transaction } from "@/infra/db/database.js";
+import { validateLibrary } from "@/modules/library/model.js";
+import { enforceRecordingStatus } from "@/modules/library/tags.js";
 import {
   append as appendImportedTrack,
   sourceTrack as findSourceTrack,

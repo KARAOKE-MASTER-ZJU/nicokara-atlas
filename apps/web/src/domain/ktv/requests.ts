@@ -1,11 +1,11 @@
-import type { CatalogResult } from "../catalog/search.ts";
-import type { Resource } from "../catalog/model.ts";
-import type { CatalogPick } from "../catalog/selection.ts";
+import type { CatalogResult } from "@/domain/catalog/search.ts";
+import type { Resource } from "@/domain/catalog/model.ts";
+import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import {
   preferredResource,
   resourceUnavailable,
   sortedResources,
-} from "../catalog/resources.ts";
+} from "@/domain/catalog/resources.ts";
 import { normalizeKtvTitle } from "@atlas/shared/rules/ktv-title";
 
 export const ktvOrigin = "https://ktv.starfreedomx.top";

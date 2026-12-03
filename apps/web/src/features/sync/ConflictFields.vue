@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { LibraryConflict } from "@atlas/shared/rules/library-changes";
-import type { CatalogSnapshot } from "../../domain/catalog/model.ts";
-import { conflictKey } from "../../domain/library/sync-merge.ts";
+import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
+import { conflictKey } from "@/domain/library/sync-merge.ts";
 
 defineProps<{
   conflicts: readonly LibraryConflict[];

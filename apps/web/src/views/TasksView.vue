@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { nextTick, useTemplateRef, watch } from "vue";
-import SongEntryPanel from "../features/entry/SongEntryPanel.vue";
-import SourceImportPanel from "../features/imports/SourceImportPanel.vue";
-import ResourceReviewPanel from "../features/imports/ResourceReviewPanel.vue";
-import { useResourceReviews } from "../features/imports/use-resource-reviews.ts";
-import SchedulesPanel from "../features/schedules/SchedulesPanel.vue";
-import { useTaskQueues } from "../features/tasks/use-task-queues.ts";
-import { useCatalogStore } from "../features/catalog/catalog-store.ts";
-import ResourceWorkspace from "../features/tasks/ResourceWorkspace.vue";
-import { taskSections as sections } from "../features/tasks/task-history.ts";
-import type { TaskSection } from "../features/tasks/task-history.ts";
+import SongEntryPanel from "@/features/entry/SongEntryPanel.vue";
+import SourceImportPanel from "@/features/imports/SourceImportPanel.vue";
+import ResourceReviewPanel from "@/features/imports/ResourceReviewPanel.vue";
+import { useResourceReviews } from "@/features/imports/use-resource-reviews.ts";
+import SchedulesPanel from "@/features/schedules/SchedulesPanel.vue";
+import { useTaskQueues } from "@/features/tasks/use-task-queues.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
+import ResourceWorkspace from "@/features/tasks/ResourceWorkspace.vue";
+import { taskSections as sections } from "@/features/tasks/task-history.ts";
+import type { TaskSection } from "@/features/tasks/task-history.ts";
 
 const props = defineProps<{ active: boolean; current: TaskSection }>();
 const emit = defineEmits<{

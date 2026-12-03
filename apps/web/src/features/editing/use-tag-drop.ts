@@ -1,7 +1,7 @@
 import { ref } from "vue";
-import { assignTag } from "../../domain/library/edit-tags.ts";
-import { useNotice } from "../../composables/notice.ts";
-import { errorMessage } from "../../services/api/http.ts";
+import { assignTag } from "@/domain/library/edit-tags.ts";
+import { useNotice } from "@/composables/notice.ts";
+import { errorMessage } from "@/services/api/http.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
 

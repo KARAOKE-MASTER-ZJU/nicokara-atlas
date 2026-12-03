@@ -4,10 +4,10 @@ import { randomUUID } from "node:crypto";
 import {
   replaceLockedLibrary,
   requireLockedLibrary,
-} from "../../../../library/repository.js";
-import { createPool, transaction } from "../../../../../infra/db/database.js";
-import { applyFujiLibraryPolicy } from "../library.js";
-import { validateLibrary } from "../../../../library/model.js";
+} from "@/modules/library/repository.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { applyFujiLibraryPolicy } from "@/modules/metadata/sources/fuji/library.js";
+import { validateLibrary } from "@/modules/library/model.js";
 
 export async function main(args: readonly string[]) {
   const pool = createPool();

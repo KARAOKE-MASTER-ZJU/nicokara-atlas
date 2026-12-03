@@ -4,22 +4,22 @@ import {
   listResourceChecks,
   cancelResourceCheck,
   setResourceCheckPaused,
-} from "../../modules/resources/checks/service.js";
-import { createResourceJob } from "../../modules/resources/search/submit.js";
+} from "@/modules/resources/checks/service.js";
+import { createResourceJob } from "@/modules/resources/search/submit.js";
 import {
   latestResourceJob,
   cancelResourceJob,
   setResourceJobPaused,
-} from "../../modules/resources/queue/control.js";
-import { createImportJob } from "../../modules/resources/imports/source.js";
-import { createManualImportJob } from "../../modules/resources/imports/manual.js";
+} from "@/modules/resources/queue/control.js";
+import { createImportJob } from "@/modules/resources/imports/source.js";
+import { createManualImportJob } from "@/modules/resources/imports/manual.js";
 import {
   listImportReviews,
   resolveImportReview,
-} from "../../modules/resources/imports/reviews.js";
-import { deleteFinishedTasks } from "../../infra/jobs/history.js";
-import { account, queryValue } from "../request.js";
-import type { ApiOptions, JsonRoute, QueryRoute } from "../request.js";
+} from "@/modules/resources/imports/reviews.js";
+import { deleteFinishedTasks } from "@/infra/jobs/history.js";
+import { account, queryValue } from "@/http/request.js";
+import type { ApiOptions, JsonRoute, QueryRoute } from "@/http/request.js";
 
 export const resourceRoutes: FastifyPluginAsync<ApiOptions> = async (
   app,

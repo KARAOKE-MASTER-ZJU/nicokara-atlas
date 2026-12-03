@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import * as libraryChanges from "@atlas/shared/rules/library-changes";
-import { transaction } from "../../infra/db/database.js";
-import type { Actor } from "../accounts/model.js";
-import { recordActivity } from "../accounts/repository.js";
+import { transaction } from "@/infra/db/database.js";
+import type { Actor } from "@/modules/accounts/model.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
 import { readArchived } from "./history.js";
 import { validateLibrary } from "./model.js";
 import type { LibraryData, LibraryRow } from "./model.js";

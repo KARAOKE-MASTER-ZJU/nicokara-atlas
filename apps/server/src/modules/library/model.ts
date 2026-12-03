@@ -1,5 +1,5 @@
 import { validateLibrary as validateSnapshot } from "@atlas/shared/rules/backup-data";
-import type { SongVersion, Tag, Track } from "../../types.js";
+import type { SongVersion, Tag, Track } from "@/types.js";
 import type { VideoWeightMetadata } from "@atlas/bilibili";
 
 /** A source citation stored with a library credit. Providers define their own collection models. */

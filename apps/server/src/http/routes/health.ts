@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
-import { readHealth } from "../../modules/health/service.js";
-import type { ApiOptions } from "../request.js";
+import { readHealth } from "@/modules/health/service.js";
+import type { ApiOptions } from "@/http/request.js";
 
 export const healthRoutes: FastifyPluginAsync<ApiOptions> = async (
   app,

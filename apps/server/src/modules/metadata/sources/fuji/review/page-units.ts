@@ -1,8 +1,13 @@
 import fs from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { pageUnitIds } from "../unit-page.js";
-import type { Cached, FujiId, MusicDetail, Overrides } from "../types.js";
-import { FujiClient } from "../client.js";
+import { pageUnitIds } from "@/modules/metadata/sources/fuji/unit-page.js";
+import type {
+  Cached,
+  FujiId,
+  MusicDetail,
+  Overrides,
+} from "@/modules/metadata/sources/fuji/types.js";
+import { FujiClient } from "@/modules/metadata/sources/fuji/client.js";
 
 async function reviewPage(
   out: string,

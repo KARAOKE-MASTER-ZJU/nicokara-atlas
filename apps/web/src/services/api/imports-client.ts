@@ -2,7 +2,7 @@ import type {
   ResourceReview,
   ResourceReviews,
   ReviewChoice,
-} from "../../domain/imports/resource-reviews.ts";
+} from "@/domain/imports/resource-reviews.ts";
 import { apiRequest, isRecord } from "./http.ts";
 
 function row(value: unknown): ResourceReview {

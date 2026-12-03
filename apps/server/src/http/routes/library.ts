@@ -3,13 +3,10 @@ import {
   readLibrary,
   readLibraryUpdate,
   readLibraryVersion,
-} from "../../modules/library/read.js";
-import {
-  saveLibrary,
-  saveLibraryChanges,
-} from "../../modules/library/write.js";
-import { account, queryValue } from "../request.js";
-import type { ApiOptions, JsonRoute, QueryRoute } from "../request.js";
+} from "@/modules/library/read.js";
+import { saveLibrary, saveLibraryChanges } from "@/modules/library/write.js";
+import { account, queryValue } from "@/http/request.js";
+import type { ApiOptions, JsonRoute, QueryRoute } from "@/http/request.js";
 
 export const libraryRoutes: FastifyPluginAsync<ApiOptions> = async (
   app,

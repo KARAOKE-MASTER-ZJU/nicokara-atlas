@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import AtlasIcon from "../../components/ui/AtlasIcon.vue";
-import type { Resource, Tag } from "../../domain/catalog/model.ts";
-import type { CatalogPick } from "../../domain/catalog/selection.ts";
-import { ktvEligible } from "../../domain/ktv/requests.ts";
+import AtlasIcon from "@/components/ui/AtlasIcon.vue";
+import type { Resource, Tag } from "@/domain/catalog/model.ts";
+import type { CatalogPick } from "@/domain/catalog/selection.ts";
+import { ktvEligible } from "@/domain/ktv/requests.ts";
 import {
   resourceUnavailable,
   safeResourceUrl,
   videoShareText,
-} from "../../domain/catalog/resources.ts";
-import { openResource } from "../../services/browser/resource-actions.ts";
+} from "@/domain/catalog/resources.ts";
+import { openResource } from "@/services/browser/resource-actions.ts";
 import BatchPickBox from "./BatchPickBox.vue";
-import ResourceEditControls from "../editing/ResourceEditControls.vue";
-import { useTagDrop } from "../editing/use-tag-drop.ts";
+import ResourceEditControls from "@/features/editing/ResourceEditControls.vue";
+import { useTagDrop } from "@/features/editing/use-tag-drop.ts";
 
 const props = defineProps<{
   resource: Resource;

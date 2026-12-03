@@ -1,17 +1,14 @@
-import type { MetadataCatalog } from "../../catalog.js";
+import type { MetadataCatalog } from "@/modules/metadata/catalog.js";
 import type { BandoriCollectionReport } from "./providers/evidence.js";
-import {
-  metadataEntrypoint,
-  resolveRuntimePaths,
-} from "../../../../runtime-paths.js";
+import { metadataEntrypoint, resolveRuntimePaths } from "@/runtime-paths.js";
 import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
-import { createPool, transaction } from "../../../../infra/db/database.js";
-import { storeCatalog } from "../../storage/import-catalog.js";
-import { importMetadataLibrary } from "../../storage/library-import.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { storeCatalog } from "@/modules/metadata/storage/import-catalog.js";
+import { importMetadataLibrary } from "@/modules/metadata/storage/library-import.js";
 import { importBandoriCoversLibrary } from "./covers/library.js";
 import { collectMoegirlBandori } from "./providers/moegirl.js";
-import { atomicJson } from "../../collection/snapshot-files.js";
+import { atomicJson } from "@/modules/metadata/collection/snapshot-files.js";
 
 async function refreshOriginals() {
   // The collector exits nonzero on source failure or disappearance requiring review.

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, useTemplateRef } from "vue";
 import SearchField from "./SearchField.vue";
-import { filterDimensions } from "../../domain/catalog/facets.ts";
+import { filterDimensions } from "@/domain/catalog/facets.ts";
 import type {
   FilterDimension,
   FilterOptionGroup,
-} from "../../domain/catalog/facets.ts";
-import type { SidebarScope } from "../../domain/catalog/model.ts";
+} from "@/domain/catalog/facets.ts";
+import type { SidebarScope } from "@/domain/catalog/model.ts";
 import type { FilterPanelEditor } from "./filter-panel-editor.ts";
 
 const props = defineProps<{

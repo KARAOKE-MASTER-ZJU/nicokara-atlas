@@ -1,7 +1,7 @@
-import type { CatalogPick } from "../../domain/catalog/selection.ts";
-import type { KtvRoom, KtvSongInput } from "../../domain/ktv/requests.ts";
-import { roomIdPattern, uuidPattern } from "../../domain/ktv/requests.ts";
-import { isRecord } from "../api/http.ts";
+import type { CatalogPick } from "@/domain/catalog/selection.ts";
+import type { KtvRoom, KtvSongInput } from "@/domain/ktv/requests.ts";
+import { roomIdPattern, uuidPattern } from "@/domain/ktv/requests.ts";
+import { isRecord } from "@/services/api/http.ts";
 import { readPreference, writePreference } from "./preferences.ts";
 
 export interface SavedChoice {

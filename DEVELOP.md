@@ -26,6 +26,8 @@ docs/                     # 架构、运维与历史文档
 
 ## 开发约定
 
+在 `apps/web/src/` 和 `apps/server/src/` 中，导入同目录或子目录的模块用 `./`，向上跨目录用 `@/`，从各自应用的 `src/` 起写。服务端导入保留 `.js` 后缀。引用 `src/` 以外的文件（如前端内置曲库）用相对路径。
+
 - **前端**：Vue 3 + Pinia + Vite，开启 strict TypeScript（`vue-tsc` 检查）。全局仅保留 `@layer`、设计 Token、双皮肤与基础基类，组件样式放在对应 SFC 中。
 - **后端**：Node.js 24 + Fastify 5 + strict TypeScript（`NodeNext`），按 `http/routes`（路由与校验）→ `modules`（业务服务与 Repository）→ `infra/db`（连接池与显式 `PoolClient` 事务）分层，保留既有 PostgreSQL 表结构。
 - **共享包与边缘端**：`packages/shared` 与 `packages/bilibili` 均为纯 TypeScript 源码，由 `tsc` 生成产物和声明；`apps/worker` 使用锁定版 Wrangler 生成绑定类型。

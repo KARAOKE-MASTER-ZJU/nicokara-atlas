@@ -1,16 +1,16 @@
-import type { DownloadReport } from "../download.js";
+import type { DownloadReport } from "@/modules/metadata/sources/llfans/download.js";
 import type {
   ArtistDictionary,
   GraphQLResponse,
   SourceSong,
-} from "../graphql.js";
-import type { LibraryData } from "../../../../library/model.js";
+} from "@/modules/metadata/sources/llfans/graphql.js";
+import type { LibraryData } from "@/modules/library/model.js";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { selectLlFans } from "../selection.js";
+import { selectLlFans } from "@/modules/metadata/sources/llfans/selection.js";
 import { sourceTrack as findSourceTrack } from "@atlas/shared/rules/import-review";
-import { ENDPOINT } from "../graphql.js";
-import { excludedLlSongs } from "../../../reconcile/llfans-fuji.js";
+import { ENDPOINT } from "@/modules/metadata/sources/llfans/graphql.js";
+import { excludedLlSongs } from "@/modules/metadata/reconcile/llfans-fuji.js";
 
 type AuditSong = {
   song_id: string;

@@ -1,13 +1,13 @@
 import { validateLibrary } from "@atlas/shared/rules/backup-data";
 import type { AtlasBackup } from "@atlas/shared/rules/backup-data";
-import { favoritesForOwner } from "../../domain/library/document.ts";
+import { favoritesForOwner } from "@/domain/library/document.ts";
 import {
   readVersion,
   saveVersion,
-} from "../../services/storage/catalog-history.ts";
-import { useAccountStore } from "../account/account-store.ts";
-import { useCatalogStore } from "../catalog/catalog-store.ts";
-import { useFavoritesStore } from "../favorites/favorites-store.ts";
+} from "@/services/storage/catalog-history.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
+import { useFavoritesStore } from "@/features/favorites/favorites-store.ts";
 
 export function useLibraryRestore() {
   const account = useAccountStore(),

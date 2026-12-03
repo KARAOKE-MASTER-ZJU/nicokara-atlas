@@ -1,8 +1,8 @@
-import { requireLockedLibrary } from "../modules/library/repository.js";
+import { requireLockedLibrary } from "@/modules/library/repository.js";
 import type { Pool } from "pg";
 import { writeFile, mkdir } from "node:fs/promises";
-import { createPool, transaction } from "../infra/db/database.js";
-import { saveImportedLibrary } from "../modules/resources/imports/library-write.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { saveImportedLibrary } from "@/modules/resources/imports/library-write.js";
 import { planSourceImport } from "@atlas/shared/rules/new-resource-rules";
 import { resourceIdentity } from "@atlas/shared/rules/search-rules";
 export async function repairBandoriResource(pool: Pool, apply = false) {

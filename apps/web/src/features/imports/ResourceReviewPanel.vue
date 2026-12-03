@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { makeReviewMatcher } from "../../domain/imports/resource-reviews.ts";
-import { useCatalogStore } from "../catalog/catalog-store.ts";
-import TaskSurface from "../tasks/TaskSurface.vue";
+import { makeReviewMatcher } from "@/domain/imports/resource-reviews.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
+import TaskSurface from "@/features/tasks/TaskSurface.vue";
 import ResourceReviewCard from "./ResourceReviewCard.vue";
 import type { useResourceReviews } from "./use-resource-reviews.ts";
 

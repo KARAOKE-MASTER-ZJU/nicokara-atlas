@@ -3,9 +3,9 @@ import {
   commitFavoriteOrder,
   moveFavoriteSong,
   numberFavoriteSongs,
-} from "../../domain/favorites/order.ts";
-import type { FavoriteCollection } from "../../services/api/favorites-client.ts";
-import { errorMessage } from "../../services/api/http.ts";
+} from "@/domain/favorites/order.ts";
+import type { FavoriteCollection } from "@/services/api/favorites-client.ts";
+import { errorMessage } from "@/services/api/http.ts";
 
 interface Draft {
   collection: FavoriteCollection;

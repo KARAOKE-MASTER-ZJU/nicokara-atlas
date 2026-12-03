@@ -1,13 +1,13 @@
 import {
   replaceLockedLibrary,
   requireLockedLibrary,
-} from "../../../../library/repository.js";
+} from "@/modules/library/repository.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { createPool, transaction } from "../../../../../infra/db/database.js";
-import { applyBandoriCoverLabels } from "../covers/library.js";
-import { validateLibrary } from "../../../../library/model.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { applyBandoriCoverLabels } from "@/modules/metadata/sources/bandori/covers/library.js";
+import { validateLibrary } from "@/modules/library/model.js";
 
 export async function main(args: readonly string[]) {
   const pool = createPool();

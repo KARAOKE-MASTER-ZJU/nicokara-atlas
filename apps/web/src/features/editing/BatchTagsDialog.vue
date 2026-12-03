@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import AppDialog from "../../components/ui/AppDialog.vue";
-import type { CatalogPick } from "../../domain/catalog/selection.ts";
-import { batchTags, removeTags } from "../../domain/library/edit-tags.ts";
-import { useNotice } from "../../composables/notice.ts";
-import { errorMessage } from "../../services/api/http.ts";
+import AppDialog from "@/components/ui/AppDialog.vue";
+import type { CatalogPick } from "@/domain/catalog/selection.ts";
+import { batchTags, removeTags } from "@/domain/library/edit-tags.ts";
+import { useNotice } from "@/composables/notice.ts";
+import { errorMessage } from "@/services/api/http.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
 

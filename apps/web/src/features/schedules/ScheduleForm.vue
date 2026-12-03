@@ -4,9 +4,9 @@ import {
   metadataSources,
   scheduleFrequency,
   weekdays,
-} from "../../domain/schedules/model.ts";
-import type { ScheduleDraft } from "../../domain/schedules/model.ts";
-import TaskField from "../tasks/TaskField.vue";
+} from "@/domain/schedules/model.ts";
+import type { ScheduleDraft } from "@/domain/schedules/model.ts";
+import TaskField from "@/features/tasks/TaskField.vue";
 import ScheduleActions from "./ScheduleActions.vue";
 import SubscriptionFields from "./SubscriptionFields.vue";
 

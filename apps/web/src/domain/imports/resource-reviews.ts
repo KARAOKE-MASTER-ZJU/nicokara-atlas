@@ -2,7 +2,7 @@ import {
   sourceCandidateQuery,
   sourceImportCandidates,
 } from "@atlas/shared/rules/new-resource-rules";
-import type { CatalogSnapshot } from "../catalog/model.ts";
+import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 
 export interface ReviewPart {
   readonly page: number;

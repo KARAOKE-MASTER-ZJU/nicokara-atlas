@@ -6,10 +6,10 @@ import type {
   DirectoryRow,
   MusicDetail,
   Taxonomy,
-} from "../types.js";
+} from "@/modules/metadata/sources/fuji/types.js";
 import type { Candidate } from "./recording-selection.js";
 import { discCandidates, flags } from "./recording-selection.js";
-import { atomicJson } from "../../../collection/snapshot-files.js";
+import { atomicJson } from "@/modules/metadata/collection/snapshot-files.js";
 
 interface Entry {
   songId: string;

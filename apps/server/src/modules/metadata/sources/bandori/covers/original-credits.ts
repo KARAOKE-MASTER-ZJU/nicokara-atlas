@@ -1,18 +1,21 @@
 import type {
   OriginalCredit,
   OriginalCreditSource,
-} from "../providers/moegirl.js";
+} from "@/modules/metadata/sources/bandori/providers/moegirl.js";
 import type {
   LibraryData,
   LibraryTag,
   LibraryTrack,
   LibraryVersion,
-} from "../../../../library/model.js";
-import type { MetadataCatalog, MetadataTrack } from "../../../catalog.js";
+} from "@/modules/library/model.js";
+import type {
+  MetadataCatalog,
+  MetadataTrack,
+} from "@/modules/metadata/catalog.js";
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { resolveRuntimePaths } from "../../../../../runtime-paths.js";
+import { resolveRuntimePaths } from "@/runtime-paths.js";
 import { sourceTrack as findSourceTrack } from "@atlas/shared/rules/import-review";
 
 const key = (value: unknown) =>

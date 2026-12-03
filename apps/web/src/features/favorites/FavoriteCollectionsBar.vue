@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { FavoriteCollection } from "../../services/api/favorites-client.ts";
+import type { FavoriteCollection } from "@/services/api/favorites-client.ts";
 
 defineProps<{
   collections: readonly FavoriteCollection[];

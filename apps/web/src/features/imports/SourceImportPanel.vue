@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { errorMessage } from "../../services/api/http.ts";
-import TaskField from "../tasks/TaskField.vue";
-import TaskSurface from "../tasks/TaskSurface.vue";
+import { errorMessage } from "@/services/api/http.ts";
+import TaskField from "@/features/tasks/TaskField.vue";
+import TaskSurface from "@/features/tasks/TaskSurface.vue";
 
 const props = defineProps<{ start: (source: string) => Promise<string> }>();
 const input = ref(""),

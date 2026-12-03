@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseFragment } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
-import { atomicJson } from "../../collection/snapshot-files.js";
+import { atomicJson } from "@/modules/metadata/collection/snapshot-files.js";
 import type { FujiClient } from "./client.js";
 import type { DirectoryRow } from "./types.js";
 

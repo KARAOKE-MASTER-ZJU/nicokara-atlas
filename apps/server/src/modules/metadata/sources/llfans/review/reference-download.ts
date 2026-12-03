@@ -3,7 +3,7 @@ import type {
   GraphQLResponse,
   SongHeader,
   SongsPage,
-} from "../graphql.js";
+} from "@/modules/metadata/sources/llfans/graphql.js";
 /**
  * LL-Fans 元数据下载器（不下载音频）。仅使用 Node.js 内置模块。
  * 查询结构依据已公开的实际客户端代码；2026-10-12 已验证当前同源接口。
@@ -15,7 +15,7 @@ import type {
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 
-import { ENDPOINT } from "../graphql.js";
+import { ENDPOINT } from "@/modules/metadata/sources/llfans/graphql.js";
 export const SONG_QUERY = `query SongListPage(
   $filter: SongFilterInput!
   $orderBy: [QuerySongsOrderByOrderByClause!]!

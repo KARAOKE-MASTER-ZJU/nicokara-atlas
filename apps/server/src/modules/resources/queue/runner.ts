@@ -1,9 +1,9 @@
 import type { Pool, PoolClient } from "pg";
 import { abortableSleep } from "@atlas/bilibili";
-import { bilibili } from "../../../infra/bilibili/runtime.js";
+import { bilibili } from "@/infra/bilibili/runtime.js";
 import type { ImportJob, ResourceJob } from "./model.js";
-import { runImportJob } from "../imports/runner.js";
-import { runSearchJob } from "../search/runner.js";
+import { runImportJob } from "@/modules/resources/imports/runner.js";
+import { runSearchJob } from "@/modules/resources/search/runner.js";
 import * as queueRepository from "./repository.js";
 
 export function automaticPauseExpired(job: ResourceJob, now = Date.now()) {

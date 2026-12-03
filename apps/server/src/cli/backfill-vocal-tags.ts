@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import { createPool } from "../infra/db/database.js";
-import { saveLibrary } from "../modules/library/write.js";
-import { readLibrary } from "../modules/library/read.js";
+import { createPool } from "@/infra/db/database.js";
+import { saveLibrary } from "@/modules/library/write.js";
+import { readLibrary } from "@/modules/library/read.js";
 import { inferVideoTags } from "@atlas/shared/rules/tag-rules";
 
 export async function main(args: readonly string[]) {

@@ -1,4 +1,4 @@
-import type { LibraryData } from "../../library/model.js";
+import type { LibraryData } from "@/modules/library/model.js";
 import type { BilibiliPart, DetailedVideo } from "@atlas/bilibili";
 import {
   planSourceImport,

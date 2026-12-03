@@ -1,8 +1,5 @@
 import { spawn } from "node:child_process";
-import {
-  metadataEntrypoint,
-  resolveRuntimePaths,
-} from "../../runtime-paths.js";
+import { metadataEntrypoint, resolveRuntimePaths } from "@/runtime-paths.js";
 import type { MetadataSource } from "./model.js";
 import { metadataUpdateResult } from "./metadata-report.js";
 

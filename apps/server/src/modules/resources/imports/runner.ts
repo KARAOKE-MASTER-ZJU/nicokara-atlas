@@ -1,17 +1,21 @@
 import type { Pool } from "pg";
-import { transaction } from "../../../infra/db/database.js";
+import { transaction } from "@/infra/db/database.js";
 import { createHash } from "node:crypto";
 import type { DetailedVideo, SourceInput, SourceItem } from "@atlas/bilibili";
 import { abortableSleep, parseImportSource } from "@atlas/bilibili";
-import type { ImportCursor, ImportJob, JobFailure } from "../queue/model.js";
+import type {
+  ImportCursor,
+  ImportJob,
+  JobFailure,
+} from "@/modules/resources/queue/model.js";
 import { readImportRequest } from "./lookup.js";
 import { importItem, prepareSourceParts } from "./source.js";
 import { importManualItem } from "./manual.js";
 import type { PreparedSource } from "./source.js";
-import { monitorRunningJob } from "../queue/monitor.js";
-import * as queueRepository from "../queue/repository.js";
+import { monitorRunningJob } from "@/modules/resources/queue/monitor.js";
+import * as queueRepository from "@/modules/resources/queue/repository.js";
 import * as importRepository from "./repository.js";
-import * as libraryRepository from "../../library/repository.js";
+import * as libraryRepository from "@/modules/library/repository.js";
 
 export function importSourceKey(source: SourceInput) {
   return (

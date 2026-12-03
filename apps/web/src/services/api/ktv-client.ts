@@ -1,5 +1,5 @@
-import type { KtvSongInput } from "../../domain/ktv/requests.ts";
-import { roomIdPattern, uuidPattern } from "../../domain/ktv/requests.ts";
+import type { KtvSongInput } from "@/domain/ktv/requests.ts";
+import { roomIdPattern, uuidPattern } from "@/domain/ktv/requests.ts";
 import { ApiError, apiRequest, isRecord } from "./http.ts";
 
 export interface KtvProgress {

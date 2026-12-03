@@ -1,9 +1,9 @@
 import { computed, ref, watch } from "vue";
-import type { FilterPanelEditor } from "../../components/ui/filter-panel-editor.ts";
-import { useNotice } from "../../composables/notice.ts";
-import { dimensionFor } from "../../domain/catalog/facets.ts";
-import { groupsIn, moveTag } from "../../domain/library/edit-tags.ts";
-import { errorMessage } from "../../services/api/http.ts";
+import type { FilterPanelEditor } from "@/components/ui/filter-panel-editor.ts";
+import { useNotice } from "@/composables/notice.ts";
+import { dimensionFor } from "@/domain/catalog/facets.ts";
+import { groupsIn, moveTag } from "@/domain/library/edit-tags.ts";
+import { errorMessage } from "@/services/api/http.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
 

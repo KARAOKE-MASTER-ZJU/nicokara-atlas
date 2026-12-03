@@ -1,12 +1,12 @@
 import type { FastifyPluginAsync } from "fastify";
-import { createKtvClient } from "../../modules/ktv/client.js";
+import { createKtvClient } from "@/modules/ktv/client.js";
 import {
   createKtvBatch,
   readKtvBatch,
   resumeKtvBatch,
-} from "../../modules/ktv/batch-service.js";
-import { queryValue } from "../request.js";
-import type { ApiOptions, JsonRoute, QueryRoute } from "../request.js";
+} from "@/modules/ktv/batch-service.js";
+import { queryValue } from "@/http/request.js";
+import type { ApiOptions, JsonRoute, QueryRoute } from "@/http/request.js";
 
 export const ktvRoutes: FastifyPluginAsync<ApiOptions> = async (
   app,

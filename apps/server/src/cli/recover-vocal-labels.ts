@@ -1,20 +1,20 @@
 import {
   lockLibrary,
   replaceLibraryAtVersion,
-} from "../modules/library/repository.js";
+} from "@/modules/library/repository.js";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Pool } from "pg";
-import type { LibraryData, LibraryVideo } from "../modules/library/model.js";
+import type { LibraryData, LibraryVideo } from "@/modules/library/model.js";
 import type {
   LibraryChange,
   ChangedField,
 } from "@atlas/shared/rules/library-changes";
-import { createPool, transaction } from "../infra/db/database.js";
-import { validateLibrary } from "../modules/library/model.js";
-import { recordActivity } from "../modules/accounts/repository.js";
-import { resourceUnavailable } from "../modules/library/availability.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { validateLibrary } from "@/modules/library/model.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
+import { resourceUnavailable } from "@/modules/library/availability.js";
 
 type Evidence = Pick<
   LibraryVideo,

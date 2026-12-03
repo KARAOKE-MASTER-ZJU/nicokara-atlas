@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { makeTag } from "../../domain/library/edit-tags.ts";
-import { useNotice } from "../../composables/notice.ts";
-import { errorMessage } from "../../services/api/http.ts";
+import { makeTag } from "@/domain/library/edit-tags.ts";
+import { useNotice } from "@/composables/notice.ts";
+import { errorMessage } from "@/services/api/http.ts";
 import { useEditingStore } from "./editing-store.ts";
 
 const emit = defineEmits<{ created: [id: string] }>();

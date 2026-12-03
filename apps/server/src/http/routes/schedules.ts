@@ -3,9 +3,9 @@ import {
   controlSchedule,
   listSchedules,
   saveSchedule,
-} from "../../modules/schedules/service.js";
-import { account } from "../request.js";
-import type { ApiOptions, JsonRoute } from "../request.js";
+} from "@/modules/schedules/service.js";
+import { account } from "@/http/request.js";
+import type { ApiOptions, JsonRoute } from "@/http/request.js";
 
 export const scheduleRoutes: FastifyPluginAsync<ApiOptions> = async (
   app,

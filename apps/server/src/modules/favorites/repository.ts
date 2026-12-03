@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import type { DatabaseQuery } from "../../infra/db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
 
 export interface FavoriteCollection {
   id: string;

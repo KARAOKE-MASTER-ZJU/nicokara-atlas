@@ -1,5 +1,5 @@
 import seedUrl from "../../../data/imported-data.json?url";
-import { parseCatalog } from "../../domain/catalog/snapshot.ts";
+import { parseCatalog } from "@/domain/catalog/snapshot.ts";
 
 export async function loadCatalogSeed() {
   const response = await fetch(seedUrl);

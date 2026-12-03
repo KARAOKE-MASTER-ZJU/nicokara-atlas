@@ -1,5 +1,5 @@
 import type { SearchPolicyState, SearchStorage } from "@atlas/bilibili";
-import type { DatabaseQuery } from "../db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
 
 // Bilibili descriptions occasionally contain NUL or isolated surrogates. PostgreSQL
 // jsonb rejects both; literal escapes and valid supplementary characters must survive.

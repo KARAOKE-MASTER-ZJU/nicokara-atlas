@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from "vue";
-import type { RecordingResult } from "../../domain/entry/record-songs.ts";
-import { parseSongCsv, songCsvTemplate } from "../../domain/entry/song-csv.ts";
-import type { SongEntry } from "../../domain/entry/song-csv.ts";
-import { errorMessage } from "../../services/api/http.ts";
+import type { RecordingResult } from "@/domain/entry/record-songs.ts";
+import { parseSongCsv, songCsvTemplate } from "@/domain/entry/song-csv.ts";
+import type { SongEntry } from "@/domain/entry/song-csv.ts";
+import { errorMessage } from "@/services/api/http.ts";
 import EntryActionRow from "./EntryActionRow.vue";
 
 const props = defineProps<{

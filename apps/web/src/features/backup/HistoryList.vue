@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { HistorySummary } from "../../services/storage/catalog-history.ts";
+import type { HistorySummary } from "@/services/storage/catalog-history.ts";
 defineProps<{ items: readonly HistorySummary[]; busy: boolean }>();
 const emit = defineEmits<{ restore: [id: number] }>();
 </script>

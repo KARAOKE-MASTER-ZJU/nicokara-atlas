@@ -1,10 +1,10 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { Pool } from "pg";
-import { resolveRuntimePaths } from "../../../../runtime-paths.js";
-import { createPool, transaction } from "../../../../infra/db/database.js";
-import { storeCatalog } from "../../storage/import-catalog.js";
-import { atomicJson } from "../../collection/snapshot-files.js";
+import { resolveRuntimePaths } from "@/runtime-paths.js";
+import { createPool, transaction } from "@/infra/db/database.js";
+import { storeCatalog } from "@/modules/metadata/storage/import-catalog.js";
+import { atomicJson } from "@/modules/metadata/collection/snapshot-files.js";
 import { importFujiLibrary } from "./library.js";
 import { sync } from "./sync.js";
 

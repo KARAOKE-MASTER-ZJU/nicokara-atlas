@@ -1,30 +1,30 @@
 <script setup lang="ts">
 import { computed, nextTick, useTemplateRef } from "vue";
-import AtlasIcon from "../../components/ui/AtlasIcon.vue";
-import { songCredits } from "../../domain/catalog/credits.ts";
-import type { Tag } from "../../domain/catalog/model.ts";
-import type { CatalogResult } from "../../domain/catalog/search.ts";
-import type { CatalogPick } from "../../domain/catalog/selection.ts";
+import AtlasIcon from "@/components/ui/AtlasIcon.vue";
+import { songCredits } from "@/domain/catalog/credits.ts";
+import type { Tag } from "@/domain/catalog/model.ts";
+import type { CatalogResult } from "@/domain/catalog/search.ts";
+import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import {
   preferredResource,
   resourceUnavailable,
   safeResourceUrl,
   sortedResources,
-} from "../../domain/catalog/resources.ts";
-import { ktvEligible } from "../../domain/ktv/requests.ts";
-import { openResource } from "../../services/browser/resource-actions.ts";
+} from "@/domain/catalog/resources.ts";
+import { ktvEligible } from "@/domain/ktv/requests.ts";
+import { openResource } from "@/services/browser/resource-actions.ts";
 import BatchPickBox from "./BatchPickBox.vue";
 import ResourceRow from "./ResourceRow.vue";
-import SongInlineEditor from "../editing/SongInlineEditor.vue";
-import TrackEditTags from "../editing/TrackEditTags.vue";
-import { useEditingStore } from "../editing/editing-store.ts";
-import { useTagDrop } from "../editing/use-tag-drop.ts";
+import SongInlineEditor from "@/features/editing/SongInlineEditor.vue";
+import TrackEditTags from "@/features/editing/TrackEditTags.vue";
+import { useEditingStore } from "@/features/editing/editing-store.ts";
+import { useTagDrop } from "@/features/editing/use-tag-drop.ts";
 import {
   deletionFor,
   deleteCatalogItems,
-} from "../../domain/library/edit-songs.ts";
-import { useNotice } from "../../composables/notice.ts";
-import { errorMessage } from "../../services/api/http.ts";
+} from "@/domain/library/edit-songs.ts";
+import { useNotice } from "@/composables/notice.ts";
+import { errorMessage } from "@/services/api/http.ts";
 
 const props = defineProps<{
   entry: CatalogResult;

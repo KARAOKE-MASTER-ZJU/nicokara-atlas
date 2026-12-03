@@ -4,6 +4,16 @@ import { fileURLToPath } from "node:url";
 import { buildSharedPackages } from "./dev/build-packages.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const project = "apps/server/tsconfig.json";
+
+function runNode(args: string[]) {
+  const result = spawnSync(process.execPath, args, {
+    cwd: root,
+    stdio: "inherit",
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status || 1);
+}
 
 export function buildServer({ check = false } = {}) {
   buildSharedPackages();
@@ -12,18 +22,18 @@ export function buildServer({ check = false } = {}) {
       recursive: true,
       force: true,
     });
-  const result = spawnSync(
-    process.execPath,
-    [
-      "apps/server/node_modules/typescript/bin/tsc",
+  runNode([
+    "apps/server/node_modules/typescript/bin/tsc",
+    "-p",
+    project,
+    ...(check ? ["--noEmit"] : []),
+  ]);
+  if (!check)
+    runNode([
+      "apps/server/node_modules/tsc-alias/dist/bin/index.js",
       "-p",
-      "apps/server/tsconfig.json",
-      ...(check ? ["--noEmit"] : []),
-    ],
-    { cwd: root, stdio: "inherit" },
-  );
-  if (result.error) throw result.error;
-  if (result.status !== 0) process.exit(result.status || 1);
+      project,
+    ]);
 }
 
 if (import.meta.main) buildServer({ check: process.argv.includes("--check") });

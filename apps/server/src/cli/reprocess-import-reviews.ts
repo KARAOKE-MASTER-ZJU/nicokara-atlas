@@ -1,17 +1,17 @@
 import type { ReviewRow } from "./review-row.js";
 import type { DetailedVideo, BilibiliPart } from "@atlas/bilibili";
-import type { LibraryData, LibraryRow } from "../modules/library/model.js";
+import type { LibraryData, LibraryRow } from "@/modules/library/model.js";
 import type { Pool } from "pg";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
-import { createPool, transaction } from "../infra/db/database.js";
+import { createPool, transaction } from "@/infra/db/database.js";
 import {
   appendImportPart,
   unclassifiedTrack,
-} from "../modules/resources/imports/parts.js";
-import { saveImportedLibrary } from "../modules/resources/imports/library-write.js";
-import { recordActivity } from "../modules/accounts/repository.js";
+} from "@/modules/resources/imports/parts.js";
+import { saveImportedLibrary } from "@/modules/resources/imports/library-write.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
 import {
   planSourceImport,
   sourceImportCandidates,

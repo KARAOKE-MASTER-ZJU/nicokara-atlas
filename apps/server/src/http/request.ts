@@ -1,8 +1,8 @@
 import type { IncomingHttpHeaders } from "node:http";
 import type { FastifyRequest } from "fastify";
 import type { Pool } from "pg";
-import type { KtvClient } from "../modules/ktv/client.js";
-import { resolveActor } from "../modules/accounts/service.js";
+import type { KtvClient } from "@/modules/ktv/client.js";
+import { resolveActor } from "@/modules/accounts/service.js";
 import { readToken } from "./session.js";
 import type { createRateLimit } from "./rate-limit.js";
 

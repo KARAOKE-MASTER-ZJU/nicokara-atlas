@@ -1,6 +1,9 @@
 import type { PoolClient } from "pg";
-import { validateCatalog, type MetadataCatalog } from "../catalog.js";
-import { splitBandoriPerformerCredits } from "../sources/bandori/performers.js";
+import {
+  validateCatalog,
+  type MetadataCatalog,
+} from "@/modules/metadata/catalog.js";
+import { splitBandoriPerformerCredits } from "@/modules/metadata/sources/bandori/performers.js";
 import * as repository from "./repository.js";
 async function writeEntities(client: PoolClient, catalog: MetadataCatalog) {
   for (const [kind, items] of [

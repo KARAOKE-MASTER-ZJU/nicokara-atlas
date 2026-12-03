@@ -8,21 +8,17 @@ import {
   shallowRef,
   useTemplateRef,
 } from "vue";
-import AtlasIcon from "../../components/ui/AtlasIcon.vue";
-import FilterDrawer from "../../components/ui/FilterDrawer.vue";
-import FilterPanel from "../../components/ui/FilterPanel.vue";
-import SearchField from "../../components/ui/SearchField.vue";
-import { useNotice } from "../../composables/notice.ts";
-import type { Song } from "../../domain/catalog/model.ts";
-import { resourceUnavailable } from "../../domain/catalog/resources.ts";
-import { resourcesForSong } from "../../domain/tasks/selection.ts";
-import type {
-  TaskControl,
-  TaskJob,
-  TaskLane,
-} from "../../domain/tasks/model.ts";
-import { errorMessage } from "../../services/api/http.ts";
-import { useCatalogStore } from "../catalog/catalog-store.ts";
+import AtlasIcon from "@/components/ui/AtlasIcon.vue";
+import FilterDrawer from "@/components/ui/FilterDrawer.vue";
+import FilterPanel from "@/components/ui/FilterPanel.vue";
+import SearchField from "@/components/ui/SearchField.vue";
+import { useNotice } from "@/composables/notice.ts";
+import type { Song } from "@/domain/catalog/model.ts";
+import { resourceUnavailable } from "@/domain/catalog/resources.ts";
+import { resourcesForSong } from "@/domain/tasks/selection.ts";
+import type { TaskControl, TaskJob, TaskLane } from "@/domain/tasks/model.ts";
+import { errorMessage } from "@/services/api/http.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import ManualResourceForm from "./ManualResourceForm.vue";
 import TaskProgressArea from "./TaskProgressArea.vue";
 import TaskSongRow from "./TaskSongRow.vue";

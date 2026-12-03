@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, useId } from "vue";
 import { candidates, resolve } from "@atlas/shared/rules/import-review";
-import AppDialog from "../../components/ui/AppDialog.vue";
-import StatusMessage from "../../components/ui/StatusMessage.vue";
-import { performerCredits } from "../../domain/catalog/credits.ts";
-import type { Song } from "../../domain/catalog/model.ts";
-import { draftFrom } from "../../domain/library/document.ts";
-import { saveVersion } from "../../services/storage/catalog-history.ts";
-import { errorMessage } from "../../services/api/http.ts";
-import { useAccountStore } from "../account/account-store.ts";
-import { useFavoritesStore } from "../favorites/favorites-store.ts";
-import { useCatalogStore } from "../catalog/catalog-store.ts";
-import { useEditingStore } from "../editing/editing-store.ts";
+import AppDialog from "@/components/ui/AppDialog.vue";
+import StatusMessage from "@/components/ui/StatusMessage.vue";
+import { performerCredits } from "@/domain/catalog/credits.ts";
+import type { Song } from "@/domain/catalog/model.ts";
+import { draftFrom } from "@/domain/library/document.ts";
+import { saveVersion } from "@/services/storage/catalog-history.ts";
+import { errorMessage } from "@/services/api/http.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
+import { useFavoritesStore } from "@/features/favorites/favorites-store.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
+import { useEditingStore } from "@/features/editing/editing-store.ts";
 
 const account = useAccountStore(),
   favorites = useFavoritesStore(),

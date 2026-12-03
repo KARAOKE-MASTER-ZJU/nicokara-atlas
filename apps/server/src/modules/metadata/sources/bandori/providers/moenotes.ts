@@ -1,5 +1,5 @@
-import type { HttpClient } from "../../../collection/http-client.js";
-import { key } from "../../../identity.js";
+import type { HttpClient } from "@/modules/metadata/collection/http-client.js";
+import { key } from "@/modules/metadata/identity.js";
 import {
   sourceReference,
   type SongEvidence,

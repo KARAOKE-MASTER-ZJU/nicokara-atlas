@@ -1,9 +1,9 @@
 import type { PoolClient } from "pg";
-import type { Actor } from "../../accounts/model.js";
+import type { Actor } from "@/modules/accounts/model.js";
 import { randomUUID } from "node:crypto";
-import { recordActivity } from "../../accounts/repository.js";
+import { recordActivity } from "@/modules/accounts/repository.js";
 import type { SourceInput } from "@atlas/bilibili";
-import type { ManualSource } from "../queue/model.js";
+import type { ManualSource } from "@/modules/resources/queue/model.js";
 import * as importRepository from "./repository.js";
 
 export async function enqueueImport(

@@ -2,13 +2,13 @@ import type {
   LibraryData,
   LibraryTrack,
   LibraryVersion,
-} from "../../../../library/model.js";
+} from "@/modules/library/model.js";
 import type {
   MetadataCatalog,
   MetadataPerformer,
   MetadataTrack,
   MetadataVersion,
-} from "../../../catalog.js";
+} from "@/modules/metadata/catalog.js";
 import { createHash } from "node:crypto";
 import { sourceTrack as findSourceTrack } from "@atlas/shared/rules/import-review";
 

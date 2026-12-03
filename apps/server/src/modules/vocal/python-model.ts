@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { resolveRuntimePaths } from "../../runtime-paths.js";
+import { resolveRuntimePaths } from "@/runtime-paths.js";
 import { python, work } from "./config.js";
 import type { VocalModel, VocalResult } from "./model.js";
 

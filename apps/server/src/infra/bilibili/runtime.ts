@@ -9,7 +9,7 @@ import type {
   SearchPolicyOptions,
   SearchQuery,
 } from "@atlas/bilibili";
-import type { DatabaseQuery } from "../db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
 import { createSearchStorage, restoreSearchPolicy } from "./storage.js";
 
 // API routes and background lookups share the same process-local cache and admission policy.

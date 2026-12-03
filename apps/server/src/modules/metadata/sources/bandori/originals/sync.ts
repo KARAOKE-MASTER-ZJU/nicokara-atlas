@@ -1,15 +1,15 @@
 import { mkdir, open, unlink, writeFile, rename } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
+import { metadataEntrypoint, resolveRuntimePaths } from "@/runtime-paths.js";
+import type { MetadataCatalog } from "@/modules/metadata/catalog.js";
+import type { BandoriCollectionReport } from "@/modules/metadata/sources/bandori/providers/evidence.js";
 import {
-  metadataEntrypoint,
-  resolveRuntimePaths,
-} from "../../../../../runtime-paths.js";
-import type { MetadataCatalog } from "../../../catalog.js";
-import type { BandoriCollectionReport } from "../providers/evidence.js";
-import { atomicJson, readJson } from "../../../collection/snapshot-files.js";
+  atomicJson,
+  readJson,
+} from "@/modules/metadata/collection/snapshot-files.js";
 import { originalCatalog, reconcileIds, originalDelta } from "./catalog.js";
-import { validateCatalog } from "../../../catalog.js";
+import { validateCatalog } from "@/modules/metadata/catalog.js";
 import { cleanedOriginalRows, excludeTaggedBandoriTracks } from "./titles.js";
 
 interface SyncReport {

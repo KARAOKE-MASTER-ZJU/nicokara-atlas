@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { safeResourceUrl } from "../../domain/catalog/resources.ts";
+import { safeResourceUrl } from "@/domain/catalog/resources.ts";
 import {
   scheduleDate,
   scheduleFrequency,
@@ -8,11 +8,11 @@ import {
   scheduleTitle,
   subscriptionSource,
   taskRunning,
-} from "../../domain/schedules/model.ts";
+} from "@/domain/schedules/model.ts";
 import type {
   ScheduleAction,
   ScheduledTask,
-} from "../../domain/schedules/model.ts";
+} from "@/domain/schedules/model.ts";
 import ScheduleActions from "./ScheduleActions.vue";
 
 const props = defineProps<{ task: ScheduledTask; busy: boolean }>();

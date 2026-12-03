@@ -1,5 +1,5 @@
 import type { BilibiliFailure, SourceKind } from "@atlas/bilibili";
-import type { Actor } from "../accounts/model.js";
+import type { Actor } from "@/modules/accounts/model.js";
 
 export type TaskKind = "scan" | "metadata" | "subscription";
 export type MetadataSource = "bandori" | "llfans" | "fuji";

@@ -1,4 +1,4 @@
-import type { DatabaseQuery } from "../db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
 
 const taskTables = {
   resource: "resource_search_jobs",

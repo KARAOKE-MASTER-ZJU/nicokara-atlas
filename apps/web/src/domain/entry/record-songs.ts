@@ -1,6 +1,6 @@
 import { append } from "@atlas/shared/rules/import-review";
-import type { CatalogSnapshot, Tag } from "../catalog/model.ts";
-import type { EditingSong, LibraryDraft } from "../library/document.ts";
+import type { CatalogSnapshot, Tag } from "@/domain/catalog/model.ts";
+import type { EditingSong, LibraryDraft } from "@/domain/library/document.ts";
 import type { SongEntry } from "./song-csv.ts";
 
 const newTag = "new-recorded-song";

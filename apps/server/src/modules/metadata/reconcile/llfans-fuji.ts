@@ -3,8 +3,8 @@ import type {
   LibraryData,
   LibraryVersion,
   LibraryTag,
-} from "../../library/model.js";
-import { llFansSingerKey } from "../sources/llfans/credits.js";
+} from "@/modules/library/model.js";
+import { llFansSingerKey } from "@/modules/metadata/sources/llfans/credits.js";
 import {
   hasSourceId,
   mergeConfirmedTracks,

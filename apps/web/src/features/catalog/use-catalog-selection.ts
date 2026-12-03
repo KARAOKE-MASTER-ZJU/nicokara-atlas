@@ -1,9 +1,9 @@
 import { computed, shallowRef, watch } from "vue";
 import type { Ref } from "vue";
-import type { CatalogPick } from "../../domain/catalog/selection.ts";
-import { pickKey } from "../../domain/catalog/selection.ts";
-import type { CatalogResult } from "../../domain/catalog/search.ts";
-import { resourceUnavailable } from "../../domain/catalog/resources.ts";
+import type { CatalogPick } from "@/domain/catalog/selection.ts";
+import { pickKey } from "@/domain/catalog/selection.ts";
+import type { CatalogResult } from "@/domain/catalog/search.ts";
+import { resourceUnavailable } from "@/domain/catalog/resources.ts";
 
 export function useCatalogSelection(
   results: Readonly<Ref<readonly CatalogResult[]>>,

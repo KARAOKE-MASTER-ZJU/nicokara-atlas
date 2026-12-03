@@ -1,9 +1,9 @@
 import type { BilibiliClient, BilibiliFailure } from "@atlas/bilibili";
-import type { DatabaseQuery } from "../../../infra/db/database.js";
-import type { ScheduleRow } from "../model.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import type { ScheduleRow } from "@/modules/schedules/model.js";
 import * as repository from "./repository.js";
 import { detectImportSource } from "@atlas/bilibili";
-import { bilibili } from "../../../infra/bilibili/runtime.js";
+import { bilibili } from "@/infra/bilibili/runtime.js";
 export async function resolveSubscriptionInfo(
   input: string,
   {

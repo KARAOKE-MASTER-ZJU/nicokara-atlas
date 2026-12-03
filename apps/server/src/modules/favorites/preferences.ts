@@ -1,4 +1,4 @@
-import type { DatabaseQuery } from "../../infra/db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
 import {
   deleteResourcePreference,
   readResourcePreferences,

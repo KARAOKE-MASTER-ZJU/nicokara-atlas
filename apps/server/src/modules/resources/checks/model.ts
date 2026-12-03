@@ -1,5 +1,5 @@
 import type { BilibiliPart, Weighted } from "@atlas/bilibili";
-import type { Job } from "../../../infra/jobs/model.js";
+import type { Job } from "@/infra/jobs/model.js";
 
 export interface CheckTarget {
   videoId: string;

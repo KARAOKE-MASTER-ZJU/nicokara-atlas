@@ -1,17 +1,20 @@
 import { join } from "node:path";
-import type { MetadataCatalog, MetadataProject } from "../../../catalog.js";
-import { review, sourceRef } from "../../../catalog.js";
-import type { HttpClient } from "../../../collection/http-client.js";
-import { atomicJson } from "../../../collection/snapshot-files.js";
-import { key } from "../../../identity.js";
-import { addTrack } from "../catalog.js";
+import type {
+  MetadataCatalog,
+  MetadataProject,
+} from "@/modules/metadata/catalog.js";
+import { review, sourceRef } from "@/modules/metadata/catalog.js";
+import type { HttpClient } from "@/modules/metadata/collection/http-client.js";
+import { atomicJson } from "@/modules/metadata/collection/snapshot-files.js";
+import { key } from "@/modules/metadata/identity.js";
+import { addTrack } from "@/modules/metadata/sources/fuji/catalog.js";
 import type {
   DirectoryRow,
   Taxonomy,
   Credit,
   RecordingRow,
   FujiId,
-} from "../types.js";
+} from "@/modules/metadata/sources/fuji/types.js";
 
 function storePerformer(
   catalog: MetadataCatalog,

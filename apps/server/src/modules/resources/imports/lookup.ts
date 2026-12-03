@@ -6,8 +6,8 @@ import type {
   SourceQuery,
   SourceResult,
 } from "@atlas/bilibili";
-import { bilibili } from "../../../infra/bilibili/runtime.js";
-import type { JobFailure } from "../queue/model.js";
+import { bilibili } from "@/infra/bilibili/runtime.js";
+import type { JobFailure } from "@/modules/resources/queue/model.js";
 
 type ImportLookup =
   | { type: "source"; input: SourceQuery }

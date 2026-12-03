@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
-import type { DatabaseQuery } from "../../../infra/db/database.js";
-import type { ScheduleRow, ScheduleConfig } from "../model.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import type { ScheduleRow, ScheduleConfig } from "@/modules/schedules/model.js";
 
 export function disableMissingSubscription(
   db: DatabaseQuery,

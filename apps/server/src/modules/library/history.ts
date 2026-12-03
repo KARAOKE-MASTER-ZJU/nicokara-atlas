@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from "pg";
-import { transaction } from "../../infra/db/database.js";
-import type { DatabaseQuery } from "../../infra/db/database.js";
+import { transaction } from "@/infra/db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { LibraryRow } from "./model.js";
 
 export const historyPolicy = {

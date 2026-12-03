@@ -1,8 +1,8 @@
-import type { LibraryData, LibraryVideo } from "../../library/model.js";
+import type { LibraryData, LibraryVideo } from "@/modules/library/model.js";
 import {
   enforceResourceStatus,
   unavailableTag,
-} from "../../library/availability.js";
+} from "@/modules/library/availability.js";
 import { inferVideoTags } from "@atlas/shared/rules/tag-rules";
 import type {
   AvailableInspection,

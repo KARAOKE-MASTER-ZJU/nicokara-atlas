@@ -1,18 +1,18 @@
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef } from "vue";
-import { emptyCatalog } from "../../domain/catalog/model.ts";
-import type { CatalogSnapshot } from "../../domain/catalog/model.ts";
-import { indexCatalog } from "../../domain/catalog/index.ts";
-import { catalogForReading } from "../../domain/catalog/snapshot.ts";
-import type { OwnedFavorites } from "../../domain/library/document.ts";
-import { baselineVersion } from "../../domain/library/local-baseline.ts";
-import { loadCatalogSeed } from "../../services/api/catalog-seed.ts";
+import { emptyCatalog } from "@/domain/catalog/model.ts";
+import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
+import { indexCatalog } from "@/domain/catalog/index.ts";
+import { catalogForReading } from "@/domain/catalog/snapshot.ts";
+import type { OwnedFavorites } from "@/domain/library/document.ts";
+import { baselineVersion } from "@/domain/library/local-baseline.ts";
+import { loadCatalogSeed } from "@/services/api/catalog-seed.ts";
 import {
   loadCachedCatalog,
   saveCachedCatalog,
   writeCachedCatalog,
-} from "../../services/storage/catalog-cache.ts";
-import type { CatalogCache } from "../../services/storage/catalog-cache.ts";
+} from "@/services/storage/catalog-cache.ts";
+import type { CatalogCache } from "@/services/storage/catalog-cache.ts";
 
 type LoadState = "loading" | "ready" | "error";
 const emptyCache: CatalogCache = {

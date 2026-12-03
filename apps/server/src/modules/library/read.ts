@@ -1,5 +1,5 @@
 import * as libraryChanges from "@atlas/shared/rules/library-changes";
-import type { DatabaseQuery } from "../../infra/db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { LibraryData, LibraryRow } from "./model.js";
 import { readArchived } from "./history.js";
 import * as repository from "./repository.js";

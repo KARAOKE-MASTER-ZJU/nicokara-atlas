@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
-import AppDialog from "../../components/ui/AppDialog.vue";
-import StatusMessage from "../../components/ui/StatusMessage.vue";
-import { useNotice } from "../../composables/notice.ts";
-import { errorMessage } from "../../services/api/http.ts";
+import AppDialog from "@/components/ui/AppDialog.vue";
+import StatusMessage from "@/components/ui/StatusMessage.vue";
+import { useNotice } from "@/composables/notice.ts";
+import { errorMessage } from "@/services/api/http.ts";
 import EditBanner from "./EditBanner.vue";
 import { useEditingStore } from "./editing-store.ts";
 

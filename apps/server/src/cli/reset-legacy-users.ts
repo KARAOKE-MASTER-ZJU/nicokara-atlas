@@ -1,6 +1,6 @@
-import { resolveRuntimePaths } from "../runtime-paths.js";
+import { resolveRuntimePaths } from "@/runtime-paths.js";
 import { readFile } from "node:fs/promises";
-import { createPool } from "../infra/db/database.js";
+import { createPool } from "@/infra/db/database.js";
 
 export async function main(_args: readonly string[]) {
   const pool = createPool();

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile, realpath, rm, stat, statfs } from "node:fs/promises";
 import path from "node:path";
-import { canonicalVocalUrl } from "../classification.js";
+import { canonicalVocalUrl } from "@/modules/vocal/classification.js";
 
 const minimumFreeBytes = 1024 ** 3;
 export const downloadPointer = "download-path.txt";

@@ -1,10 +1,16 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { validateCatalog } from "../../../catalog.js";
-import type { SourceSong, ArtistDictionary } from "../graphql.js";
-import type { DownloadReport } from "../download.js";
-import type { CoverEvidence, Review } from "../credits.js";
-import { describeSongs } from "../credits.js";
-import { toCatalog } from "../selection.js";
+import { validateCatalog } from "@/modules/metadata/catalog.js";
+import type {
+  SourceSong,
+  ArtistDictionary,
+} from "@/modules/metadata/sources/llfans/graphql.js";
+import type { DownloadReport } from "@/modules/metadata/sources/llfans/download.js";
+import type {
+  CoverEvidence,
+  Review,
+} from "@/modules/metadata/sources/llfans/credits.js";
+import { describeSongs } from "@/modules/metadata/sources/llfans/credits.js";
+import { toCatalog } from "@/modules/metadata/sources/llfans/selection.js";
 const root = "outputs/llfans";
 export function cleanSongs(
   songs: SourceSong[],

@@ -4,9 +4,9 @@ import type {
   CollectionFailure,
 } from "./providers/evidence.js";
 import { mkdir, writeFile } from "node:fs/promises";
-import { HttpClient } from "../../collection/http-client.js";
-import { atomicJson } from "../../collection/snapshot-files.js";
-import { review } from "../../catalog.js";
+import { HttpClient } from "@/modules/metadata/collection/http-client.js";
+import { atomicJson } from "@/modules/metadata/collection/snapshot-files.js";
+import { review } from "@/modules/metadata/catalog.js";
 import { bestdoriDirectory, collectBestdori } from "./providers/bestdori.js";
 import { moenotesIndex, collectMoenotes } from "./providers/moenotes.js";
 import {

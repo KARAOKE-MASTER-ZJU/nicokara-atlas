@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue";
-import { recordSongs } from "../../domain/entry/record-songs.ts";
-import type { RecordingResult } from "../../domain/entry/record-songs.ts";
-import type { SongEntry } from "../../domain/entry/song-csv.ts";
-import { useAccountStore } from "../account/account-store.ts";
-import { useCatalogStore } from "../catalog/catalog-store.ts";
-import { useEditingStore } from "../editing/editing-store.ts";
-import TaskSurface from "../tasks/TaskSurface.vue";
+import { recordSongs } from "@/domain/entry/record-songs.ts";
+import type { RecordingResult } from "@/domain/entry/record-songs.ts";
+import type { SongEntry } from "@/domain/entry/song-csv.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
+import { useEditingStore } from "@/features/editing/editing-store.ts";
+import TaskSurface from "@/features/tasks/TaskSurface.vue";
 import BatchSongEntry from "./BatchSongEntry.vue";
 import SingleSongEntry from "./SingleSongEntry.vue";
 
