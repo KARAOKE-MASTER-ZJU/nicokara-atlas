@@ -8,18 +8,6 @@ export interface FavoriteCollection {
   itemIds: string[];
 }
 
-// 用户收藏合集表建表 SQL
-export const favoriteCollectionSchema = `CREATE TABLE IF NOT EXISTS user_favorite_collections (
- profile_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
- id text NOT NULL, name text NOT NULL, item_ids jsonb NOT NULL DEFAULT '[]',
- created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(profile_id,id));`;
-
-// 用户曲目优先视频偏好表建表 SQL
-export const resourcePreferenceSchema = `CREATE TABLE IF NOT EXISTS user_resource_preferences (
-  profile_id uuid NOT NULL, track_id text NOT NULL, video_id text NOT NULL,
-  PRIMARY KEY (profile_id, track_id)
-)`;
-
 /**
  * 按收藏时间升序查询用户的全部收藏条目 ID
  * @param db 数据库查询对象

@@ -10,14 +10,6 @@ const manualChecks = new Map([
     "Dedicated PostgreSQL integration database",
   ],
   ["tests/integration/local-start.check.mjs", "pnpm run test:local"],
-  [
-    "scripts/metadata/fuji-output.check.mjs",
-    "Locally collected historical metadata output",
-  ],
-  [
-    "scripts/metadata/fuji-original-credits.check.mjs",
-    "Locally collected historical metadata output",
-  ],
 ]);
 function discover(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

@@ -13,7 +13,7 @@ import type {
   ConflictReview,
 } from "@/services/sync/library-sync.ts";
 import { useAccountStore } from "@/features/account/account-store.ts";
-import { downloadLibraryBackup } from "@/features/backup/download-library-backup.ts";
+import { downloadLibraryBackup } from "@/features/sync/download-library-backup.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import { useEditingStore } from "@/features/editing/editing-store.ts";
 import { useFavoritesStore } from "@/features/favorites/favorites-store.ts";

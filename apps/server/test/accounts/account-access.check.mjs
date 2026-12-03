@@ -102,11 +102,6 @@ test("anonymous writes remain blocked even with public-edit enabled; browsing re
   for (const [route, method] of [
     ["/library", "PATCH"],
     ["/library", "PUT"],
-    ["/resource-jobs", "POST"],
-    ["/vocal-jobs", "POST"],
-    ["/vocal-jobs", "GET"],
-    ["/import-reviews", "POST"],
-    ["/import-reviews", "GET"],
     ["/favorites", "POST"],
     ["/library?version=v1", "GET"],
   ])

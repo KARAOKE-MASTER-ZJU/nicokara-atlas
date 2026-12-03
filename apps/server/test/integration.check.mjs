@@ -10,7 +10,6 @@ import {
   hashPassword,
   verifyPassword,
 } from "../dist/modules/accounts/credentials.js";
-import { favoriteCollectionSchema } from "../dist/modules/favorites/repository.js";
 import bcrypt from "bcryptjs";
 import {
   encryptBackup,
@@ -45,7 +44,6 @@ try {
   await isolated.query(
     await readFile(new URL("../resources/schema.sql", import.meta.url), "utf8"),
   );
-  await isolated.query(favoriteCollectionSchema);
   const initial = await saveLibrary(isolated, fixture, null);
   const results = await Promise.allSettled([
     saveLibrary(isolated, { ...fixture, marker: "A" }, initial.version),

@@ -2,16 +2,6 @@ import type { PoolClient } from "pg";
 import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { BatchRow } from "./model.js";
 
-// 批量点歌任务表、待处理队列部分索引及兼容列迁移 SQL
-export const ktvBatchSchema = `CREATE TABLE IF NOT EXISTS ktv_batches(
- id uuid PRIMARY KEY,items jsonb NOT NULL,status text NOT NULL DEFAULT 'queued',
- completed integer NOT NULL DEFAULT 0,succeeded integer NOT NULL DEFAULT 0,failed integer NOT NULL DEFAULT 0,
- attempts integer NOT NULL DEFAULT 0,results jsonb NOT NULL DEFAULT '[]',
- created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
- CREATE INDEX IF NOT EXISTS ktv_batch_queue ON ktv_batches(created_at) WHERE status IN ('queued','running');
- ALTER TABLE ktv_batches ADD COLUMN IF NOT EXISTS item_attempts jsonb NOT NULL DEFAULT '{}';
- ALTER TABLE ktv_batches ADD COLUMN IF NOT EXISTS resource_error jsonb;`;
-
 /**
  * 按批次 ID 查询单条批量点歌任务记录
  * @param db 数据库查询对象

@@ -2,18 +2,17 @@
 defineProps<{
   skin: "pink" | "blue";
   viewerName: string;
-  view: "library" | "favorites" | "tasks";
+  view: "library" | "favorites";
   room?: string;
   editing: boolean;
   editBusy: boolean;
 }>();
 const emit = defineEmits<{
   setSkin: [value: "pink" | "blue"];
-  navigate: [view: "library" | "favorites" | "tasks"];
+  navigate: [view: "library" | "favorites"];
   account: [];
   ktv: [];
   edit: [];
-  backup: [];
 }>();
 </script>
 
@@ -46,14 +45,6 @@ const emit = defineEmits<{
         >
           收藏
         </button>
-        <button
-          type="button"
-          data-admin-page
-          :aria-current="view === 'tasks' ? 'page' : undefined"
-          @click="emit('navigate', 'tasks')"
-        >
-          任务
-        </button>
       </nav>
       <div class="topbar-tools">
         <button
@@ -64,14 +55,6 @@ const emit = defineEmits<{
           @click="emit('edit')"
         >
           {{ editing ? "退出编辑" : "编辑" }}
-        </button>
-        <button
-          type="button"
-          data-backup
-          :disabled="editBusy"
-          @click="emit('backup')"
-        >
-          备份
         </button>
         <button
           type="button"

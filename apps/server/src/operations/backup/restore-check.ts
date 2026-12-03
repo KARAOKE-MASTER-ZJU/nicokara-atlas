@@ -68,7 +68,6 @@ export async function restoreCheck({
           "user_favorites",
           "admins",
           "library_history",
-          "migration_runs",
         ]) {
           const query = `SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text), '[]'::jsonb) AS data FROM ${table} t`;
           const a = (await live.query(query)).rows[0].data,
@@ -79,7 +78,7 @@ export async function restoreCheck({
         return {
           success: true,
           remoteBackup: status.object, // 本次验证的远端备份对象路径
-          restoredTables: 6, // 校验通过的核心业务表数量
+          restoredTables: 5, // 校验通过的核心业务表数量
           identical: true, // 源库与验证库数据完全一致
         };
       } finally {

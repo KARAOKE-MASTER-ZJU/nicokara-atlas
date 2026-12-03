@@ -213,15 +213,6 @@ export async function findAdminActor(db: DatabaseQuery, hash: string) {
   ).rows[0];
 }
 
-// 账号操作审计表及搜索任务操作者字段的建表与兼容迁移 SQL
-export const auditSchema = `CREATE TABLE IF NOT EXISTS account_activity (
- id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now(),
- actor_id text NOT NULL, actor_name text NOT NULL, actor_kind text NOT NULL,
- action text NOT NULL, details jsonb NOT NULL);
- CREATE INDEX IF NOT EXISTS account_activity_time ON account_activity(created_at DESC);
- ALTER TABLE resource_search_jobs ADD COLUMN IF NOT EXISTS actor jsonb;
- ALTER TABLE resource_search_jobs ADD COLUMN IF NOT EXISTS track_actors jsonb NOT NULL DEFAULT '{}';`;
-
 /**
  * 在当前事务中写入一条账号操作审计记录
  * @param client 事务内的数据库连接

@@ -16,14 +16,11 @@ export function serializeSearchJson(data: unknown) {
 }
 
 /**
- * 建表并从数据库读取 B 站自适应搜索限速策略的持久化状态
+ * 从数据库读取 B 站自适应搜索限速策略的持久化状态
  * @param db 数据库查询对象
  * @returns 已保存的策略状态及状态回写函数
  */
 export async function restoreSearchPolicy(db: DatabaseQuery) {
-  // 确保搜索策略状态表与请求缓存表已创建
-  await db.query(`CREATE TABLE IF NOT EXISTS search_runtime_state(id text PRIMARY KEY,data jsonb NOT NULL);
- CREATE TABLE IF NOT EXISTS search_request_cache(key text PRIMARY KEY,data jsonb NOT NULL,updated_at timestamptz NOT NULL DEFAULT now());`);
   const state = await db.query<{ data: SearchPolicyState }>(
     "SELECT data FROM search_runtime_state WHERE id='adaptive-v1'",
   );

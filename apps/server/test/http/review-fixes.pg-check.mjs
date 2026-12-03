@@ -1,4 +1,3 @@
-import { favoriteCollectionSchema } from "../../dist/modules/favorites/repository.js";
 import "../../../../tests/helpers/test-database-env.mjs";
 // No persistent fixtures: all writes are isolated in this connection's temporary tables.
 import assert from "node:assert/strict";
@@ -14,30 +13,29 @@ import {
 } from "../../dist/modules/accounts/service.js";
 import { setFavoritesBatch } from "../../dist/modules/favorites/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
+import { temporarySchema } from "../../../../tests/helpers/schema.mjs";
 const pool = createPool(),
   client = await pool.connect(),
   query = client.query.bind(client),
   db = { query, connect: async () => ({ query, release() {} }) };
 try {
   await query(
-    "CREATE TEMP TABLE profiles(id uuid PRIMARY KEY,username text,password_hash text,must_change_password boolean);CREATE UNIQUE INDEX test_review_username ON profiles(lower(username));CREATE TEMP TABLE user_sessions(token_hash text PRIMARY KEY,profile_id uuid,expires_at timestamptz);CREATE TEMP TABLE user_favorites(profile_id uuid,item_id text,created_at timestamptz DEFAULT now(),PRIMARY KEY(profile_id,item_id))",
+    await temporarySchema(
+      "profiles",
+      "user_sessions",
+      "user_favorites",
+      "user_favorite_collections",
+    ),
   );
   const id = randomUUID(),
     passwordHash = await hashPassword("123456");
-  await query("INSERT INTO profiles VALUES($1,$2,$3,false)", [
-    id,
-    "Existing User",
-    passwordHash,
-  ]);
+  await query(
+    "INSERT INTO profiles(id,username,password_hash,must_change_password) VALUES($1,$2,$3,false)",
+    [id, "Existing User", passwordHash],
+  );
   await query(
     "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 day')",
     [tokenHash("existing-session"), id],
-  );
-  await query(
-    favoriteCollectionSchema.replace(
-      "CREATE TABLE IF NOT EXISTS",
-      "CREATE TEMP TABLE",
-    ),
   );
   await query("INSERT INTO user_favorites VALUES($1,$2)", [
     id,

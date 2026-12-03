@@ -10,9 +10,6 @@ export const historyPolicy = {
   backgroundIntervalSeconds: 600,
 };
 
-// 曲库历史表按保存时间倒序查询的索引 SQL
-export const historySchema = `CREATE INDEX IF NOT EXISTS library_history_saved_at ON library_history(saved_at DESC,version);`;
-
 /**
  * 按修订号查询已归档的历史曲库快照
  * @param db 数据库查询对象

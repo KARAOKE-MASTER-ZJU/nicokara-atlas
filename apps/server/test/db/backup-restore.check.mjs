@@ -65,60 +65,99 @@ async function fixture(operation) {
   }
 }
 
+/**
+ * 用内存表模拟源库与恢复库，按库名返回各自的数据
+ * @param tables 库名 -> 表数据；未列出的表按空表处理
+ */
+function databases(tables) {
+  const opened = [],
+    closed = [];
+  return {
+    opened,
+    closed,
+    poolFactory: (url) => {
+      const name = new URL(url).pathname.slice(1);
+      assert.ok(name in tables, name);
+      opened.push(name);
+      return {
+        query: async (sql) => ({
+          rows: [{ data: tables[name][sql.match(/FROM (\w+)/)[1]] ?? [] }],
+        }),
+        end: async () => void closed.push(name),
+      };
+    },
+  };
+}
+
+async function runRestoreCheck(options, keyFile, poolFactory) {
+  const restored = [];
+  const result = await restoreCheck({
+    env: {
+      DATABASE_URL: "postgresql://127.0.0.1/atlas_test",
+      RESTORE_DATABASE: "atlas_restore_test",
+      BACKUP_DIR: options.directory,
+      BACKUP_KEY_FILE: keyFile,
+      BACKUP_BUCKET: "bucket",
+    },
+    request: options.request,
+    execute: async (command, args, config) => {
+      // 只允许恢复到演练库，绝不碰源库
+      assert.match(command, /pg_restore$/);
+      assert.equal(args[args.indexOf("--dbname") + 1], "atlas_restore_test");
+      assert.equal(config.env.PGDATABASE, "atlas_restore_test");
+      restored.push(await readFile(args.at(-1)));
+    },
+    poolFactory,
+  });
+  return { result, restored };
+}
+
+async function prepareKey(options) {
+  const keyFile = path.join(options.directory, "backup.key");
+  await writeFile(keyFile, options.key.toString("hex"));
+  await writeFile(
+    path.join(options.directory, "status.json"),
+    JSON.stringify(options.status),
+  );
+  return keyFile;
+}
+
+const sameRows = {
+  library_state: [{ id: "main", version: "v1" }],
+  profiles: [{ id: "p1" }],
+};
+
 test("real multipart upload feeds the restore entry, authenticates bytes and removes plaintext", () =>
   fixture(async ({ options, plain, clean }) => {
-    const keyFile = path.join(options.directory, "backup.key");
-    await writeFile(keyFile, options.key.toString("hex"));
-    await writeFile(
-      path.join(options.directory, "status.json"),
-      JSON.stringify(options.status),
-    );
-    let executions = 0,
-      queries = 0,
-      closed = 0;
-    const result = await restoreCheck({
-      env: {
-        DATABASE_URL: "postgresql://127.0.0.1/atlas_test",
-        RESTORE_DATABASE: "atlas_restore_test",
-        BACKUP_DIR: options.directory,
-        BACKUP_KEY_FILE: keyFile,
-        BACKUP_BUCKET: "bucket",
-      },
-      request: options.request,
-      execute: async (command, args, config) => {
-        executions++;
-        assert.match(command, /pg_restore$/);
-        assert.deepEqual(args.slice(0, -1), [
-          "--no-owner",
-          "--no-acl",
-          "--exit-on-error",
-          "--dbname",
-          "atlas_restore_test",
-        ]);
-        assert.equal(config.env.PGDATABASE, "atlas_restore_test");
-        assert.deepEqual(await readFile(args.at(-1)), plain);
-      },
-      poolFactory: (url) => {
-        assert.ok(
-          ["atlas_test", "atlas_restore_test"].includes(
-            new URL(url).pathname.slice(1),
-          ),
-        );
-        return {
-          query: async () => {
-            queries++;
-            return { rows: [{ data: [{ id: "synthetic" }] }] };
-          },
-          end: async () => {
-            closed++;
-          },
-        };
-      },
+    const keyFile = await prepareKey(options);
+    const db = databases({
+      atlas_test: sameRows,
+      atlas_restore_test: structuredClone(sameRows),
     });
+    const { result, restored } = await runRestoreCheck(
+      options,
+      keyFile,
+      db.poolFactory,
+    );
     assert.equal(result.success, true);
-    assert.equal(executions, 1);
-    assert.equal(queries, 12);
-    assert.equal(closed, 2);
+    assert.equal(result.identical, true);
+    assert.deepEqual(restored, [plain]);
+    assert.deepEqual(db.closed.toSorted(), db.opened.toSorted());
+    await clean();
+  }));
+
+test("restore check fails when the restored database differs from the live one", () =>
+  fixture(async ({ options, clean }) => {
+    const keyFile = await prepareKey(options);
+    const db = databases({
+      atlas_test: sameRows,
+      atlas_restore_test: { ...sameRows, profiles: [] },
+    });
+    await assert.rejects(
+      runRestoreCheck(options, keyFile, db.poolFactory),
+      /Restored table differs: profiles/,
+    );
+    assert.deepEqual(db.closed.toSorted(), db.opened.toSorted());
     await clean();
   }));
 

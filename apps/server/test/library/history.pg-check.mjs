@@ -10,6 +10,7 @@ import {
   pruneHistory,
   historyPolicy,
 } from "../../dist/modules/library/history.js";
+import { temporarySchema } from "../../../../tests/helpers/schema.mjs";
 
 // Temporary tables on one dedicated connection never touch production history.
 const pool = new pg.Pool({
@@ -17,12 +18,7 @@ const pool = new pg.Pool({
   max: 1,
 });
 try {
-  await pool.query(
-    "CREATE TEMP TABLE library_history(version text PRIMARY KEY,data jsonb NOT NULL,saved_at timestamptz NOT NULL DEFAULT now())",
-  );
-  await pool.query(
-    "CREATE TEMP TABLE library_state(id text PRIMARY KEY, data jsonb NOT NULL, version text NOT NULL)",
-  );
+  await pool.query(await temporarySchema("library_history", "library_state"));
   await pool.query("INSERT INTO library_state VALUES ('main', $1, 'first')", [
     { value: 1 },
   ]);

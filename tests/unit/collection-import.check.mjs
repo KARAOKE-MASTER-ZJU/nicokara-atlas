@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { calculateVideoWeight, createBilibiliClient } from "@atlas/bilibili";
-import { collectionWeightChanges } from "#atlas-server/dist/cli/backfill-collection-weights.js";
 
 const { readCollection } = createBilibiliClient();
 
@@ -76,47 +75,6 @@ test("shared weighting uses favorites, time and collection statistics", async ()
   assert.equal(item.play, 1000);
   assert.equal(item.favorites, 50);
   assert.equal(item.videoWeight, calculateVideoWeight(1000, 50, published));
-});
-
-test("backfill only updates zero-weight collection resources and groups requests by BV", async () => {
-  const videos = [
-    {
-      id: "video-collection-a",
-      priority: 0,
-      url: "https://www.bilibili.com/video/BV1qs411Z7KX/?p=1",
-    },
-    {
-      id: "video-collection-b",
-      priority: 0,
-      url: "https://www.bilibili.com/video/BV1qs411Z7KX/?p=2",
-    },
-    {
-      id: "video-auto-a",
-      priority: 0,
-      url: "https://www.bilibili.com/video/BV1qs411Z7KX/?p=3",
-    },
-    {
-      id: "video-collection-c",
-      priority: 9,
-      url: "https://www.bilibili.com/video/BV1qs411Z7KX/?p=4",
-    },
-  ];
-  let loads = 0;
-  const plan = await collectionWeightChanges(videos, async () => {
-    loads++;
-    return { videoWeight: 200 };
-  });
-  assert.equal(loads, 1);
-  assert.equal(plan.changes.length, 2);
-  assert.equal(plan.failures.length, 0);
-  assert.equal(plan.changes[0].fields[0].before.value, 0);
-  assert.equal(plan.changes[0].fields[0].after.value, 200);
-  assert.equal(videos[0].priority, 0);
-  const failed = await collectionWeightChanges(videos, async () => {
-    throw new Error("network");
-  });
-  assert.equal(failed.changes.length, 0);
-  assert.equal(failed.failures.length, 1);
 });
 
 test("blocked video details use a signed anonymous session and preserve all pages and tags", async () => {
@@ -272,23 +230,4 @@ test("manual video reading bypasses tag discovery while keeping complete part me
   assert.equal(item.parts.length, 2);
   assert.deepEqual(item.tags, []);
   assert.equal(item.metadataComplete, true);
-});
-
-test("an explicitly calculated zero-favorite weight does not need a backfill", async () => {
-  const videos = [
-    {
-      id: "video-collection-zero",
-      priority: 0,
-      url: "https://www.bilibili.com/video/BV1qs411Z7KX/?p=1",
-      weightMetadata: {
-        version: "favorites-time365-collection5-v1",
-        favorites: 0,
-      },
-    },
-  ];
-  const plan = await collectionWeightChanges(videos, async () => {
-    throw Error("already scored");
-  });
-  assert.equal(plan.collections, 0);
-  assert.deepEqual(plan.failures, []);
 });

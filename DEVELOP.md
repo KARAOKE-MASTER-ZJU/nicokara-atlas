@@ -7,7 +7,7 @@
 ```text
 apps/
 ├── web/                  # Vue 3 + TypeScript + Vite 前端（源码在 src/，内置曲库在 data/）
-├── server/               # Node.js 24 + Fastify 5 + TypeScript 主后端、后台进程与 CLI
+├── server/               # Node.js 24 + Fastify 5 + TypeScript 主后端
 └── worker/               # Cloudflare Edge Worker（TypeScript 入口）
 packages/
 ├── shared/               # 跨端纯业务规则（@atlas/shared/rules/*）与 Node 工具（@atlas/shared/node/*）
@@ -15,12 +15,12 @@ packages/
 ops/
 ├── ecs/                  # ECS 发布文件映射、Nginx、systemd 与部署配置示例
 └── supabase/             # 历史建库、冻结与回退 SQL
-scripts/                  # 构建、打包、本地开发、部署与人声检测脚本
+scripts/                  # 构建、打包、本地开发与部署脚本
 tests/                    # 跨应用集成测试、共用夹具与测试工具
 docs/                     # 架构、运维与历史文档
 ```
 
-修改后端业务时从[业务模块](apps/server/src/modules/)进入。排查后台进程启动或退出时，从[调度和 Vocal 的入口](apps/server/src/workers/)进入。
+修改后端业务时从[业务模块](apps/server/src/modules/)进入。表结构只在 [schema.sql](apps/server/resources/schema.sql) 中维护，服务启动时整份执行。
 
 下文命令均在仓库根目录执行。前端构建输出至根 `dist/`，服务端编译输出至 `apps/server/dist/`，发布打包临时目录位于 `outputs/`。
 
@@ -162,13 +162,12 @@ git switch --no-track -c refactor/my-task upstream/main
 
 ## 相关文档
 
-| 文档                                       | 内容                                          |
-| ------------------------------------------ | --------------------------------------------- |
-| [架构导航](docs/architecture.md)           | 全仓模块分工、依赖关系与入口定位              |
-| [ECS 运维说明](apps/server/README.md)      | 线上进程、日志、发布前后检查与回滚            |
-| [备份与恢复](docs/ecs-backups.md)          | 加密分片备份、定时任务与独立空库恢复演练      |
-| [Worker 说明](apps/worker/README.md)       | Cloudflare Edge 入口、Wrangler 配置与本地验证 |
-| [KTV 点歌](apps/server/KTV.md)             | 点歌流程、批次状态机与测试说明                |
-| [测试说明](tests/README.md)                | 离线、浏览器与独立 PostgreSQL 检查入口        |
-| [元数据采集](scripts/metadata/README.md)   | 邦多利 / Fuji / LL-Fans 采集规则与自动更新    |
-| [人声检测](scripts/vocal-detect/README.md) | PANNs 模型环境、Python 依赖与本机测试         |
+| 文档                                  | 内容                                          |
+| ------------------------------------- | --------------------------------------------- |
+| [架构导航](docs/architecture.md)      | 全仓模块分工、依赖关系与入口定位              |
+| [重构设计](docs/redesign.md)          | 数据模型、审核、收录流水线与实施步骤          |
+| [ECS 运维说明](apps/server/README.md) | 线上进程、日志、发布前后检查与回滚            |
+| [备份与恢复](docs/ecs-backups.md)     | 加密分片备份、定时任务与独立空库恢复演练      |
+| [Worker 说明](apps/worker/README.md)  | Cloudflare Edge 入口、Wrangler 配置与本地验证 |
+| [KTV 点歌](apps/server/KTV.md)        | 点歌流程、批次状态机与测试说明                |
+| [测试说明](tests/README.md)           | 离线、浏览器与独立 PostgreSQL 检查入口        |

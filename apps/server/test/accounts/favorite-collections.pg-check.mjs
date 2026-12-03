@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { createPool } from "../../dist/infra/db/database.js";
-import { favoriteCollectionSchema } from "../../dist/modules/favorites/repository.js";
+import { temporarySchema } from "../../../../tests/helpers/schema.mjs";
 import {
   listFavoriteCollections,
   changeFavoriteCollections,
@@ -37,19 +37,20 @@ const client = await pool.connect(),
   };
 try {
   await client.query(
-    "CREATE TEMP TABLE profiles(id uuid PRIMARY KEY);CREATE TEMP TABLE user_favorites(profile_id uuid,item_id text,created_at timestamptz DEFAULT now(),PRIMARY KEY(profile_id,item_id));",
-  );
-  await client.query(
-    favoriteCollectionSchema.replace(
-      "CREATE TABLE IF NOT EXISTS",
-      "CREATE TEMP TABLE",
+    await temporarySchema(
+      "profiles",
+      "user_favorites",
+      "user_favorite_collections",
     ),
   );
   const alice = randomUUID(),
     bob = randomUUID(),
     a = randomUUID(),
     b = randomUUID();
-  await client.query("INSERT INTO profiles VALUES($1),($2)", [alice, bob]);
+  await client.query(
+    "INSERT INTO profiles(id,username) VALUES($1,'alice'),($2,'bob')",
+    [alice, bob],
+  );
   await client.query(
     "INSERT INTO user_favorites(profile_id,item_id,created_at) VALUES($1,'old-a','2020-01-01'),($1,'old-b','2020-01-02'),($2,'bob-song','2020-01-01')",
     [alice, bob],

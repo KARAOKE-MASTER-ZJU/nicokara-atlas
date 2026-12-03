@@ -1,4 +1,4 @@
-param([switch]$DryRun,[switch]$ResetLegacyUsers)
+param([switch]$DryRun)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
@@ -27,33 +27,19 @@ tar -xzf /var/lib/nicokara-migration/release-RELEASE.tar.gz -C /opt/nicokara-atl
 chown -R root:root /opt/nicokara-atlas/releases/RELEASE
 find /opt/nicokara-atlas/releases/RELEASE -type d -exec chmod 0755 {} +
 find /opt/nicokara-atlas/releases/RELEASE -type f -exec chmod 0644 {} +
-MIGRATION
 old=$(readlink -f /opt/nicokara-atlas/current)
-active_metadata_timers=$(systemctl list-units --type=timer --state=active --no-legend 'nicokara-bandori.timer' 'nicokara-llfans.timer' 'nicokara-fuji.timer' | awk '{print $1}')
+# 人声检测、调度和企划采集已移出本项目；新版本只跑 nicokara-ecs，旧服务在切换前停用。
+retired_services='nicokara-scheduler.service nicokara-vocal.service nicokara-bandori.timer nicokara-llfans.timer nicokara-fuji.timer'
+active_retired=$(systemctl list-units --all --state=active --no-legend $retired_services | awk '{print $1}')
 rollback() {
-  systemctl stop nicokara-scheduler.service || true
   ln -s "$old" /opt/nicokara-atlas/rollback-RELEASE
   mv -Tf /opt/nicokara-atlas/rollback-RELEASE /opt/nicokara-atlas/current
-  if [ -f "$old/server/nicokara-vocal.service" ]; then
-    install -m 0644 "$old/server/nicokara-vocal.service" /etc/systemd/system/nicokara-vocal.service
-    systemctl daemon-reload
-    systemctl restart nicokara-vocal.service || true
-  else
-    systemctl disable --now nicokara-vocal.service || true
-  fi
   systemctl restart nicokara-ecs
-  if [ -f "$old/server/nicokara-scheduler.service" ]; then
-    install -m 0644 "$old/server/nicokara-scheduler.service" /etc/systemd/system/nicokara-scheduler.service
-    systemctl daemon-reload
-    systemctl restart nicokara-scheduler.service || true
-  else
-    systemctl disable --now nicokara-scheduler.service || true
-    for timer in $active_metadata_timers; do systemctl enable --now "$timer" || true; done
-  fi
+  for unit in $active_retired; do systemctl start "$unit" || true; done
   echo 'New release failed health check; previous code restored' >&2
 }
 trap rollback ERR
-if systemctl cat nicokara-scheduler.service >/dev/null 2>&1; then systemctl stop nicokara-scheduler.service; fi
+for unit in $active_retired; do systemctl stop "$unit"; done
 ln -s /opt/nicokara-atlas/releases/RELEASE /opt/nicokara-atlas/next-RELEASE
 mv -Tf /opt/nicokara-atlas/next-RELEASE /opt/nicokara-atlas/current
 systemctl restart nicokara-ecs
@@ -67,45 +53,10 @@ if [ "$healthy" != true ]; then
   exit 1
 fi
 nginx -t && systemctl reload nginx
-if [ -f /etc/systemd/system/nicokara-bandori.service ]; then
-  install -m 0644 /opt/nicokara-atlas/current/scripts/metadata/nicokara-bandori.service /etc/systemd/system/nicokara-bandori.service
-  systemctl daemon-reload
-fi
-install -d -o nicokara -g nicokara -m 0750 /var/lib/nicokara-vocal
-install -m 0644 /opt/nicokara-atlas/current/server/nicokara-vocal.service /etc/systemd/system/nicokara-vocal.service
-systemctl daemon-reload
-systemctl enable nicokara-vocal.service
-systemctl restart nicokara-vocal.service
-sleep 3
-systemctl is-active --quiet nicokara-vocal.service
-curl -fsS http://127.0.0.1:8788/api/health
-install -d -o nicokara -g nicokara -m 0750 /var/lib/nicokara-atlas/metadata
-install -m 0644 /opt/nicokara-atlas/current/server/nicokara-scheduler.service /etc/systemd/system/nicokara-scheduler.service
-systemctl daemon-reload
-systemctl disable --now nicokara-bandori.timer nicokara-llfans.timer nicokara-fuji.timer
-systemctl enable nicokara-scheduler.service
-systemctl restart nicokara-scheduler.service
-sleep 3
-systemctl is-active --quiet nicokara-scheduler.service
-curl -fsS http://127.0.0.1:8788/api/health
 trap - ERR
+for unit in $retired_services; do systemctl disable "$unit" 2>/dev/null || true; done
 echo "Deployed ECS release RELEASE"
 '@.Replace('RELEASE',$release)
-$migration = ''
-if($ResetLegacyUsers){
-  $migration = @'
-systemctl start nicokara-backup.service
-systemctl stop nicokara-ecs
-set -a
-. /etc/nicokara-atlas/app.env
-set +a
-if ! /opt/node-v24.19.0-linux-x64/bin/node /opt/nicokara-atlas/releases/RELEASE/server/reset-legacy-users.mjs; then
-  systemctl start nicokara-ecs
-  exit 1
-fi
-'@.Replace('RELEASE',$release)
-}
-$command=$command.Replace('MIGRATION',$migration)
 $commandFile="$directory.deploy.sh"
 [IO.File]::WriteAllText((Join-Path $root $commandFile),$command,[Text.UTF8Encoding]::new($false))
 & "$PSScriptRoot/ecs-command.ps1" -CommandFile $commandFile -Timeout 180
