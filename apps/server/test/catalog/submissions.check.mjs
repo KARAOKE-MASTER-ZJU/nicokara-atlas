@@ -61,12 +61,21 @@ async function setup() {
   const db = await openTestDatabase();
   const profile = randomUUID();
   await db.query(
-    "INSERT INTO profiles(id,username,must_change_password) VALUES($1,'editor',false)",
+    "INSERT INTO profiles(id,username,must_change_password,role) VALUES($1,'editor',false,'admin')",
     [profile],
   );
   await db.query(
     "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
     [tokenHash("t"), profile],
+  );
+  const member = randomUUID();
+  await db.query(
+    "INSERT INTO profiles(id,username,must_change_password) VALUES($1,'member',false)",
+    [member],
+  );
+  await db.query(
+    "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
+    [tokenHash("member-token"), member],
   );
   const api = createTestApp(db, { readers });
   const call = async (method, url, body, signedIn = true) => {
@@ -75,7 +84,13 @@ async function setup() {
       url: "https://test.local/api" + url,
       headers: {
         ...(body ? { "Content-Type": "application/json" } : {}),
-        ...(signedIn ? { Cookie: "__Host-atlas_session=t" } : {}),
+        ...(signedIn
+          ? {
+              Cookie:
+                "__Host-atlas_session=" +
+                (signedIn === "member" ? "member-token" : "t"),
+            }
+          : {}),
       },
       ...(body ? { payload: JSON.stringify(body) } : {}),
     });
@@ -332,6 +347,45 @@ test("任何人都能报错：资源退回未审核；审核后报错关闭", as
       401,
       "报错列表只给编辑者看",
     );
+  } finally {
+    await db.end();
+  }
+});
+
+test("所有人收录的都是未审核；只有管理员能直接标为已审核", async () => {
+  const { db, call, video } = await setup();
+  try {
+    const denied = await call(
+      "POST",
+      "/submissions",
+      { links: ["BV1aa411c7mA"], review: "reviewed" },
+      "member",
+    );
+    assert.equal(denied.status, 403);
+    assert.equal(
+      await video("BV1aa411c7mA"),
+      undefined,
+      "被拒绝时什么都没写入",
+    );
+    await call("POST", "/submissions", { links: ["BV1aa411c7mA"] }, "member");
+    assert.equal((await video("BV1aa411c7mA")).review, "unreviewed");
+  } finally {
+    await db.end();
+  }
+});
+
+test("没挂上歌的资源列出曲库里的同名歌曲，供用户确认要不要挂", async () => {
+  const { db, call } = await setup();
+  try {
+    const result = await call("POST", "/submissions", {
+      links: ["BV1bb411c7mB"],
+    });
+    const [part] = result.body.results;
+    assert.equal(part.songId, null);
+    assert.deepEqual(part.candidates.map((song) => song.id).sort(), [
+      "s_haru",
+      "s_haru_cover",
+    ]);
   } finally {
     await db.end();
   }

@@ -4,12 +4,13 @@ import type { CatalogChange } from "@atlas/shared/rules/catalog";
 import type { Actor } from "@/modules/accounts/model.js";
 import { applyChanges } from "@/modules/catalog/changes.js";
 import {
+  canReview,
   checkId,
   fail,
   isRecord,
   requireEditor,
 } from "@/modules/catalog/model.js";
-import { autoTags, matchSong, partText } from "./match.js";
+import { autoTags, matchSong, partText, titleCandidates } from "./match.js";
 import type { SongIdentity } from "./match.js";
 import { parseSubmission } from "./links.js";
 
@@ -40,6 +41,12 @@ export type PartResult =
       readonly id: string;
       readonly songId: string | null;
       readonly title: string;
+      // 没挂上歌、但曲库里有同名歌曲时，列出来让用户确认要不要挂
+      readonly candidates?: readonly {
+        id: string;
+        title: string;
+        artist: string;
+      }[];
     }
   | {
       readonly link: string;
@@ -69,6 +76,12 @@ export async function submitLinks(
     throw fail(400, "请粘贴要收录的视频链接");
   if (input.links.length > MAX_LINKS)
     throw fail(400, `一次最多提交 ${MAX_LINKS} 个视频`);
+  // 所有人收录的都是未审核；只有管理员可以多传 review: "reviewed"
+  if (input.review !== undefined && input.review !== "unreviewed") {
+    if (input.review !== "reviewed") throw fail(400, "审核状态不正确");
+    if (!canReview(actor))
+      throw fail(403, "只有管理员可以直接标为已审核", "REVIEW_FORBIDDEN");
+  }
   const review = input.review === "reviewed" ? "reviewed" : "unreviewed";
   const songId =
     input.songId === undefined || input.songId === null
@@ -177,6 +190,13 @@ export async function submitLinks(
         id,
         songId: song?.id ?? null,
         title,
+        ...(song
+          ? {}
+          : {
+              candidates: titleCandidates(songs, title).map(
+                ({ id, title, artist }) => ({ id, title, artist }),
+              ),
+            }),
       });
     }
     if (!changes.length) continue;

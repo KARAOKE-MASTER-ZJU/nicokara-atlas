@@ -28,7 +28,7 @@ async function server() {
   const db = await openTestDatabase();
   const profile = randomUUID();
   await db.query(
-    "INSERT INTO profiles(id,username,must_change_password) VALUES($1,'editor',false)",
+    "INSERT INTO profiles(id,username,must_change_password,role) VALUES($1,'editor',false,'admin')",
     [profile],
   );
   await db.query(

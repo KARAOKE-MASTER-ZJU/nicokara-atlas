@@ -38,6 +38,14 @@ export function requireEditor(actor: Actor) {
 }
 
 /**
+ * 是否可以审核（改动审核状态，或新建时直接算已审核）：管理员账号，或分级为 admin 的普通账号
+ * 其他人可以收录和编辑，但写入的都是未审核
+ * @param actor 当前登录账号
+ */
+export const canReview = (actor: Actor) =>
+  actor.kind === "admin" || actor.role === "admin";
+
+/**
  * 生成记录 id：前缀加 16 位随机小写字母数字
  * @param prefix s（歌曲）、v（资源）或 t（标签）
  */

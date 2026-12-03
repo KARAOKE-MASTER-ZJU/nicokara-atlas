@@ -70,6 +70,7 @@ async function issueUserSession(
     username: row.username,
     access_token: token,
     must_change_password: row.must_change_password,
+    role: row.role ?? "user",
   };
 }
 

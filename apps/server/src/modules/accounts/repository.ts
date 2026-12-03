@@ -14,7 +14,7 @@ export async function findUserSession(
 ): Promise<UserAccount | undefined> {
   return (
     await db.query<UserAccount>(
-      "SELECT p.id,p.username,p.must_change_password FROM user_sessions s JOIN profiles p ON p.id=s.profile_id WHERE s.token_hash=$1 AND s.expires_at>now()",
+      "SELECT p.id,p.username,p.must_change_password,p.role FROM user_sessions s JOIN profiles p ON p.id=s.profile_id WHERE s.token_hash=$1 AND s.expires_at>now()",
       [hash],
     )
   ).rows[0];
@@ -36,7 +36,7 @@ export async function insertUser(
 ): Promise<AccountIdentity | undefined> {
   return (
     await db.query<AccountIdentity>(
-      "INSERT INTO profiles(id,username,password_hash,must_change_password) VALUES ($1,$2,$3,false) ON CONFLICT (lower(username)) DO NOTHING RETURNING id,username",
+      "INSERT INTO profiles(id,username,password_hash,must_change_password) VALUES ($1,$2,$3,false) ON CONFLICT (lower(username)) DO NOTHING RETURNING id,username,role",
       [id, name, hash],
     )
   ).rows[0];
@@ -54,7 +54,7 @@ export async function findUserForLogin(
 ): Promise<(UserAccount & { password_hash: string | null }) | undefined> {
   return (
     await db.query<UserAccount & { password_hash: string | null }>(
-      "SELECT id,username,password_hash,must_change_password FROM profiles WHERE lower(username)=lower($1)",
+      "SELECT id,username,password_hash,must_change_password,role FROM profiles WHERE lower(username)=lower($1)",
       [name],
     )
   ).rows[0];

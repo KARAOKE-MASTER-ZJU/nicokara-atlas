@@ -114,6 +114,7 @@ export function createBilibiliClient({
           {
             keyword: query.get("keyword"),
             refresh: query.get("refresh") === "1",
+            quick: query.get("quick") === "1",
             cacheKey: searchCacheKey(url),
             signal,
           },

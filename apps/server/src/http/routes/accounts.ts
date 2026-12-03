@@ -60,6 +60,7 @@ export const accountRoutes: FastifyPluginAsync<ApiOptions> = async (
     return {
       username: user.username,
       must_change_password: user.must_change_password,
+      role: user.role ?? "user",
     };
   });
   // 修改当前用户密码并刷新会话 Cookie

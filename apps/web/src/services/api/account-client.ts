@@ -3,6 +3,8 @@ import { apiRequest, isRecord } from "./http.ts";
 export interface AccountProfile {
   readonly username: string;
   readonly mustChangePassword: boolean;
+  // user | trusted | admin；只有 admin 可以审核
+  readonly role: string;
 }
 
 function profile(value: unknown): AccountProfile {
@@ -11,6 +13,7 @@ function profile(value: unknown): AccountProfile {
   return {
     username: value.username,
     mustChangePassword: value.must_change_password === true,
+    role: typeof value.role === "string" ? value.role : "user",
   };
 }
 

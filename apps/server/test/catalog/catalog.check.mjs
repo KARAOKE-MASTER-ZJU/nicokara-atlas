@@ -11,12 +11,21 @@ async function setup() {
   const db = await openTestDatabase();
   const profile = randomUUID();
   await db.query(
-    "INSERT INTO profiles(id,username,must_change_password) VALUES($1,'editor',false)",
+    "INSERT INTO profiles(id,username,must_change_password,role) VALUES($1,'editor',false,'admin')",
     [profile],
   );
   await db.query(
     "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
     [tokenHash("editor-token"), profile],
+  );
+  const member = randomUUID();
+  await db.query(
+    "INSERT INTO profiles(id,username,must_change_password) VALUES($1,'member',false)",
+    [member],
+  );
+  await db.query(
+    "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
+    [tokenHash("member-token"), member],
   );
   const api = createTestApp(db);
   const call = async (method, url, body, signedIn = true) => {
@@ -25,7 +34,13 @@ async function setup() {
       url: "https://test.local/api" + url,
       headers: {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-        ...(signedIn ? { Cookie: "__Host-atlas_session=editor-token" } : {}),
+        ...(signedIn
+          ? {
+              Cookie:
+                "__Host-atlas_session=" +
+                (signedIn === "member" ? "member-token" : "editor-token"),
+            }
+          : {}),
       },
       ...(body !== undefined ? { payload: JSON.stringify(body) } : {}),
     });
@@ -348,6 +363,47 @@ test("preferences belong to the signed-in account and reject malformed input", a
       owners.rows.map((row) => row.username),
       ["editor"],
     );
+  } finally {
+    await db.end();
+  }
+});
+
+test("普通账号可以编辑和新建，但写入的都是未审核，也不能改审核状态", async () => {
+  const { db, call, library } = await setup();
+  try {
+    const created = await call(
+      "POST",
+      "/songs",
+      { id: "s_m", title: "普通账号建的" },
+      "member",
+    );
+    assert.equal(created.status, 201);
+    assert.equal(songOf(await library("?all=1"), "s_m").review, "unreviewed");
+    assert.equal(
+      (await call("PATCH", "/songs/s_m", { title: "改名" }, "member")).status,
+      200,
+    );
+    const approve = await call(
+      "PATCH",
+      "/songs/s_m",
+      { review: "reviewed" },
+      "member",
+    );
+    assert.equal(approve.status, 403);
+    assert.equal(approve.body.code, "REVIEW_FORBIDDEN");
+    const direct = await call(
+      "POST",
+      "/songs",
+      { title: "想直接过审", review: "reviewed" },
+      "member",
+    );
+    assert.equal(direct.status, 403);
+    assert.equal(
+      (await call("PATCH", "/songs/s_m", { review: "reviewed" })).status,
+      200,
+      "管理员可以审核",
+    );
+    assert.equal(songOf(await library(), "s_m").review, "reviewed");
   } finally {
     await db.end();
   }

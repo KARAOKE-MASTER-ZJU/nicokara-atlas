@@ -60,7 +60,13 @@ pnpm dev
 
 需要联调账户、曲库编辑和点歌时，需准备本地 PostgreSQL 17：
 
-1. 在本机 PostgreSQL 17 创建专用角色及其拥有的 `atlas_dev` 数据库，并应用 [schema.sql](apps/server/resources/schema.sql)。
+1. 准备本机 PostgreSQL 17 的专用角色及其拥有的 `atlas_dev` 数据库。表结构不用手动建：后端每次启动会执行 [schema.sql](apps/server/resources/schema.sql)。用 Docker 时：
+
+```bash
+docker run -d --name atlas-pg -e POSTGRES_USER=atlas_dev -e POSTGRES_PASSWORD=atlas_dev \
+  -e POSTGRES_DB=atlas_dev -p 127.0.0.1:5432:5432 postgres:17
+```
+
 2. 复制 `.env.server.example` 为 `.env.server.local`，将 `DATABASE_URL` 指向该本地库，启动后端（默认监听 `127.0.0.1:8788`）：
 
 ```bash
@@ -68,6 +74,13 @@ pnpm dev:backend
 ```
 
 3. 复制 `.env.local.example` 为 `.env.local`，设置 `NICOKARA_API_UPSTREAM=http://127.0.0.1:8788`，重启 `pnpm dev` 或 `pnpm start`。
+4. 在网页上注册账号。审核（通过、拒绝、收录时直接标为已审核）只有管理员能做，把自己的账号设为管理员：
+
+```bash
+docker exec atlas-pg psql -U atlas_dev -c "UPDATE profiles SET role='admin' WHERE username='你的用户名'"
+```
+
+改完重新登录或刷新页面生效。
 
 开发后端只接受回环地址的 `atlas_dev` 或 `atlas_dev_*` 数据库，调试请使用合成账号和曲库，切勿导入生产备份。只有明确需要连远程服务时，才在 `.env.local` 中同时配置远程 `NICOKARA_API_UPSTREAM` 与 `NICOKARA_ALLOW_REMOTE_API=true`（自动化测试禁用远程代理）。
 

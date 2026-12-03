@@ -6,6 +6,7 @@ import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import {
   SUBMISSION_BATCH,
+  attachVideo,
   expandLink,
   searchBilibili,
   submitLinks,
@@ -14,38 +15,62 @@ import type {
   PartResult,
   SearchHit,
 } from "@/services/api/submissions-client.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import { useSubmissionStore } from "./submission-store.ts";
 
+type Created = Exclude<PartResult, { status: "failed" }>;
+
 const submissions = useSubmissionStore(),
+  account = useAccountStore(),
   catalog = useCatalogStore(),
   notify = useNotice();
 const song = submissions.adding?.song;
 const open = ref(true),
   text = ref(""),
-  reviewed = ref(true),
+  // 所有人收录的默认都是未审核；只有管理员能勾选直接算已审核
+  reviewed = ref(false),
   busy = ref(false),
   cancelled = ref(false),
   progress = ref(""),
   error = ref("");
 const results = ref<PartResult[] | null>(null);
+// 用户在「同名歌曲」询问里挂上的资源：资源 id → 歌曲 id
+const attached = ref(new Map<string, string>());
+const attaching = ref("");
 
 // 为指定歌曲找资源：先在 B 站搜索，勾选后提交
 const keyword = ref(song ? [song.title, song.artist].join(" ").trim() : "");
 const hits = ref<SearchHit[] | null>(null),
   chosen = ref<string[]>([]),
-  searching = ref(false);
+  searching = ref(false),
+  searchedFully = ref(false);
 const collected = computed(
   () => new Set(catalog.snapshot.videos.map((video) => video.bvid)),
 );
+const videoLink = (bvid: string, page = 1) =>
+  "https://www.bilibili.com/video/" +
+  bvid +
+  "/" +
+  (page > 1 ? "?p=" + page : "");
 
-async function search() {
+async function search(quick = true) {
   if (!keyword.value.trim()) return;
   searching.value = true;
   error.value = "";
   try {
-    hits.value = await searchBilibili(keyword.value.trim());
-    chosen.value = [];
+    const found = await searchBilibili(keyword.value.trim(), quick);
+    // 完整搜索时保留已勾选的，并把新结果补在后面
+    hits.value = quick
+      ? found
+      : [
+          ...(hits.value ?? []),
+          ...found.filter(
+            (hit) => !hits.value?.some((item) => item.bvid === hit.bvid),
+          ),
+        ];
+    if (quick) chosen.value = [];
+    searchedFully.value = !quick;
   } catch (failure) {
     error.value = errorMessage(failure);
   } finally {
@@ -78,6 +103,42 @@ async function expand(lines: readonly string[]) {
     }
   }
   return [...new Set(videos)];
+}
+
+const summary = computed(() => {
+  const list = results.value ?? [];
+  const created = list.flatMap((item) =>
+    item.status === "created" ? [item] : [],
+  );
+  return {
+    created: created.length,
+    attached: created.filter(
+      (item) => item.songId || attached.value.has(item.id),
+    ).length,
+    exists: list.filter((item) => item.status === "exists").length,
+    failed: list.filter((item) => item.status === "failed"),
+  };
+});
+// 没挂上、但曲库里有同名歌曲、且还没处理的资源
+const pendingCandidates = computed(() =>
+  (results.value ?? []).filter(
+    (item): item is Created =>
+      item.status === "created" &&
+      !item.songId &&
+      !attached.value.has(item.id) &&
+      !!item.candidates?.length,
+  ),
+);
+
+function summaryText() {
+  const { created, attached: linked, exists } = summary.value;
+  return (
+    "已收录 " +
+    created +
+    " 个资源" +
+    (linked ? "（挂到歌曲 " + linked + " 个）" : "") +
+    (exists ? "，" + exists + " 个之前已收录" : "")
+  );
 }
 
 async function submit() {
@@ -113,40 +174,60 @@ async function submit() {
       collectedResults.push(
         ...(await submitLinks(videos.slice(i, i + SUBMISSION_BATCH), {
           songId: song?.id,
-          review: reviewed.value ? "reviewed" : "unreviewed",
+          ...(account.isAdmin && reviewed.value
+            ? { review: "reviewed" as const }
+            : {}),
         })),
       );
       results.value = [...collectedResults];
     }
-    progress.value = cancelled.value ? "已停止" : "完成";
+    progress.value = cancelled.value ? "已停止" : "";
   } catch (failure) {
     error.value = errorMessage(failure);
   } finally {
     busy.value = false;
-    if (collectedResults.some((item) => item.status === "created")) {
-      await catalog.reload();
-      notify("已收录 " + summary.value.created + " 个资源");
-    }
+  }
+  if (collectedResults.some((item) => item.status === "created"))
+    await catalog.reload();
+  // 全部成功、也没有要确认的同名歌曲时直接关闭，避免用户以为没加上反复点
+  if (
+    !error.value &&
+    !cancelled.value &&
+    !summary.value.failed.length &&
+    !pendingCandidates.value.length
+  ) {
+    notify(summaryText());
+    close();
   }
 }
 
-const summary = computed(() => {
-  const list = results.value ?? [];
-  const created = list.flatMap((item) =>
-    item.status === "created" ? [item] : [],
-  );
-  return {
-    created: created.length,
-    attached: created.filter((item) => item.songId).length,
-    exists: list.filter((item) => item.status === "exists").length,
-    failed: list.filter((item) => item.status === "failed"),
-  };
-});
-const songTitle = (id: string | null) =>
+async function attach(item: Created, songId: string) {
+  attaching.value = item.id;
+  error.value = "";
+  try {
+    await attachVideo(item.id, songId);
+    attached.value = new Map(attached.value).set(item.id, songId);
+    await catalog.reload();
+  } catch (failure) {
+    error.value = errorMessage(failure);
+  } finally {
+    attaching.value = "";
+  }
+}
+function skip(item: Created) {
+  attached.value = new Map(attached.value).set(item.id, "");
+}
+
+const songTitle = (id: string | null | undefined) =>
   id ? (catalog.index.songs.get(id)?.title ?? "") : "";
 
+function close() {
+  open.value = false;
+  submissions.close();
+}
 function dismiss() {
   if (busy.value) cancelled.value = true;
+  if (results.value && !busy.value) notify(summaryText());
   submissions.close();
 }
 </script>
@@ -170,29 +251,44 @@ function dismiss() {
           type="search"
           name="keyword"
           aria-label="搜索关键词"
-          @keydown.enter.prevent="search"
+          @keydown.enter.prevent="search()"
         />
-        <button type="button" :disabled="searching" @click="search">
+        <button type="button" :disabled="searching" @click="search()">
           {{ searching ? "搜索中…" : "在 B 站搜索" }}
         </button>
       </div>
       <ul v-if="hits" class="hit-list" data-search-hits>
         <li v-if="!hits.length" class="dialog-hint">没有搜到结果</li>
         <li v-for="hit in hits" :key="hit.bvid">
-          <label>
-            <input
-              v-model="chosen"
-              type="checkbox"
-              :value="hit.bvid"
-              :disabled="collected.has(hit.bvid)"
-            />
-            <span>{{ hit.title }}</span>
-            <small>
-              {{ hit.author }}{{ collected.has(hit.bvid) ? " · 已收录" : "" }}
-            </small>
-          </label>
+          <input
+            v-model="chosen"
+            type="checkbox"
+            :value="hit.bvid"
+            :aria-label="'选择 ' + hit.title"
+            :disabled="collected.has(hit.bvid)"
+          />
+          <a
+            :href="videoLink(hit.bvid)"
+            target="_blank"
+            rel="noreferrer"
+            title="在 B 站打开"
+            >{{ hit.title }}</a
+          >
+          <small>
+            {{ hit.author }} · {{ hit.bvid
+            }}{{ collected.has(hit.bvid) ? " · 已收录" : "" }}
+          </small>
         </li>
       </ul>
+      <button
+        v-if="hits && !searchedFully"
+        type="button"
+        class="text-button"
+        :disabled="searching"
+        @click="search(false)"
+      >
+        搜索更多（多换几个关键词、翻更多页，需要几十秒）
+      </button>
       <p class="dialog-hint">
         单 P 视频会直接挂到这首歌；多 P 视频按各分 P 标题匹配。
       </p>
@@ -206,19 +302,46 @@ function dismiss() {
         placeholder="https://www.bilibili.com/video/BV…&#10;BV1xx411c7mD"
       ></textarea>
     </label>
-    <label class="check-option"
+    <label v-if="account.isAdmin" class="check-option"
       ><input
         v-model="reviewed"
         type="checkbox"
         name="reviewed"
-      />直接标为已审核</label
+      />直接标为已审核（仅管理员）</label
     >
     <p v-if="!song" class="dialog-hint">
       曲名和演唱者都对上、且只对上一首歌时会自动挂上；其余的先不挂，可以按标题搜到，审核时再处理。
     </p>
     <StatusMessage :text="progress" tone="muted" />
+    <div v-if="pendingCandidates.length" class="candidates" data-candidates>
+      <strong>以下资源曲库里有同名歌曲，要挂上吗？</strong>
+      <div v-for="item in pendingCandidates" :key="item.id" class="candidate">
+        <a
+          :href="videoLink(item.bvid, item.page)"
+          target="_blank"
+          rel="noreferrer"
+          >{{ item.title }}</a
+        >
+        <div class="candidate-actions">
+          <button
+            v-for="choice in item.candidates"
+            :key="choice.id"
+            type="button"
+            :data-attach-to="choice.id"
+            :disabled="attaching === item.id"
+            @click="attach(item, choice.id)"
+          >
+            挂到「{{ choice.title
+            }}{{ choice.artist ? " · " + choice.artist : "" }}」
+          </button>
+          <button type="button" class="text-button" @click="skip(item)">
+            不挂
+          </button>
+        </div>
+      </div>
+    </div>
     <div v-if="results" class="result-summary" data-submission-summary>
-      新收录 {{ summary.created }} 个（自动挂歌
+      新收录 {{ summary.created }} 个（挂到歌曲
       {{ summary.attached }} 个），已收录过 {{ summary.exists }} 个，失败
       {{ summary.failed.length }} 个
       <ul v-if="results.length" class="result-list">
@@ -227,9 +350,17 @@ function dismiss() {
             >✕ {{ item.link }}：{{ item.message }}</template
           >
           <template v-else
-            >{{ item.status === "created" ? "＋" : "＝" }} {{ item.title }}
+            >{{ item.status === "created" ? "＋" : "＝" }}
+            <a
+              :href="videoLink(item.bvid, item.page)"
+              target="_blank"
+              rel="noreferrer"
+              >{{ item.title }}</a
+            >
             <small>{{
-              item.songId ? "→ " + songTitle(item.songId) : "未挂歌"
+              item.songId || attached.get(item.id)
+                ? "→ " + songTitle(item.songId || attached.get(item.id))
+                : "未挂歌"
             }}</small></template
           >
         </li>
@@ -261,12 +392,12 @@ function dismiss() {
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 4px;
+    gap: 6px;
     max-block-size: 16rem;
     overflow: auto;
     font-size: var(--text-small);
   }
-  .hit-list label {
+  .hit-list li {
     display: grid;
     grid-template-columns: auto 1fr;
     column-gap: 8px;
@@ -282,10 +413,23 @@ function dismiss() {
     gap: 7px;
     font-size: var(--text-small);
   }
+  .candidates,
   .result-summary {
     display: grid;
     gap: 6px;
     font-size: var(--text-small);
+  }
+  .candidate {
+    display: grid;
+    gap: 4px;
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--control-radius);
+  }
+  .candidate-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
   }
   .result-list small {
     color: var(--muted);

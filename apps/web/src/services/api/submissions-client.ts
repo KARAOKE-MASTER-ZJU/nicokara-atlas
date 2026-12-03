@@ -8,6 +8,11 @@ export type PartResult =
       readonly id: string;
       readonly songId: string | null;
       readonly title: string;
+      readonly candidates?: readonly {
+        id: string;
+        title: string;
+        artist: string;
+      }[];
     }
   | {
       readonly link: string;
@@ -15,6 +20,14 @@ export type PartResult =
       readonly status: "failed";
       readonly message: string;
     };
+
+/** 把收录后没挂上的资源挂到指定歌曲 */
+export async function attachVideo(videoId: string, songId: string) {
+  await apiRequest("/videos/" + encodeURIComponent(videoId), {
+    method: "PATCH",
+    body: { songId },
+  });
+}
 
 /** 一次最多提交的视频数，与服务端一致 */
 export const SUBMISSION_BATCH = 5;
@@ -77,11 +90,15 @@ export interface SearchHit {
   readonly author?: string;
 }
 
-/** B 站关键词搜索（公开接口，走服务端的限速与缓存） */
-export async function searchBilibili(keyword: string) {
+/**
+ * B 站关键词搜索（公开接口，走服务端的限速与缓存）
+ * @param quick 只搜两个常用后缀的第 1 页，几秒内返回；否则完整搜索，较慢
+ */
+export async function searchBilibili(keyword: string, quick = true) {
   const result = (await apiRequest(
-    "/bilibili-search?" + new URLSearchParams({ keyword }),
-    { timeout: 60000 },
+    "/bilibili-search?" +
+      new URLSearchParams({ keyword, ...(quick ? { quick: "1" } : {}) }),
+    { timeout: quick ? 30000 : 180000 },
   )) as { success?: boolean; items?: SearchHit[]; message?: string };
   if (!result.success) throw new Error(result.message || "B 站搜索失败");
   return result.items ?? [];

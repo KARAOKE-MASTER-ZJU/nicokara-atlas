@@ -10,6 +10,7 @@ import { errorMessage } from "@/services/api/http.ts";
 import { useNotice } from "@/composables/notice.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 
 const props = defineProps<{
   picks: readonly CatalogPick[];
@@ -23,6 +24,7 @@ const emit = defineEmits<{
   pageResources: [];
   clear: [];
 }>();
+const account = useAccountStore();
 const edit = useEditingStore(),
   ui = useEditingUi(),
   notify = useNotice();
@@ -110,6 +112,7 @@ function openTags() {
       </button>
     </div>
     <button
+      v-if="account.isAdmin"
       type="button"
       data-batch-approve
       :disabled="edit.busy || !picks.length"
@@ -118,6 +121,7 @@ function openTags() {
       通过审核
     </button>
     <button
+      v-if="account.isAdmin"
       type="button"
       data-batch-reject
       :disabled="edit.busy || !picks.length"

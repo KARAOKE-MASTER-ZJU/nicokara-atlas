@@ -2,6 +2,7 @@
 import type { Resource, Tag } from "@/domain/catalog/model.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 import {
   deletionFor,
   deleteCatalogItems,
@@ -14,6 +15,7 @@ const props = defineProps<{
   labels: readonly Tag[];
   variant: "tags" | "actions";
 }>();
+const account = useAccountStore();
 const edit = useEditingStore(),
   ui = useEditingUi(),
   notify = useNotice();
@@ -53,7 +55,7 @@ function removeVideo() {
 <template>
   <div v-if="variant === 'actions'" class="video-edit-actions">
     <button
-      v-if="resource.review !== 'reviewed'"
+      v-if="account.isAdmin && resource.review !== 'reviewed'"
       type="button"
       :data-approve-video="resource.id"
       :disabled="edit.busy"
@@ -62,7 +64,7 @@ function removeVideo() {
       通过
     </button>
     <button
-      v-if="resource.review !== 'rejected'"
+      v-if="account.isAdmin && resource.review !== 'rejected'"
       type="button"
       :data-reject-video="resource.id"
       :disabled="edit.busy"

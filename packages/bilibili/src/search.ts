@@ -72,6 +72,8 @@ const SEARCH_MODIFIERS = [
   "ビリカラ",
   "卡拉OK字幕",
 ];
+// 快速搜索：交互式查找时只用最常见的两个后缀，各取第 1 页，不读视频详情
+const QUICK_MODIFIERS = ["纯k投屏", "ニコカラ"];
 
 export async function waitForNextSearchPage(
   signal?: AbortSignal,
@@ -297,22 +299,23 @@ async function searchBilibili(
   keyword: string,
   signal: AbortSignal | undefined,
   { searchPolicy, searchStorage, visitor }: SearchRuntime,
+  quick = false,
 ) {
   const session = await getSession(signal, visitor);
+  const modifiers = quick ? QUICK_MODIFIERS : SEARCH_MODIFIERS;
+  const lastPage = quick ? 1 : 5;
   const checkpointKey = "pages-v7-attribution:" + keyword;
-  const checkpoint = ((await searchStorage.get(checkpointKey)) as
-    SearchCheckpoint | undefined) || { modifier: 0, page: 1, rows: [] };
+  const checkpoint = (quick
+    ? undefined
+    : ((await searchStorage.get(checkpointKey)) as
+        SearchCheckpoint | undefined)) || { modifier: 0, page: 1, rows: [] };
   const found = new Map(checkpoint.rows.map((row) => [row.bvid, row]));
   const collect = async (order: string) => {
-    for (
-      let index = checkpoint.modifier;
-      index < SEARCH_MODIFIERS.length;
-      index++
-    ) {
-      const modifier = SEARCH_MODIFIERS[index];
+    for (let index = checkpoint.modifier; index < modifiers.length; index++) {
+      const modifier = modifiers[index];
       for (
         let page = index === checkpoint.modifier ? checkpoint.page : 1;
-        page <= 5;
+        page <= lastPage;
         page++
       ) {
         const rows = await searchPage(
@@ -325,12 +328,13 @@ async function searchBilibili(
         );
         for (const row of rows)
           if (row?.bvid && !found.has(row.bvid)) found.set(row.bvid, row);
-        const finished = rows.searchPageFinished || page === 5;
-        await searchStorage.put(checkpointKey, {
-          modifier: finished ? index + 1 : index,
-          page: finished ? 1 : page + 1,
-          rows: [...found.values()],
-        });
+        const finished = rows.searchPageFinished || page === lastPage;
+        if (!quick)
+          await searchStorage.put(checkpointKey, {
+            modifier: finished ? index + 1 : index,
+            page: finished ? 1 : page + 1,
+            rows: [...found.values()],
+          });
         if (finished) break;
       }
     }
@@ -369,6 +373,7 @@ async function searchBilibili(
       .sort(
         (a, b) => b.videoWeight - a.videoWeight || b.favorites - a.favorites,
       );
+  if (quick) return ranked.map((item) => applyVideoWeight(item, now));
   // At most 20 extra collection detail requests per keyword; ordinary title
   // candidates keep their existing coverage. No extra search query or sort.
   let collections = 0;
@@ -548,6 +553,7 @@ async function handleSearch(
   {
     keyword: input,
     refresh = false,
+    quick = false,
     cacheKey,
     signal = new AbortController().signal,
   }: SearchQuery,
@@ -579,7 +585,8 @@ async function handleSearch(
         .sort((a, b) => b.videoWeight - a.videoWeight),
     });
   }
-  const persistentKey = "result-v7-attribution:" + keyword;
+  const persistentKey =
+    (quick ? "quick-result-v1:" : "result-v7-attribution:") + keyword;
   const persistent = refresh
     ? null
     : ((await searchStorage.get(persistentKey)) as
@@ -641,7 +648,7 @@ async function handleSearch(
   };
   try {
     for (const variant of songSearchVariants(keyword)) {
-      const items = await searchBilibili(variant, signal, runtime);
+      const items = await searchBilibili(variant, signal, runtime, quick);
       if (items.length) return respond(items, "bilibili", 1800);
     }
     return respond([], "bilibili", 1800);

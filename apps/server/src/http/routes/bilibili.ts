@@ -41,6 +41,7 @@ export function registerBilibili(
           {
             keyword: queryValue(request.query, "keyword"),
             refresh: queryValue(request.query, "refresh") === "1",
+            quick: queryValue(request.query, "quick") === "1",
             cacheKey: searchCacheKey(
               new URL(request.url, requestOrigin(request.headers)),
             ),

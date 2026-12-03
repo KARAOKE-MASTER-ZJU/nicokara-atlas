@@ -14,6 +14,7 @@ export const useAccountStore = defineStore("account", () => {
     { profile: null, epoch: 0 },
   );
   const profile = computed(() => session.value.profile);
+  const isAdmin = computed(() => session.value.profile?.role === "admin");
   const epoch = computed(() => session.value.epoch);
   const configured = ref(false);
   const busy = ref(false);
@@ -79,6 +80,7 @@ export const useAccountStore = defineStore("account", () => {
 
   return {
     profile,
+    isAdmin,
     epoch,
     configured,
     busy,

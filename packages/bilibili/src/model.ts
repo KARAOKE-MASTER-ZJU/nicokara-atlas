@@ -54,6 +54,8 @@ export interface SearchIo {
 export interface SearchQuery {
   keyword?: string | null;
   refresh?: boolean;
+  // 只搜两个常用后缀的第 1 页，不读视频详情（交互式查找用）
+  quick?: boolean;
   cacheKey?: string;
   signal?: AbortSignal;
 }

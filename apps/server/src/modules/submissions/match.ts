@@ -49,6 +49,20 @@ export function matchSong(songs: readonly SongIdentity[], text: string) {
   return found.length === 1 ? found[0]! : null;
 }
 
+/**
+ * 只有曲名对上的歌（不看演唱者），供收录后询问「要不要挂到这首」
+ * @returns 最多 5 首
+ */
+export function titleCandidates(songs: readonly SongIdentity[], text: string) {
+  return songs
+    .filter((song) =>
+      [song.title, ...song.aliases].some((name) =>
+        matchesSongTitle(text, name),
+      ),
+    )
+    .slice(0, 5);
+}
+
 const livePattern = /(?:^|[^a-z])live(?:$|[^a-z])|ライブ|现场|現場/;
 
 /**

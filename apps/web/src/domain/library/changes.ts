@@ -109,11 +109,14 @@ export function draftChanges(
   for (const song of draft.songs) {
     const before = songsBefore.get(song.id);
     if (!before) {
+      // 新歌不带审核状态，由服务器按账号决定（管理员新建的直接算已审核）
       createSongs.push({
         type: "song.create",
         id: song.id,
         data: Object.fromEntries(
-          songFields.map((field) => [field, song[field]]),
+          songFields
+            .filter((field) => field !== "review")
+            .map((field) => [field, song[field]]),
         ),
       });
       continue;

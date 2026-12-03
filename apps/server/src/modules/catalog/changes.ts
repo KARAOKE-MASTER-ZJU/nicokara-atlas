@@ -9,6 +9,7 @@ import { transaction } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
 import {
   actorKey,
+  canReview,
   checkId,
   fail,
   isRecord,
@@ -31,6 +32,19 @@ type Fields = Record<string, unknown>;
 interface Context {
   client: PoolClient;
   actor: string;
+  // 可以审核：新建时默认已审核，并可以改审核状态（见 canReview）
+  reviewer: boolean;
+}
+
+const reviewDenied = () =>
+  fail(403, "只有管理员可以审核或直接标为已审核", "REVIEW_FORBIDDEN");
+
+/** 新建记录的审核状态：管理员默认已审核，其他人只能是未审核 */
+function initialReview(context: Context, requested: unknown) {
+  if (requested === undefined)
+    return context.reviewer ? "reviewed" : "unreviewed";
+  if (requested !== "unreviewed" && !context.reviewer) throw reviewDenied();
+  return requested;
 }
 
 const prefixes = { song: "s", video: "v", tag: "t" } as const;
@@ -96,13 +110,13 @@ async function create(
   const extra: Record<string, unknown> = {};
   if (entity === "song") {
     if (typeof columns.title !== "string") throw fail(400, "曲名不能为空");
-    columns.review ??= "reviewed";
+    columns.review = initialReview(context, columns.review);
     extra.created_by = actor;
     await checkTags(context, "song", tagIds ?? []);
   } else if (entity === "video") {
     if (typeof columns.bvid !== "string") throw fail(400, "BV 号不能为空");
     if (typeof columns.title !== "string") throw fail(400, "视频标题不能为空");
-    columns.review ??= "reviewed";
+    columns.review = initialReview(context, columns.review);
     columns.source ??= "manual";
     extra.created_by = actor;
     await checkSongExists(context, (columns.songId as string) ?? null);
@@ -161,8 +175,10 @@ async function update(
     entity !== "tag" &&
     columns.review !== undefined &&
     columns.review !== (current as CatalogSong).review
-  )
+  ) {
+    if (!context.reviewer) throw reviewDenied();
     extra.reviewed_by = actor;
+  }
   try {
     await repository.updateOne(client, entity, current.id, columns, extra);
   } catch (error) {
@@ -295,7 +311,7 @@ export async function applyChanges(
   if (changes.length > MAX_CHANGES)
     throw fail(400, `一次最多保存 ${MAX_CHANGES} 条修改`);
   return transaction(pool, async (client) => {
-    const context = { client, actor: key };
+    const context = { client, actor: key, reviewer: canReview(actor) };
     const records = [];
     for (const [index, change] of changes.entries()) {
       try {
@@ -341,9 +357,15 @@ export async function reportVideo(
       reporter,
     });
     if (current.review !== "unreviewed")
-      await update({ client, actor: reporter }, "video", current, {
-        review: "unreviewed",
-      });
+      // 报错把资源退回未审核，是系统行为，不要求报错的人能审核
+      await update(
+        { client, actor: reporter, reviewer: true },
+        "video",
+        current,
+        {
+          review: "unreviewed",
+        },
+      );
   });
   return { reported: true };
 }
@@ -363,7 +385,7 @@ export async function revertChange(
   if (typeof auditId !== "string" || !/^[1-9]\d{0,18}$/.test(auditId))
     throw fail(400, "操作编号不正确");
   return transaction(pool, async (client) => {
-    const context = { client, actor: key };
+    const context = { client, actor: key, reviewer: canReview(actor) };
     const entry = await repository.lockAudit(client, auditId);
     if (!entry) throw fail(404, "操作不存在", "NOT_FOUND");
     const { entity, entity_id: id } = entry;
