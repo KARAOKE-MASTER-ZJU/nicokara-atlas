@@ -5,6 +5,7 @@ import {
   ago,
   clock,
   duration,
+  runAnchor,
   runSummary,
   runTitle,
 } from "@/domain/status/format.ts";
@@ -24,6 +25,7 @@ const account = useAccountStore();
 const status = ref<SiteStatus | null>(null);
 const error = ref("");
 const loading = ref(true);
+const refreshing = ref(false);
 // 用于「多久以前」随时间更新
 const now = ref(Date.now());
 
@@ -35,6 +37,7 @@ let alive = true;
 
 async function load() {
   clearTimeout(timer);
+  refreshing.value = true;
   try {
     status.value = await readSiteStatus();
     error.value = "";
@@ -42,6 +45,7 @@ async function load() {
     error.value = errorMessage(cause);
   } finally {
     loading.value = false;
+    refreshing.value = false;
     now.value = Date.now();
     schedule();
   }
@@ -71,32 +75,36 @@ const health = computed(() => {
   if (!s) return [];
   const access = s.bilibili;
   const [low, high] = access.intervalSeconds;
+  const gap = "请求间隔 " + low + "–" + high + " 秒";
   return [
     {
       key: "service",
-      label: "服务",
+      icon: "server" as const,
+      label: "服务状态",
       tone: "ok" as Tone,
-      value: "正常",
-      detail: "已运行 " + duration(s.service.startedAt, now.value),
+      value: "运行中",
+      detail: "已持续运行 " + duration(s.service.startedAt, now.value),
     },
     {
       key: "jobs",
-      label: "后台任务",
+      icon: "activity" as const,
+      label: "后台调度",
       tone: (s.service.backgroundJobs ? "ok" : "off") as Tone,
       value: s.service.backgroundJobs
         ? s.running.length
-          ? s.running.length + " 个进行中"
+          ? s.running.length + " 个任务进行中"
           : "空闲"
         : "未运行",
       detail: s.service.backgroundJobs
-        ? "每 5 分钟看一次有没有到期的任务"
+        ? "每 5 分钟检查一次到期任务"
         : s.service.readOnly
           ? "只读模式下不跑订阅扫描和失效检查"
           : "这个服务进程没有启动后台任务",
     },
     {
       key: "bilibili",
-      label: "B 站访问",
+      icon: "wifi" as const,
+      label: "B 站通道",
       tone: (access.state === "ok"
         ? "ok"
         : access.state === "slow"
@@ -104,19 +112,16 @@ const health = computed(() => {
           : "bad") as Tone,
       value:
         access.state === "ok"
-          ? "正常"
+          ? "访问正常"
           : access.state === "slow"
             ? "降速中"
             : "被限流",
       detail:
         access.state === "limited" && access.until
           ? "暂停请求，约 " + clock(access.until, now.value) + " 恢复"
-          : "每次请求间隔 " +
-            low +
-            "–" +
-            high +
-            " 秒" +
-            (access.state === "slow" ? "，最近有请求被拒" : ""),
+          : access.state === "slow"
+            ? gap + "，最近有请求被拒"
+            : gap + "，未触发限流",
     },
   ];
 });
@@ -124,24 +129,32 @@ const health = computed(() => {
 const stats = computed(() => {
   const c = status.value?.catalog;
   if (!c) return [];
+  const item = (
+    label: string,
+    value: number,
+    extra: { tab?: ReviewTab; hint?: string; signed?: boolean } = {},
+  ) => ({
+    label,
+    value,
+    text: (extra.signed && value ? "+" : "") + value.toLocaleString(),
+    // 管理员才能点进审核页
+    tab: extra.tab && account.isAdmin ? extra.tab : undefined,
+    hint: extra.hint,
+  });
   return [
-    { label: "歌曲", value: c.songs },
-    { label: "资源", value: c.videos },
-    { label: "近 7 天新增", value: c.recent },
-    {
-      label: "待复查",
-      value: c.dueForCheck,
+    item("歌曲", c.songs),
+    item("资源", c.videos),
+    item("近 7 天新增", c.recent, { signed: true }),
+    item("待复查", c.dueForCheck, {
       hint: "超过复查间隔、等待失效检查的视频",
-    },
-    { label: "待审核", value: c.unreviewed, tab: "unreviewed" as ReviewTab },
-    { label: "被报错", value: c.reported, tab: "reported" as ReviewTab },
-    { label: "不可用", value: c.unavailable },
-    {
-      label: "已排除",
-      value: c.excluded,
-      tab: "rejected" as ReviewTab,
+    }),
+    item("待审核", c.unreviewed, { tab: "unreviewed" }),
+    item("被报错", c.reported, { tab: "reported" }),
+    item("不可用", c.unavailable),
+    item("已排除", c.excluded, {
+      tab: "rejected",
       hint: "管理员排除的资源不在曲库里显示，再次提交也不会重新收录",
-    },
+    }),
   ];
 });
 
@@ -163,17 +176,17 @@ const next = computed(() => {
   const rows: { label: string; value: string }[] = [];
   if (s.nextSubscription)
     rows.push({
-      label: "下一个订阅扫描",
+      label: "下次订阅扫描",
       value:
         "「" +
         s.nextSubscription.name +
-        "」 · 约 " +
+        "」 · 约" +
         clock(s.nextSubscription.at, now.value),
     });
   if (s.availability.nextAt)
     rows.push({
       label: "下次失效检查",
-      value: "约 " + clock(s.availability.nextAt, now.value),
+      value: "约" + clock(s.availability.nextAt, now.value),
     });
   return rows;
 });
@@ -207,16 +220,20 @@ const videoTitle = (video: RunVideo) =>
   video.partTitle && video.partTitle !== video.title
     ? video.title + " · " + video.partTitle
     : video.title;
+const songText = (video: RunVideo) =>
+  video.songTitle
+    ? video.songTitle + (video.songArtist ? " / " + video.songArtist : "")
+    : "未关联歌曲";
 </script>
 
 <template>
   <section class="status-page" data-status-page>
     <p v-if="loading && !status" class="empty">正在载入…</p>
     <div v-else-if="!status" class="card empty-state" role="alert">
-      <span class="empty-icon is-error"><AtlasIcon name="alert" /></span>
+      <span class="empty-icon"><AtlasIcon name="alert" /></span>
       <strong>状态载入失败</strong>
       <p>{{ error }}</p>
-      <button type="button" class="btn-soft" @click="load">
+      <button type="button" class="soft-button" @click="load">
         <AtlasIcon name="refresh" />重试
       </button>
     </div>
@@ -224,74 +241,101 @@ const videoTitle = (video: RunVideo) =>
       <div v-if="error" class="load-error" role="alert">
         <AtlasIcon name="alert" />
         <span>刷新失败：{{ error }}</span>
-        <button type="button" class="text-button" @click="load">重试</button>
       </div>
 
-      <div class="card">
+      <section class="card">
         <header class="card-head">
           <h2 class="card-title">运行状况</h2>
-          <span class="card-count"
-            >更新于 {{ clock(status.generatedAt, now) }}</span
-          >
+          <div class="head-right">
+            <span>更新于 {{ clock(status.generatedAt, now) }}</span>
+            <button
+              type="button"
+              class="refresh-mini"
+              title="立即刷新"
+              aria-label="立即刷新"
+              :disabled="refreshing"
+              @click="load"
+            >
+              <AtlasIcon name="refresh" />
+            </button>
+          </div>
         </header>
-        <ul class="health-grid">
-          <li v-for="item in health" :key="item.key" :data-health="item.key">
-            <span class="health-label">{{ item.label }}</span>
-            <span class="health-value">
-              <span class="status-dot" :data-tone="item.tone"></span
-              >{{ item.value }}
-            </span>
-            <span class="health-detail">{{ item.detail }}</span>
+        <ul class="health-tiles">
+          <li
+            v-for="item in health"
+            :key="item.key"
+            class="tile"
+            :data-health="item.key"
+          >
+            <div class="tile-top">
+              <span class="tile-label"
+                ><AtlasIcon :name="item.icon" />{{ item.label }}</span
+              >
+              <span class="dot" :data-tone="item.tone"></span>
+            </div>
+            <div class="tile-value">{{ item.value }}</div>
+            <div class="tile-detail">{{ item.detail }}</div>
           </li>
         </ul>
-      </div>
+      </section>
 
-      <div class="card">
+      <section class="card">
         <header class="card-head">
           <h2 class="card-title">曲库</h2>
         </header>
-        <dl class="stat-grid">
-          <div
-            v-for="item in stats"
-            :key="item.label"
-            class="stat"
-            :title="item.hint"
-          >
-            <dt>{{ item.label }}</dt>
-            <dd>
-              <button
-                v-if="item.tab && account.isAdmin"
-                type="button"
-                class="stat-link"
-                :data-review-link="item.tab"
-                @click="emit('review', item.tab)"
-              >
-                {{ item.value.toLocaleString() }}
-              </button>
-              <template v-else>{{ item.value.toLocaleString() }}</template>
-            </dd>
+        <div class="stat-wrap">
+          <div class="stat-board">
+            <component
+              :is="item.tab ? 'button' : 'div'"
+              v-for="item in stats"
+              :key="item.label"
+              class="stat"
+              :class="{ 'is-link': item.tab }"
+              :type="item.tab ? 'button' : undefined"
+              :title="item.tab ? '在审核页查看' : item.hint"
+              :data-review-link="item.tab"
+              @click="item.tab && emit('review', item.tab)"
+            >
+              <span class="stat-top">
+                <span>{{ item.label }}</span>
+                <AtlasIcon
+                  v-if="item.tab"
+                  class="stat-arrow"
+                  name="arrow-up-right"
+                />
+              </span>
+              <span class="stat-num" :class="{ 'is-zero': !item.value }">
+                {{ item.text }}
+              </span>
+            </component>
           </div>
-        </dl>
-      </div>
+        </div>
+      </section>
 
-      <div class="card" data-running>
+      <section class="card" data-running>
         <header class="card-head">
           <h2 class="card-title">后台任务</h2>
+          <span v-if="status.running.length" class="card-meta"
+            >{{ status.running.length }} 个进行中</span
+          >
         </header>
         <p v-if="!status.running.length" class="idle">当前没有任务在运行</p>
-        <ul v-else class="run-list">
-          <li
+        <div v-else class="tasks-body">
+          <article
             v-for="run in status.running"
             :key="run.id"
-            class="run-live"
+            class="live-task"
             :data-run="run.id"
           >
-            <div class="run-top">
-              <span class="run-icon"
+            <div class="live-top">
+              <span class="task-icon"
                 ><AtlasIcon :name="kindIcon[run.kind]"
               /></span>
-              <strong>{{ runTitle(run) }}</strong>
-              <span class="run-time">{{ ago(run.startedAt, now) }}开始</span>
+              <strong class="live-title">{{ runTitle(run) }}</strong>
+              <span class="live-right">
+                <span class="live-anchor">{{ runAnchor(run) }}</span>
+                <span class="live-time">{{ ago(run.startedAt, now) }}开始</span>
+              </span>
             </div>
             <div
               class="bar"
@@ -314,7 +358,7 @@ const videoTitle = (video: RunVideo) =>
                 "
               ></span>
             </div>
-            <p class="run-summary">
+            <p class="live-summary">
               {{ runSummary(run) }}
               <template
                 v-if="
@@ -328,125 +372,132 @@ const videoTitle = (video: RunVideo) =>
                 >
               </template>
             </p>
-          </li>
-        </ul>
-        <footer v-if="next.length" class="card-foot">
-          <span v-for="row in next" :key="row.label" class="next-row">
-            <span class="next-label">{{ row.label }}</span
-            >{{ row.value }}
+          </article>
+        </div>
+        <footer v-if="next.length" class="schedule-foot">
+          <span v-for="row in next" :key="row.label" class="sched-item">
+            <AtlasIcon name="clock" />
+            <span class="sched-label">{{ row.label }}</span>
+            <span class="sched-value">{{ row.value }}</span>
           </span>
         </footer>
-      </div>
+      </section>
 
-      <div class="card" data-recent>
+      <section class="card" data-recent>
         <header class="card-head">
           <h2 class="card-title">最近动态</h2>
-          <span class="card-count"
+          <span class="card-meta"
             >订阅扫描、失效检查与手动添加，保留 90 天</span
           >
         </header>
         <p v-if="!status.recent.length" class="idle">还没有记录</p>
-        <ul v-else class="run-list">
+        <ul v-else class="recent-list">
           <li
             v-for="run in status.recent"
             :key="run.id"
-            class="run-row"
-            :class="{ 'is-failed': run.status === 'failed' }"
+            class="recent-row"
             :data-recent-run="run.id"
           >
-            <div class="run-top">
-              <span class="run-icon"
-                ><AtlasIcon :name="kindIcon[run.kind]"
-              /></span>
-              <strong>{{ runTitle(run) }}</strong>
-              <span v-if="run.status === 'failed'" class="failed-tag"
-                >失败</span
-              >
-              <span
-                class="run-time"
-                :title="clock(run.finishedAt ?? run.startedAt, now)"
-                >{{ ago(run.finishedAt ?? run.startedAt, now) }}</span
-              >
-            </div>
-            <p class="run-summary">{{ runSummary(run) }}</p>
-            <p v-if="run.error" class="run-error">{{ run.error }}</p>
-            <button
-              v-if="run.videoCount"
-              type="button"
-              class="text-button run-toggle"
-              :aria-expanded="expanded.has(run.id)"
-              @click="toggle(run)"
-            >
-              {{
-                expanded.has(run.id)
-                  ? "收起"
-                  : (run.kind === "availability" ? "状态变化的 " : "收录的 ") +
-                    run.videoCount +
-                    " 个资源"
-              }}
-              <AtlasIcon
-                name="chevron"
-                :class="{ flipped: expanded.has(run.id) }"
-              />
-            </button>
-            <div v-if="expanded.get(run.id)" class="run-videos">
-              <p v-if="expanded.get(run.id)!.loading" class="muted">
-                正在载入…
-              </p>
-              <p v-else-if="expanded.get(run.id)!.error" class="run-error">
-                {{ expanded.get(run.id)!.error }}
-              </p>
-              <ul v-else>
-                <li
-                  v-for="video in expanded.get(run.id)!.videos"
-                  :key="video.id"
+            <span
+              class="recent-icon"
+              :class="{ 'is-failed': run.status === 'failed' }"
+              ><AtlasIcon :name="kindIcon[run.kind]"
+            /></span>
+            <div class="recent-main">
+              <div class="recent-top">
+                <strong class="recent-title">{{ runTitle(run) }}</strong>
+                <span
+                  v-if="run.kind === 'submission' && run.label"
+                  class="actor-tag"
+                  >{{ run.label }}</span
                 >
-                  <a
-                    :href="videoLink(video)"
-                    target="_blank"
-                    rel="noreferrer"
-                    class="video-title"
-                    >{{ videoTitle(video) }}</a
+                <span v-if="run.status === 'failed'" class="fail-label"
+                  ><AtlasIcon name="alert" />失败</span
+                >
+                <span
+                  class="recent-time"
+                  :title="clock(run.finishedAt ?? run.startedAt, now)"
+                  >{{ ago(run.finishedAt ?? run.startedAt, now) }}</span
+                >
+              </div>
+              <div class="recent-sub">
+                <span class="recent-summary">{{ runSummary(run) }}</span>
+                <button
+                  v-if="run.videoCount"
+                  type="button"
+                  class="expand-pill run-toggle"
+                  :class="{ open: expanded.has(run.id) }"
+                  :aria-expanded="expanded.has(run.id)"
+                  @click="toggle(run)"
+                >
+                  {{
+                    expanded.has(run.id) ? "收起" : run.videoCount + " 个资源"
+                  }}
+                  <AtlasIcon name="chevron" />
+                </button>
+              </div>
+              <p v-if="run.error" class="error-line">{{ run.error }}</p>
+              <div v-if="expanded.get(run.id)" class="tray">
+                <p v-if="expanded.get(run.id)!.loading" class="tray-note">
+                  正在载入…
+                </p>
+                <p
+                  v-else-if="expanded.get(run.id)!.error"
+                  class="tray-note is-error"
+                >
+                  {{ expanded.get(run.id)!.error }}
+                </p>
+                <ul v-else class="run-videos">
+                  <li
+                    v-for="video in expanded.get(run.id)!.videos"
+                    :key="video.id"
+                    class="video-item"
                   >
-                  <span class="video-song">{{
-                    video.songTitle
-                      ? "→ " +
-                        video.songTitle +
-                        (video.songArtist ? " / " + video.songArtist : "")
-                      : "未关联歌曲"
-                  }}</span>
-                  <span v-if="video.review === 'unreviewed'" class="chip"
-                    >未审核</span
-                  >
-                  <span v-else-if="video.review === 'rejected'" class="chip"
-                    >已排除</span
-                  >
-                  <span v-if="!video.available" class="chip is-warn"
-                    >不可用</span
-                  >
-                </li>
-              </ul>
+                    <a
+                      :href="videoLink(video)"
+                      target="_blank"
+                      rel="noreferrer"
+                      class="video-link"
+                      ><span>{{ videoTitle(video) }}</span
+                      ><AtlasIcon name="external"
+                    /></a>
+                    <span class="video-right">
+                      <span class="video-song">{{ songText(video) }}</span>
+                      <span v-if="video.review === 'unreviewed'" class="tag"
+                        >未审核</span
+                      >
+                      <span v-else-if="video.review === 'rejected'" class="tag"
+                        >已排除</span
+                      >
+                      <span v-if="!video.available" class="tag is-warn"
+                        >不可用</span
+                      >
+                    </span>
+                  </li>
+                </ul>
+              </div>
             </div>
           </li>
         </ul>
-      </div>
+      </section>
     </template>
   </section>
 </template>
 
 <style scoped>
-/* 与订阅页同一套灰白分层：画布灰、白色卡片、浅灰托盘 */
+/* 与订阅页同一套灰白分层：画布灰、白色卡片、卡内浅灰子卡；主题色只用于进度与少量强调 */
 @layer components {
   .status-page {
     display: grid;
-    gap: 20px;
+    gap: 18px;
     max-inline-size: 920px;
     margin-inline: auto;
     padding: 24px var(--gutter, 16px) 36px;
+    font-variant-numeric: tabular-nums;
   }
   .card {
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: 12px;
     background: var(--surface);
     box-shadow: 0 1px 3px rgb(20 23 31 / 0.03);
     overflow: hidden;
@@ -454,8 +505,8 @@ const videoTitle = (video: RunVideo) =>
   .card-head {
     display: flex;
     align-items: baseline;
-    gap: 8px 16px;
-    padding: 16px 22px;
+    gap: 10px;
+    padding: 15px 22px;
     border-block-end: 1px solid var(--line);
   }
   .card-title {
@@ -464,23 +515,37 @@ const videoTitle = (video: RunVideo) =>
     font-size: var(--text-body);
     font-weight: 600;
   }
-  .card-count {
+  .card-meta {
     color: var(--muted);
-    font-size: var(--text-small);
+    font-size: 0.78rem;
   }
-  .card-foot {
+  .head-right {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px 28px;
-    padding: 12px 22px;
-    border-block-start: 1px solid var(--line);
-    background: var(--subtle);
-    color: var(--secondary);
-    font-size: var(--text-small);
-  }
-  .next-label {
-    margin-inline-end: 8px;
+    align-items: center;
+    gap: 8px;
+    margin-inline-start: auto;
     color: var(--muted);
+    font-size: 0.78rem;
+  }
+  .refresh-mini {
+    display: inline-grid;
+    min-block-size: 0;
+    place-items: center;
+    inline-size: 26px;
+    block-size: 26px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--secondary);
+  }
+  .refresh-mini:hover:not(:disabled) {
+    background: var(--subtle);
+    color: var(--ink);
+  }
+  .status-page .refresh-mini :deep(svg) {
+    inline-size: 13px;
+    block-size: 13px;
   }
   .empty {
     margin: 0;
@@ -490,177 +555,231 @@ const videoTitle = (video: RunVideo) =>
   }
   .idle {
     margin: 0;
-    padding: 22px;
+    padding: 20px 22px;
     color: var(--muted);
     font-size: var(--text-small);
   }
 
-  .health-grid {
+  /* 运行状况：三枚浅灰子卡 */
+  .health-tiles {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
     margin: 0;
-    padding: 0;
+    padding: 16px 22px 18px;
     list-style: none;
   }
-  .health-grid li {
+  .tile {
     display: grid;
-    gap: 4px;
-    padding: 16px 22px 18px;
+    gap: 5px;
+    padding: 13px 15px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--subtle);
   }
-  .health-grid li + li {
-    border-inline-start: 1px solid var(--line);
-  }
-  .health-label {
-    color: var(--muted);
-    font-size: var(--text-small);
-  }
-  .health-value {
+  .tile-top {
     display: flex;
     align-items: center;
-    gap: 8px;
+    justify-content: space-between;
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+  .tile-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .status-page .tile-label :deep(svg) {
+    inline-size: 13.5px;
+    block-size: 13.5px;
+    color: var(--muted);
+    opacity: 0.8;
+  }
+  .tile-value {
     color: var(--ink);
-    font-size: var(--text-title);
+    font-size: 0.9rem;
     font-weight: 600;
+    line-height: 1.3;
   }
-  .health-detail {
-    color: var(--secondary);
-    font-size: var(--text-small);
+  .tile-detail {
+    color: var(--muted);
+    font-size: 0.75rem;
+    line-height: 1.4;
   }
-  .status-dot {
+  .dot {
     flex: none;
-    inline-size: 8px;
-    block-size: 8px;
+    inline-size: 7px;
+    block-size: 7px;
     border-radius: 50%;
     background: var(--success);
   }
-  .status-dot[data-tone="warn"] {
+  .dot[data-tone="warn"] {
     background: var(--warning);
   }
-  .status-dot[data-tone="bad"] {
+  .dot[data-tone="bad"] {
     background: var(--danger);
   }
-  .status-dot[data-tone="off"] {
+  .dot[data-tone="off"] {
     background: var(--field-line);
   }
 
-  .stat-grid {
+  /* 曲库：一条浅灰托盘，八项用细竖线隔开 */
+  .stat-wrap {
+    padding: 14px 22px 18px;
+  }
+  .stat-board {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
     margin: 0;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--subtle);
   }
   .stat {
+    position: relative;
     display: grid;
-    gap: 2px;
-    padding: 14px 22px 16px;
-  }
-  .stat:nth-child(n + 5) {
-    border-block-start: 1px solid var(--line);
-  }
-  .stat:not(:nth-child(4n + 1)) {
-    border-inline-start: 1px solid var(--line);
-  }
-  .stat dt {
-    color: var(--muted);
-    font-size: var(--text-small);
-  }
-  .stat dd {
+    gap: 4px;
+    min-inline-size: 0;
     margin: 0;
-    color: var(--ink);
-    font-size: 1.375rem;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-  .stat-link {
-    padding: 0;
-    border: 0;
+    padding: 9px 11px;
+    border: 1px solid transparent;
+    border-radius: 7px;
     background: none;
     color: inherit;
     font: inherit;
-    text-decoration: underline;
-    text-decoration-color: var(--line);
-    text-underline-offset: 4px;
+    text-align: start;
+  }
+  .stat + .stat::before {
+    position: absolute;
+    inset-block: 10px;
+    inset-inline-start: -1px;
+    inline-size: 1px;
+    background: var(--line);
+    content: "";
+  }
+  .stat.is-link {
     cursor: pointer;
+    transition:
+      background 140ms var(--ease-out),
+      border-color 140ms var(--ease-out);
   }
-  .stat-link:hover {
-    color: var(--accent);
-    text-decoration-color: currentColor;
+  .stat.is-link:is(:hover, :focus-visible) {
+    border-color: var(--line);
+    background: var(--surface);
+    box-shadow: 0 1px 3px rgb(20 23 31 / 0.04);
   }
-
-  .run-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
+  .stat.is-link:is(:hover, :focus-visible)::before,
+  .stat.is-link:is(:hover, :focus-visible) + .stat::before {
+    display: none;
   }
-  .run-list > li {
-    display: grid;
-    gap: 6px;
-    padding: 14px 22px;
-  }
-  .run-list > li + li {
-    border-block-start: 1px solid var(--line);
-  }
-  .run-top {
+  .stat-top {
     display: flex;
     align-items: center;
-    gap: 8px;
+    justify-content: space-between;
+    gap: 2px;
+    color: var(--muted);
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+  .status-page .stat-arrow {
+    flex: none;
+    inline-size: 11.5px;
+    block-size: 11.5px;
+    color: var(--muted);
+    opacity: 0.7;
+  }
+  .stat.is-link:hover .stat-arrow {
+    color: var(--accent);
+    opacity: 1;
+  }
+  .stat-num {
+    margin: 0;
+    color: var(--ink);
+    font-size: 1.06rem;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+  }
+  .stat-num.is-zero {
+    color: var(--muted);
+    font-weight: 500;
+    opacity: 0.7;
+  }
+  .stat.is-link:hover .stat-num:not(.is-zero) {
+    color: var(--accent);
+  }
+
+  /* 后台任务：进行中的任务是浅灰子卡，右上角是进度 */
+  .tasks-body {
+    display: grid;
+    gap: 10px;
+    padding: 14px 22px 16px;
+  }
+  .live-task {
+    display: grid;
+    gap: 9px;
+    padding: 13px 15px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--subtle);
+  }
+  .live-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     min-inline-size: 0;
   }
-  .run-top strong {
+  .task-icon,
+  .recent-icon {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    color: var(--secondary);
+  }
+  .task-icon {
+    background: var(--surface);
+  }
+  .status-page :is(.task-icon, .recent-icon) :deep(svg) {
+    inline-size: 14px;
+    block-size: 14px;
+  }
+  .live-title,
+  .recent-title {
     min-inline-size: 0;
     overflow: hidden;
     color: var(--ink);
-    font-size: var(--text-body);
+    font-size: 0.85rem;
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .run-icon {
-    display: grid;
+  .live-right {
+    display: flex;
     flex: none;
-    place-items: center;
-    inline-size: 26px;
-    block-size: 26px;
-    border-radius: 7px;
-    color: var(--secondary);
-    background: var(--subtle);
-  }
-  .status-page .run-icon :deep(svg) {
-    inline-size: 14px;
-    block-size: 14px;
-  }
-  .run-time {
-    flex: none;
+    align-items: baseline;
+    gap: 10px;
     margin-inline-start: auto;
-    color: var(--muted);
-    font-size: var(--text-small);
   }
-  .run-summary,
-  .run-error {
-    margin: 0;
-    padding-inline-start: 34px;
-    color: var(--secondary);
-    font-size: var(--text-small);
+  .live-anchor {
+    color: var(--ink);
+    font-size: 0.8rem;
+    font-weight: 600;
   }
-  .run-error {
-    color: var(--danger);
-    overflow-wrap: anywhere;
-  }
-  .failed-tag {
+  .live-time,
+  .recent-time {
     flex: none;
-    padding: 1px 7px;
-    border-radius: 999px;
-    color: var(--danger);
-    background: var(--danger-soft);
+    color: var(--muted);
     font-size: 0.75rem;
   }
-  .warn-text {
-    color: var(--warning);
-  }
   .bar {
-    block-size: 6px;
-    margin-inline-start: 34px;
+    block-size: 5px;
     border-radius: 999px;
-    background: var(--hover);
+    background: var(--line);
     overflow: hidden;
   }
   .bar > span {
@@ -671,98 +790,258 @@ const videoTitle = (video: RunVideo) =>
     transition: inline-size 400ms var(--ease-out);
   }
   .bar.indeterminate > span {
-    inline-size: 30%;
-    animation: slide 1.4s var(--ease-out) infinite;
+    inline-size: 32%;
+    animation: slide 1.6s var(--ease-out) infinite;
   }
   @keyframes slide {
     from {
       transform: translateX(-100%);
     }
     to {
-      transform: translateX(340%);
+      transform: translateX(320%);
     }
   }
   @media (prefers-reduced-motion: reduce) {
     .bar.indeterminate > span {
-      inline-size: 100%;
-      opacity: 0.35;
+      margin-inline-start: 18%;
       animation: none;
     }
   }
-  .run-toggle {
-    justify-self: start;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-inline-start: 34px;
-    font-size: var(--text-small);
+  .live-summary {
+    margin: 0;
+    color: var(--secondary);
+    font-size: 0.78rem;
   }
-  .status-page .run-toggle :deep(svg) {
-    inline-size: 14px;
-    block-size: 14px;
-    transition: transform 160ms var(--ease-out);
+  .warn-text {
+    color: var(--warning);
   }
-  .status-page .run-toggle :deep(svg.flipped) {
-    transform: rotate(180deg);
-  }
-  .run-videos {
-    margin-inline-start: 34px;
-    padding: 8px 12px;
-    border-radius: 8px;
-    background: var(--subtle);
-    font-size: var(--text-small);
-  }
-  .run-videos ul {
+  .schedule-foot {
     display: grid;
-    gap: 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 11px 22px;
+    border-block-start: 1px solid var(--line);
+    background: var(--subtle);
+    font-size: 0.78rem;
+  }
+  .sched-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-inline-size: 0;
+  }
+  .status-page .sched-item :deep(svg) {
+    flex: none;
+    inline-size: 13.5px;
+    block-size: 13.5px;
+    color: var(--muted);
+    opacity: 0.8;
+  }
+  .sched-label {
+    flex: none;
+    color: var(--muted);
+  }
+  .sched-value {
+    overflow: hidden;
+    color: var(--ink);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* 最近动态 */
+  .recent-list {
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .run-videos li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 8px;
+  .recent-row {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+    padding: 14px 22px;
   }
-  .video-title {
+  .recent-row + .recent-row {
+    border-block-start: 1px solid var(--line);
+  }
+  .recent-icon {
+    margin-block-start: 1px;
+    background: var(--subtle);
+  }
+  .recent-icon.is-failed {
+    color: var(--danger);
+  }
+  .recent-main {
+    display: grid;
+    gap: 5px;
     min-inline-size: 0;
-    color: var(--ink);
-    overflow-wrap: anywhere;
   }
-  .video-song,
-  .muted {
-    margin: 0;
-    color: var(--muted);
+  .recent-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-inline-size: 0;
   }
-  .chip {
-    padding: 0 6px;
+  .recent-time {
+    margin-inline-start: auto;
+  }
+  .actor-tag {
+    flex: none;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--hover);
+    color: var(--secondary);
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+  .fail-label {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    color: var(--danger);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .status-page .fail-label :deep(svg) {
+    inline-size: 13px;
+    block-size: 13px;
+  }
+  .recent-sub {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-block-size: 24px;
+  }
+  .recent-summary {
+    color: var(--secondary);
+    font-size: 0.78rem;
+  }
+  .expand-pill {
+    display: inline-flex;
+    min-block-size: 0;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    block-size: 24px;
+    padding: 0 9px;
     border: 1px solid var(--line);
-    border-radius: 4px;
+    border-radius: 6px;
     background: var(--surface);
     color: var(--secondary);
     font-size: 0.75rem;
+    font-weight: 500;
   }
-  .chip.is-warn {
-    color: var(--warning);
+  .expand-pill:hover {
+    color: var(--ink);
   }
-
-  .btn-soft {
+  .expand-pill.open {
+    border-color: var(--field-line);
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .status-page .expand-pill :deep(svg) {
+    inline-size: 12px;
+    block-size: 12px;
+    transition: transform 160ms var(--ease-out);
+  }
+  .status-page .expand-pill.open :deep(svg) {
+    transform: rotate(180deg);
+  }
+  .error-line {
+    margin: 2px 0 0;
+    padding-inline-start: 9px;
+    border-inline-start: 2px solid var(--danger);
+    color: var(--danger);
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
+  }
+  .tray {
+    margin-block-start: 4px;
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--subtle);
+  }
+  .tray-note {
+    margin: 0;
+    padding: 4px 0;
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+  .tray-note.is-error {
+    color: var(--danger);
+  }
+  .run-videos {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .video-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 6px 0;
+    font-size: 0.78rem;
+  }
+  .video-item + .video-item {
+    border-block-start: 1px solid var(--line);
+  }
+  .video-link {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    min-block-size: 30px;
-    padding: 0 12px;
+    min-inline-size: 0;
+    color: var(--ink);
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .video-link span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .status-page .video-link :deep(svg) {
+    flex: none;
+    inline-size: 12px;
+    block-size: 12px;
+    color: var(--muted);
+    opacity: 0;
+    transition: opacity 140ms var(--ease-out);
+  }
+  .video-link:is(:hover, :focus-visible) {
+    color: var(--accent);
+  }
+  .status-page .video-link:is(:hover, :focus-visible) :deep(svg) {
+    color: currentColor;
+    opacity: 1;
+  }
+  .video-right {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.75rem;
+  }
+  .video-song {
+    color: var(--muted);
+  }
+  .tag {
+    padding: 1px 7px;
     border: 1px solid var(--line);
-    border-radius: 7px;
+    border-radius: 5px;
     background: var(--surface);
     color: var(--secondary);
-    font-size: var(--text-small);
+    font-size: 0.72rem;
   }
-  .status-page .btn-soft :deep(svg) {
-    inline-size: 14px;
-    block-size: 14px;
+  .tag.is-warn {
+    color: var(--warning);
   }
+
+  /* 载入失败 */
   .empty-state {
     display: grid;
     justify-items: center;
@@ -792,44 +1071,74 @@ const videoTitle = (video: RunVideo) =>
     inline-size: 20px;
     block-size: 20px;
   }
+  .soft-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-block-size: 30px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface);
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .status-page .soft-button :deep(svg) {
+    inline-size: 14px;
+    block-size: 14px;
+  }
   .load-error {
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
-    border-radius: 8px;
-    color: var(--secondary);
-    background: var(--surface);
     border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--secondary);
     font-size: var(--text-small);
   }
-  .load-error > svg {
+  .status-page .load-error > :deep(svg) {
     flex: none;
     color: var(--danger);
   }
-  .load-error span {
-    flex: 1;
-  }
 
-  @media (max-width: 720px) {
-    .health-grid {
+  @media (max-width: 760px) {
+    .health-tiles {
       grid-template-columns: minmax(0, 1fr);
     }
-    .health-grid li + li {
-      border-inline-start: 0;
-      border-block-start: 1px solid var(--line);
+    .stat-board {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      row-gap: 4px;
     }
-    .stat-grid {
+    .stat:nth-child(4n + 1)::before {
+      display: none;
+    }
+    .schedule-foot {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 480px) {
+    .stat-board {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .stat:nth-child(n + 3) {
-      border-block-start: 1px solid var(--line);
+    .stat:nth-child(4n + 1)::before {
+      display: block;
     }
-    .stat:not(:nth-child(4n + 1)) {
-      border-inline-start: 0;
+    .stat:nth-child(2n + 1)::before {
+      display: none;
     }
-    .stat:nth-child(2n) {
-      border-inline-start: 1px solid var(--line);
+    .video-item {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 2px;
+    }
+    .video-link span {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .video-right {
+      flex-wrap: wrap;
     }
   }
 }

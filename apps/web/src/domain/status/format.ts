@@ -40,7 +40,19 @@ export function duration(iso: string, now = Date.now()) {
 export function runTitle(run: TaskRun) {
   if (run.kind === "subscription") return "订阅「" + run.label + "」";
   if (run.kind === "availability") return "失效检查";
-  return run.label ? "手动添加 · " + run.label : "手动添加";
+  return "手动添加";
+}
+
+/** 进行中任务右上角的进度：失效检查是百分比，订阅扫描不知道总页数，写已读几页 */
+export function runAnchor(run: TaskRun) {
+  if (run.kind === "availability") {
+    const due = run.progress.due ?? 0;
+    const done = run.progress.processed ?? 0;
+    return (due ? Math.floor((Math.min(done, due) / due) * 100) : 0) + "%";
+  }
+  if (run.kind === "subscription")
+    return "已读 " + (run.progress.pages ?? 0) + " 页";
+  return "";
 }
 
 /** 一条记录的结果数字；为 0 的次要项不写 */
@@ -57,7 +69,6 @@ export function runSummary(run: TaskRun) {
         ]
       : run.kind === "subscription"
         ? [
-            run.status === "running" ? "已读 " + p("pages") + " 页" : "",
             "新收录 " + p("created"),
             "已在库 " + p("known"),
             optional("跳过非卡拉 OK", "skipped"),

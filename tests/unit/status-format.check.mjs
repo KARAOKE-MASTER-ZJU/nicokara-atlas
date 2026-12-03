@@ -4,6 +4,7 @@ import {
   ago,
   clock,
   duration,
+  runAnchor,
   runSummary,
   runTitle,
 } from "../../apps/web/src/domain/status/format.ts";
@@ -34,7 +35,7 @@ test("状态页的时间：今天只写时分，相邻的写昨天 / 明天，�
   assert.equal(duration(at(3, 17, 0), now), "3 小时");
 });
 
-test("最近动态的标题与结果：为 0 的次要数字不写，访客看不到提交人", () => {
+test("最近动态的标题与结果：为 0 的次要数字不写；进行中任务的进度写在右上角", () => {
   assert.equal(
     runSummary(
       run("subscription", {
@@ -56,7 +57,7 @@ test("最近动态的标题与结果：为 0 的次要数字不写，访客看�
         { status: "running" },
       ),
     ),
-    "已读 3 页 · 新收录 1 · 已在库 4",
+    "新收录 1 · 已在库 4",
   );
   assert.equal(
     runSummary(
@@ -72,8 +73,11 @@ test("最近动态的标题与结果：为 0 的次要数字不写，访客看�
   );
   assert.equal(runTitle(run("subscription", {})), "订阅「字幕组甲」");
   assert.equal(runTitle(run("submission", {}, { label: null })), "手动添加");
+  assert.equal(runTitle(run("submission", {}, { label: "admin" })), "手动添加");
   assert.equal(
-    runTitle(run("submission", {}, { label: "admin" })),
-    "手动添加 · admin",
+    runAnchor(run("availability", { due: 180, processed: 64 })),
+    "35%",
   );
+  assert.equal(runAnchor(run("availability", { due: 0, processed: 0 })), "0%");
+  assert.equal(runAnchor(run("subscription", { pages: 3 })), "已读 3 页");
 });

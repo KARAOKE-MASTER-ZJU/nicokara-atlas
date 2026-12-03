@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import {
   Activity,
+  ArrowUpRight,
   Check,
   ChevronDown,
+  Clock,
   CircleAlert,
   CircleCheck,
   Copy,
@@ -17,9 +19,11 @@ import {
   RotateCw,
   Rss,
   Search,
+  Server,
   Star,
   Trash2,
   Unlink,
+  Wifi,
   X,
 } from "@lucide/vue";
 import { computed } from "vue";
@@ -44,6 +48,10 @@ const icons = {
   refresh: RotateCw,
   rss: Rss,
   activity: Activity,
+  server: Server,
+  wifi: Wifi,
+  clock: Clock,
+  "arrow-up-right": ArrowUpRight,
   trash: Trash2,
   "check-circle": CircleCheck,
   alert: CircleAlert,
