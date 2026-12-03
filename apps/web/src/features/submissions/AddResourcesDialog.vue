@@ -214,9 +214,6 @@ async function attach(item: Created, songId: string) {
     attaching.value = "";
   }
 }
-function skip(item: Created) {
-  attached.value = new Map(attached.value).set(item.id, "");
-}
 
 const songTitle = (id: string | null | undefined) =>
   id ? (catalog.index.songs.get(id)?.title ?? "") : "";
@@ -409,13 +406,6 @@ function dismiss() {
                 关联
               </button>
             </div>
-            <button
-              type="button"
-              class="text-button skip"
-              @click="skip(item as Created)"
-            >
-              不关联
-            </button>
           </div>
         </li>
       </ul>
@@ -575,11 +565,6 @@ function dismiss() {
   }
   .choice button {
     flex: none;
-  }
-  .skip {
-    justify-self: start;
-    padding-inline: 0;
-    font-size: var(--text-small);
   }
 }
 </style>
