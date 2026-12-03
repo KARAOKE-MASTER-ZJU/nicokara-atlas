@@ -221,6 +221,19 @@ function skip(item: Created) {
 const songTitle = (id: string | null | undefined) =>
   id ? (catalog.index.songs.get(id)?.title ?? "") : "";
 
+/** 结果页上的「继续添加」：清空本次结果，回到输入 */
+function again() {
+  results.value = null;
+  attached.value = new Map();
+  text.value = "";
+  chosen.value = [];
+  progress.value = error.value = "";
+}
+
+const statusLabel = { created: "新收录", exists: "已收录", failed: "失败" };
+const linkedSong = (item: Created) =>
+  item.songId || attached.value.get(item.id) || "";
+
 function close() {
   open.value = false;
   submissions.close();
@@ -244,134 +257,186 @@ function dismiss() {
     @dismiss="dismiss"
     @submit="submit"
   >
-    <template v-if="song">
-      <div class="search-row">
-        <input
-          v-model="keyword"
-          type="search"
-          name="keyword"
-          aria-label="搜索关键词"
-          @keydown.enter.prevent="search()"
-        />
-        <button type="button" :disabled="searching" @click="search()">
-          {{ searching ? "搜索中…" : "在 B 站搜索" }}
-        </button>
-      </div>
-      <ul v-if="hits" class="hit-list" data-search-hits>
-        <li v-if="!hits.length" class="dialog-hint">没有搜到结果</li>
-        <li v-for="hit in hits" :key="hit.bvid">
+    <template v-if="!results">
+      <template v-if="song">
+        <div class="search-row">
           <input
-            v-model="chosen"
-            type="checkbox"
-            :value="hit.bvid"
-            :aria-label="'选择 ' + hit.title"
-            :disabled="collected.has(hit.bvid)"
+            v-model="keyword"
+            type="search"
+            name="keyword"
+            aria-label="搜索关键词"
+            @keydown.enter.prevent="search()"
           />
-          <a
-            :href="videoLink(hit.bvid)"
-            target="_blank"
-            rel="noreferrer"
-            title="在 B 站打开"
-            >{{ hit.title }}</a
-          >
-          <small>
-            {{ hit.author }} · {{ hit.bvid
-            }}{{ collected.has(hit.bvid) ? " · 已收录" : "" }}
-          </small>
-        </li>
-      </ul>
-      <button
-        v-if="hits && !searchedFully"
-        type="button"
-        class="text-button"
-        :disabled="searching"
-        @click="search(false)"
-      >
-        搜索更多（扩大关键词与页数，约需数十秒）
-      </button>
-      <p class="dialog-hint">
-        单 P 视频将直接关联到本曲；多 P 视频会按各分 P 的标题分别匹配。
-      </p>
-    </template>
-    <label class="dialog-field"
-      >{{ song ? "或粘贴链接" : "视频、合集、收藏夹或 UP 主链接，每行一个"
-      }}<textarea
-        v-model="text"
-        name="links"
-        :rows="song ? 2 : 6"
-        placeholder="https://www.bilibili.com/video/BV…&#10;BV1xx411c7mD"
-      ></textarea>
-    </label>
-    <label v-if="account.isAdmin" class="check-option"
-      ><input
-        v-model="reviewed"
-        type="checkbox"
-        name="reviewed"
-      />直接标为已审核（仅管理员）</label
-    >
-    <p v-if="!song" class="dialog-hint">
-      收录时会按视频标题自动关联曲库中曲名与演唱者均一致的歌曲；无法确定的资源同样会收录，可通过标题搜索，并在审核时归类。
-    </p>
-    <StatusMessage :text="progress" tone="muted" />
-    <div v-if="pendingCandidates.length" class="candidates" data-candidates>
-      <strong>以下资源在曲库中有同名歌曲，是否关联？</strong>
-      <div v-for="item in pendingCandidates" :key="item.id" class="candidate">
-        <a
-          :href="videoLink(item.bvid, item.page)"
-          target="_blank"
-          rel="noreferrer"
-          >{{ item.title }}</a
-        >
-        <div class="candidate-actions">
-          <button
-            v-for="choice in item.candidates"
-            :key="choice.id"
-            type="button"
-            :data-attach-to="choice.id"
-            :disabled="attaching === item.id"
-            @click="attach(item, choice.id)"
-          >
-            关联到「{{ choice.title
-            }}{{ choice.artist ? " · " + choice.artist : "" }}」
-          </button>
-          <button type="button" class="text-button" @click="skip(item)">
-            不关联
+          <button type="button" :disabled="searching" @click="search()">
+            {{ searching ? "搜索中…" : "在 B 站搜索" }}
           </button>
         </div>
+        <ul v-if="hits" class="rows hit-list" data-search-hits>
+          <li v-if="!hits.length" class="empty">没有搜到结果</li>
+          <li v-for="hit in hits" :key="hit.bvid" class="row">
+            <input
+              v-model="chosen"
+              type="checkbox"
+              :value="hit.bvid"
+              :aria-label="'选择 ' + hit.title"
+              :disabled="collected.has(hit.bvid)"
+            />
+            <div class="row-main">
+              <a
+                class="row-title"
+                :href="videoLink(hit.bvid)"
+                target="_blank"
+                rel="noreferrer"
+                :title="hit.title"
+                >{{ hit.title }}</a
+              >
+              <span class="row-meta">{{ hit.author }} · {{ hit.bvid }}</span>
+            </div>
+            <span v-if="collected.has(hit.bvid)" class="pill">已收录</span>
+          </li>
+        </ul>
+        <button
+          v-if="hits && !searchedFully"
+          type="button"
+          class="text-button more"
+          :disabled="searching"
+          @click="search(false)"
+        >
+          搜索更多（扩大关键词与页数，约需数十秒）
+        </button>
+      </template>
+      <label class="dialog-field"
+        >{{ song ? "或粘贴链接" : "视频、合集、收藏夹或 UP 主链接，每行一个"
+        }}<textarea
+          v-model="text"
+          name="links"
+          :rows="song ? 2 : 5"
+          placeholder="https://www.bilibili.com/video/BV…&#10;BV1xx411c7mD"
+        ></textarea>
+      </label>
+      <label v-if="account.isAdmin" class="check-option"
+        ><input
+          v-model="reviewed"
+          type="checkbox"
+          name="reviewed"
+        />直接标为已审核（仅管理员）</label
+      >
+      <p class="dialog-hint">
+        {{
+          song
+            ? "单 P 视频将直接关联到本曲；多 P 视频会按各分 P 的标题分别匹配。"
+            : "收录时会按视频标题自动关联曲库中曲名与演唱者均一致的歌曲；无法确定的资源同样会收录，可通过标题搜索，并在审核时归类。"
+        }}
+      </p>
+    </template>
+
+    <template v-else>
+      <div class="stats" data-submission-summary>
+        <span
+          ><b>{{ summary.created }}</b
+          >新收录</span
+        >
+        <span
+          ><b>{{ summary.attached }}</b
+          >已关联歌曲</span
+        >
+        <span
+          ><b>{{ summary.exists }}</b
+          >此前已收录</span
+        >
+        <span :class="{ bad: summary.failed.length }"
+          ><b>{{ summary.failed.length }}</b
+          >失败</span
+        >
       </div>
-    </div>
-    <div v-if="results" class="result-summary" data-submission-summary>
-      新收录 {{ summary.created }} 个（已关联歌曲
-      {{ summary.attached }} 个），此前已收录 {{ summary.exists }} 个，失败
-      {{ summary.failed.length }} 个
-      <ul v-if="results.length" class="result-list">
-        <li v-for="(item, i) in results" :key="i" :data-status="item.status">
-          <template v-if="item.status === 'failed'"
-            >✕ {{ item.link }}：{{ item.message }}</template
+      <StatusMessage :text="progress" tone="muted" />
+      <ul class="rows result-list">
+        <li
+          v-for="(item, i) in results"
+          :key="i"
+          class="result"
+          :data-status="item.status"
+        >
+          <div class="row">
+            <span class="pill" :data-tone="item.status">{{
+              statusLabel[item.status]
+            }}</span>
+            <div class="row-main">
+              <template v-if="item.status === 'failed'">
+                <span class="row-title" :title="item.link">{{
+                  item.link
+                }}</span>
+                <span class="row-meta bad">{{ item.message }}</span>
+              </template>
+              <template v-else>
+                <a
+                  class="row-title"
+                  :href="videoLink(item.bvid, item.page)"
+                  target="_blank"
+                  rel="noreferrer"
+                  :title="item.title"
+                  >{{ item.title }}</a
+                >
+                <span class="row-meta">{{
+                  linkedSong(item)
+                    ? "关联到「" + songTitle(linkedSong(item)) + "」"
+                    : "未关联歌曲"
+                }}</span>
+              </template>
+            </div>
+          </div>
+          <div
+            v-if="pendingCandidates.some((pending) => pending === item)"
+            class="candidates"
+            data-candidates
           >
-          <template v-else
-            >{{ item.status === "created" ? "＋" : "＝" }}
-            <a
-              :href="videoLink(item.bvid, item.page)"
-              target="_blank"
-              rel="noreferrer"
-              >{{ item.title }}</a
+            <span class="candidates-label">曲库中有同名歌曲，是否关联？</span>
+            <div
+              v-for="choice in (item as Created).candidates"
+              :key="choice.id"
+              class="choice"
             >
-            <small>{{
-              item.songId || attached.get(item.id)
-                ? "→ " + songTitle(item.songId || attached.get(item.id))
-                : "未关联歌曲"
-            }}</small></template
-          >
+              <span class="choice-name"
+                >{{ choice.title
+                }}<small v-if="choice.artist">{{ choice.artist }}</small></span
+              >
+              <button
+                type="button"
+                :data-attach-to="choice.id"
+                :disabled="attaching === (item as Created).id"
+                @click="attach(item as Created, choice.id)"
+              >
+                关联
+              </button>
+            </div>
+            <button
+              type="button"
+              class="text-button skip"
+              @click="skip(item as Created)"
+            >
+              不关联
+            </button>
+          </div>
         </li>
       </ul>
-    </div>
+    </template>
     <StatusMessage :text="error" tone="error" />
+
     <template #actions>
-      <button type="button" @click="dismiss">
-        {{ busy ? "停止" : results ? "关闭" : "取消" }}
-      </button>
-      <button type="submit" :disabled="busy">收录</button>
+      <template v-if="results && !busy">
+        <button type="button" data-add-again @click="again">继续添加</button>
+        <button type="button" class="primary-button" @click="dismiss">
+          完成
+        </button>
+      </template>
+      <template v-else>
+        <button type="button" @click="dismiss">
+          {{ busy ? "停止" : "取消" }}
+        </button>
+        <button type="submit" :disabled="busy">
+          {{ busy ? "收录中…" : "收录" }}
+        </button>
+      </template>
     </template>
   </AppDialog>
 </template>
@@ -386,26 +451,78 @@ function dismiss() {
     flex: 1;
     min-inline-size: 0;
   }
-  .hit-list,
-  .result-list {
+  .rows {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 6px;
-    max-block-size: 16rem;
+    max-block-size: 18rem;
     overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--control-radius);
+  }
+  .rows > li + li {
+    border-block-start: 1px solid var(--line);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    min-inline-size: 0;
+  }
+  .row-main {
+    display: grid;
+    flex: 1;
+    min-inline-size: 0;
+    gap: 2px;
+  }
+  .row-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  a.row-title:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  .row-meta {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--muted);
     font-size: var(--text-small);
   }
-  .hit-list li {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    column-gap: 8px;
-    align-items: baseline;
-  }
-  .hit-list small {
-    grid-column: 2;
+  .empty {
+    padding: 10px;
     color: var(--muted);
+    font-size: var(--text-small);
+  }
+  .pill {
+    flex: none;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--hover);
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .pill[data-tone="created"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .pill[data-tone="failed"] {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .bad {
+    color: var(--danger);
+  }
+  .more {
+    justify-self: start;
+    padding-inline: 0;
+    font-size: var(--text-small);
   }
   .check-option {
     display: flex;
@@ -413,26 +530,56 @@ function dismiss() {
     gap: 7px;
     font-size: var(--text-small);
   }
-  .candidates,
-  .result-summary {
-    display: grid;
-    gap: 6px;
-    font-size: var(--text-small);
-  }
-  .candidate {
-    display: grid;
-    gap: 4px;
-    padding: 6px 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--control-radius);
-  }
-  .candidate-actions {
+  .stats {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px 20px;
+    color: var(--secondary);
+    font-size: var(--text-small);
   }
-  .result-list small {
+  .stats b {
+    margin-inline-end: 4px;
+    color: var(--ink);
+    font-size: var(--text-title);
+  }
+  .stats .bad b {
+    color: var(--danger);
+  }
+  .candidates {
+    display: grid;
+    gap: 6px;
+    margin: 0 10px 10px;
+    padding: 8px 10px;
+    border-radius: var(--control-radius);
+    background: var(--subtle);
+  }
+  .candidates-label {
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .choice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .choice-name {
+    display: grid;
+    flex: 1;
+    min-inline-size: 0;
+  }
+  .choice-name small {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     color: var(--muted);
+  }
+  .choice button {
+    flex: none;
+  }
+  .skip {
+    justify-self: start;
+    padding-inline: 0;
+    font-size: var(--text-small);
   }
 }
 </style>

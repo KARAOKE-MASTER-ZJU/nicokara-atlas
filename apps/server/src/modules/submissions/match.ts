@@ -19,7 +19,12 @@ const compact = (value: string) =>
  * 单 P 视频看视频标题加分 P 标题
  */
 export function partText(videoTitle: string, partTitle: string, parts: number) {
-  return parts > 1 ? partTitle : videoTitle + " " + partTitle;
+  if (parts > 1) return partTitle;
+  // 单 P 视频的分 P 标题通常就是视频标题本身，重复时只保留一份
+  const part = partTitle.trim();
+  return part && !videoTitle.includes(part)
+    ? videoTitle + " " + part
+    : videoTitle;
 }
 
 /**
