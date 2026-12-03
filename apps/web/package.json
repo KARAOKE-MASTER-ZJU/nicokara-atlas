@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@atlas/shared": "workspace:*",
+    "@lucide/vue": "1.85.0",
     "pinia": "3.0.4",
     "vue": "3.5.46"
   },
