@@ -15,7 +15,11 @@ defineProps<{
     | "music"
     | "check"
     | "plus"
-    | "unlinked";
+    | "unlinked"
+    | "refresh"
+    | "trash"
+    | "check-circle"
+    | "alert";
 }>();
 </script>
 
@@ -66,6 +70,22 @@ defineProps<{
     </template>
     <path v-else-if="name === 'check'" d="m5 12.5 4.5 4.5L19 7" />
     <path v-else-if="name === 'plus'" d="M12 5v14M5 12h14" />
+    <path
+      v-else-if="name === 'refresh'"
+      d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"
+    />
+    <path
+      v-else-if="name === 'trash'"
+      d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
+    />
+    <template v-else-if="name === 'check-circle'">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m8.5 12.2 2.4 2.4 4.6-4.8" />
+    </template>
+    <template v-else-if="name === 'alert'">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5v5.5M12 16.2v.3" />
+    </template>
     <template v-else-if="name === 'unlinked'">
       <circle cx="12" cy="12" r="8" />
       <path d="M8.5 12h7" />

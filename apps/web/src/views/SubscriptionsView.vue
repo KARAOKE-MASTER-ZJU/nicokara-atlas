@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import StatusMessage from "@/components/ui/StatusMessage.vue";
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
@@ -237,7 +238,7 @@ function resultText(item: Subscription) {
   return [
     "新收录 " + result.created + (item.kind === "video" ? " 个分 P" : ""),
     "已在库 " + result.known + (item.kind === "video" ? " 个分 P" : ""),
-    item.keywordFilter ? "非卡拉 OK 跳过 " + result.skipped : "",
+    item.keywordFilter ? "跳过非卡拉 OK " + result.skipped : "",
     result.failed ? "失败 " + result.failed : "",
   ]
     .filter(Boolean)
@@ -252,100 +253,177 @@ function ago(value: string) {
   if (hours < 48) return hours + " 小时前";
   return Math.round(hours / 24) + " 天前";
 }
+
+const enabledCount = computed(
+  () => list.value.filter((item) => item.enabled).length,
+);
+/** 来源的简短显示：去掉协议，过长的省略交给样式 */
+function sourceLabel(item: Subscription) {
+  if (item.kind === "favorite" && /^\d+$/.test(item.target))
+    return "ml" + item.target;
+  return item.target.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+}
+/** 约几天，用于小时数旁边的提示 */
+const equiv = (hours: number) =>
+  hours >= 24 && Number.isFinite(hours)
+    ? "约 " + +(hours / 24).toFixed(1) + " 天"
+    : "";
+const recheckWarn = computed(() => form.value.recheckHours <= coverage.value);
+function resetSettings() {
+  if (settings.value) form.value = { ...settings.value };
+}
+const statusTone = computed(() => {
+  const value = status.value;
+  if (value?.pausedUntil && Date.parse(value.pausedUntil) > Date.now())
+    return "warn";
+  if (value?.runningSince) return "busy";
+  return value?.lastFinishedAt ? "ok" : "idle";
+});
 </script>
 
 <template>
   <section class="subs-page" data-subscriptions-page>
-    <div class="subs-panel">
-      <form class="subs-add" @submit.prevent="add">
-        <div class="add-fields">
+    <div class="card">
+      <header class="card-head">
+        <h2 class="card-title">订阅来源</h2>
+        <span class="card-count"
+          >共 {{ list.length }} 个 · {{ enabledCount }} 个启用</span
+        >
+      </header>
+
+      <form class="add-wrap" @submit.prevent="add">
+        <div class="add-tray">
           <input
             v-model="link"
+            class="soft-input"
             name="link"
             required
             aria-label="订阅链接"
-            placeholder="UP 主空间、合集、列表、收藏夹或视频链接，或 UP 主 UID"
+            placeholder="粘贴 UP 主空间、合集、列表、收藏夹或分 P 视频链接，或输入 UID"
           />
           <input
             v-model="name"
+            class="soft-input"
             name="name"
-            aria-label="名称（可选）"
-            placeholder="名称（可选）"
+            aria-label="自定义名称（可选）"
+            placeholder="自定义名称（可选）"
           />
-          <button type="submit" class="primary-button" :disabled="adding">
-            {{ adding ? "添加中…" : "订阅" }}
+          <button type="submit" class="btn-primary" :disabled="adding">
+            <AtlasIcon name="plus" />{{ adding ? "添加中…" : "订阅" }}
           </button>
         </div>
-        <p class="hint">
-          定期扫描来源里的新视频，收录为未审核，在审核页处理。已在曲库里的（包括被拒绝的）不会重复收录。有些
-          UP 主是在同一个视频里持续追加分
-          P，这种直接订阅那个视频，会只收新出现的分 P。
+        <p class="add-hint">
+          定期扫描来源中的新视频与追加分
+          P，收录后进入审核页处理；已在曲库或已拒绝的不会重复收录。
         </p>
       </form>
 
       <StatusMessage :text="error" tone="error" />
       <p v-if="loading" class="empty">正在载入…</p>
       <p v-else-if="!list.length" class="empty">还没有订阅</p>
-      <ul v-else class="subs-list">
+      <ul v-else class="sub-list">
         <li
           v-for="item in list"
           :key="item.id"
-          class="sub"
-          :class="{ disabled: !item.enabled }"
+          class="sub-item"
+          :class="{ 'is-disabled': !item.enabled }"
           :data-subscription="item.id"
         >
-          <div class="sub-main">
-            <div class="sub-title">
-              <b>{{ item.name }}</b>
-              <span class="kind">{{ kindNames[item.kind] }}</span>
+          <div class="sub-top">
+            <div class="sub-identity">
+              <span
+                class="status-dot"
+                :data-state="
+                  !item.enabled ? 'off' : item.lastError ? 'error' : 'on'
+                "
+              ></span>
+              <span class="sub-name">{{ item.name }}</span>
+              <span class="kind-tag">{{ kindNames[item.kind] }}</span>
               <a
                 v-if="sourceLink(item)"
-                class="source"
+                class="sub-link"
                 :href="sourceLink(item)"
                 target="_blank"
                 rel="noreferrer"
-                >{{ item.target }}</a
-              >
-              <span v-else class="source">{{ item.target }}</span>
+                ><span>{{ sourceLabel(item) }}</span
+                ><AtlasIcon name="external"
+              /></a>
+              <span v-else class="sub-link">{{ sourceLabel(item) }}</span>
             </div>
-            <div class="sub-status">
-              <span v-if="item.running" class="running">扫描中…</span>
-              <template v-else-if="item.lastRunAt">
-                <span>上次扫描 {{ ago(item.lastRunAt) }}</span>
-                <span v-if="item.lastResult">{{ resultText(item) }}</span>
+            <div class="sub-controls">
+              <button
+                type="button"
+                class="toggle"
+                role="switch"
+                :aria-checked="item.enabled"
+                :aria-label="item.enabled ? '停用订阅' : '启用订阅'"
+                :disabled="pending === item.id"
+                @click="change(item, { enabled: !item.enabled })"
+              ></button>
+              <span class="divider-v"></span>
+              <button
+                type="button"
+                class="btn-soft"
+                :data-run="item.id"
+                :disabled="item.running || pending === item.id"
+                @click="run(item)"
+              >
+                <AtlasIcon name="refresh" />{{
+                  item.running ? "扫描中…" : "立即扫描"
+                }}
+              </button>
+              <button
+                type="button"
+                class="btn-icon-ghost"
+                :data-remove="item.id"
+                aria-label="取消订阅"
+                title="取消订阅"
+                :disabled="pending === item.id"
+                @click="remove(item)"
+              >
+                <AtlasIcon name="trash" />
+              </button>
+            </div>
+          </div>
+
+          <div class="sub-foot">
+            <div class="sub-foot-left">
+              <template v-if="item.running"><span>正在扫描…</span></template>
+              <template v-else>
+                <template v-if="!item.enabled"
+                  ><span>已暂停定时扫描</span
+                  ><span class="dot-sep">·</span></template
+                >
+                <template v-if="item.lastRunAt">
+                  <span
+                    >上次扫描 <strong>{{ ago(item.lastRunAt) }}</strong></span
+                  >
+                  <template v-if="item.lastResult && item.enabled">
+                    <span class="dot-sep">·</span>
+                    <span>{{ resultText(item) }}</span>
+                  </template>
+                </template>
+                <span v-else>尚未扫描</span>
               </template>
-              <span v-else>尚未扫描</span>
+              <span v-if="item.lastError && !item.running" class="sub-error">{{
+                item.lastError
+              }}</span>
             </div>
-            <p v-if="item.lastError && !item.running" class="sub-error">
-              {{ item.lastError }}
-            </p>
-            <div class="sub-options">
-              <label
-                ><input
-                  type="checkbox"
-                  :checked="item.enabled"
-                  :disabled="pending === item.id"
-                  @change="
-                    change(item, {
-                      enabled: ($event.target as HTMLInputElement).checked,
-                    })
-                  "
-                />启用</label
+            <div class="sub-foot-right">
+              <button
+                v-if="item.kind !== 'video'"
+                type="button"
+                class="chip-toggle"
+                :aria-pressed="item.keywordFilter"
+                :disabled="pending === item.id"
+                title="只收标题含卡拉 OK 关键词（ニコカラ、纯k、KTV 等）的视频"
+                @click="change(item, { keywordFilter: !item.keywordFilter })"
               >
-              <label
-                ><input
-                  type="checkbox"
-                  :checked="item.keywordFilter"
-                  :disabled="pending === item.id"
-                  @change="
-                    change(item, {
-                      keywordFilter: ($event.target as HTMLInputElement)
-                        .checked,
-                    })
-                  "
-                />只收标题含卡拉 OK 关键词的视频</label
-              >
+                <span class="mini-check"><AtlasIcon name="check" /></span
+                >仅含卡拉 OK 关键词
+              </button>
               <select
+                class="soft-select"
                 aria-label="扫描间隔"
                 :value="item.intervalHours"
                 :disabled="pending === item.id"
@@ -373,311 +451,620 @@ function ago(value: string) {
               </select>
             </div>
           </div>
-          <div class="sub-actions">
-            <button
-              type="button"
-              :data-run="item.id"
-              :disabled="item.running || pending === item.id"
-              @click="run(item)"
-            >
-              立即扫描
-            </button>
-            <button
-              type="button"
-              class="ghost"
-              :data-remove="item.id"
-              :disabled="pending === item.id"
-              @click="remove(item)"
-            >
-              取消订阅
-            </button>
-          </div>
         </li>
       </ul>
     </div>
 
     <form
       v-if="settings"
-      class="subs-panel maintenance"
+      class="card"
       data-maintenance
       @submit.prevent="saveSettings"
     >
-      <h2>订阅与失效检查</h2>
-      <div class="settings-grid">
-        <label
-          >完整扫描<span class="field"
-            >每
-            <input
+      <header class="card-head">
+        <div>
+          <h2 class="card-title">扫描策略与失效检查</h2>
+          <p class="card-subtitle">
+            订阅列表里出现的视频自动视为有效；其余资源超过复查间隔后由失效检查按风控节奏复核
+          </p>
+        </div>
+        <button
+          type="button"
+          class="btn-soft"
+          data-check-now
+          :disabled="checking"
+          @click="checkNow"
+        >
+          <AtlasIcon name="check-circle" />{{
+            checking ? "检查中…" : "立即检查"
+          }}
+        </button>
+      </header>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <span class="setting-label">完整扫描频率</span>
+          <span class="setting-desc"
+            >常规扫描只读最新几页，每满这么多次完整读取一遍来源列表，覆盖早期投稿</span
+          >
+        </div>
+        <div class="setting-control">
+          <label class="unit-input"
+            ><input
               v-model.number="form.fullScanEvery"
               type="number"
               min="1"
               max="100"
               name="fullScanEvery"
-            />
-            次扫描完整读一遍来源</span
-          ></label
-        >
-        <label
-          >失效复查间隔<span class="field"
+              aria-label="完整扫描频率（次）"
+            /><span class="unit-suffix">次</span></label
+          >
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <span class="setting-label">失效复查间隔</span>
+          <span class="setting-desc"
+            >资源超过这么久没被确认就算到期，建议大于当前最长的完整扫描周期（{{
+              coverage
+            }}
+            小时）</span
+          >
+          <span v-if="recheckWarn" class="setting-warn"
+            ><AtlasIcon name="alert" />当前设置不长于
+            {{ coverage }} 小时，订阅覆盖的资源也会被单独复查</span
+          >
+        </div>
+        <div class="setting-control">
+          <span class="unit-equiv">{{ equiv(form.recheckHours) }}</span>
+          <label class="unit-input" :class="{ 'is-warn': recheckWarn }"
             ><input
               v-model.number="form.recheckHours"
               type="number"
               min="1"
               max="8760"
               name="recheckHours"
-            />
-            小时{{ days(form.recheckHours) }}没确认过就复查</span
-          ></label
-        >
-        <label
-          >失效检查<span class="field"
-            >每
-            <input
+              aria-label="失效复查间隔（小时）"
+            /><span class="unit-suffix">小时</span></label
+          >
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <span class="setting-label">失效检查周期</span>
+          <span class="setting-desc"
+            >定时发起一轮检查并查完所有到期资源，遇到 B 站限流会自动暂停 10
+            分钟后继续</span
+          >
+        </div>
+        <div class="setting-control">
+          <span class="unit-equiv">{{ equiv(form.checkIntervalHours) }}</span>
+          <label class="unit-input"
+            ><input
               v-model.number="form.checkIntervalHours"
               type="number"
               min="1"
               max="720"
               name="checkIntervalHours"
-            />
-            小时运行一次，查完所有到期的资源</span
-          ></label
-        >
+              aria-label="失效检查周期（小时）"
+            /><span class="unit-suffix">小时</span></label
+          >
+        </div>
       </div>
-      <p class="hint">
-        订阅扫描时，列表里出现的视频算作刚确认过；平时只读最新几页，完整扫描时读完整个来源，所以复查间隔最好长于「订阅扫描间隔
-        × 完整扫描频率」（当前最长 {{ coverage }} 小时）。检查速度由 B
-        站风控策略自动控制，连续查不清会暂停 10 分钟再继续。
-      </p>
-      <p v-if="form.recheckHours <= coverage" class="warn">
-        复查间隔不长于 {{ coverage }} 小时，被订阅覆盖的资源也会被单独复查。
-      </p>
-      <div class="maintenance-foot">
-        <span class="check-status" data-check-status>{{ statusText }}</span>
-        <button
-          type="button"
-          data-check-now
-          :disabled="checking"
-          @click="checkNow"
+
+      <footer class="card-foot">
+        <span class="foot-status" data-check-status
+          ><span class="status-dot" :data-state="statusTone"></span
+          >{{ statusText }}</span
         >
-          立即检查
-        </button>
-        <button
-          type="submit"
-          class="primary-button"
-          :disabled="!settingsDirty || savingSettings"
-        >
-          保存设置
-        </button>
-      </div>
+        <div class="foot-actions">
+          <button
+            v-if="settingsDirty"
+            type="button"
+            class="btn-reset"
+            @click="resetSettings"
+          >
+            还原
+          </button>
+          <button
+            type="submit"
+            class="btn-save"
+            :disabled="!settingsDirty || savingSettings"
+          >
+            保存设置
+          </button>
+        </div>
+      </footer>
     </form>
   </section>
 </template>
 
 <style scoped>
+/* 灰白分层：画布灰、白色卡片、浅灰托盘；主题色只用于主按钮、开关与少量文字 */
 @layer components {
   .subs-page {
-    max-inline-size: 980px;
+    display: grid;
+    gap: 20px;
+    max-inline-size: 920px;
     margin-inline: auto;
-    padding: 16px var(--gutter, 16px) 32px;
+    padding: 24px var(--gutter, 16px) 36px;
   }
-  .subs-panel + .subs-panel {
-    margin-block-start: 16px;
-  }
-  .subs-panel {
+  .card {
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
+    box-shadow: 0 1px 3px rgb(20 23 31 / 0.03);
     overflow: hidden;
   }
-  .subs-add {
-    display: grid;
-    gap: 8px;
-    padding: 16px 20px;
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 16px 22px;
     border-block-end: 1px solid var(--line);
-    background: var(--subtle);
   }
-  .add-fields {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 12rem auto;
-    gap: 8px;
+  .card-head > div {
+    flex: 1;
+    min-inline-size: 0;
   }
-  .hint {
+  .card-title {
     margin: 0;
+    color: var(--ink);
+    font-size: var(--text-body);
+    font-weight: 600;
+  }
+  .card-count {
+    color: var(--muted);
+    font-size: var(--text-small);
+  }
+  .card-subtitle {
+    margin: 2px 0 0;
     color: var(--muted);
     font-size: var(--text-small);
   }
   .empty {
     margin: 0;
-    padding: 48px 0;
+    padding: 40px 0;
     text-align: center;
     color: var(--muted);
   }
-  .subs-list {
+  .subs-page button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .subs-page button :deep(svg) {
+    inline-size: 14px;
+    block-size: 14px;
+    flex: none;
+  }
+
+  /* 添加订阅：白卡里一条浅灰内凹托盘 */
+  .add-wrap {
+    display: grid;
+    gap: 10px;
+    padding: 16px 22px 18px;
+    border-block-end: 1px solid var(--line);
+  }
+  .add-tray {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 11.5rem auto;
+    gap: 6px;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--subtle);
+  }
+  .soft-input {
+    min-block-size: 36px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgb(20 23 31 / 0.03);
+  }
+  .soft-input:focus {
+    border-color: var(--field-line, var(--line));
+  }
+  .btn-primary {
+    min-block-size: 36px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+  .add-hint {
+    margin: 0;
+    padding-inline-start: 2px;
+    color: var(--muted);
+    font-size: var(--text-small);
+  }
+
+  /* 订阅条目：上层身份与主操作，下层浅灰托盘放状态与选项 */
+  .sub-list {
     list-style: none;
     margin: 0;
     padding: 0;
   }
-  .sub {
-    display: flex;
-    align-items: flex-start;
-    gap: 16px;
-    padding: 14px 20px;
+  .sub-item {
+    display: grid;
+    gap: 11px;
+    padding: 16px 22px;
   }
-  .sub + .sub {
+  .sub-item + .sub-item {
     border-block-start: 1px solid var(--line);
   }
-  .sub.disabled .sub-title,
-  .sub.disabled .sub-status {
-    opacity: 0.55;
+  .sub-item.is-disabled .sub-identity,
+  .sub-item.is-disabled .sub-foot-left {
+    opacity: 0.52;
   }
-  .sub-main {
-    display: grid;
-    flex: 1;
-    min-inline-size: 0;
-    gap: 6px;
-  }
-  .sub-title {
+  .sub-top {
     display: flex;
-    align-items: baseline;
-    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .sub-identity {
+    display: flex;
+    align-items: center;
+    gap: 9px;
     min-inline-size: 0;
   }
-  .sub-title b {
+  .status-dot {
     flex: none;
-    color: var(--ink);
+    inline-size: 7px;
+    block-size: 7px;
+    border-radius: 50%;
+    background: var(--line);
   }
-  .kind {
+  .status-dot[data-state="on"],
+  .status-dot[data-state="ok"] {
+    background: var(--success);
+  }
+  .status-dot[data-state="error"] {
+    background: var(--danger);
+  }
+  .status-dot[data-state="warn"],
+  .status-dot[data-state="busy"] {
+    background: var(--warning);
+  }
+  .sub-name {
+    color: var(--ink);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .kind-tag {
     flex: none;
-    padding: 0 6px;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    background: var(--subtle);
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--hover);
     color: var(--secondary);
     font-size: 0.75rem;
+    line-height: 1.3;
   }
-  .source {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  .sub-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-inline-size: 0;
     color: var(--muted);
     font-size: var(--text-small);
     text-decoration: none;
   }
-  a.source:hover {
+  .sub-link > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .sub-link :deep(svg) {
+    inline-size: 12px;
+    block-size: 12px;
+    flex: none;
+  }
+  a.sub-link:hover {
     color: var(--accent);
   }
-  .sub-status {
+  .sub-controls {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+  }
+  .toggle {
+    position: relative;
+    flex: none;
+    inline-size: 34px;
+    block-size: 20px;
+    min-block-size: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--field-line, var(--line));
+  }
+  .toggle[aria-checked="true"] {
+    background: var(--accent);
+  }
+  .toggle::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    inline-size: 16px;
+    block-size: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(20 23 31 / 0.18);
+    transition: inset-inline-start 150ms var(--ease-out, ease);
+  }
+  .toggle[aria-checked="true"]::after {
+    inset-inline-start: 16px;
+  }
+  .divider-v {
+    inline-size: 1px;
+    block-size: 16px;
+    margin-inline: 2px;
+    background: var(--line);
+  }
+  .btn-soft {
+    min-block-size: 30px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface);
+    color: var(--secondary);
+    font-size: var(--text-small);
+    white-space: nowrap;
+  }
+  .btn-soft:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .btn-icon-ghost {
+    inline-size: 30px;
+    min-block-size: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
     color: var(--muted);
-    font-size: var(--text-small);
   }
-  .running {
-    color: var(--accent);
-  }
-  .sub-error {
-    margin: 0;
+  .btn-icon-ghost:hover:not(:disabled) {
+    background: var(--hover);
     color: var(--danger);
+  }
+  .sub-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--subtle);
     font-size: var(--text-small);
   }
-  .sub-options {
+  .sub-foot-left {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 16px;
+    gap: 4px 10px;
+    min-inline-size: 0;
+    color: var(--muted);
+  }
+  .sub-foot-left strong {
     color: var(--secondary);
+    font-weight: 500;
+  }
+  .dot-sep {
+    color: var(--line);
+  }
+  .sub-error {
+    color: var(--danger);
+  }
+  .sub-foot-right {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+  }
+  .chip-toggle,
+  .soft-select {
+    min-block-size: 26px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    font-size: 0.75rem;
+  }
+  .chip-toggle {
+    padding: 0 9px;
+    color: var(--secondary);
+  }
+  .chip-toggle[aria-pressed="true"] {
+    color: var(--ink);
+  }
+  .mini-check {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 13px;
+    block-size: 13px;
+    border: 1.5px solid var(--field-line, var(--line));
+    border-radius: 3.5px;
+    color: transparent;
+  }
+  .chip-toggle[aria-pressed="true"] .mini-check {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--surface);
+  }
+  .subs-page .mini-check :deep(svg) {
+    inline-size: 10px;
+    block-size: 10px;
+  }
+  .soft-select {
+    inline-size: auto;
+    padding: 0 22px 0 9px;
+    color: var(--ink);
+  }
+
+  /* 设置行：左侧标题与说明，右侧对齐的带单位数字框 */
+  .setting-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 24px;
+    padding: 15px 22px;
+  }
+  .setting-row + .setting-row {
+    border-block-start: 1px solid var(--line);
+  }
+  .setting-info {
+    display: grid;
+    gap: 2px;
+    min-inline-size: 0;
+  }
+  .setting-label {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .setting-desc {
+    color: var(--muted);
     font-size: var(--text-small);
   }
-  .sub-options label {
+  .setting-warn {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-  }
-  .sub-options select {
-    inline-size: auto;
-    min-block-size: 0;
-    padding-block: 1px;
+    margin-block-start: 5px;
+    color: var(--warning);
     font-size: var(--text-small);
   }
-  .sub-actions {
+  .setting-warn :deep(svg) {
+    inline-size: 14px;
+    block-size: 14px;
+    flex: none;
+  }
+  .setting-control {
     display: flex;
     flex: none;
-    gap: 6px;
-  }
-  .ghost {
-    border-color: transparent;
-    background: transparent;
-    color: var(--secondary);
-  }
-  .ghost:hover:not(:disabled) {
-    color: var(--danger);
-  }
-  .maintenance {
-    display: grid;
+    align-items: center;
     gap: 10px;
-    padding: 16px 20px;
   }
-  .maintenance h2 {
-    margin: 0;
-    font-size: var(--text-body);
-  }
-  .settings-grid {
-    display: grid;
-    gap: 8px;
-  }
-  .settings-grid label {
-    display: grid;
-    grid-template-columns: 7rem minmax(0, 1fr);
-    align-items: center;
-    gap: 8px;
-    color: var(--secondary);
+  .unit-equiv {
+    color: var(--muted);
     font-size: var(--text-small);
+    white-space: nowrap;
   }
-  .field {
+  .unit-input {
     display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    color: var(--muted);
+    align-items: stretch;
+    inline-size: 120px;
+    block-size: 34px;
+    border: 1px solid var(--field-line, var(--line));
+    border-radius: 8px;
+    background: var(--subtle);
+    overflow: hidden;
   }
-  .field input {
-    inline-size: 5.5rem;
-    min-block-size: 30px;
+  .unit-input:focus-within {
+    background: var(--surface);
   }
-  .warn {
+  .unit-input.is-warn {
+    border-color: var(--warning);
+    background: var(--surface);
+  }
+  .unit-input input {
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: 0;
+    padding: 0 8px 0 12px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ink);
+    font-weight: 600;
+    text-align: end;
+    appearance: textfield;
+  }
+  .unit-input input::-webkit-inner-spin-button,
+  .unit-input input::-webkit-outer-spin-button {
+    appearance: none;
     margin: 0;
-    color: var(--danger);
-    font-size: var(--text-small);
   }
-  .maintenance-foot {
+  .unit-suffix {
+    display: inline-flex;
+    align-items: center;
+    min-inline-size: 38px;
+    padding: 0 10px 0 4px;
+    color: var(--muted);
+    font-size: var(--text-small);
+    white-space: nowrap;
+    user-select: none;
+  }
+  .card-foot {
     display: flex;
-    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 22px;
+    border-block-start: 1px solid var(--line);
+    background: var(--subtle);
+  }
+  .foot-status {
+    display: flex;
     align-items: center;
     gap: 8px;
-    padding-block-start: 10px;
-    border-block-start: 1px solid var(--line);
-  }
-  .check-status {
-    flex: 1;
-    min-inline-size: 12rem;
     color: var(--muted);
     font-size: var(--text-small);
   }
+  .foot-actions {
+    display: flex;
+    flex: none;
+    gap: 8px;
+  }
+  .btn-save,
+  .btn-reset {
+    min-block-size: 32px;
+    padding: 0 14px;
+    border-radius: 7px;
+    font-size: var(--text-small);
+  }
+  .btn-save {
+    border: 0;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+  .btn-save:disabled {
+    background: var(--hover);
+    color: var(--muted);
+  }
+  .btn-reset {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--secondary);
+  }
+
   @media (max-width: 720px) {
-    .settings-grid label {
+    .add-tray {
       grid-template-columns: minmax(0, 1fr);
     }
-    .add-fields {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .sub {
+    .sub-top,
+    .sub-foot {
       flex-wrap: wrap;
-      padding-inline: 14px;
     }
-    .sub-actions {
-      inline-size: 100%;
-      justify-content: flex-end;
+    .setting-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }
+    .card-foot {
+      flex-wrap: wrap;
     }
   }
 }
