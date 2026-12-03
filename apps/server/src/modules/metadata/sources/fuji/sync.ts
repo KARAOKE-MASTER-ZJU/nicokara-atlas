@@ -16,9 +16,17 @@ import type {
   SelectedSong,
 } from "./types.js";
 
+/**
+ * 读取本地熔断标记（STOP.json）、人工覆盖、历史补充证据及增量基线并校验基线合法性
+ * @param out Fuji 输出目录
+ * @param mode 同步模式（incremental / full）
+ * @param offline 是否离线模式
+ * @returns 覆盖配置、补充证据映射与增量基线映射
+ */
 async function readInputs(out: string, mode: string, offline: boolean) {
   const read = async <T>(file: string): Promise<T> =>
     JSON.parse(await readFile(join(out, file), "utf8"));
+  // 若存在上次反爬熔断写出的 STOP.json，联网模式下禁止直接继续抓取
   const stop = await read("STOP.json").catch(() => null);
   if (stop && !offline)
     throw Error(
@@ -30,6 +38,7 @@ async function readInputs(out: string, mode: string, offline: boolean) {
   const supplemental = await read<{
     songs: { songId: FujiId; evidence?: Evidence[] }[];
   }>("supplemental-members.json").catch(() => ({ songs: [] }));
+  // 增量模式下校验上次 selected-songs.json 基线完整有效
   const previous =
     mode === "incremental"
       ? await readJson<SelectedSong[]>(join(out, "selected-songs.json"), [])
@@ -52,7 +61,14 @@ async function readInputs(out: string, mode: string, offline: boolean) {
   };
 }
 
-/** 逐首比较目录和上次选曲结果。增量模式可复用署名，歌名或分类变动的条目重新读取详情和演唱证据。 */
+/**
+ * 逐首比对最新目录与增量基线：歌名和分类未变时复用已有署名，否则重新拉取歌曲详情并解析演唱证据
+ * @param client Fuji API 客户端
+ * @param directory 规划后的待采集目录
+ * @param inputs 本地覆盖、补充证据及基线映射
+ * @param full 是否全量强制刷新
+ * @returns 选中歌曲、缺署名待复核项、采集失败项、网页统计与基线复用数
+ */
 async function collectSongs(
   client: FujiClient,
   directory: DirectoryRow[],
@@ -68,7 +84,7 @@ async function collectSongs(
     try {
       const id = String(row.song_id);
       const prior = inputs.previous.get(id);
-      // 歌名、类别和链接以新目录为准。只改链接可以沿用已核过的署名，改名或改类别则需要重查。
+      // 歌名和系列未变时仅刷新 sourceUrl 并复用已核对署名；改名或改分类则重新查询详情与证据
       if (
         prior &&
         prior.title === row.name &&
@@ -90,6 +106,7 @@ async function collectSongs(
         inputs.supplemental,
         pages,
       );
+      // 成员和组合均为空时进入待人工复核清单，不强行入库
       if (!credits.credits.length) {
         pending.push({
           songId: row.song_id,
@@ -150,7 +167,11 @@ function collectionReport(
   };
 }
 
-/** 从来源目录生成本轮选曲文件、待核对记录和采集报告，并返回待入库的歌曲与元数据目录。 */
+/**
+ * 执行一次完整的 Fuji 元数据同步：拉取最新目录、筛选去重、解析署名、写出报告与选曲产物
+ * @param options 输出目录、离线模式、同步模式（incremental / full）与请求间隔配置
+ * @returns 本轮选中的歌曲列表、标准元数据目录及采集报告
+ */
 export async function sync({
   out = process.env.FUJI_OUT ?? "outputs/idolmaster-originals",
   offline = false,
@@ -162,6 +183,7 @@ export async function sync({
   out = resolve(out);
   await mkdir(join(out, "raw"), { recursive: true });
   const started = Date.now();
+  // 校验输入基线、拉取全量目录并规划筛选去重清单
   const inputs = await readInputs(out, mode, offline);
   const client = new FujiClient(out, {
     delay,
@@ -172,6 +194,7 @@ export async function sync({
   const listing = await client.get("list", "music", { refresh: true });
   if (!listing?.data.length) throw Error("Music directory missing/empty");
   const plan = planDirectory(listing.data, inputs.overrides.excludedSongIds);
+  // 逐首采集署名并写出复核清单与同步报告；存在采集失败则中止产物覆盖
   const result = await collectSongs(
     client,
     plan.directory,
@@ -198,6 +221,11 @@ export async function sync({
   console.log(JSON.stringify(report));
   return { songs: result.songs, catalog, report };
 }
+
+/**
+ * CLI 入口：支持 --offline 与 --full 参数触发 Fuji 同步
+ * @param args 命令行参数
+ */
 export async function main(args: readonly string[]) {
   await sync({
     offline: args.includes("--offline"),

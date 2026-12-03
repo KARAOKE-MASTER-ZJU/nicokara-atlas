@@ -21,7 +21,11 @@ function textContent(node: HtmlNode): string {
   return "childNodes" in node ? node.childNodes.map(textContent).join("") : "";
 }
 
-/** 读取歌曲网页首个「ユニット」行中指向 Fuji 组合页的绝对链接，返回组合 ID。空栏返回空数组，避免读到后面其他歌曲的组合。 */
+/**
+ * 从歌曲详情 HTML 首个「ユニット」表行中提取指向 Fuji 组合页的 ID（空栏直接返回空数组，防止误读后续其他曲目的组合）
+ * @param html 歌曲详情页 HTML 文本
+ * @returns 提取到的组合数字 ID 列表
+ */
 export function pageUnitIds(html: string): string[] {
   for (const row of elements(parseFragment(html), "tr")) {
     const heading = row.childNodes.find(
@@ -40,10 +44,19 @@ export function pageUnitIds(html: string): string[] {
   return [];
 }
 
+// 歌曲网页抓取与缓存命中统计
 export interface PageStats {
   pageCalls: number;
   pageHits: number;
 }
+
+/**
+ * 读取或按限流策略抓取歌曲详情网页 HTML（支持离线/TTL 缓存，触发 403 或人机校验时落盘 STOP.json 熔断）
+ * @param client Fuji API 客户端
+ * @param row 歌曲目录行
+ * @param stats 网页请求与缓存统计对象
+ * @returns 网页 HTML 文本；离线且无缓存时返回 null
+ */
 export async function readUnitPage(
   client: FujiClient,
   row: DirectoryRow,
@@ -54,8 +67,7 @@ export async function readUnitPage(
   const stamp: { time: number } | null = await readFile(meta, "utf8")
     .then((text) => JSON.parse(text))
     .catch(() => null);
-  // Early snapshots have no timestamp. The raw page remains useful in offline
-  // mode and until an online run actually replaces it.
+  // 早期快照不含时间戳文件：在离线模式或尚未过期前继续复用已有原始页面
   if (client.offline || !stamp || Date.now() - stamp.time < client.ttl) {
     const cached = await readFile(file, "utf8").catch(() => null);
     if (cached) {
@@ -64,6 +76,7 @@ export async function readUnitPage(
     }
   }
   if (client.offline) return null;
+  // 遵守请求限流后抓取页面，并检查是否触发反爬拦截
   await client.waitForRequestSlot();
   stats.pageCalls++;
   const response = await fetch(row.link, {

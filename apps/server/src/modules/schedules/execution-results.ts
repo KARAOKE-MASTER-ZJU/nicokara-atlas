@@ -5,6 +5,12 @@ import type { QueueJob, ScheduleResult, ScheduleRow } from "./model.js";
 import type { runScheduledTask } from "./run-task.js";
 import { markSubscriptionUnavailable } from "./subscriptions/info.js";
 
+/**
+ * 执行已认领的定时任务并把结果写回数据库
+ * @param pool 数据库连接池
+ * @param task 已认领的任务记录
+ * @param runTask 任务派发执行函数
+ */
 export async function executeClaim(
   pool: Pool,
   task: ScheduleRow,
@@ -20,7 +26,7 @@ export async function executeClaim(
       summary: "执行失败，请检查来源或网络后重试。",
     };
   }
-  // A failed result write must reach the worker: on restart it recovers the claim.
+  // 回写结果若失败需继续向上抛出，让 worker 感知并在重启时恢复该认领记录
   await repository.writeTaskResult(pool, [
     task.id,
     result.status,
@@ -28,11 +34,19 @@ export async function executeClaim(
   ]);
 }
 
+/**
+ * 汇总关联队列任务的终态，存在未完成任务时返回 undefined
+ * @param jobs 查询到的队列任务状态列表
+ * @param expected 原始提交的队列任务数量
+ * @returns 汇总后的终态与摘要；仍有任务在执行时返回 undefined
+ */
 function queueOutcome(jobs: QueueJob[], expected: number) {
+  // 只要还有排队中、执行中或已暂停的子任务，就继续保持 submitted 等待状态
   if (jobs.some((job) => ["queued", "running", "paused"].includes(job.status)))
     return;
   const failed = jobs.find((job) => job.status === "failed");
   if (failed) {
+    // 识别订阅来源彻底不存在的错误，供上层自动停用订阅
     const missing = failed.failures?.find(
       (failure) => failure.code === "SOURCE_NOT_FOUND",
     );
@@ -43,6 +57,7 @@ function queueOutcome(jobs: QueueJob[], expected: number) {
   }
   if (jobs.some((job) => job.status === "cancelled"))
     return { status: "cancelled", summary: "本次后台任务已中断。" } as const;
+  // 队列记录若少于预期数量，说明历史队列记录已被清理
   const summary =
     jobs.length === expected
       ? "本次后台任务已结束，具体处理结果见上方任务记录。"
@@ -50,7 +65,10 @@ function queueOutcome(jobs: QueueJob[], expected: number) {
   return { status: "completed", summary } as const;
 }
 
-/** 按上次保存的任务 ID 查询队列。还有任务未结束就保留「已提交」，全部结束后再回写本次调度结果。 */
+/**
+ * 轮询所有已提交到后台队列的定时任务，全部结束后回写最终执行结果
+ * @param pool 支持查询的数据库对象
+ */
 export async function refreshSubmittedSchedules(pool: DatabaseQuery) {
   const { rows: tasks } = await repository.readSubmittedTasks(pool);
   for (const task of tasks) {
@@ -65,6 +83,7 @@ export async function refreshSubmittedSchedules(pool: DatabaseQuery) {
     ]);
     const outcome = queueOutcome(jobs, submitted.jobIds.length);
     if (!outcome) continue;
+    // 订阅来源确认失效时，同步停用该订阅并记录失效信息
     const missing = outcome.status === "failed" ? outcome.missing : undefined;
     if (missing && task.kind === "subscription")
       await markSubscriptionUnavailable(pool, task, missing);

@@ -11,11 +11,18 @@ import {
 import type { Actor, UserAccount, UserSessionResponse } from "./model.js";
 import * as repository from "./repository.js";
 
+// 构造带 HTTP 状态码的认证错误对象
 const fail = (message: string, status = 401) =>
   Object.assign(new Error(message), { status });
 
-// Bound the memory used by concurrent password hashes across login and registration.
+// 限制并发密码哈希数量，防止登录和注册峰值时 scrypt 耗尽内存
 let activeHashes = 0;
+
+/**
+ * 在并发槽位上限（最多 2 个）内执行密码哈希任务，超限时抛出 429
+ * @param task 需要执行的异步哈希或校验函数
+ * @returns 任务返回值
+ */
 async function withPasswordHashSlot<T>(task: () => Promise<T>): Promise<T> {
   if (activeHashes >= 2) throw fail("登录服务繁忙，请稍后重试", 429);
   activeHashes++;
@@ -26,7 +33,13 @@ async function withPasswordHashSlot<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-/** 用令牌的哈希查找有效的普通用户会话。调用方要求已改初始密码时，同时检查改密标记。 */
+/**
+ * 校验普通用户会话令牌并返回对应账号
+ * @param db 数据库查询对象
+ * @param token 客户端传入的会话令牌
+ * @param requireChanged 是否要求用户已完成初始密码修改
+ * @returns 当前登录用户账号信息
+ */
 export async function userSession(
   db: DatabaseQuery,
   token: string,
@@ -40,7 +53,12 @@ export async function userSession(
   return row;
 }
 
-/** 给客户端签发新的随机令牌，数据库只保存令牌哈希和所属用户。 */
+/**
+ * 为用户签发新的随机令牌并写入会话表，数据库仅保存令牌哈希
+ * @param db 数据库查询对象（可为事务连接）
+ * @param row 目标用户账号信息
+ * @returns 返回给客户端的会话响应体
+ */
 async function issueUserSession(
   db: DatabaseQuery,
   row: UserAccount,
@@ -55,6 +73,13 @@ async function issueUserSession(
   };
 }
 
+/**
+ * 注册新普通用户并立即签发登录会话
+ * @param db 数据库查询对象
+ * @param name 用户名
+ * @param password 明文密码
+ * @returns 新建账号的会话响应体
+ */
 export async function registerUser(
   db: DatabaseQuery,
   name: string,
@@ -64,11 +89,19 @@ export async function registerUser(
     throw fail("请设置注册密码；旧版页面请刷新后注册", 400);
   if ([...password].length > 128) throw fail("请输入128位以内的密码", 400);
   const hash = await withPasswordHashSlot(() => hashPassword(password));
+  // 用户名按 lower(username) 唯一约束插入，冲突时返回 409
   const row = await repository.insertUser(db, randomUUID(), name, hash);
   if (!row) throw fail("用户名已被使用", 409);
   return issueUserSession(db, { ...row, must_change_password: false });
 }
 
+/**
+ * 校验普通用户凭证并签发登录会话
+ * @param db 数据库查询对象
+ * @param name 用户名
+ * @param password 明文密码
+ * @returns 登录成功后的会话响应体
+ */
 export async function loginUser(
   db: DatabaseQuery,
   name: string,
@@ -77,7 +110,7 @@ export async function loginUser(
   if (typeof password !== "string" || [...password].length > 128)
     throw fail("用户名或密码错误");
   const row = await repository.findUserForLogin(db, name);
-  // 账号不存在时也计算一次密码哈希，使响应耗时难以透露用户名是否存在。
+  // 账号不存在时也执行一次密码哈希，拉齐响应耗时以防枚举用户名
   const valid = await withPasswordHashSlot(() =>
     row?.password_hash
       ? verifyPassword(password, row.password_hash)
@@ -87,13 +120,21 @@ export async function loginUser(
   return issueUserSession(db, row);
 }
 
-/** 锁住账号并核验当前密码，在同一事务中改密、注销该账号的旧会话，并给本次请求签发新令牌。 */
+/**
+ * 在事务中锁住用户行、核验旧密码并更新为新密码，同时注销旧会话并签发新令牌
+ * @param pool 数据库连接池
+ * @param token 当前请求携带的会话令牌
+ * @param oldPassword 当前密码
+ * @param newPassword 新密码
+ * @returns 改密后签发的新会话响应体
+ */
 export async function changePassword(
   pool: Pool,
   token: string,
   oldPassword: unknown,
   newPassword: unknown,
 ) {
+  // 允许仍处于 must_change_password 状态的用户进入改密流程
   const user = await userSession(pool, token, false);
   if (typeof newPassword !== "string" || !newPassword.length)
     throw fail("请输入新密码", 400);
@@ -101,6 +142,7 @@ export async function changePassword(
   if (typeof oldPassword !== "string" || [...oldPassword].length > 128)
     throw fail("当前密码错误");
   return transaction(pool, async (client) => {
+    // 对 profiles 行加 FOR UPDATE 锁，串行化同一账号的并发改密请求
     const row = await repository.findLockedPassword(client, user.id);
     if (
       !(await withPasswordHashSlot(() =>
@@ -109,16 +151,29 @@ export async function changePassword(
     )
       throw fail("当前密码错误");
     const hash = await withPasswordHashSlot(() => hashPassword(newPassword));
+    // 同一事务内原子完成改密、清空旧会话并签发新会话
     await repository.updateUserPassword(client, user.id, hash);
     await repository.deleteAccountSessions(client, user.id);
     return issueUserSession(client, { ...user, must_change_password: false });
   });
 }
 
+/**
+ * 注销指定令牌对应的普通用户会话
+ * @param db 数据库查询对象
+ * @param token 会话令牌
+ */
 export async function logoutUser(db: DatabaseQuery, token: string) {
   await repository.deleteUserSession(db, tokenHash(token));
 }
 
+/**
+ * 校验管理员邮箱与密码并签发 8 小时会话令牌
+ * @param db 数据库查询对象
+ * @param email 管理员邮箱
+ * @param password 明文密码
+ * @returns 管理员访问令牌及过期秒数
+ */
 export async function loginAdmin(
   db: DatabaseQuery,
   email: unknown,
@@ -132,6 +187,7 @@ export async function loginAdmin(
     throw fail("邮箱或密码错误");
   const admin = await repository.findAdminForLogin(db, email.trim());
   if (!admin || !(await verifyPassword(password, admin.password_hash))) {
+    // 管理员不存在时补做一次 scrypt 计算，避免通过耗时区分邮箱是否存在
     if (!admin) await scrypt(password, "invalid-admin-timing", 64);
     throw fail("邮箱或密码错误");
   }
@@ -141,12 +197,23 @@ export async function loginAdmin(
   return { access_token: token, expires_in: 28800 };
 }
 
+/**
+ * 检查令牌是否对应有效的管理员会话
+ * @param db 数据库查询对象
+ * @param token 会话令牌
+ * @returns 是否为有效管理员
+ */
 export async function isAdmin(db: DatabaseQuery, token: unknown) {
   if (!token || typeof token !== "string" || token.length > 256) return false;
   return repository.hasAdminSession(db, tokenHash(token));
 }
 
-/** 从会话令牌确定操作者，并区分普通用户和管理员，供权限检查和操作记录使用。 */
+/**
+ * 从会话令牌解析操作者身份，依次尝试普通用户与管理员
+ * @param db 数据库查询对象
+ * @param token 会话令牌
+ * @returns 带 kind 标识的操作者对象
+ */
 export async function resolveActor(
   db: DatabaseQuery,
   token: string,
@@ -154,6 +221,7 @@ export async function resolveActor(
   try {
     return { ...(await userSession(db, token)), kind: "user" };
   } catch (error) {
+    // 仅在普通用户未认证（401）时回退检查管理员会话，其他错误直接透传
     if ((error as { status?: number }).status !== 401) throw error;
     if (await isAdmin(db, token)) {
       const row = await repository.findAdminActor(db, tokenHash(token));

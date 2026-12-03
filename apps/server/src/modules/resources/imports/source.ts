@@ -14,7 +14,13 @@ import * as queueRepository from "@/modules/resources/queue/repository.js";
 import * as importRepository from "./repository.js";
 import * as libraryRepository from "@/modules/library/repository.js";
 
-/** 识别并校验视频、UP 主、合集或收藏夹来源，在资源队列中创建或复用对应的导入任务。 */
+/**
+ * 识别并校验视频、UP 主、合集或收藏夹来源，在队列中创建或复用对应的导入任务
+ * @param pool 数据库连接池
+ * @param value 请求体，包含来源链接/ID 以及可选来源类型
+ * @param actor 提交操作的用户身份
+ * @returns 创建或复用的导入任务记录
+ */
 export async function createImportJob(
   pool: Pool,
   value: unknown,
@@ -23,6 +29,7 @@ export async function createImportJob(
   const source = value as SourceInput | { kind?: "auto"; input: string };
   if (!source || typeof source.input !== "string" || source.input.length > 2000)
     throw Object.assign(Error("请输入来源链接或 ID"), { status: 400 });
+  // 自动探测或按显式类型解析来源，确保链接或 ID 格式有效
   let input: SourceInput;
   try {
     const parsed =
@@ -45,7 +52,16 @@ export async function createImportJob(
   });
 }
 
-/** 按分 P 的归属方案分别入库、记录待核对项或跳过，返回新增、待核对和被筛除的数量。 */
+/**
+ * 将单个来源视频的各分 P 按归属方案写入曲库、送入人工核对或跳过
+ * @param client 事务内的数据库连接
+ * @param row 已加锁的曲库原始行
+ * @param item 完整 B 站视频元数据
+ * @param jobId 当前导入任务 ID
+ * @param actor 触发导入的操作者身份
+ * @param prepared 加锁前预计算的归属方案及曲库快照版本
+ * @returns 本视频的新增条数、新增待核对数与被规则筛除的分 P 数
+ */
 export async function importItem(
   client: PoolClient,
   row: LibraryRow,
@@ -57,7 +73,7 @@ export async function importItem(
   if (item.metadataComplete === false || !item.parts?.length)
     throw Error("视频分P目录不完整，请重试");
   const data = structuredClone(row.data);
-  // 预判期间用户可能改过歌名。只有预判所用的版本仍是当前版本，才能直接使用那次匹配结果。
+  // 并发编辑校核：只有预判时的曲库版本与当前加锁版本一致时才复用预判结果，否则基于最新曲库重算
   const plan =
     prepared && prepared.snapshot.version === row.version
       ? prepared.plan
@@ -65,6 +81,7 @@ export async function importItem(
   let added = 0;
   let pending = 0;
   for (const part of plan.parts) {
+    // 结合核对表状态及同视频前面分 P 是否扩展了曲目/版本目录，决定当前分 P 最终去向
     const review = (await importRepository.readReviewStatus(client, [part.id]))
       .rows[0];
     const catalogExtended =
@@ -112,12 +129,18 @@ export async function importItem(
   return { added, pending, filtered: item.parts.length - plan.parts.length };
 }
 
+// 加锁前预计算的来源分 P 归属结果与对应曲库版本快照
 export interface PreparedSource {
   snapshot: LibraryRow;
   plan: ReturnType<typeof planVideoParts>;
 }
 
-/** 在加写锁前读曲库并预判分 P 归属，同时返回计算时的曲库修订号，供写入时核对。 */
+/**
+ * 在进入写锁事务前读取曲库快照并预判分 P 归属，供写入时按版本号核对复用
+ * @param db 数据库查询对象
+ * @param item 完整 B 站视频元数据
+ * @returns 曲库快照与分 P 归属方案；元数据不完整或曲库不存在时返回 undefined
+ */
 export async function prepareSourceParts(
   db: DatabaseQuery,
   item: DetailedVideo,

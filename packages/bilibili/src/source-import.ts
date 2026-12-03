@@ -225,7 +225,13 @@ export function parseImportSource(
       : "请粘贴对应的 UP 主空间或合集链接",
   );
 }
-/** 读取指定来源的一页视频，或只查询来源信息。UP 主投稿列表支持用上一页的游标接着读，其他分页来源使用页码。 */
+
+/**
+ * 读取指定 B 站来源（UP 主投稿/收藏夹/合集/视频列表）的一页视频，或仅查询来源元信息
+ * @param query 来源类型、链接/ID、页码、UP 主分页游标（after）和是否仅查元信息（metadata）
+ * @param io 上游 fetcher 和限速策略
+ * @returns 带 HTTP 状态码的分页结果（视频列表、总页数、游标与来源信息）
+ */
 export async function readSourcePage(
   {
     kind,

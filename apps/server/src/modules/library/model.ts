@@ -2,7 +2,7 @@ import { validateLibrary as validateSnapshot } from "@atlas/shared/rules/backup-
 import type { SongVersion, Tag, Track } from "@/types.js";
 import type { VideoWeightMetadata } from "@atlas/bilibili";
 
-/** A source citation stored with a library credit. Providers define their own collection models. */
+// 曲库归属或元数据记录附带的外部来源引用
 export interface SourceReference {
   id: string;
   source: string;
@@ -11,6 +11,7 @@ export interface SourceReference {
   collectedAt: string;
 }
 
+// 服务端可变标签结构，包含人工编辑标记、侧边栏分组与 UP 主关联字段
 export type LibraryTag = Tag & {
   scope: NonNullable<Tag["scope"]>;
   userEdited?: unknown;
@@ -21,6 +22,7 @@ export type LibraryTag = Tag & {
   sidebarScope?: string;
 };
 
+// 视频资源的可用性检测记录
 export interface ResourceCheck {
   status: "available" | "unavailable";
   checkedAt?: string;
@@ -31,6 +33,7 @@ export interface ResourceCheck {
   cid?: string | number;
 }
 
+// 服务端视频资源实体
 export interface LibraryVideo {
   id: string;
   songVersionId: string;
@@ -38,6 +41,7 @@ export interface LibraryVideo {
   url: string;
   tagIds: string[];
   available?: boolean;
+  // 标记新增资源是否允许被挂上待审核标签
   reviewEligible?: boolean;
   note?: string;
   uploader?: string;
@@ -52,6 +56,7 @@ export interface LibraryVideo {
   resourceCheck?: ResourceCheck;
 }
 
+// 服务端曲目实体，含合并快照与导入审核状态
 export interface LibraryTrack extends Track {
   title: string;
   aliases: string[];
@@ -61,6 +66,8 @@ export interface LibraryTrack extends Track {
   mergedTrackRecords?: LibraryTrack[];
   importReview?: { status?: string; candidateIds?: string[] };
 }
+
+// 服务端演唱版本实体，含合并记录、翻唱来源与原唱归属证据
 export interface LibraryVersion extends SongVersion {
   tagIds: string[];
   note?: string;
@@ -88,6 +95,7 @@ export interface LibraryVersion extends SongVersion {
   };
 }
 
+// 完整曲库 JSONB 文档结构
 export interface LibraryData {
   tags: LibraryTag[];
   tracks: LibraryTrack[];
@@ -95,13 +103,13 @@ export interface LibraryData {
   videos: LibraryVideo[];
 }
 
+// library_state 表记录结构，包含曲库数据与修订号
 export interface LibraryRow {
   data: LibraryData;
   version: string;
 }
 
-// The shared validator returns a JSON clone. The mutable server view includes
-// optional metadata used by the existing tag derivation rules.
+// 共享校验器返回深拷贝后的快照，转为服务端可变视图以供派生标签规则修改
 export const validateLibrary = validateSnapshot as (
   input: unknown,
 ) => LibraryData;

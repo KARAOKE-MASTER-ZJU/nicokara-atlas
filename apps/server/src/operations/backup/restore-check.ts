@@ -5,19 +5,25 @@ import { createPool } from "@/infra/db/database.js";
 import { databaseEnvironment, storageRequest } from "./backup.js";
 import { withBackupDump } from "./backup-restore.js";
 
-/** 把已校验的备份恢复到单独的验证库，逐表对照源库和验证库中六张业务表的行数据。 */
+/**
+ * 将最近一次已校验的远端备份恢复到隔离验证库，并逐表比对源库与验证库中六张核心业务表的行数据
+ * @param options 可选的环境变量、对象存储请求、pg_restore 执行器与数据库连接池工厂（便于测试注入）
+ * @returns 恢复演练校验结果（含远端备份对象名、比对表数与一致标记）
+ */
 export async function restoreCheck({
   env = process.env,
   request = storageRequest,
   execute = promisify(execFile),
   poolFactory = createPool,
 } = {}) {
+  // 强制要求目标库名带 atlas_restore_ 前缀且不同于源库，防止误覆盖生产库
   const target = env.RESTORE_DATABASE!;
   if (!/^atlas_restore_[a-z0-9_]+$/.test(target || ""))
     throw new Error("Restore requires an isolated database name");
   const url = new URL(env.DATABASE_URL!);
   if (decodeURIComponent(url.pathname.slice(1)) === target)
     throw new Error("Restore target must differ from the source database");
+  // 读取最新备份状态与 32 字节解密密钥
   const directory = env.BACKUP_DIR || "/var/lib/nicokara-atlas/backups";
   const status = JSON.parse(await readFile(directory + "/status.json", "utf8"));
   const key = Buffer.from(
@@ -38,6 +44,7 @@ export async function restoreCheck({
       request,
     },
     async (file) => {
+      // 调用 pg_restore 将明文 dump 恢复到隔离验证库
       const environment = {
         ...databaseEnvironment(env.DATABASE_URL!),
         PGDATABASE: target,
@@ -47,6 +54,7 @@ export async function restoreCheck({
         ["--no-owner", "--no-acl", "--exit-on-error", "--dbname", target, file],
         { env: environment, timeout: 120000 },
       );
+      // 同时连接源库与验证库，逐表按规范化顺序汇总行数据并比对是否完全一致
       const pools = [];
       try {
         const live = poolFactory(env.DATABASE_URL);
@@ -70,9 +78,9 @@ export async function restoreCheck({
         }
         return {
           success: true,
-          remoteBackup: status.object,
-          restoredTables: 6,
-          identical: true,
+          remoteBackup: status.object, // 本次验证的远端备份对象路径
+          restoredTables: 6, // 校验通过的核心业务表数量
+          identical: true, // 源库与验证库数据完全一致
         };
       } finally {
         await Promise.all(pools.map((pool) => pool.end()));
@@ -81,6 +89,10 @@ export async function restoreCheck({
   );
 }
 
+/**
+ * 命令行入口：执行一次备份恢复演练校验并输出 JSON 结果
+ * @param _args 命令行参数
+ */
 export async function main(_args: readonly string[]) {
   try {
     console.log(JSON.stringify(await restoreCheck()));
@@ -89,4 +101,6 @@ export async function main(_args: readonly string[]) {
     process.exitCode = 1;
   }
 }
+
+// 作为主模块运行时执行恢复演练校验
 if (import.meta.main) await main(process.argv.slice(2));

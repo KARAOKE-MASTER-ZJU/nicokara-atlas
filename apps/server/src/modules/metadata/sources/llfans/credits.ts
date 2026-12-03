@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import type { ArtistDictionary, ArtistVariant, SourceSong } from "./graphql.js";
+// 人工核验的原唱/翻唱证据映射表（按 song_id -> version_id 索引）
 export type CoverEvidence = Record<
   string,
   { versions?: Record<string, { source_url: string; status: string }> }
 >;
+// LL-Fans 单曲待人工复核记录
 export type Review = {
   song_id: string;
   title: string;
@@ -13,7 +15,11 @@ export type Review = {
 };
 
 type SourceVersion = SourceSong["songVersions"][number];
-/** 从该演唱版本实际列出的角色和声优生成署名。角色表只用来补姓名与成员 ID，不能把整个组合都算进这次演唱。 */
+/**
+ * 仅依据该演唱版本实际绑定的 characterCasts 生成成员与声优署名（角色表仅用于补全姓名与成员 ID，不扩散到整团）
+ * @param artist 版本关联的艺人配置变体
+ * @returns 实际参演角色及声优信息列表
+ */
 function membersFor(artist: ArtistVariant | undefined) {
   const set = artist?.artistConfigurationCastSet;
   const config = set?.artistConfiguration;
@@ -30,7 +36,13 @@ function membersFor(artist: ArtistVariant | undefined) {
   }));
 }
 type Cast = ReturnType<typeof membersFor>;
-/** 找出这条署名需要人工核对的原因，例如缺声优、一个角色对应多个声优，或客串者是否演唱尚未确认。 */
+/**
+ * 检查单条版本署名中缺失或存疑的字段，汇总需人工核对的原因列表
+ * @param v 原始歌曲版本
+ * @param artist 解析出的艺人配置变体
+ * @param members 实际参演成员与声优列表
+ * @returns 待复核原因标识列表
+ */
 function missingCredits(
   v: SourceVersion,
   artist: ArtistVariant | undefined,
@@ -50,6 +62,11 @@ function missingCredits(
     reasons.push("supporting_cast_vocal_participation_unconfirmed");
   return reasons;
 }
+/**
+ * 扁平化版本关联的唱片/收录轨发行记录
+ * @param version 原始歌曲版本
+ * @returns 发行信息列表
+ */
 function releasesFor(version: SourceVersion) {
   return version.discTracks.map((d) => ({
     disc_track_id: d.id,
@@ -72,6 +89,11 @@ function emptyMissingCounts() {
     versionName: 0,
   };
 }
+/**
+ * 提取艺人配置变体的结构化署名描述
+ * @param artist 艺人配置变体
+ * @returns 归一化后的演唱者描述对象；未匹配到时返回 null
+ */
 function describePerformer(artist: ArtistVariant | undefined) {
   const config = artist?.artistConfigurationCastSet.artistConfiguration;
   return artist
@@ -89,6 +111,15 @@ function describePerformer(artist: ArtistVariant | undefined) {
       }
     : null;
 }
+/**
+ * 将原始 GraphQL 歌曲版本规整为含署名、发行日期、伴奏判定和复核原因的干净结构
+ * @param song 所属歌曲记录
+ * @param v 原始版本记录
+ * @param artist 解析出的艺人变体
+ * @param series 系列 ID 到名称的映射
+ * @param evidence 人工原唱/翻唱证据映射
+ * @returns 清洗后的版本对象
+ */
 function describeVersion(
   song: SourceSong,
   v: SourceVersion,
@@ -96,6 +127,7 @@ function describeVersion(
   series: Map<string, string>,
   evidence: CoverEvidence,
 ) {
+  // 提取实际演唱成员、复核原因与最早发行日期
   const members = membersFor(artist);
   const reasons = missingCredits(v, artist, members);
   const releases = releasesFor(v);
@@ -104,12 +136,12 @@ function describeVersion(
       .map((r) => r.released_at)
       .filter((r) => r && Number.isFinite(Date.parse(r)))
       .sort()[0] ?? null;
+  // 关联外部人工原唱/翻唱证据；显式 Off Vocal/伴奏副标题仅用于排除纯伴奏，不当作翻唱结论
   const entry = evidence[String(song.id)]?.versions?.[String(v.id)];
   const coverStatus =
     entry?.source_url && ["original", "cover"].includes(entry.status)
       ? entry.status
       : "unknown";
-  // An explicit Off Vocal subtitle is an instrumental exclusion, never a cover decision.
   const instrumental =
     v.artistVariantId === null &&
     /off\s*vocal|instrumental|カラオケ/i.test(v.subtitleString || "");
@@ -140,6 +172,7 @@ function describeVersion(
     review_reasons: reasons,
   };
 }
+// 清洗后的单个 LL-Fans 版本结构
 export type CleanVersion = ReturnType<typeof describeVersion>;
 
 function countMissing(
@@ -161,6 +194,13 @@ function countMissing(
   if (!version.released_on) missing.releaseDate++;
   if (version.version_name === null) missing.versionName++;
 }
+/**
+ * 批量清洗 LL-Fans 歌曲及其全部版本，并汇总各项字段缺失计数
+ * @param songs 原始歌曲列表
+ * @param dictionary 艺人变体与系列字典
+ * @param evidence 可选的原唱/翻唱核验记录
+ * @returns 清洗后的候选歌曲列表与缺失字段统计
+ */
 export function describeSongs(
   songs: SourceSong[],
   dictionary: ArtistDictionary,
@@ -190,7 +230,11 @@ export function describeSongs(
   }));
   return { candidates, missing };
 }
-/** 按来源使用的顿号拆分联合署名，含「×」的组合名整体保留。 */
+/**
+ * 按 LL-Fans 约定以顿号「、」拆分联合署名（含「×」的组合名整体保留）
+ * @param name 原始署名文本
+ * @returns 去重后的独立署名数组
+ */
 export const splitLlFansSingers = (name: string) => [
   ...new Set(
     String(name)
@@ -199,5 +243,10 @@ export const splitLlFansSingers = (name: string) => [
       .filter(Boolean),
   ),
 ];
+/**
+ * 为 LL-Fans 演唱者名称生成稳定的 20 位 SHA-256 哈希键
+ * @param name 演唱者名称
+ * @returns 20 位十六进制哈希字符串
+ */
 export const llFansSingerKey = (name: string) =>
   createHash("sha256").update(name).digest("hex").slice(0, 20);

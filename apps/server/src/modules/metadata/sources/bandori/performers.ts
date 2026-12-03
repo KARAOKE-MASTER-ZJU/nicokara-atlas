@@ -1,11 +1,15 @@
 import type { MetadataCatalog } from "@/modules/metadata/catalog.js";
 import { key } from "@/modules/metadata/identity.js";
 
-// Preserve the source ensemble credit; split only the explicit multiplication separator.
-// Component names are source tokens, not inferred expansions of nicknames.
+/**
+ * 按显式连接符「×」拆分邦邦复合演唱署名（保留原组合实体并在拆分项上记录 sourceEnsembleId，不擅自展开昵称）
+ * @param catalog 待处理的元数据目录
+ * @returns 拆分复合署名后的目录副本
+ */
 export function splitBandoriPerformerCredits(catalog: MetadataCatalog) {
   const result = structuredClone(catalog);
   const byId = new Map(result.performers.map((p) => [p.id, p]));
+  // 对含「×」的 bang-dream 演唱者逐段拆分为已有实体或新建独立署名实体
   const splitId = (id: string) => {
     const actor = byId.get(id);
     if (
@@ -33,7 +37,7 @@ export function splitBandoriPerformerCredits(catalog: MetadataCatalog) {
           id: `${s.id}:component:${key(name)}`,
           sourceId: `${s.sourceId}:component:${key(name)}`,
         }));
-        // Unknown person/group classification stays null; it is still a named credit entity.
+        // 无法判断个人或组合时保持 kind 为 null，但仍作为具名署名实体入库
         const component = {
           id: componentId,
           projectId: actor.projectId,
@@ -50,6 +54,7 @@ export function splitBandoriPerformerCredits(catalog: MetadataCatalog) {
       return componentId;
     });
   };
+  // 回写所有版本的 performerIds 与 vocalistIds（去重并排序）
   for (const version of result.versions) {
     version.performerIds = [
       ...new Set(version.performerIds.flatMap(splitId)),

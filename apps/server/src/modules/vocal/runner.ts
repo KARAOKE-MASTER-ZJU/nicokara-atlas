@@ -7,11 +7,16 @@ import { VocalItemProcessor } from "./process-item.js";
 import { PythonVocalModel } from "./python-model.js";
 import * as repository from "./repository.js";
 
+/**
+ * 从 Linux `/proc/meminfo` 读取当前系统可用内存大小
+ * @returns 可用内存容量（MiB）
+ */
 async function availableMemoryMiB() {
   const text = await readFile("/proc/meminfo", "utf8");
   return Number(/^MemAvailable:\s+(\d+)/m.exec(text)?.[1] || 0) / 1024;
 }
 
+// 人声检测队列运行器可注入的运行时选项
 interface VocalRunOptions {
   workDirectory?: string;
   prepare?: typeof prepareAudio;
@@ -20,6 +25,13 @@ interface VocalRunOptions {
   signal?: AbortSignal;
 }
 
+/**
+ * 循环处理指定任务的剩余条目，直到全部完成、任务状态变更或收到停机信号
+ * @param pool 数据库连接池
+ * @param jobId 正在执行的任务 ID
+ * @param processor 复用模型的条目处理器
+ * @param signal 可选的服务停机取消信号
+ */
 async function runItems(
   pool: Pool,
   jobId: string,
@@ -37,7 +49,11 @@ async function runItems(
   }
 }
 
-/** 尝试领取一个人声检测任务。可用内存不足时标记等待，条件满足时从已保存的进度逐条处理。 */
+/**
+ * 尝试抢占全局 worker 锁并消费一条人声检测任务；内存不足时标记等待，充足时从断点逐条执行
+ * @param pool 数据库连接池
+ * @param options 可选运行配置与测试依赖注入
+ */
 export async function runVocalQueue(
   pool: Pool,
   {
@@ -48,7 +64,7 @@ export async function runVocalQueue(
     signal,
   }: VocalRunOptions = {},
 ) {
-  // 独占锁持有到下载和检测结束，耗时的模型推理放在数据库事务之外。
+  // 通过独立连接持有会话级咨询锁直到本轮结束，耗时的下载与模型推理不占用数据库事务
   const lease = await pool.connect();
   const processor = new VocalItemProcessor(pool, {
     workDirectory,
@@ -63,6 +79,7 @@ export async function runVocalQueue(
       return;
     const job = (await repository.readNextJob(pool)).rows[0];
     if (!job) return;
+    // 加载 PANNs 权重需要较高内存，低于 1100 MiB 时暂缓拉起模型并标记 memory-wait
     if ((await memory()) < 1100) {
       await repository.markMemoryWait(pool, [job.id]);
       return;

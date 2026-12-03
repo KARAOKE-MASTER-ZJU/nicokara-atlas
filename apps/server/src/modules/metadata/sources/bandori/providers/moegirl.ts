@@ -1,10 +1,12 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
+// 从萌娘百科提取的单条翻唱原唱署名记录
 export interface OriginalCredit {
   sourceSongId?: string;
   sourceTitle: string;
   sourceCredit: string;
   sourceUrl: string;
 }
+// 萌娘百科原唱署名抓取结果集合
 export interface OriginalCreditSource {
   records: OriginalCredit[];
   failures?: unknown[];
@@ -12,6 +14,7 @@ export interface OriginalCreditSource {
 }
 import { HttpClient } from "@/modules/metadata/collection/http-client.js";
 
+// 萌娘百科邦邦翻唱曲列表页与额外歌曲页地址
 export const moegirlPages = {
   list: "https://zh.moegirl.org.cn/BanG_Dream!%E7%BF%BB%E5%94%B1%E6%9B%B2%E5%88%97%E8%A1%A8",
   extra:
@@ -48,6 +51,11 @@ function nearest(node: HtmlNode, name: string): HtmlNode | null {
   return nearest(parent, name);
 }
 
+/**
+ * 将含 colspan/rowspan 的 HTML 表格展开为规则二维单元格数组，避免合并单元格导致列错位
+ * @param table 表格根节点
+ * @returns 展开后的每行单元格列表
+ */
 function rows(table: HtmlNode) {
   const spans = new Map<number, { cell: Element; left: number }>();
   return walk(table)
@@ -89,7 +97,12 @@ function rows(table: HtmlNode) {
     });
 }
 
-// Explicit 原唱 columns only. Album/live 演唱 fields never provide originals.
+/**
+ * 解析萌娘百科「翻唱曲列表」页面中显式包含「ID / 歌曲名称 / 原唱」列的表格（绝不从专辑/演出「演唱」栏推测原唱）
+ * @param html 页面 HTML 文本
+ * @param url 来源页面 URL
+ * @returns 提取出的原唱署名列表
+ */
 export function parseMoegirlList(html: string, url = moegirlPages.list) {
   const records = [];
   for (const table of walk(parse(html)).filter((n) => tag(n) === "table")) {
@@ -117,6 +130,12 @@ export function parseMoegirlList(html: string, url = moegirlPages.list) {
   return records;
 }
 
+/**
+ * 解析萌娘百科「额外歌曲」页面各 moe-infobox 信息框中的「曲名」与「原唱」，并定位最近的上级 h2 锚点
+ * @param html 页面 HTML 文本
+ * @param url 来源页面 URL
+ * @returns 提取出的原唱署名列表
+ */
 export function parseMoegirlExtra(html: string, url = moegirlPages.extra) {
   const records = [];
   for (const box of walk(parse(html)).filter((n) =>
@@ -130,6 +149,7 @@ export function parseMoegirlExtra(html: string, url = moegirlPages.extra) {
     const sourceTitle = fields.get("曲名");
     const sourceCredit = fields.get("原唱");
     if (!sourceTitle || !sourceCredit) continue;
+    // 向上回溯前置兄弟节点找到所属的 h2 章节标题，拼出精确锚点链接
     let heading: HtmlNode | undefined = box;
     while (heading && !walk(heading).some((n) => tag(n) === "h2")) {
       const siblings = children(
@@ -152,6 +172,12 @@ export function parseMoegirlExtra(html: string, url = moegirlPages.extra) {
   return records;
 }
 
+/**
+ * 遵守 robots.txt 抓取萌娘百科邦邦翻唱列表与额外歌曲页，汇总显式原唱署名记录
+ * @param directory HTTP 缓存目录
+ * @param options 可注入的 HTTP 客户端与时钟函数（便于单测）
+ * @returns 含署名记录、单页失败信息与采集时间的结果对象
+ */
 export async function collectMoegirlBandori(
   directory: string,
   {
@@ -173,6 +199,7 @@ export async function collectMoegirlBandori(
     failures: { source: string; message: string }[];
     collectedAt: string;
   } = { records: [], failures: [], collectedAt: now() };
+  // 先校验萌娘百科 robots.txt，未通过时直接记录失败返回
   try {
     await client.verifyPolicy("https://zh.moegirl.org.cn");
   } catch (error) {
@@ -182,6 +209,7 @@ export async function collectMoegirlBandori(
     });
     return result;
   }
+  // 分别抓取并解析翻唱列表页与额外歌曲页，空结果视为版面或访问异常
   for (const [name, url] of Object.entries(moegirlPages)) {
     try {
       const response = await client.request(url, { json: false });

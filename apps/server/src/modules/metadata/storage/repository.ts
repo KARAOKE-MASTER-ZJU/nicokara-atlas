@@ -1,5 +1,11 @@
 import type { PoolClient } from "pg";
 
+/**
+ * 写入或更新邦邦复核记录（冲突时同时覆盖 reason 与 evidence）
+ * @param db 数据库事务客户端
+ * @param params [id, reason, evidence] 参数元组
+ * @returns 查询结果
+ */
 export function saveBandoriReview(
   db: PoolClient,
   params: [id: string, reason: string, evidence: unknown],
@@ -10,6 +16,12 @@ export function saveBandoriReview(
   );
 }
 
+/**
+ * 写入或更新通用元数据复核记录（冲突时仅刷新 evidence）
+ * @param db 数据库事务客户端
+ * @param params [id, reason, evidence] 参数元组
+ * @returns 查询结果
+ */
 export function saveReview(
   db: PoolClient,
   params: [id: string, reason: string, evidence: unknown],
@@ -20,6 +32,12 @@ export function saveReview(
   );
 }
 
+/**
+ * 标记指定元数据实体已以同名 ID 导入主曲库
+ * @param db 数据库事务客户端
+ * @param params [id] 实体 ID 元组
+ * @returns 查询结果
+ */
 export function markEntityImported(db: PoolClient, params: [id: string]) {
   return db.query(
     "UPDATE metadata_entities SET library_entity_id=$1 WHERE id=$1",
@@ -27,6 +45,12 @@ export function markEntityImported(db: PoolClient, params: [id: string]) {
   );
 }
 
+/**
+ * 写入或更新元数据企划记录
+ * @param db 数据库事务客户端
+ * @param params [id, name, source] 企划参数元组
+ * @returns 查询结果
+ */
 export function saveProject(
   db: PoolClient,
   params: [id: string, name: string, source: string],
@@ -37,6 +61,12 @@ export function saveProject(
   );
 }
 
+/**
+ * 写入或更新元数据实体（曲目、演唱者或版本）的源快照数据
+ * @param db 数据库事务客户端
+ * @param params [id, kind, projectId, data] 实体参数元组
+ * @returns 查询结果
+ */
 export function saveEntity(
   db: PoolClient,
   params: [id: string, kind: string, projectId: string, data: unknown],
@@ -47,6 +77,12 @@ export function saveEntity(
   );
 }
 
+/**
+ * 写入或更新实体对应的外部来源链接与采集时间
+ * @param db 数据库事务客户端
+ * @param params [id, entityId, sourceId, url, at] 来源参数元组
+ * @returns 查询结果
+ */
 export function saveSource(
   db: PoolClient,
   params: [
@@ -63,6 +99,12 @@ export function saveSource(
   );
 }
 
+/**
+ * 写入或更新版本到曲目的归属关联
+ * @param db 数据库事务客户端
+ * @param params [versionId, trackId] 关联参数元组
+ * @returns 查询结果
+ */
 export function setVersionTrack(
   db: PoolClient,
   params: [versionId: string, trackId: string],
@@ -73,6 +115,12 @@ export function setVersionTrack(
   );
 }
 
+/**
+ * 清空指定版本已有的演唱者关联，以便按最新快照重建
+ * @param db 数据库事务客户端
+ * @param params [versionId] 版本 ID 元组
+ * @returns 查询结果
+ */
 export function clearVersionPerformers(
   db: PoolClient,
   params: [versionId: string],
@@ -83,6 +131,12 @@ export function clearVersionPerformers(
   );
 }
 
+/**
+ * 为版本添加一条演唱者关联（已存在时忽略）
+ * @param db 数据库事务客户端
+ * @param params [versionId, performerId] 关联参数元组
+ * @returns 查询结果
+ */
 export function linkPerformer(
   db: PoolClient,
   params: [versionId: string, performerId: string],

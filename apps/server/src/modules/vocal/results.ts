@@ -7,7 +7,14 @@ import { applyVocalResult, classifyVocal } from "./classification.js";
 import type { VocalItem, VocalJob, VocalResult } from "./model.js";
 import * as repository from "./repository.js";
 
-/** 核对任务游标仍指向这条视频，再把人声标签和本条处理结果一起提交。迟到的推理结果不会改动已暂停或已推进的任务。 */
+/**
+ * 在单一数据库事务中核对任务游标、更新曲库人声标签并记录本条处理结果
+ * @param pool 数据库连接池
+ * @param job 当前任务标识（含 `id`）
+ * @param item 刚处理完的视频条目
+ * @param result 模型推理结果或错误信息
+ * @param elapsedSeconds 本条条目处理耗时（秒）
+ */
 export async function finishVocalItem(
   pool: Pool,
   job: Pick<VocalJob, "id">,
@@ -17,6 +24,7 @@ export async function finishVocalItem(
 ) {
   return transaction(pool, async (client) => {
     const current = (await repository.lockJob(client, [job.id])).rows[0];
+    // 核对任务仍处于运行中且游标仍指向本条目，防止迟到结果误改已暂停或已推进的任务
     if (
       current?.status !== "running" ||
       current.items[current.completed]?.videoId !== item.videoId
@@ -27,6 +35,7 @@ export async function finishVocalItem(
     const outcome = result.error
       ? "failed"
       : applyVocalResult(data, item, result).outcome;
+    // 仅在产生有效标注或待确认标记时校验并提交新版曲库快照
     if (["labeled", "review"].includes(outcome)) {
       validateLibrary(data);
       const version = await libraryRepository.replaceLockedLibrary(

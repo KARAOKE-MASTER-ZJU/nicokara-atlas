@@ -19,8 +19,12 @@ import { vocalJobSchema } from "./modules/vocal/repository.js";
 import { ktvBatchSchema } from "./modules/ktv/repository.js";
 import { startKtvBatchRunner } from "./modules/ktv/batch-runner.js";
 
-/** 准备任务表、补齐默认计划，并在 API 进程内启动资源队列、资源检查和批量点歌。定时调度与人声检测各有独立进程。 */
+/**
+ * 初始化运行时环境
+ * @param pool 数据库连接池
+ */
 export async function initializeRuntime(pool: Pool) {
+  // 执行数据库模式文件，创建必要的表和索引
   await pool.query(taskSubmissionSchema);
   await pool.query(resourceJobSchema);
   await pool.query(importJobSchema);
@@ -31,9 +35,13 @@ export async function initializeRuntime(pool: Pool) {
   await pool.query(resourcePreferenceSchema);
   await pool.query(favoriteCollectionSchema);
   await pool.query(scheduleSchema);
+  await pool.query(historySchema);
+
+  // 种子数据初始化，包括元数据调度任务和搜索运行时环境
   await seedMetadataSchedules(pool);
   await initializeSearchRuntime(pool);
-  await pool.query(historySchema);
+
+  // 在 API 进程内启动后台任务（定时调度与人声检测由独立 worker 进程负责）
   startHistoryRetention(pool);
   startResourceJobRunner(pool);
   startResourceCheckRunner(pool);

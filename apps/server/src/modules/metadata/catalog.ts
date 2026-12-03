@@ -1,11 +1,12 @@
 import { key } from "./identity.js";
 import type { SourceReference } from "@/modules/library/model.js";
 
-/** Collection sidecar schema. Existing Library/Track/SongVersion remains unchanged. */
+// 采集侧元数据源引用（与曲库 Library/Track/SongVersion 解耦）
 export interface MetadataSource extends SourceReference {
   source:
     "llfans" | "llwiki" | "bandori" | "fujiwarahaji" | "bestdori" | "moenotes";
 }
+// 企划基础信息（含默认来源与 API 入口）
 export interface MetadataProject {
   id: string;
   name: string;
@@ -18,6 +19,7 @@ interface SourcedMetadata {
   source: MetadataSource;
   sources?: MetadataSource[];
 }
+// 采集曲目记录
 export interface MetadataTrack extends SourcedMetadata {
   id: string;
   projectId: string;
@@ -29,6 +31,7 @@ export interface MetadataTrack extends SourcedMetadata {
   sourceType: string | null;
   typeConflict?: boolean;
 }
+// 采集演唱者（个人或组合）记录
 export interface MetadataPerformer extends SourcedMetadata {
   id: string;
   projectId: string;
@@ -38,6 +41,7 @@ export interface MetadataPerformer extends SourcedMetadata {
   cv?: string | null;
   sourceEnsembleId?: string;
 }
+// 采集曲目版本记录（关联曲目与演唱者/人声列表）
 export interface MetadataVersion {
   id: string;
   trackId: string;
@@ -50,12 +54,14 @@ export interface MetadataVersion {
   source?: MetadataSource;
   vocalistIds?: string[];
 }
+// 待人工复核的异常或冲突记录
 export interface MetadataReview {
   id: string;
   status: "pending" | "resolved" | "ignored";
   reason: string;
   evidence: Record<string, unknown>;
 }
+// 采集侧完整元数据目录快照（schemaVersion 固定为 1）
 export interface MetadataCatalog {
   schemaVersion: 1;
   projects: MetadataProject[];
@@ -66,6 +72,7 @@ export interface MetadataCatalog {
   reviews: MetadataReview[];
 }
 
+// 偶像大师企划配置（主来源为 fujiwarahaji v4 API）
 export const idolmasterProject: MetadataProject = {
   id: "idolmaster",
   name: "アイドルマスター",
@@ -74,6 +81,7 @@ export const idolmasterProject: MetadataProject = {
   api: "https://api.fujiwarahaji.me/v4/",
 };
 
+// 内置默认企划列表
 export const projects: MetadataProject[] = [
   {
     id: "love-live",
@@ -91,6 +99,10 @@ export const projects: MetadataProject[] = [
   },
   idolmasterProject,
 ];
+/**
+ * 创建一个空的元数据目录快照
+ * @returns 初始化完成的空 MetadataCatalog
+ */
 export const emptyCatalog = (): MetadataCatalog => ({
   schemaVersion: 1,
   projects,
@@ -100,6 +112,14 @@ export const emptyCatalog = (): MetadataCatalog => ({
   sources: [],
   reviews: [],
 });
+/**
+ * 构造单条来源引用记录
+ * @param project 所属企划
+ * @param id 来源侧唯一 ID
+ * @param url 来源页面或接口 URL
+ * @param collectedAt 采集时间（ISO 字符串）
+ * @returns 标准化的 MetadataSource 对象
+ */
 export function sourceRef(
   project: MetadataProject,
   id: string,
@@ -114,6 +134,12 @@ export function sourceRef(
     collectedAt,
   };
 }
+/**
+ * 向目录追加一条去重后的待复核记录
+ * @param catalog 含 reviews 列表的目录对象
+ * @param reason 复核原因标识
+ * @param evidence 支撑排查的证据字段
+ */
 export function review(
   catalog: { reviews: MetadataReview[] },
   reason: string,
@@ -124,9 +150,14 @@ export function review(
     catalog.reviews.push({ id, status: "pending", reason, evidence });
 }
 
+/**
+ * 校验元数据目录的结构完整性、来源域名合法性及关联一致性
+ * @param catalog 待校验的元数据目录
+ */
 export function validateCatalog(catalog: MetadataCatalog) {
   if (catalog.schemaVersion !== 1)
     throw new Error("Unsupported metadata schema");
+  // 校验顶层集合存在性及 ID 唯一性
   const sets = {} as Record<
     "projects" | "tracks" | "performers" | "versions" | "reviews",
     Set<string>
@@ -143,6 +174,7 @@ export function validateCatalog(catalog: MetadataCatalog) {
     if (sets[field].size !== catalog[field].length)
       throw new Error(`Duplicate ${field} IDs`);
   }
+  // 校验曲目、演唱者与版本的企划归属、来源声明和白名单域名
   for (const item of [
     ...catalog.tracks,
     ...catalog.performers,
@@ -172,6 +204,7 @@ export function validateCatalog(catalog: MetadataCatalog) {
         throw new Error("Source outside project origin");
     }
   }
+  // 校验版本与曲目、演唱者、人声列表的引用完整性，并禁止跨企划关联
   for (const version of catalog.versions) {
     if (
       !sets.tracks.has(version.trackId) ||

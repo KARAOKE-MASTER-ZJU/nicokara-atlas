@@ -1,8 +1,9 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 
+// LL-Fans GraphQL 接口地址
 export const ENDPOINT = "https://ll-fans.jp/api/graphql";
-// The exact documents and ordered variables participate in the filenames of existing GraphQL snapshots.
+// 查询语句文本与变量顺序参与本地快照文件名的哈希计算，请勿随意改动空白或字段顺序
 export const songQuery = `query SongListPage(
   $filter: SongFilterInput!
   $orderBy: [QuerySongsOrderByOrderByClause!]!
@@ -14,6 +15,7 @@ export const songQuery = `query SongListPage(
     data { id name seriesIds releasedOn artistVariants { id } songVersions { id name subtitleString artistVariantId isOriginal discTracks { id disc { id discographyVersion { id name discography { id name releasedAt } } } } } }
   }
 }`;
+// 艺人变体、角色/声优阵容与系列列表查询
 export const artistQuery = `query { artistVariants { id displayName artistConfigurationCastSet { id name note characterCasts { id title characterId cast { id fullName } } artistConfiguration { id name note characters { id fullName member { id } } supportingCasts { id fullName } artist { id name } } } } seriesList { id name } }`;
 
 export type SourceId = number | string;
@@ -93,11 +95,17 @@ export interface GraphQLResponse<T> {
   errors?: { message: string }[];
 }
 
+// LL-Fans 快照输出根目录（支持通过 LLFANS_OUT 环境变量覆盖）
 export const snapshotDirectory = process.env.LLFANS_OUT || "outputs/llfans";
 const snapshotLifetimeMs = 24 * 60 * 60 * 1000;
 const requestIntervalMs = 1000;
 let previousRequestAt = 0;
 
+/**
+ * 尝试读取仍在 24 小时有效期内的本地 GraphQL 响应快照
+ * @param file 快照文件路径
+ * @returns 有效快照中的 GraphQL 响应；缺失、损坏或过期时返回 undefined
+ */
 async function cachedResponse<T>(
   file: string,
 ): Promise<GraphQLResponse<T> | undefined> {
@@ -117,7 +125,7 @@ async function cachedResponse<T>(
       return snapshot.response;
     }
   } catch {
-    // A missing or incomplete disk snapshot can be collected again.
+    // 本地快照缺失或损坏时忽略，回退为重新请求
   }
 }
 
@@ -129,12 +137,21 @@ function parseResponse<T>(body: string): GraphQLResponse<T> | undefined {
   }
 }
 
+/**
+ * 向 LL-Fans GraphQL 发起带限流与磁盘快照缓存的请求
+ * @param name 快照文件前缀名
+ * @param query GraphQL 查询字符串
+ * @param variables 查询变量对象
+ * @param refresh 是否忽略本地缓存强制请求
+ * @returns GraphQL JSON 响应
+ */
 export async function request<T>(
   name: string,
   query: string,
   variables: Record<string, unknown> = {},
   refresh = false,
 ): Promise<GraphQLResponse<T>> {
+  // 计算请求哈希并优先复用有效期内的磁盘快照
   const directory = snapshotDirectory + "/raw/requests";
   await mkdir(directory, { recursive: true });
   const key = createHash("sha256")
@@ -147,6 +164,7 @@ export async function request<T>(
     if (cached) return cached;
   }
 
+  // 控制最小请求间隔（1 秒）后发起 POST 请求
   const delay = Math.max(
     0,
     requestIntervalMs - (Date.now() - previousRequestAt),
@@ -161,7 +179,7 @@ export async function request<T>(
   });
   const body = await http.text();
   const response = parseResponse<T>(body);
-  // Keep the original response for review even when the upstream sends a denial page.
+  // 即使上游返回拦截页也先保留原始响应快照，便于事后排查
   const snapshot = {
     endpoint: ENDPOINT,
     collectedAt: new Date().toISOString(),
@@ -181,6 +199,10 @@ export async function request<T>(
   return response;
 }
 
+/**
+ * CLI 调试入口：支持 probe 子命令快速探测任意 GraphQL 字段
+ * @param args 命令行参数（例如 ["probe", "<query>", "--refresh"]）
+ */
 export async function main(args: readonly string[]) {
   if (args[0] !== "probe") return;
   const query = args[1];

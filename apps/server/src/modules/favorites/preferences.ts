@@ -5,6 +5,12 @@ import {
   writeResourcePreference,
 } from "./repository.js";
 
+/**
+ * 查询用户的曲目优先视频偏好映射
+ * @param db 数据库查询对象
+ * @param userId 用户 ID
+ * @returns 以 trackId 为键、videoId 为值的映射对象
+ */
 export async function listResourcePreferences(
   db: DatabaseQuery,
   userId: string,
@@ -13,7 +19,13 @@ export async function listResourcePreferences(
   return Object.fromEntries(rows.map((row) => [row.track_id, row.video_id]));
 }
 
-/** 为用户指定某首歌优先使用的视频。传 null 可清除偏好，视频已删除或已移到别的歌时返回 409。 */
+/**
+ * 设置或清除用户对指定曲目的优先视频偏好
+ * @param db 数据库查询对象
+ * @param userId 用户 ID
+ * @param input 包含 trackId 与 videoId（传 null 表示清除）的原始请求体
+ * @returns 已保存的 trackId 与 videoId
+ */
 export async function setResourcePreference(
   db: DatabaseQuery,
   userId: string,
@@ -28,6 +40,7 @@ export async function setResourcePreference(
   if (!validId(trackId) || (videoId !== null && !validId(videoId)))
     throw Object.assign(new Error("请选择歌曲和资源"), { status: 400 });
   if (videoId === null) await deleteResourcePreference(db, userId, trackId);
+  // 写入失败说明该视频已不存在或已不再属于目标曲目，返回 409 提示刷新
   else if (!(await writeResourcePreference(db, userId, trackId, videoId)))
     throw Object.assign(new Error("资源已删除或已移到其他歌曲，请刷新后重试"), {
       status: 409,

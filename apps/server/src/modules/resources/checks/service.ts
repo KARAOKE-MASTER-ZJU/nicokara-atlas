@@ -10,7 +10,13 @@ import type { CheckItem, CheckJob } from "./model.js";
 import * as checkRepository from "./repository.js";
 import * as libraryRepository from "@/modules/library/repository.js";
 
+/**
+ * 将数据库检查任务行转换为前端展示视图，并估算剩余耗时
+ * @param row 数据库中的检查任务记录
+ * @returns 面向接口返回的检查任务进度对象
+ */
 export function publicResourceCheck(row: CheckJob) {
+  // 无历史样本时默认每组按 5 秒预估；已完成或已取消的任务剩余耗时归零
   const remaining = Math.max(0, row.items.length - row.completed);
   const average =
     row.completed && row.elapsed_seconds > 0
@@ -35,6 +41,14 @@ export function publicResourceCheck(row: CheckJob) {
   };
 }
 
+/**
+ * 校验请求的资源 ID 列表并幂等提交资源可用性检查任务
+ * @param pool 数据库连接池
+ * @param videoIds 待检查的曲库视频 ID 列表
+ * @param actor 提交操作的用户身份
+ * @param requestId 可选的幂等请求标识
+ * @returns 创建或合并后的检查任务展示对象
+ */
 export async function createResourceCheck(
   pool: Pool,
   videoIds: unknown,
@@ -60,6 +74,11 @@ export async function createResourceCheck(
   );
 }
 
+/**
+ * 获取最近的资源检查任务列表
+ * @param pool 数据库查询对象
+ * @returns 包含格式化任务列表的响应对象
+ */
 export async function listResourceChecks(pool: DatabaseQuery) {
   return {
     jobs: (await checkRepository.listChecks(pool)).rows.map(
@@ -68,6 +87,12 @@ export async function listResourceChecks(pool: DatabaseQuery) {
   };
 }
 
+/**
+ * 取消指定的活跃资源检查任务
+ * @param pool 数据库查询对象
+ * @param id 检查任务 ID
+ * @returns 已取消任务的展示对象
+ */
 export async function cancelResourceCheck(pool: DatabaseQuery, id: unknown) {
   if (typeof id !== "string" || !id)
     throw Object.assign(Error("任务 ID 无效"), { status: 400 });
@@ -76,6 +101,13 @@ export async function cancelResourceCheck(pool: DatabaseQuery, id: unknown) {
   return publicResourceCheck(row);
 }
 
+/**
+ * 暂停或恢复指定的资源检查任务
+ * @param pool 数据库查询对象
+ * @param id 检查任务 ID
+ * @param paused 为 true 时暂停，为 false 时恢复排队
+ * @returns 状态更新后的检查任务展示对象
+ */
 export async function setResourceCheckPaused(
   pool: DatabaseQuery,
   id: unknown,
@@ -89,6 +121,13 @@ export async function setResourceCheckPaused(
   return publicResourceCheck(row);
 }
 
+/**
+ * 将选中且未在活跃任务中排队的 B 站资源按同一视频稿件（BV/av 号）聚合分组，避免同稿多 P 重复请求
+ * @param byId 曲库视频 ID 到记录的映射
+ * @param selected 去重后的选中视频 ID 列表
+ * @param occupied 已存在于活跃检查任务中的视频 ID 集合
+ * @returns 按稿件聚合后的检查分组列表
+ */
 function prepareCheckGroups(
   byId: Map<string, LibraryVideo>,
   selected: string[],
@@ -112,9 +151,16 @@ function prepareCheckGroups(
   return [...groups.values()];
 }
 
+/**
+ * 将新增检查分组合并到现有活跃任务的未完成区间：同稿件挂入尚未检查的分组，否则追加到队尾
+ * @param job 目标活跃检查任务
+ * @param groups 本次待合并的新检查分组
+ * @returns 合并后的完整检查分组数组
+ */
 function mergeCheckGroups(job: CheckJob, groups: CheckItem[]) {
   const items = structuredClone(job.items);
   for (const group of groups) {
+    // 仅合并到 index >= job.completed 的未处理分组，绝不修改已完成历史位置
     const waiting = items.find(
       (item, index) => index >= job.completed && item.key === group.key,
     );
@@ -124,11 +170,19 @@ function mergeCheckGroups(job: CheckJob, groups: CheckItem[]) {
   return items;
 }
 
+/**
+ * 在提交事务锁保护下校验选中资源，去重分组后合并到活跃检查任务或新建检查任务
+ * @param client 事务内的数据库连接
+ * @param selected 去重后的选中视频 ID 列表
+ * @param actor 提交操作的用户身份
+ * @returns 生效检查任务的展示对象
+ */
 async function submitCheck(
   client: PoolClient,
   selected: string[],
   actor?: Actor | null,
 ) {
+  // 获取检查提交事务锁，串行化活跃任务读取、去重分组与合并写回
   await checkRepository.lockSubmissions(client);
   const data = await libraryRepository.readLibraryData(client);
   const byId = new Map(data?.videos.map((video) => [video.id, video]));
@@ -145,6 +199,7 @@ async function submitCheck(
     ),
   );
   const groups = prepareCheckGroups(byId, selected, occupied);
+  // 若无新分组产生：选中资源已在活跃任务中则直接复用该任务，否则说明没有可检查的合法 B 站资源
   if (!groups.length) {
     const existing = active.find((job) =>
       job.items.some((item) =>
@@ -155,6 +210,7 @@ async function submitCheck(
     throw Object.assign(Error("没有可检查的 Bilibili 资源"), { status: 400 });
   }
   if (active.length) {
+    // 已有活跃检查任务时直接追加/合并到首条任务，减少任务碎片
     const target = active[0];
     const items = mergeCheckGroups(target, groups);
     await checkRepository.replaceItems(client, [

@@ -12,6 +12,7 @@ import { originalCatalog, reconcileIds, originalDelta } from "./catalog.js";
 import { validateCatalog } from "@/modules/metadata/catalog.js";
 import { cleanedOriginalRows, excludeTaggedBandoriTracks } from "./titles.js";
 
+// 邦邦原创曲同步运行报告
 interface SyncReport {
   runAt: string;
   timezone: string;
@@ -34,6 +35,11 @@ interface SyncReport {
   byGroup?: { name: string; versions: number }[];
 }
 
+/**
+ * 通过独占创建锁文件（O_EXCL）防止邦邦原创同步任务并发执行，并写入当前进程 PID
+ * @param lockPath 锁文件路径
+ * @returns 已打开的锁文件句柄
+ */
 async function acquireSyncLock(lockPath: string) {
   let lock;
   try {
@@ -51,6 +57,11 @@ async function acquireSyncLock(lockPath: string) {
   );
   return lock;
 }
+
+/**
+ * 启动子进程刷新邦邦日服全量目录快照（--refresh --jp-only）
+ * @param workspace 工作区根目录
+ */
 async function refreshJpDirectory(workspace: string) {
   await new Promise<void>((ok, fail) => {
     const child = spawn(
@@ -68,6 +79,12 @@ async function refreshJpDirectory(workspace: string) {
   });
 }
 
+/**
+ * 读取最新日服全量快照与上期正式原创目录，过滤带标签后缀/单曲排除项并生成本期候选原创目录
+ * @param outputRoot 输出根目录
+ * @param out 原创同步输出目录
+ * @returns 采集报告、上期目录、排除前原创目录、候选目录及排除明细
+ */
 async function readSnapshot(outputRoot: string, out: string) {
   const full = await readJson<MetadataCatalog | null>(
     join(outputRoot, "bang-dream-jp/catalog.json"),
@@ -93,6 +110,15 @@ async function readSnapshot(outputRoot: string, out: string) {
   return { collection, previous, original, candidate, excluded };
 }
 type Snapshot = Awaited<ReturnType<typeof readSnapshot>>;
+
+/**
+ * 将校验通过的本期原创目录、归档快照、CSV 汇总及排除清单原子发布到输出目录
+ * @param out 原创同步输出目录
+ * @param runId 本次运行 ID
+ * @param incoming 对齐后的本期正式目录
+ * @param excluded 本次被排除的曲目明细
+ * @returns 导出 CSV 的汇总行数
+ */
 async function publishOriginals(
   out: string,
   runId: string,
@@ -126,7 +152,14 @@ async function publishOriginals(
   await atomicJson(join(out, "excluded-tagged.json"), excluded);
   return rows.length;
 }
-/** 比较本轮日服原创曲候选与上次目录。采集失败、候选为空，或有旧曲消失且未经确认时，保留上次正式目录。 */
+
+/**
+ * 核验本期日服原创候选并与上期对账；遇采集失败、空目录或未经确认的旧曲消失时保留上期正式目录
+ * @param out 原创同步输出目录
+ * @param runId 本次运行 ID
+ * @param snapshot 读取到的快照与上期基线
+ * @param run 运行报告对象（原地更新状态与统计）
+ */
 async function reconcileSnapshot(
   out: string,
   runId: string,
@@ -135,18 +168,20 @@ async function reconcileSnapshot(
 ) {
   const { collection, candidate, previous, original, excluded } = snapshot;
   await atomicJson(join(out, "candidate.json"), candidate);
+  // 上游采集存在失败时直接终止发布，继续沿用上次成功目录
   if (collection.failures.length) {
     run.status = "failed_source_refresh";
     run.keptLastSuccessfulCatalog = true;
     return;
   }
   try {
+    // 对齐稳定 ID、校验目录完整性并计算与上期的变更差集
     const incoming = reconcileIds(candidate, previous, {
       allowScopeChange: run.acceptedScopeChange,
     });
     validateCatalog(incoming);
     const delta = originalDelta(previous, incoming);
-    // An empty or unexpectedly disappearing directory needs review; never silently erase it.
+    // 候选目录为空，或存在未授权的旧曲消失时挂起人工复核，禁止静默清空
     if (
       !incoming.tracks.length ||
       (delta.noLongerConfirmed.length && !run.acceptedScopeChange)
@@ -156,6 +191,7 @@ async function reconcileSnapshot(
       run.keptLastSuccessfulCatalog = true;
       return;
     }
+    // 校验通过后正式发布目录与汇总报告
     const rowCount = await publishOriginals(out, runId, incoming, excluded);
     run.originalTracksBeforeExclusion = original.tracks.length;
     run.excludedTaggedTracks = excluded.length;
@@ -180,6 +216,7 @@ async function reconcileSnapshot(
     run.keptLastSuccessfulCatalog = true;
   }
 }
+
 async function recordRun(out: string, runId: string, run: SyncReport) {
   await atomicJson(join(out, "runs", `${runId}.json`), run);
   await atomicJson(join(out, "latest-run.json"), run);
@@ -201,6 +238,10 @@ async function recordRun(out: string, runId: string, run: SyncReport) {
   if (run.status !== "success") process.exitCode = 1;
 }
 
+/**
+ * CLI 入口：加文件锁后执行日服全量刷新（可选跳过）、原创目录对账发布与运行报告归档
+ * @param args 命令行参数（支持 --from-snapshot 复用现有快照、--accept-scope-change 允许范围变动）
+ */
 export async function main(args: readonly string[]) {
   const workspace = resolveRuntimePaths().root;
   const outputRoot =

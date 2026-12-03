@@ -17,6 +17,13 @@ import {
 } from "./cache.js";
 import { fetchPublicAudio } from "./public-audio.js";
 
+/**
+ * 调用 Python `yt_dlp` 子进程下载最佳音轨并输出 `source.info.json` 与路径指针文件
+ * @param directory 单条音频的缓存目录
+ * @param input 传给 yt-dlp 的输入参数（URL 或 `--load-info-json` 文件路径）
+ * @param signal 取消信号
+ * @returns 下载完成时 resolve 的 Promise
+ */
 function runDownloader(
   directory: string,
   input: string[],
@@ -48,6 +55,7 @@ function runDownloader(
       signal,
       stdio: ["ignore", "ignore", "pipe"],
     });
+    // 单次下载超过 10 分钟强制 SIGKILL，避免网络僵死长期阻塞队列
     const timeout = setTimeout(() => child.kill("SIGKILL"), 600_000);
     let diagnostic = "";
     child.stderr.on("data", (chunk) => {
@@ -62,7 +70,14 @@ function runDownloader(
   });
 }
 
-/** 下载指定分 P 并取回最终文件路径。下载器报告 HTTP 412 时，用同一分 P 的公开音频信息再试一次。 */
+/**
+ * 检查磁盘空间并下载指定分 P 音频；遇到 Bilibili HTTP 412 风控时回退用公开音频接口重试
+ * @param workDirectory 人声检测工作根目录
+ * @param directory 该分 P 对应的缓存目录
+ * @param url 规范化后的 Bilibili 视频链接
+ * @param signal 取消信号
+ * @returns 下载落盘后的本地音频文件绝对路径
+ */
 async function downloadAudio(
   workDirectory: string,
   directory: string,
@@ -74,10 +89,12 @@ async function downloadAudio(
     await runDownloader(directory, ["--", url], signal);
   } catch (error) {
     signal.throwIfAborted();
+    // 仅在 yt-dlp 直连触发 HTTP 412 时，改走 Bilibili 公开接口拉取 DASH 音频流 JSON 再下载
     if (!(error instanceof Error && error.message.includes("HTTP Error 412")))
       throw error;
     const info = await fetchPublicAudio(url, signal);
     const file = path.join(directory, "public-audio.json");
+    // 先写临时文件再原子重命名，避免中途中断留下半截 JSON
     await writeFile(file + ".tmp", JSON.stringify(info));
     await rename(file + ".tmp", file);
     await runDownloader(directory, ["--load-info-json", file], signal);
@@ -85,7 +102,13 @@ async function downloadAudio(
   return readDownloadPath(directory);
 }
 
-/** 为选定的分 P 准备模型可读的音频，能复用缓存就跳过下载。返回文件路径、源时长，以及和声或异常时长是否需要人工核对。 */
+/**
+ * 为待检测条目准备本地音频文件（优先复用缓存），并读取元信息判定是否需直接转人工核对
+ * @param item 人声检测任务条目
+ * @param signal 取消信号
+ * @param workDirectory 人声检测工作根目录，默认取全局配置
+ * @returns 本地音频路径、目录、源时长及是否需人工核对标记
+ */
 export async function prepareAudio(
   item: VocalItem,
   signal: AbortSignal,
@@ -109,6 +132,7 @@ export async function prepareAudio(
     source,
     directory,
     duration: Number(info.duration) || 0,
+    // 标题或简介提及和声，或音频时长超出正常单曲区间时跳过模型直接转人工核对
     needsReview:
       harmony([info.title, info.description].join(" ")) ||
       needsReviewDuration(info.duration),

@@ -5,6 +5,11 @@ import {
 } from "@/modules/metadata/catalog.js";
 import { splitBandoriPerformerCredits } from "@/modules/metadata/sources/bandori/performers.js";
 import * as repository from "./repository.js";
+/**
+ * 将目录中的曲目、演唱者、版本实体及其来源引用写入元数据表
+ * @param client 当前事务数据库连接
+ * @param catalog 校验通过的元数据目录
+ */
 async function writeEntities(client: PoolClient, catalog: MetadataCatalog) {
   for (const [kind, items] of [
     ["track", catalog.tracks],
@@ -30,6 +35,12 @@ async function writeEntities(client: PoolClient, catalog: MetadataCatalog) {
     }
   }
 }
+
+/**
+ * 写入版本与曲目、演唱者（含人声成员）的关联表记录
+ * @param client 当前事务数据库连接
+ * @param catalog 校验通过的元数据目录
+ */
 async function writeVersionLinks(client: PoolClient, catalog: MetadataCatalog) {
   for (const version of catalog.versions) {
     await repository.setVersionTrack(client, [version.id, version.trackId]);
@@ -41,10 +52,18 @@ async function writeVersionLinks(client: PoolClient, catalog: MetadataCatalog) {
       await repository.linkPerformer(client, [version.id, performerId]);
   }
 }
-/** 写入来源目录里的实体、演唱关系、出处和待核对记录。事务由调用方管理，各来源可按自身的入库步骤决定何时提交。 */
+
+/**
+ * 将来源元数据目录落入元数据表（事务边界由调用方控制，各来源按需决定提交时机）
+ * @param client 当前事务数据库连接
+ * @param input 待写入的元数据目录
+ * @returns 本次写入的曲目、版本、演唱者数量统计
+ */
 export async function storeCatalog(client: PoolClient, input: MetadataCatalog) {
+  // 预处理邦邦复合署名并校验目录完整性
   const catalog = splitBandoriPerformerCredits(input);
   validateCatalog(catalog);
+  // 依次写入企划、实体与来源、版本关联及待复核记录
   for (const project of catalog.projects)
     await repository.saveProject(client, [
       project.id,

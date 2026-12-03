@@ -4,12 +4,19 @@ import * as searchRepository from "./repository.js";
 import { randomUUID } from "node:crypto";
 import { recordActivity } from "@/modules/accounts/repository.js";
 
-/** 比较导入前后的曲目 ID，只给本次新增的歌创建搜索任务。入队与曲库入库共用事务，导入重试不会重复搜同一批歌。 */
+/**
+ * 在元数据导入事务内为本次新增的歌曲批量创建后台搜索任务
+ * @param client 已持有曲库行锁的事务数据库连接
+ * @param before 导入前的曲库数据
+ * @param after 导入后的曲库数据
+ * @returns 新增歌曲数及创建的搜索任务 ID 列表
+ */
 export async function queueImportedSongs(
   client: PoolClient,
   before: LibraryData,
   after: LibraryData,
 ) {
+  // 对比导入前后曲目 ID，只筛选本次新增歌曲，确保导入重试不会重复搜索老歌
   const existing = new Set(before.tracks.map((track) => track.id));
   const ids = after.tracks
     .filter((track) => !existing.has(track.id))
@@ -22,7 +29,8 @@ export async function queueImportedSongs(
   };
   for (let start = 0; start < ids.length; start += 10000) {
     const chunk = ids.slice(start, start + 10000);
-    // 这里已锁住曲库，而搜索结果写入的顺序是先锁任务、后锁曲库，因此只插入新任务，避免反向加锁。
+    // 调用方已持有曲库行锁，而搜索写结果遵循“先锁任务行、再锁曲库行”的顺序；
+    // 因此这里仅插入新任务行而不锁现有任务，避免反向加锁引发死锁
     const job = (
       await searchRepository.queueNewMetadataSongs(client, [
         randomUUID(),

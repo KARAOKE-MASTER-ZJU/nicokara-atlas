@@ -15,6 +15,7 @@ import type {
   MetadataSource,
 } from "@/modules/metadata/catalog.js";
 
+// 携带 LL-Fans 清洗后原始快照的扩展元数据目录
 type Catalog = Omit<MetadataCatalog, "tracks" | "versions" | "performers"> & {
   tracks: (MetadataTrack & { llfans: CleanVersion })[];
   versions: (MetadataVersion & {
@@ -23,6 +24,7 @@ type Catalog = Omit<MetadataCatalog, "tracks" | "versions" | "performers"> & {
   })[];
   performers: (MetadataPerformer & { creditFrom?: string })[];
 };
+// 选版模式：verified-original 为人工核验原唱，selected-by-id 为按最小版本 ID 选版
 type SelectionMode = "verified-original" | "selected-by-id";
 function source(id: string, url: string, collectedAt: string): MetadataSource {
   return {
@@ -44,6 +46,15 @@ function addPerformer(
   catalog.performers.push(performer);
 }
 
+/**
+ * 向目录登记单条版本的主署名实体及全部参演角色实体
+ * @param catalog 目标目录
+ * @param seen 已写入的演唱者 ID 集合
+ * @param record 清洗后的版本记录
+ * @param songSource 所属歌曲的来源引用
+ * @param collectedAt 采集时间
+ * @returns 主署名实体 ID 与实际参演角色 ID 列表
+ */
 function appendCredits(
   catalog: Catalog,
   seen: Set<string>,
@@ -78,6 +89,14 @@ function appendCredits(
   return { performerId, vocalistIds };
 }
 
+/**
+ * 将单条选中版本转换为目录中的曲目、演唱者与版本条目
+ * @param catalog 目标目录
+ * @param seen 已写入的演唱者 ID 集合
+ * @param record 清洗后的版本记录
+ * @param mode 选版模式
+ * @param collectedAt 采集时间
+ */
 function appendVersion(
   catalog: Catalog,
   seen: Set<string>,
@@ -130,6 +149,14 @@ function appendVersion(
   });
 }
 
+/**
+ * 将选出的 LL-Fans 版本与复核记录组装为标准 MetadataCatalog
+ * @param records 选中的版本记录列表
+ * @param reviews 待复核记录列表
+ * @param collectedAt 采集时间（ISO 字符串）
+ * @param mode 选版模式（默认为 verified-original）
+ * @returns 组装完成的扩展元数据目录
+ */
 export function toCatalog(
   records: CleanVersion[],
   reviews: Review[],
@@ -161,10 +188,15 @@ export function toCatalog(
   const seen = new Set<string>();
   for (const record of records)
     appendVersion(catalog, seen, record, mode, collectedAt);
+  // 按最小 ID 模式入库时，将顿号分隔的联合署名拆分为独立演唱者实体
   if (mode === "selected-by-id") splitEnsembleCredits(catalog);
   return catalog;
 }
 
+/**
+ * 将目录中顿号连接的联合署名拆分为独立的演唱者条目，并剔除不再被引用的原组合条目
+ * @param catalog 待拆分的目录（原地修改）
+ */
 function splitEnsembleCredits(catalog: Catalog) {
   const performers = new Map(catalog.performers.map((p) => [p.id, p]));
   for (const v of catalog.versions) {
@@ -200,7 +232,11 @@ function hasNamedVocals(version: CleanVersion): version is NamedVersion {
   return !version.instrumental && Boolean(version.performer?.name);
 }
 
-/** 在有演唱者署名的非伴奏版本中，按数值取最小的来源版本 ID。找不到合格版本就返回空。 */
+/**
+ * 从具名非伴奏版本中按数值选出最小的来源版本 ID
+ * @param versions 单曲下的全部清洗后版本
+ * @returns 版本 ID 最小的具名演唱版本；无合格版本时返回 undefined
+ */
 function smallestNamedVocal(
   versions: CleanVersion[],
 ): NamedVersion | undefined {
@@ -215,7 +251,13 @@ function smallestNamedVocal(
   return first;
 }
 
-/** 为每首纳入范围的 LL 歌曲选一个署名版本，缺少合格版本的留待核对。最小 ID 是本库的选版约定，来源是否为翻唱仍需另行确认。 */
+/**
+ * 为每首在收录范围内的 LL 歌曲按最小版本 ID 选定默认署名版本，无合格版本的进入待复核列表
+ * @param songs 原始 LL-Fans 歌曲列表
+ * @param dictionary 艺人变体与系列字典
+ * @param collectedAt 采集时间（ISO 字符串）
+ * @returns 选中列表、标准目录、待复核列表、缺失统计与排除明细
+ */
 export function selectLlFans(
   songs: SourceSong[],
   dictionary: ArtistDictionary,
@@ -224,6 +266,7 @@ export function selectLlFans(
   const { candidates, missing } = describeSongs(songs, dictionary);
   const selected = [];
   const reviews = [];
+  // 按歌曲 ID 升序遍历：跳过排除名单，为每首歌选出最小 ID 的具名非伴奏版本
   for (const song of candidates.sort(
     (a, b) => Number(a.song_id) - Number(b.song_id),
   )) {

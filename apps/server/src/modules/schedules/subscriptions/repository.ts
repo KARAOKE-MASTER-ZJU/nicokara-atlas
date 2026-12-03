@@ -2,6 +2,12 @@ import type { PoolClient } from "pg";
 import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { ScheduleRow, ScheduleConfig } from "@/modules/schedules/model.js";
 
+/**
+ * 停用确认失效的订阅任务，并在 config 中记录失效原因（同时核对 input 未被修改）
+ * @param db 支持查询的数据库对象
+ * @param params 更新参数 `[id, message, failure, input]`
+ * @returns 更新结果
+ */
 export function disableMissingSubscription(
   db: DatabaseQuery,
   params: [
@@ -17,6 +23,12 @@ export function disableMissingSubscription(
   );
 }
 
+/**
+ * 写入刷新成功的订阅来源元信息，并清除旧的错误、失效及待拉取标记
+ * @param db 支持查询的数据库对象
+ * @param params 更新参数 `[id, sourceInfo, input]`
+ * @returns 更新结果
+ */
 export function writeSourceInfo(
   db: DatabaseQuery,
   params: [id: string, sourceInfo: string, input: string | undefined],
@@ -27,6 +39,12 @@ export function writeSourceInfo(
   );
 }
 
+/**
+ * 写入订阅来源元信息拉取的临时错误提示，并清除待拉取标记
+ * @param db 支持查询的数据库对象
+ * @param params 更新参数 `[id, message, input]`
+ * @returns 更新结果
+ */
 export function writeSourceInfoError(
   db: DatabaseQuery,
   params: [id: string, message: string | undefined, input: string | undefined],
@@ -37,30 +55,56 @@ export function writeSourceInfoError(
   );
 }
 
+/**
+ * 按更新时间升序读取一条待补拉来源元信息的订阅任务
+ * @param db 支持查询的数据库对象
+ * @returns 待刷新元信息的任务查询结果（最多 1 条）
+ */
 export function readInfoPendingTask(db: DatabaseQuery) {
   return db.query<ScheduleRow>(
     "SELECT * FROM scheduled_tasks WHERE kind='subscription' AND config->>'sourceInfoPending'='true' ORDER BY updated_at,id LIMIT 1",
   );
 }
 
+/**
+ * 按创建时间升序读取全部订阅任务的 ID 与配置
+ * @param db 支持查询的数据库对象
+ * @returns 订阅任务列表查询结果
+ */
 export function readAllSubscriptions(db: DatabaseQuery) {
   return db.query<Pick<ScheduleRow, "id" | "config">>(
     "SELECT id,config FROM scheduled_tasks WHERE kind='subscription' ORDER BY created_at",
   );
 }
 
+/**
+ * 读取订阅调度频率设置
+ * @param db 支持查询的数据库对象
+ * @returns 查询结果
+ */
 export function readTiming(db: DatabaseQuery) {
   return db.query<{ value: ScheduleConfig }>(
     "SELECT value FROM schedule_settings WHERE key='subscription-frequency'",
   );
 }
 
+/**
+ * 读取订阅调度是否启用设置
+ * @param db 支持查询的数据库对象
+ * @returns 查询结果
+ */
 export function readSubscriptionsEnabled(db: PoolClient) {
   return db.query<{ value: boolean }>(
     "SELECT value FROM schedule_settings WHERE key='subscription-enabled'",
   );
 }
 
+/**
+ * 批量标记所有有效且空闲的订阅任务为立即执行
+ * @param db 数据库连接池对象
+ * @param params 更新参数 `[actor]`（序列化后的操作者 JSON）
+ * @returns 被标记为立即执行的任务 ID 列表查询结果
+ */
 export function requestAllSubscriptions(
   db: PoolClient,
   params: [actor: string],
@@ -71,6 +115,14 @@ export function requestAllSubscriptions(
   );
 }
 
+/**
+ * 批量启用或停用订阅任务并更新下次计划时间（批量启用时跳过已失效来源）
+ * @param db 事务内的数据库连接
+ * @param enabled 目标启用状态
+ * @param nextAt 重新计算的下次执行时间（UTC ISO 字符串）
+ * @param actor 序列化后的操作者 JSON
+ * @returns 受影响的订阅任务 ID 列表查询结果
+ */
 export function setAllSubscriptions(
   db: PoolClient,
   enabled: boolean,
@@ -85,6 +137,12 @@ export function setAllSubscriptions(
   );
 }
 
+/**
+ * 持久化全局订阅任务默认启用状态
+ * @param db 事务内的数据库连接
+ * @param params 写入参数 `[enabled]`（JSON 布尔字符串）
+ * @returns 写入结果
+ */
 export function writeSubscriptionsEnabled(
   db: PoolClient,
   params: [enabled: string],
@@ -95,6 +153,12 @@ export function writeSubscriptionsEnabled(
   );
 }
 
+/**
+ * 持久化全局订阅共享的调度频率与时间配置
+ * @param db 事务内的数据库连接
+ * @param params 写入参数 `[config]`（序列化后的 ScheduleConfig JSON）
+ * @returns 写入结果
+ */
 export function writeSubscriptionTiming(
   db: PoolClient,
   params: [config: string],
@@ -105,6 +169,12 @@ export function writeSubscriptionTiming(
   );
 }
 
+/**
+ * 将全局订阅调度配置同步到时间配置不一致的订阅任务并刷新其下次执行时间
+ * @param db 事务内的数据库连接
+ * @param params 更新参数 `[config, nextAt]`
+ * @returns 更新结果
+ */
 export function syncSubscriptionTiming(
   db: PoolClient,
   params: [config: string, nextAt: string],

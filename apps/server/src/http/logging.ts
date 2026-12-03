@@ -1,11 +1,16 @@
 import type { FastifyBaseLogger } from "fastify";
 
-/** 为故障日志提取错误类别和可识别的错误码。PostgreSQL 的原始错误可能带上整行曲库数据，因此省略错误正文和堆栈。 */
+/**
+ * 提取脱敏后的故障字段（仅保留错误类别与白名单错误码，省略原始错误消息与堆栈，避免泄露数据库行内容）
+ * @param cause 原始异常对象
+ * @returns 脱敏后的结构化日志字段
+ */
 function faultFields(cause: unknown) {
   const { code, name } =
     cause && typeof cause === "object"
       ? (cause as { code?: unknown; name?: unknown })
       : {};
+  // 仅放行 PostgreSQL SQLSTATE、Node/Fastify 常见系统错误码，防止自定义错误码带入敏感信息
   const knownCode =
     typeof code === "string" &&
     code.length <= 64 &&
@@ -28,6 +33,12 @@ function faultFields(cause: unknown) {
   };
 }
 
+/**
+ * 以脱敏格式记录服务端故障日志
+ * @param logger Fastify 日志记录器
+ * @param message 故障摘要信息
+ * @param cause 原始异常对象
+ */
 export function logFault(
   logger: FastifyBaseLogger,
   message: string,

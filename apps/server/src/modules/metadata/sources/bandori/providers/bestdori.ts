@@ -9,6 +9,7 @@ import {
 } from "./evidence.js";
 
 const origin = "https://bestdori.com";
+// Bestdori 全曲目与全乐队接口地址
 export const bestdoriDirectory = origin + "/api/songs/all.7.json";
 const bandsUrl = origin + "/api/bands/all.1.json";
 interface Song {
@@ -21,7 +22,11 @@ interface Band {
   bandName: (string | null)[];
 }
 
-// Bestdori's public SPA also serves missing files. Accept that fallback only when both bodies agree.
+/**
+ * 校验 Bestdori 的 robots.txt 策略（其 SPA 会将缺失文件回落到首页 HTML，仅当两份响应体完全一致时视为无限制）
+ * @param http 采集 HTTP 客户端
+ * @param out 输出目录（记录策略降级依据）
+ */
 async function loadPolicy(http: HttpClient, out: string) {
   const policy = await http.request(origin + "/robots.txt", {
     json: false,
@@ -44,7 +49,15 @@ async function loadPolicy(http: HttpClient, out: string) {
     collectedAt: policy.collectedAt,
   });
 }
-/** 把歌曲关联的乐队整理成演唱署名。日服模式取日文名，跨区模式保留各区的名称作为别名。 */
+
+/**
+ * 将 Bestdori 歌曲的 bandId 转为乐队演唱署名（排除联动占位分类 bandId=24）
+ * @param song Bestdori 歌曲对象
+ * @param bands 乐队字典
+ * @param collectedAt 乐队字典采集时间
+ * @param jpOnly 是否仅取日服主名
+ * @returns 乐队署名列表（无有效乐队或为联动分类时返回空数组）
+ */
 function bandCredit(
   song: Song,
   bands: Record<string, Band>,
@@ -53,7 +66,7 @@ function bandCredit(
 ): PerformerCredit[] {
   const names = bands[song.bandId]?.bandName;
   const name = jpOnly ? names?.[0] : names?.find(Boolean);
-  // 24 是联动发行的分类，不能把它当作演唱这首歌的乐队。
+  // bandId 24 表示联动分类（Collab），不作为真实演唱乐队署名
   if (!name || !names || song.bandId === 24) return [];
   return [
     {
@@ -71,7 +84,15 @@ function bandCredit(
     },
   ];
 }
-/** 读取 Bestdori 的歌曲和乐队目录，逐首把歌名、乐队与原创或翻唱分类交给 record。日服模式只收已有日文标题和日服发行日期的歌曲。 */
+
+/**
+ * 拉取 Bestdori 歌曲与乐队目录，按分类映射规则（normal=原创、anime=翻唱、tie_up 等=null）输出歌曲证据
+ * @param http 采集 HTTP 客户端
+ * @param out 输出目录
+ * @param jpOnly 是否仅收录已有日文标题且已在日服发行的歌曲
+ * @param counts 来源数量统计对象
+ * @param record 接收单首歌曲证据的回调
+ */
 export async function collectBestdori(
   http: HttpClient,
   out: string,
@@ -79,6 +100,7 @@ export async function collectBestdori(
   counts: BandoriCollectionReport["sourceCounts"],
   record: (song: SongEvidence) => void,
 ) {
+  // 校验访问策略并拉取歌曲与乐队总表
   await loadPolicy(http, out);
   const listing = await http.request<Record<string, Song>>(bestdoriDirectory);
   const bands = await http.request<Record<string, Band>>(bandsUrl);
@@ -86,6 +108,7 @@ export async function collectBestdori(
     throw new Error("Invalid Bestdori directory");
   counts.bestdoriAllRegions = Object.keys(listing.data).length;
   counts.bestdori = 0;
+  // 遍历歌曲目录：日服模式要求同时具备日文标题与日服发行时间，tag 映射为 normal->original / anime->cover / 其余->null
   for (const [id, song] of Object.entries(listing.data)) {
     if (jpOnly && (!song.musicTitle[0] || !song.publishedAt?.[0])) continue;
     counts.bestdori++;

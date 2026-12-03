@@ -16,6 +16,15 @@ import {
   type BandoriCatalog,
   type SongRecord,
 } from "./catalog.js";
+/**
+ * 汇总本轮邦邦双源采集的数量、类型分布、失败项及各乐队版本数报告
+ * @param catalog 合并后的邦邦目录
+ * @param records 原始输入歌曲记录
+ * @param counts 各来源抓回数量统计
+ * @param failures 采集失败明细
+ * @param jpOnly 是否仅采集日服
+ * @returns 结构化采集报告
+ */
 function collectionReport(
   catalog: BandoriCatalog,
   records: SongRecord[],
@@ -50,13 +59,17 @@ function collectionReport(
       })),
   };
 }
-/** 采集 Bestdori 和 Moenotes 的歌曲与演唱信息，合并成来源目录，并把各站的结果和失败原因写入报告。 */
+
+/**
+ * CLI 入口：抓取 Bestdori 与 Moenotes 的邦邦曲目及演唱信息，合并为统一目录并写出快照与采集报告
+ * @param args 命令行参数（支持 --jp-only 仅采日服、--refresh 跳过缓存刷新）
+ */
 export async function main(args: readonly string[]) {
   const jpOnly = args.includes("--jp-only");
   const outputRoot = process.env.BANDORI_OUTPUT_ROOT || "outputs";
   const out = outputRoot + (jpOnly ? "/bang-dream-jp" : "/bang-dream");
   await mkdir(out, { recursive: true });
-  // 日更需要向来源核对最新目录，不能沿用昨天采到的内容。
+  // 定时刷新传入 --refresh 时将 TTL 置 0，确保向站点核对最新目录
   const http = new HttpClient(outputRoot + "/bang-dream/cache", {
     ttl: args.includes("--refresh") ? 0 : 86400000,
   });
@@ -67,7 +80,7 @@ export async function main(args: readonly string[]) {
   const record = (evidence: SongEvidence) => {
     records.push(creditSong(catalog, evidence));
   };
-  // 某个区域采集失败时，已取得的资料仍供人工核对。正式更新要等到快照完整。
+  // 单源或单区失败时记录故障并继续采集其余来源，供核对排查；正式入库会校验 failures 为空
   async function attempt(
     stage: string,
     url: string,
@@ -86,6 +99,7 @@ export async function main(args: readonly string[]) {
       });
     }
   }
+  // 依次抓取 Bestdori 与 Moenotes，再执行跨库归并并写出目录与报告
   await attempt("bestdori", bestdoriDirectory, () =>
     collectBestdori(http, out, jpOnly, counts, record),
   );

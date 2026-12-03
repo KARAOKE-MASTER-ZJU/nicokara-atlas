@@ -47,7 +47,12 @@ export const searchPreflightHeaders = {
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
-/** 创建搜索、视频合集和来源分页共用的客户端。调用方可传入限速策略和存储，Node 服务据此接入 PostgreSQL。 */
+/**
+ * 创建 B 站客户端实例（聚合关键词搜索、视频合集读取、来源分页和 HTTP 路由转发）
+ * @param options.policy 限速与退避策略，默认使用内存自适应策略
+ * @param options.storage 搜索结果持久化存储（Node 后端传入 PostgreSQL 实现，默认内存存储）
+ * @returns 包含方法调用和 fetch 路由入口的客户端对象
+ */
 export function createBilibiliClient({
   policy = new AdaptiveSearchPolicy(),
   storage = createMemorySearchStorage(),

@@ -7,9 +7,16 @@ import type { VocalItem, VocalJob, VocalModel, VocalResult } from "./model.js";
 import * as repository from "./repository.js";
 import { finishVocalItem } from "./results.js";
 
+// 单条视频连续异常中断（如 SIGKILL / OOM / 进程崩溃）的最大重试次数，超过后标记失败跳过
 const maxInterruptedAttempts = 3;
 
-/** 把数据库中的任务状态和进程退出信号合成一个取消信号，供下载与推理共用。返回的 stop 用于结束本条目的轮询。 */
+/**
+ * 定时轮询数据库任务状态并与进程停机信号合并，生成供下载与推理共用的取消信号
+ * @param pool 数据库连接池
+ * @param jobId 当前执行的任务 ID
+ * @param shutdown 可选的服务停机信号（如 SIGTERM）
+ * @returns 合并后的 `signal` 与清理轮询定时器的 `stop()` 方法
+ */
 function watchJob(pool: Pool, jobId: string, shutdown?: AbortSignal) {
   const stopped = new AbortController();
   let reading = false;
@@ -19,9 +26,10 @@ function watchJob(pool: Pool, jobId: string, shutdown?: AbortSignal) {
     try {
       const status = (await repository.readStatus(pool, [jobId])).rows[0]
         ?.status;
+      // 任务被暂停、取消或不再处于 running 时立即中止当前条目的下载/推理
       if (status !== "running") stopped.abort();
     } catch {
-      // A worker that cannot verify ownership must stop using this file.
+      // 无法核实任务归属权（如数据库连接中断）时主动中止，避免继续占用音频文件
       stopped.abort();
     } finally {
       reading = false;
@@ -35,6 +43,12 @@ function watchJob(pool: Pool, jobId: string, shutdown?: AbortSignal) {
   };
 }
 
+/**
+ * 生成带并发防重入的推理进度上报回调，将已处理秒数写入数据库
+ * @param pool 数据库连接池
+ * @param job 当前任务快照（用于核对 completed 游标）
+ * @returns 接收已处理秒数的进度回调函数
+ */
 function progressFor(pool: Pool, job: VocalJob) {
   let writing = false;
   return async (seconds: number) => {
@@ -43,20 +57,21 @@ function progressFor(pool: Pool, job: VocalJob) {
     try {
       await repository.writeProgress(pool, [job.id, seconds, job.completed]);
     } catch {
-      /* Progress is advisory; the final result has its own transaction. */
+      // 进度仅用于前端展示，单次写入失败可忽略，最终结果会在独立事务中提交
     } finally {
       writing = false;
     }
   };
 }
 
+// 条目处理器的外部依赖与目录配置
 interface ProcessingOptions {
   workDirectory: string;
   prepare: typeof prepareAudio;
   modelFactory: () => VocalModel;
 }
 
-/** 一个任务内复用 Python 模型处理多条音频。子进程失败后释放模型，下条需要推理时重新启动。 */
+// 单个任务周期内复用同一个 Python 模型子进程处理多条音频；子进程故障后自动释放并在下条重建
 export class VocalItemProcessor {
   private model: VocalModel | null = null;
   private readonly pool: Pool;
@@ -66,7 +81,13 @@ export class VocalItemProcessor {
     this.options = options;
   }
 
-  /** 准备音频后调用模型。源信息要求人工核对，或实际解码时长明显短于原片时，返回待确认结果。 */
+  /**
+   * 准备单条音频并调用人声模型推理；若源信息提示需人工核对或解码时长不足原片 90%，返回待确认结果
+   * @param job 当前人声检测任务
+   * @param item 待分析的视频条目
+   * @param signal 取消信号
+   * @returns 模型推理结果（需人工核对时 `mean` 为 null）
+   */
   private async analyze(
     job: VocalJob,
     item: VocalItem,
@@ -87,7 +108,7 @@ export class VocalItemProcessor {
       progressFor(this.pool, job),
       signal,
     );
-    // 缺失的尾段可能恰好有歌声，不能用不完整音频判定整首是伴奏。
+    // 缺失的尾段可能恰好含有人声，解码时长不足原片 90% 时不能直接判为纯伴奏
     if (
       result.durationSeconds &&
       audio.duration &&
@@ -97,7 +118,12 @@ export class VocalItemProcessor {
     return result;
   }
 
-  /** 处理游标对应的一条资源，记录检测结果并清理本条音频。正常完成返回 true，任务暂停或进程退出时返回 false，调用方停止本轮。 */
+  /**
+   * 处理当前游标对应的单条视频，提交标注结果并清理临时音频缓存
+   * @param job 当前人声检测任务
+   * @param shutdown 可选的服务停机信号（SIGTERM 等优雅退出场景）
+   * @returns 本条已推进（含成功/跳过/记失败）返回 true；被暂停、取消或停机中断时返回 false
+   */
   async process(job: VocalJob, shutdown?: AbortSignal) {
     const item = job.items[job.completed];
     const started = Date.now();
@@ -113,10 +139,11 @@ export class VocalItemProcessor {
       if (!vocalEligible(video, item) || video.url !== item.url) {
         result = { mean: null, coverage: 0 };
       } else if (job.current_attempts >= maxInterruptedAttempts) {
-        // 进程崩溃会留下已计入的尝试。连续三次中断后记失败并推进游标，避免整队卡在同一首歌。
+        // SIGKILL / OOM / 崩溃不会退还 current_attempts；连续 3 次异常中断后记失败并推进游标，防止队列死循环
         result = { error: "检测多次被中断，已跳过；请手动核对" };
         elapsedSeconds = 0;
       } else {
+        // 正式开始前先递增尝试计数，确保后续若遭强杀能留下中断痕迹
         await repository.startAttempt(this.pool, [job.id, item.title]);
         charged = true;
         result = await this.analyze(job, item, watch.signal);
@@ -131,7 +158,9 @@ export class VocalItemProcessor {
       );
       return true;
     } catch (error) {
+      // 任务被暂停、取消或收到停机信号时不记失败，交由调用方退出循环
       if (watch.signal.aborted) return false;
+      // 若 Python 模型进程本身已故障，释放实例以便下一条重新拉起
       if (this.model?.failure) this.close();
       await finishVocalItem(
         this.pool,
@@ -143,7 +172,7 @@ export class VocalItemProcessor {
       return true;
     } finally {
       watch.stop();
-      // 暂停操作会清零计数。正常停机只退还当前条目已开始的尝试，核对游标以免误退到下一条。
+      // 中断计数规则：手动暂停会直接清零；优雅停机（SIGTERM）退还本次尝试计数（校验游标防误退）；强杀（SIGKILL）则保留计数
       if (shutdown?.aborted && charged)
         await repository.refundInterruptedAttempt(this.pool, [
           job.id,
@@ -154,6 +183,9 @@ export class VocalItemProcessor {
     }
   }
 
+  /**
+   * 关闭当前复用的模型子进程并清空引用
+   */
   close() {
     this.model?.close();
     this.model = null;

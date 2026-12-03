@@ -4,6 +4,11 @@ import { enforceResourceStatus } from "./availability.js";
 import type { Library, Tag } from "@/types.js";
 import type { LibraryData } from "./model.js";
 
+/**
+ * 校验"待审核"标签只允许挂在新增或原本具备审核资格的视频上，并规范化标签定义
+ * @param data 待保存的曲库数据（原地维护 reviewEligible 字段）
+ * @param previous 保存前的曲库快照，首次创建时为 null
+ */
 export function enforceReviewTags(
   data: LibraryData,
   previous: LibraryData | null,
@@ -13,6 +18,7 @@ export function enforceReviewTags(
       status: 400,
     });
   };
+  // 禁止将 pending-review 挂在曲目或演唱版本上
   if (
     [...data.tracks, ...data.versions].some((item) =>
       item.tagIds?.includes("pending-review"),
@@ -25,6 +31,7 @@ export function enforceReviewTags(
   const oldUrls = new Set((previous?.videos || []).map((video) => video.url));
   for (const video of data.videos) {
     const original = old.get(video.id);
+    // 已有视频沿用原审核资格；新视频仅当 URL 未在旧库中出现过才具备资格
     const eligible = original
       ? original.reviewEligible === true
       : !oldUrls.has(video.url);
@@ -43,6 +50,11 @@ export function enforceReviewTags(
     review.scope = "video";
   }
 }
+
+/**
+ * 按固定顺序刷新所有派生状态与标签：可用性、演唱者、未归类合并、未收录与合并标签重定向
+ * @param data 曲库数据对象（原地修改）
+ */
 export function enforceRecordingStatus(data: LibraryData) {
   enforceResourceStatus(data);
   enforcePerformerTags(data);
@@ -51,7 +63,10 @@ export function enforceRecordingStatus(data: LibraryData) {
   resolveMergedTagReferences(data);
 }
 
-// Once an unclassified resource has a song, keep the classified copy and its notes.
+/**
+ * 若"未归类"下的视频已关联到正式曲目，移除未归类副本并将备注合并到正式条目
+ * @param data 曲库数据对象（原地修改）
+ */
 function mergeUnclassifiedResources(data: LibraryData) {
   const unknown = new Set(
     data.tracks
@@ -71,12 +86,17 @@ function mergeUnclassifiedResources(data: LibraryData) {
       unknownVersions.has(video.songVersionId) &&
       classified.get(resourceIdentity(video.url));
     if (!target) return true;
+    // 保留未归类副本上的备注信息，不重复追加已有内容
     if (video.note && !String(target.note || "").includes(video.note))
       target.note = [target.note, video.note].filter(Boolean).join("\n");
     return false;
   });
 }
 
+/**
+ * 根据曲目是否存在至少一个可用视频，自动同步每首曲目的"未收录"标签
+ * @param data 曲库数据对象（原地修改）
+ */
 function updateUnrecordedTags(data: LibraryData) {
   let tag = data.tags.find((item) => item.id === "unrecorded");
   if (!tag) {
@@ -102,6 +122,10 @@ function updateUnrecordedTags(data: LibraryData) {
   }
 }
 
+/**
+ * 清理未被任何曲目、版本或视频引用，且非人工编辑或侧边栏分组的冗余标签
+ * @param data 曲库数据对象（原地修改）
+ */
 export function cleanupUnusedLibraryTags(data: LibraryData) {
   const used = new Set(
     [...data.tracks, ...data.versions, ...data.videos].flatMap(
@@ -113,7 +137,14 @@ export function cleanupUnusedLibraryTags(data: LibraryData) {
   );
 }
 
+// 视为占位符而非真实演唱者的名称集合
 const unknownPerformerNames = new Set(["未添加", "未标注", "未知"]);
+
+/**
+ * 将版本展示名按顿号拆分为去重后的有效演唱者名称列表，过滤占位符
+ * @param displayName 演唱版本展示名
+ * @returns 有效演唱者名称数组
+ */
 function performerNames(displayName: string | undefined) {
   return [
     ...new Set(
@@ -128,12 +159,23 @@ function performerNames(displayName: string | undefined) {
   ];
 }
 
+/**
+ * 对名称执行 NFKC 规范化、去首尾空白并转小写，供同名匹配使用
+ * @param name 原始名称
+ * @returns 规范化后的匹配键
+ */
 function normalizedName(name: string) {
   return String(name || "")
     .normalize("NFKC")
     .trim()
     .toLowerCase();
 }
+
+/**
+ * 判断标签是否属于演唱者/歌手类别
+ * @param tag 标签对象
+ * @returns 是否为演唱者标签
+ */
 function isPerformer(tag: Tag) {
   return (
     tag.id.startsWith("performer-") ||
@@ -141,6 +183,11 @@ function isPerformer(tag: Tag) {
   );
 }
 
+/**
+ * 构建现有演唱者标签索引，并提供按名称复用或新建本地演唱者标签的映射函数
+ * @param data 曲库数据对象
+ * @returns 占位标签集合、全部/活跃演唱者 ID 集合及名称转标签 ID 函数
+ */
 function indexPerformers(data: Library) {
   const placeholders = new Set([
     "performer-unadded",
@@ -189,6 +236,10 @@ function indexPerformers(data: Library) {
   return { placeholders, performerIds, activeIds, idForName };
 }
 
+/**
+ * 补全演唱版本的演唱者标签，并在曲目所有版本均有明确演唱者时清除曲目上的占位标签
+ * @param data 曲库数据对象（原地修改）
+ */
 export function enforcePerformerTags(data: Library) {
   const { placeholders, performerIds, activeIds, idForName } =
     indexPerformers(data);
@@ -199,7 +250,7 @@ export function enforcePerformerTags(data: Library) {
       const actual = (version.tagIds || []).filter(
         (id) => !placeholders.has(id) && activeIds.has(id),
       );
-      // Existing curated performer tags take precedence over credits inferred from a display name.
+      // 已人工维护的有效演唱者标签优先于从 displayName 拆解推断的结果
       const ids = actual.length ? actual : names.map(idForName);
       version.tagIds = [
         ...new Set([
@@ -222,12 +273,18 @@ export function enforcePerformerTags(data: Library) {
   }
 }
 
+/**
+ * 按视频的 uploaderId 自动维护 UP 主标签，锁定已有视频的原始 UP 主归属并清理废弃 UP 主标签
+ * @param data 待保存的曲库数据（原地修改）
+ * @param previous 保存前的曲库快照，用于防止前端篡改已有视频的 UP 主字段
+ */
 export function enforceUploaderTags(
   data: LibraryData,
   previous: LibraryData | null = null,
 ) {
   const originals = new Map((previous?.videos || []).map((v) => [v.id, v]));
   for (const video of data.videos) {
+    // 已存在的视频始终沿用旧快照中的 UP 主信息，避免编辑时被覆盖
     const old = originals.get(video.id);
     if (old) {
       video.uploaderId = old.uploaderId ?? null;
@@ -256,6 +313,7 @@ export function enforceUploaderTags(
     });
     video.tagIds.push(id);
   }
+  // 同步重定向已合并的 UP 主标签，并移除不再被引用且未合并的孤立 UP 主标签
   resolveMergedTagReferences(data);
   const used = new Set(data.videos.flatMap((v) => v.tagIds));
   data.tags = data.tags.filter(
@@ -263,10 +321,15 @@ export function enforceUploaderTags(
   );
 }
 
+/**
+ * 沿标签的 mergedInto 链解析最终规范 ID，并重写全部曲目、版本与视频的标签引用
+ * @param data 曲库数据对象（原地修改）
+ */
 export function resolveMergedTagReferences(data: LibraryData) {
   const redirects = new Map(
     data.tags.filter((t) => t.mergedInto).map((t) => [t.id, t.mergedInto!]),
   );
+  // 顺着重定向链追到终点，并用 visited 防止循环合并导致死循环
   function canonicalId(id: string): string {
     const visited = new Set<string>();
     let next = redirects.get(id);

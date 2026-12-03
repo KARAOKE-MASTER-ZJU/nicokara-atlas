@@ -3,8 +3,16 @@ import type { SearchIo, SearchQuery, SearchResult } from "@atlas/bilibili";
 import { searchBilibili } from "@/infra/bilibili/runtime.js";
 import type { JobFailure } from "@/modules/resources/queue/model.js";
 
+// 单首歌曲搜索失败时的最大尝试次数
 export const RESOURCE_SEARCH_MAX_ATTEMPTS = 3;
 
+/**
+ * 调用 B 站搜索接口并在遇到可重试错误或分 P 目录不完整时自动退避重试
+ * @param input 搜索关键词与中止信号
+ * @param context 搜索 I/O 上下文（不含缓存实现）
+ * @param options 可选等待函数（便于测试替换）
+ * @returns 完整的搜索结果
+ */
 export async function searchResources(
   input: SearchQuery & { signal: AbortSignal },
   context: Omit<SearchIo, "cache">,
@@ -20,6 +28,7 @@ export async function searchResources(
         throw Object.assign(new Error(result.message || "搜索失败"), {
           retryable: status >= 500 || status === 429 || !!result.searchRejected,
         });
+      // 若部分视频目录拉取失败，先暂存已拿到的部分结果，重跑耗尽后可将其落库
       if (result.incomplete) {
         partialResult = result;
         throw Object.assign(new Error("部分视频目录获取失败，将重试当前歌曲"), {
@@ -34,6 +43,7 @@ export async function searchResources(
       if (partialResult) error.partialResult = partialResult;
       if (error.retryable === false || attempt === RESOURCE_SEARCH_MAX_ATTEMPTS)
         throw error;
+      // 线性退避等待后重试，期间响应任务暂停/取消信号
       await wait(attempt * 5000, input.signal);
     }
   }

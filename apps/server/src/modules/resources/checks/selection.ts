@@ -2,10 +2,15 @@ import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { LibraryVideo } from "@/modules/library/model.js";
 import { resourceUnavailable } from "@/modules/library/availability.js";
 
+/**
+ * 判断曲库视频当前是否具备参与可用性检查的资格
+ * @param video 曲库视频记录
+ * @returns 具备检查资格时返回 true
+ */
 export function resourceCheckEligible(
   video: LibraryVideo | undefined,
 ): video is LibraryVideo {
-  // An owner-only video can become public. Keep checking it even while it is marked unavailable.
+  // 仅 UP 主可见（owner_only）的视频随时可能重新公开，因此即便当前标记为不可用仍继续参与检查
   return (
     !!video &&
     (!resourceUnavailable(video) ||
@@ -13,6 +18,11 @@ export function resourceCheckEligible(
   );
 }
 
+/**
+ * 从曲库中筛选出无需检查的失效视频 ID 集合，供检查窗口在发起上游请求前快速跳过
+ * @param db 数据库查询对象
+ * @returns 不符合检查资格的视频 ID 集合
+ */
 export async function readIneligibleVideoIds(
   db: DatabaseQuery,
 ): Promise<Set<string>> {
@@ -26,6 +36,11 @@ export async function readIneligibleVideoIds(
   );
 }
 
+/**
+ * 从 B 站视频链接中提取用于分组检查的视频编号（BV/av）与分 P 页码
+ * @param value 原始资源 URL
+ * @returns 提取出的 `{ key, page }` 对象；非合法 B 站视频链接时返回 null
+ */
 export function checkIdentity(value: string) {
   try {
     const url = new URL(value);

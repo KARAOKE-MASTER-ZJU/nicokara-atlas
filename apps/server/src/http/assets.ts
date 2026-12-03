@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
+// 静态资源扩展名到 Content-Type 的映射表
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
@@ -11,6 +12,13 @@ const types: Record<string, string> = {
   ".png": "image/png",
 };
 
+/**
+ * 从指定根目录安全读取并返回前端静态文件
+ * @param root 静态资源根目录
+ * @param request Fastify 请求对象
+ * @param reply Fastify 响应对象
+ * @returns 静态文件内容或 403/404/405 响应
+ */
 export async function sendAsset(
   root: string,
   request: FastifyRequest,
@@ -21,10 +29,12 @@ export async function sendAsset(
     return reply.code(405).send({ message: "Method not allowed" });
   const pathname = decodeURIComponent(request.url.split("?", 1)[0]);
   let target = path.resolve(root, "." + pathname);
+  // 校验解析后的路径仍在根目录内，防止目录穿越攻击
   const relative = path.relative(root, target);
   if (relative.startsWith("..") || path.isAbsolute(relative))
     return reply.code(403).send({ message: "Forbidden" });
   try {
+    // 请求目录时默认回退到该目录下的 index.html
     if ((await stat(target)).isDirectory())
       target = path.join(target, "index.html");
     const data = request.method === "HEAD" ? undefined : await readFile(target);

@@ -13,6 +13,7 @@ import type {
   SongsPage,
   PageInfo,
 } from "./graphql.js";
+// LL-Fans 全量分页下载执行报告
 export interface DownloadReport {
   startedAt: string;
   endpoint: string;
@@ -29,8 +30,16 @@ export interface DownloadReport {
 const save = async (name: string, data: unknown) =>
   writeFile(`${root}/${name}.json`, JSON.stringify(data, null, 2) + "\n");
 
+// 分页防死循环上限
 const lastAllowedPage = 10000;
 
+/**
+ * 拉取指定页码的 LL-Fans 歌曲列表并校验分页器一致性
+ * @param page 页码（从 1 开始）
+ * @param seriesIds 目标系列 ID 列表
+ * @param refresh 是否跳过本地缓存强制刷新
+ * @returns 当前页歌曲列表与分页元信息
+ */
 async function readPage(page: number, seriesIds: string[], refresh: boolean) {
   const result = await request<SongsPage>(
     `songs-page-${page}`,
@@ -55,6 +64,13 @@ async function readPage(page: number, seriesIds: string[], refresh: boolean) {
   return { data, paginatorInfo };
 }
 
+/**
+ * 校验单页歌曲无重复 ID 且归属目标系列后追加到总列表
+ * @param songs 已累积的歌曲列表
+ * @param seen 已见过的歌曲 ID 集合
+ * @param page 当前页歌曲数据
+ * @param series 允许的系列 ID 列表
+ */
 function appendPage(
   songs: SourceSong[],
   seen: Set<SourceId>,
@@ -70,6 +86,11 @@ function appendPage(
   }
 }
 
+/**
+ * 逐页抓取全部 LL-Fans 歌曲并实时落盘断点快照，同时校验总数未在抓取期间漂移
+ * @param report 下载进度与结果报告（会被原地更新）
+ * @param refresh 是否强制绕过缓存
+ */
 async function downloadSongs(report: DownloadReport, refresh: boolean) {
   const songs: SourceSong[] = [];
   const seen = new Set<SourceId>();
@@ -79,6 +100,7 @@ async function downloadSongs(report: DownloadReport, refresh: boolean) {
       report.seriesIds,
       refresh,
     );
+    // 抓取过程中若上游总数变动则中止，避免跨页漏歌或错位
     if (
       report.apiTotal !== undefined &&
       report.apiTotal !== paginatorInfo.total
@@ -88,7 +110,7 @@ async function downloadSongs(report: DownloadReport, refresh: boolean) {
     report.pages.push({ ...paginatorInfo, count: data.length });
     report.fetchedSongs = songs.length;
     report.apiTotal = paginatorInfo.total;
-    // An interrupted run leaves its last complete page available for inspection.
+    // 每完成一页即落盘一次，方便中断后检查最后完整状态
     await save("songs.raw", songs);
     await save("download-report", report);
     console.log(`Page ${page}: ${songs.length}/${report.apiTotal}`);
@@ -106,6 +128,10 @@ async function downloadSongs(report: DownloadReport, refresh: boolean) {
   }
 }
 
+/**
+ * CLI 入口：先下载艺人/系列字典，再分页拉取全部 LL-Fans 歌曲快照并写出下载报告
+ * @param args 命令行参数（支持 --refresh 强制刷新）
+ */
 export async function main(args: readonly string[]) {
   await mkdir(root, { recursive: true });
   const refresh = args.includes("--refresh");
@@ -118,6 +144,7 @@ export async function main(args: readonly string[]) {
     fetchedSongs: 0,
   };
   try {
+    // 先拉取艺人变体与系列字典，再全量分页拉取歌曲列表
     const artists = await request<ArtistDictionary>(
       "artists",
       artistQuery,

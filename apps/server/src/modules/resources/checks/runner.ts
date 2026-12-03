@@ -7,6 +7,7 @@ import { inspectVideo } from "./lookup.js";
 import { finishResourceCheckBatch } from "./results.js";
 import * as checkRepository from "./repository.js";
 
+// 资源检查窗口的并发、批大小、刷盘周期与中止控制配置
 interface CheckWindowOptions {
   inspect?: typeof inspectVideo;
   policy?: SearchAdmission;
@@ -17,10 +18,17 @@ interface CheckWindowOptions {
   signal?: AbortSignal;
 }
 
+// 用于控制循环等待的短休眠函数
 const scanSleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** 从已完成的位置取一批视频检查。上游结果可以乱序返回，写库只能从当前游标连续向后推进。 */
+/**
+ * 从已完成游标起截取一个窗口并发检查，按序刷盘连续完成的结果并响应暂停或取消
+ * @param pool 数据库连接池
+ * @param job 当前检查任务快照
+ * @param options 窗口并发数、批大小、刷盘间隔、状态轮询间隔及外部中止信号
+ * @returns 窗口结束时的游标位置及是否因暂停/取消而提前停止
+ */
 export async function runResourceCheckWindow(
   pool: Pool,
   job: CheckJob,
@@ -41,6 +49,7 @@ export async function runResourceCheckWindow(
   const workers = concurrency === 2 ? 2 : 1;
   const size = Math.min(20, Math.max(1, Math.trunc(batchSize) || 20));
   const flushMs = Math.max(1, Number(flushIntervalMs) || 10000);
+  // 窗口开始前先查出无需检查的失效视频集合，免去无意义的上游请求
   const ineligible = await readIneligibleVideoIds(pool);
   const end = Math.min(job.items.length, job.completed + size);
   const ready = new Map<number, CheckEntry>();
@@ -49,6 +58,7 @@ export async function runResourceCheckWindow(
   let lastFlush = Date.now();
   let done = false;
   let stopped = false;
+  // 工作协程循环领取窗口内下一组稿件并写入乱序就绪表 ready
   async function inspectNext() {
     while (next < end && !controller.signal.aborted) {
       const index = next++;
@@ -71,12 +81,13 @@ export async function runResourceCheckWindow(
   });
   try {
     while (!done || ready.size) {
+      // 定期检查任务状态；一旦被暂停或取消则立即中止在途请求，但仍尝试刷盘已连续查完的前缀
       const state = (await checkRepository.readStatus(pool, [job.id])).rows[0];
       if (!state || !["running", "queued"].includes(state.status)) {
         stopped = true;
         controller.abort();
       }
-      // 后面的条目先查完也得等前面的结果，否则重启时会跨过还没查完的视频。
+      // 上游结果允许乱序返回，但写库必须从 cursor 严格连续向后推进，避免重启时跳过未查完的条目
       const prefix = readyPrefix(ready, cursor);
       if (
         prefix.length &&
@@ -112,6 +123,12 @@ export async function runResourceCheckWindow(
   }
 }
 
+/**
+ * 启动资源可用性检查的后台轮询执行器，使用独立会话级咨询锁保证单实例顺序执行
+ * @param pool 数据库连接池
+ * @param options 检查实现、准入策略、轮询间隔及窗口执行参数
+ * @returns 带 stop() 停止方法的定时器句柄
+ */
 export function startResourceCheckRunner(
   pool: Pool,
   {
@@ -133,6 +150,7 @@ export function startResourceCheckRunner(
     let lease: PoolClient | undefined;
     let locked = false;
     try {
+      // 独立连接持有会话级咨询锁贯穿检查窗口；批量写结果另走短事务，避免长持曲库行锁
       lease = await pool.connect();
       locked = (await checkRepository.tryRunnerLock(lease)).rows[0]?.locked;
       if (!locked) return;
@@ -184,6 +202,17 @@ export function startResourceCheckRunner(
   return timer;
 }
 
+/**
+ * 检查单个稿件分组：若组内资源均无检查资格则直接跳过，否则按准入策略请求上游检查
+ * @param index 分组在任务列表中的序号
+ * @param item 待检查稿件分组
+ * @param ineligible 预先筛选出的无需检查视频 ID 集合
+ * @param inspect 视频检查函数
+ * @param policy 上游请求限流准入策略
+ * @param concurrency 窗口并发数
+ * @param signal 用于响应暂停/取消的中止信号
+ * @returns 带序号的检查结果条目
+ */
 async function inspectEntry(
   index: number,
   item: CheckItem,
@@ -201,8 +230,8 @@ async function inspectEntry(
       result: { skip: true, skipped: item.resources.length },
     };
   try {
-    // The live reader asks for admission for each upstream request, including fallback.
-    // Giving that reader a second slot here would wait on the slot it already holds.
+    // 默认 inspectVideo 内部会为每次上游请求（含降级重试）申请准入槽位；
+    // 若此处再外包一层 policy.run 会导致自身等待自己已占用的槽位死锁，因此仅对外部注入的测试桩外包准入控制
     let result: Inspection;
     if (inspect === inspectVideo)
       result = await inspect(key, { signal, policy, concurrency });
@@ -225,6 +254,12 @@ async function inspectEntry(
   }
 }
 
+/**
+ * 从乱序完成的就绪映射中提取从 cursor 开始连续不断的结果前缀
+ * @param ready 已完成但尚未提交的检查结果映射（键为分组序号）
+ * @param cursor 当前已提交的游标位置
+ * @returns 可按序刷盘的连续检查条目数组
+ */
 function readyPrefix(ready: Map<number, CheckEntry>, cursor: number) {
   const prefix: CheckEntry[] = [];
   for (let index = cursor; ; index++) {

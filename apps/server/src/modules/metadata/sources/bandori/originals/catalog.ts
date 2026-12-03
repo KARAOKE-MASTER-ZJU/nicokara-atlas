@@ -4,6 +4,11 @@ import type {
 } from "@/modules/metadata/catalog.js";
 import { key } from "@/modules/metadata/identity.js";
 
+/**
+ * 从全量邦邦目录中筛出无类型冲突的原创曲目、对应原创版本、相关演唱者及复核记录
+ * @param catalog 全量邦邦元数据目录
+ * @returns 仅含原创曲目的子目录
+ */
 export function originalCatalog(catalog: MetadataCatalog) {
   const tracks = catalog.tracks.filter(
     (t) => t.songType === "original" && !t.typeConflict,
@@ -30,7 +35,13 @@ export function originalCatalog(catalog: MetadataCatalog) {
   };
 }
 
-// Preserve published IDs even if a second source later supplies the canonical title.
+/**
+ * 对齐新旧两期原创目录的曲目与版本 ID，保持已发布 ID 稳定（即使第二来源后续提供了新主标题）
+ * @param incoming 本期新采集的候选原创目录
+ * @param previous 上期已发布的正式原创目录
+ * @param options allowScopeChange 为 true 时允许来源合并/拆分导致的多对一或一对多变更
+ * @returns 已对齐稳定 ID 的新目录副本
+ */
 export function reconcileIds(
   incoming: MetadataCatalog,
   previous: MetadataCatalog,
@@ -39,6 +50,7 @@ export function reconcileIds(
   const result = structuredClone(incoming);
   const mapping = new Map<string, string>();
   const occupied = new Set<string>();
+  // 按共享的外部来源 ID 匹配上期曲目，保持已发布 track.id 不漂移；出现合并/拆分且未授权范围变更时抛错拦截
   for (const track of result.tracks) {
     const ids = new Set((track.sources || [track.source]).map((s) => s.id));
     const matches = previous.tracks.filter((t) =>
@@ -59,6 +71,7 @@ export function reconcileIds(
     mapping.set(track.id, stable);
     track.id = stable;
   }
+  // 将版本与复核记录中的 trackId/version.id 同步映射到稳定 ID
   for (const v of result.versions) {
     v.trackId = mapping.get(v.trackId)!;
     const prior = previous.versions.find(
@@ -81,6 +94,12 @@ export function reconcileIds(
   return result;
 }
 
+/**
+ * 计算单首曲目（含别名、来源、版本与演唱者）的有序指纹，用于判别实质性内容变更
+ * @param catalog 所属目录
+ * @param track 目标曲目
+ * @returns 序列化指纹字符串
+ */
 function fingerprint(catalog: MetadataCatalog, track: MetadataTrack) {
   return JSON.stringify({
     title: track.title,
@@ -97,6 +116,13 @@ function fingerprint(catalog: MetadataCatalog, track: MetadataTrack) {
       .sort((a, b) => a.id.localeCompare(b.id)),
   });
 }
+
+/**
+ * 对比上期与本期原创目录，计算新增、修改及不再确认的曲目 ID 集合
+ * @param previous 上期已发布的原创目录
+ * @param incoming 本期对齐 ID 后的原创目录
+ * @returns added / changed / noLongerConfirmed 三类曲目 ID 列表
+ */
 export function originalDelta(
   previous: MetadataCatalog,
   incoming: MetadataCatalog,

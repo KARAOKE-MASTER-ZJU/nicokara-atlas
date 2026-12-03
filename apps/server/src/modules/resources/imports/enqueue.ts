@@ -6,13 +6,21 @@ import type { SourceInput } from "@atlas/bilibili";
 import type { ManualSource } from "@/modules/resources/queue/model.js";
 import * as importRepository from "./repository.js";
 
+/**
+ * 在提交锁保护下复用相同来源的活跃导入任务，或插入新的排队导入任务
+ * @param client 已持有队列提交事务锁的数据库连接
+ * @param source 导入来源（B 站来源或手动指定链接）
+ * @param total 已知的总条目数，未知时为 null
+ * @param actor 提交操作的用户身份
+ * @returns 复用或新建的导入任务记录
+ */
 export async function enqueueImport(
   client: PoolClient,
   source: SourceInput | ManualSource,
   total: number | null,
   actor?: Actor | null,
 ) {
-  // The caller holds the submission lock. It covers the lookup and the insert so a repeated source reuses the active job.
+  // 调用方已持有队列提交锁，查询复用与新建插入在同一锁范围内，避免同一来源并发重复入队
   const encoded = JSON.stringify(source);
   const existing = (await importRepository.findActiveImport(client, [encoded]))
     .rows[0];

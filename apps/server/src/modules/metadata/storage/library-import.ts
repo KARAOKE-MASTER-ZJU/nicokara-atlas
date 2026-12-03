@@ -11,11 +11,18 @@ import { enforceRecordingStatus } from "@/modules/library/tags.js";
 import { splitBandoriPerformerCredits } from "@/modules/metadata/sources/bandori/performers.js";
 import { key } from "@/modules/metadata/identity.js";
 
+/**
+ * 修复曲库中历史元数据演唱者标签前缀（metadata-performer: -> performer-metadata:）并同步拆分邦邦复合署名
+ * @param library 当前曲库数据
+ * @param catalog 元数据目录
+ * @returns 修复后的曲库副本
+ */
 export function repairMetadataSingerTags(
   library: LibraryData,
   catalog: MetadataCatalog,
 ) {
   const data = structuredClone(library);
+  // 迁移旧版 metadata-performer: 标签 ID 到 performer-metadata: 并回写引用
   const remap = new Map<string, string>();
   for (const tag of data.tags)
     if (tag.id.startsWith("metadata-performer:")) {
@@ -25,6 +32,7 @@ export function repairMetadataSingerTags(
     }
   for (const item of [...data.tracks, ...data.versions, ...data.videos])
     item.tagIds = item.tagIds.map((id) => remap.get(id) || id);
+  // 按拆分后的邦邦演唱者重新对齐版本标签与默认展示名
   const split = splitBandoriPerformerCredits(catalog);
   const names = new Map(split.performers.map((p) => [p.id, p.name]));
   for (const source of split.versions) {
@@ -68,6 +76,7 @@ export function repairMetadataSingerTags(
     )
       target.displayName = expected.join(" × ");
   }
+  // 清理不再被任何实体引用的孤立 performer-metadata: 标签
   const used = new Set(
     [...data.tracks, ...data.versions, ...data.videos].flatMap((i) => i.tagIds),
   );
@@ -77,17 +86,24 @@ export function repairMetadataSingerTags(
   return data;
 }
 
-// Shared by production import and the database-free local preview.
+/**
+ * 将元数据目录纯内存合并进现有曲库并补齐企划标签（生产入库与无库本地预览共用）
+ * @param current 当前曲库数据
+ * @param catalog 待合并的元数据目录
+ * @returns 校验通过的合并曲库、待复核列表及新增统计报告
+ */
 export function mergeMetadataLibrary(
   current: LibraryData,
   catalog: MetadataCatalog,
 ) {
+  // 前端仅展示团体/名义署名，个人人声证据保留在元数据表，因此清空 vocalistIds 后再合并
   const displayCatalog = {
     ...catalog,
     versions: catalog.versions.map((v) => ({ ...v, vocalistIds: [] })),
   };
   const repaired = repairMetadataSingerTags(current, displayCatalog);
   const { library, reviews } = previewLibrary(displayCatalog, repaired);
+  // 为本次新追加的曲目自动挂载所属企划标签
   const previousIds = new Set(current.tracks.map((t) => t.id));
   for (const project of catalog.projects) {
     const tracks = library.tracks.filter(
@@ -112,6 +128,7 @@ export function mergeMetadataLibrary(
     }
     for (const track of tracks) track.tagIds.push(tag.id);
   }
+  // 校验曲库合法性，并在内容有变化时重算收录状态标签
   const changed = JSON.stringify(library) !== JSON.stringify(current);
   const validated = validateLibrary(library);
   if (changed) enforceRecordingStatus(validated);
@@ -127,18 +144,24 @@ export function mergeMetadataLibrary(
   };
 }
 
-// Append only; lock the current library so edits cannot be lost during import.
+/**
+ * 在数据库事务中加锁追加导入元数据目录到主曲库，并触发新入库曲目的资源检索入队
+ * @param pool PostgreSQL 连接池
+ * @param catalog 待导入的元数据目录
+ * @returns 导入统计报告（含资源检索入队结果）
+ */
 export async function importMetadataLibrary(
   pool: Pool,
   catalog: MetadataCatalog,
 ) {
   return transaction(pool, async (client) => {
+    // 锁定主曲库防止并发编辑丢失；主曲库缺失时拒绝初始化生产数据
     const current = await libraryRepository.lockLibrary(client);
     if (!current)
       throw new Error(
         "Missing main library; refusing to initialise production data",
       );
-    // Group credits are displayed in the website; individual vocalist evidence stays in metadata tables.
+    // 执行内存合并并持久化待复核记录
     const {
       library: validated,
       reviews,
@@ -151,6 +174,7 @@ export async function importMetadataLibrary(
         item.evidence,
       ]);
     if (!report.changed) return report;
+    // 写回主曲库、回标已入库元数据实体，并将新增曲目加入资源检索队列
     await libraryRepository.replaceLockedLibrary(client, current, validated);
     for (const item of [...catalog.tracks, ...catalog.versions])
       if (

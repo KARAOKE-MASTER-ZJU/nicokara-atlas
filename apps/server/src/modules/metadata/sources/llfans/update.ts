@@ -20,6 +20,7 @@ import { selectLlFans } from "./selection.js";
 import { importLlFansLibrary } from "./library.js";
 
 type Selection = ReturnType<typeof selectLlFans>;
+// LL-Fans 更新任务执行报告
 interface UpdateReport {
   startedAt: string;
   status: string;
@@ -36,6 +37,10 @@ interface UpdateReport {
   reviews?: Selection["reviews"];
 }
 
+/**
+ * 启动子进程执行 LL-Fans 全量强制刷新下载
+ * @param root 快照输出目录
+ */
 function downloadFresh(root: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(
@@ -57,7 +62,11 @@ function downloadFresh(root: string): Promise<void> {
   });
 }
 
-/** 读取分页下载的歌曲和演唱者字典。取回的曲数须与来源报告总数一致，才开始选版。 */
+/**
+ * 读取最新下载的歌曲与艺人字典快照，校验分页完整后执行默认选版
+ * @param root 快照输出目录
+ * @returns 下载报告、选版结果与实际抓回曲目数
+ */
 async function readSelection(root: string) {
   const read = async <T>(name: string): Promise<T> =>
     JSON.parse(await readFile(join(root, name + ".json"), "utf8"));
@@ -67,6 +76,7 @@ async function readSelection(root: string) {
   const songs = await read<SourceSong[]>("songs.raw");
   const dictionary =
     await read<GraphQLResponse<ArtistDictionary>>("artists.raw");
+  // 分页未完成或曲数与 API 总数不一致时中止入库，防止残缺数据污染曲库
   if (!download.downloadComplete || songs.length !== download.apiTotal)
     throw Error("Incomplete pagination; database unchanged");
   const selection = selectLlFans(songs, dictionary.data, download.finishedAt);
@@ -75,16 +85,22 @@ async function readSelection(root: string) {
   return { download, selection, fetchedSongs: songs.length };
 }
 
-/** 先读取上次的来源署名，再导入本次选版。曲库、来源记录及其 ID 关联在同一事务中提交。 */
+/**
+ * 在单个数据库事务中依次更新主曲库、元数据表及来源实体绑定关系
+ * @param pool PostgreSQL 连接池
+ * @param selection 本次选版结果与目录
+ * @param run 更新报告对象（原地写入子步骤结果）
+ */
 async function importSelection(
   pool: Pool,
   selection: Selection,
   run: UpdateReport,
 ) {
   return transaction(pool, async (client) => {
-    // 保留上次采集的值作比较，才能区分用户手改的歌名和来源新改的歌名。
+    // 必须先导入主曲库再覆写 metadata_entities，以便在对比时读到上次同步的旧来源署名
     run.libraryImport = await importLlFansLibrary(client, selection.selected);
     run.metadataImport = await storeCatalog(client, selection.catalog);
+    // 将本次写入的来源曲目与版本 ID 绑定到最新曲库实体（兼容 BigBang 等合并后的主 ID）
     const library = await readLibraryData(client);
     if (!library) throw new Error("Missing production library");
     for (const song of selection.selected) {
@@ -105,6 +121,10 @@ async function importSelection(
   });
 }
 
+/**
+ * CLI 入口：获取咨询锁后串行执行 LL-Fans 下载、选版、建表检查与事务入库
+ * @param args 命令行参数（未使用）
+ */
 export async function main(args: readonly string[]) {
   void args;
   const root = process.env.LLFANS_OUT || "outputs/llfans";
@@ -123,15 +143,18 @@ export async function main(args: readonly string[]) {
       JSON.stringify(value, null, 2) + "\n",
     );
   try {
+    // 使用 PostgreSQL 咨询锁防止并发执行多个 LL-Fans 更新任务
     const { rows } = await lock.query<{ locked: boolean }>(
       "SELECT pg_try_advisory_lock(73311,8) AS locked",
     );
     if (!rows[0].locked) throw Error("LL-Fans updater already running");
     await write("latest-run", run);
+    // 下载最新快照、执行选版并落盘中间产物
     await downloadFresh(root);
     const { download, selection, fetchedSongs } = await readSelection(root);
     await write("songs-selected-by-id", selection.selected);
     await write("catalog-by-id", selection.catalog);
+    // 确保元数据表结构存在并执行事务入库
     await pool.query(
       await readFile(resolveRuntimePaths().metadataSchema, "utf8"),
     );
