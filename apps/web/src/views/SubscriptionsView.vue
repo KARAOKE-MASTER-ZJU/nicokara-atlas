@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
-import StatusMessage from "@/components/ui/StatusMessage.vue";
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import {
@@ -318,9 +317,25 @@ const statusTone = computed(() => {
         </p>
       </form>
 
-      <StatusMessage :text="error" tone="error" />
-      <p v-if="loading" class="empty">正在载入…</p>
-      <p v-else-if="!list.length" class="empty">还没有订阅</p>
+      <div v-if="error && list.length" class="load-error" role="alert">
+        <AtlasIcon name="alert" />
+        <span>刷新失败：{{ error }}</span>
+        <button type="button" class="text-button" @click="load">重试</button>
+      </div>
+      <p v-if="loading && !list.length" class="empty">正在载入…</p>
+      <div v-else-if="error && !list.length" class="empty-state" role="alert">
+        <span class="empty-icon is-error"><AtlasIcon name="alert" /></span>
+        <strong>订阅列表载入失败</strong>
+        <p>{{ error }}</p>
+        <button type="button" class="btn-soft" @click="load">
+          <AtlasIcon name="refresh" />重试
+        </button>
+      </div>
+      <div v-else-if="!list.length" class="empty-state">
+        <span class="empty-icon"><AtlasIcon name="rss" /></span>
+        <strong>还没有订阅</strong>
+        <p>在上面粘贴链接，来源里的新投稿会定期收录到审核页。</p>
+      </div>
       <ul v-else class="sub-list">
         <li
           v-for="item in list"
@@ -629,6 +644,63 @@ const statusTone = computed(() => {
     padding: 40px 0;
     text-align: center;
     color: var(--muted);
+  }
+  .empty-state {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    padding: 36px 24px 40px;
+    text-align: center;
+  }
+  .empty-state strong {
+    margin-block-start: 4px;
+    font-size: var(--text-body);
+    font-weight: 600;
+  }
+  .empty-state p {
+    margin: 0;
+    max-inline-size: 36em;
+    color: var(--muted);
+    font-size: var(--text-small);
+    overflow-wrap: anywhere;
+  }
+  .empty-state .btn-soft {
+    margin-block-start: 10px;
+  }
+  .empty-icon {
+    display: grid;
+    place-items: center;
+    inline-size: 40px;
+    block-size: 40px;
+    border-radius: 50%;
+    color: var(--muted);
+    background: var(--subtle);
+  }
+  .empty-icon.is-error {
+    color: var(--danger);
+  }
+  .subs-page .empty-icon :deep(svg) {
+    inline-size: 20px;
+    block-size: 20px;
+  }
+  .load-error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 22px 0;
+    padding: 8px 12px;
+    border-radius: 8px;
+    color: var(--secondary);
+    background: var(--subtle);
+    font-size: var(--text-small);
+  }
+  .load-error > svg {
+    flex: none;
+    color: var(--danger);
+  }
+  .load-error span {
+    flex: 1;
+    min-inline-size: 0;
   }
   .subs-page button {
     display: inline-flex;

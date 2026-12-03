@@ -25,9 +25,14 @@ export async function sendAsset(
   reply: FastifyReply,
 ) {
   reply.header("Cache-Control", "no-store");
+  const pathname = decodeURIComponent(request.url.split("?", 1)[0]);
+  // 没注册的接口不当成静态文件找，免得前端只看到一句 Not found
+  if (pathname.startsWith("/api/"))
+    return reply
+      .code(404)
+      .send({ message: "服务端没有这个接口，可能还没更新到最新版本" });
   if (request.method !== "GET" && request.method !== "HEAD")
     return reply.code(405).send({ message: "Method not allowed" });
-  const pathname = decodeURIComponent(request.url.split("?", 1)[0]);
   let target = path.resolve(root, "." + pathname);
   // 校验解析后的路径仍在根目录内，防止目录穿越攻击
   const relative = path.relative(root, target);

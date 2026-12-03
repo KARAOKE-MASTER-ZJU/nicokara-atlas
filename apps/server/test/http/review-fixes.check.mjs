@@ -255,3 +255,17 @@ test("a library response interrupted mid-body is still a retryable timeout", asy
     clearInterval(keepAlive);
   }
 });
+
+test("an unknown API path answers with a readable 404 instead of looking for a file", async (t) => {
+  const app = createTestApp({ query: async () => ({ rows: [] }) });
+  t.after(() => app.close());
+  for (const method of ["GET", "POST"]) {
+    const response = await app.inject({
+      method,
+      url: "/api/no-such-route",
+      headers: { Origin: "https://test.local" },
+    });
+    assert.equal(response.statusCode, 404);
+    assert.match(response.json().message, /没有这个接口/);
+  }
+});
