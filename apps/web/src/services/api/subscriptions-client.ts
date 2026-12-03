@@ -62,3 +62,38 @@ export const runSubscription = async (id: string) => {
     body: {},
   });
 };
+
+export interface MaintenanceSettings {
+  readonly fullScanEvery: number;
+  readonly recheckHours: number;
+  readonly checkIntervalHours: number;
+}
+
+export interface AvailabilityStatus {
+  readonly runningSince: string | null;
+  readonly lastFinishedAt: string | null;
+  readonly pausedUntil: string | null;
+  readonly checked: number;
+  readonly changed: number;
+  readonly unknown: number;
+}
+
+export const readMaintenance = async () =>
+  (await apiRequest("/maintenance")) as {
+    settings: MaintenanceSettings;
+    status: AvailabilityStatus;
+  };
+
+export const updateMaintenance = async (
+  settings: Partial<MaintenanceSettings>,
+) =>
+  (await apiRequest("/maintenance", {
+    method: "PATCH",
+    body: settings,
+  })) as { settings: MaintenanceSettings; status: AvailabilityStatus };
+
+/** 立即开始一次失效检查（后台进行） */
+export const startAvailabilityCheck = async () =>
+  (await apiRequest("/maintenance/check", { body: {} })) as {
+    started: boolean;
+  };

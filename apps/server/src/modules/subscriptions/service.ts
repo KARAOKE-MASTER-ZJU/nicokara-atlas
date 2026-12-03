@@ -1,7 +1,6 @@
 import type { Pool } from "pg";
 import { matchedKaraokeKeywords } from "@atlas/shared/rules/search-rules";
 import type { Actor } from "@/modules/accounts/model.js";
-import { applyChanges } from "@/modules/catalog/changes.js";
 import {
   canReview,
   checkId,
@@ -12,6 +11,14 @@ import {
 import { parseSubmission } from "@/modules/submissions/links.js";
 import { collectVideos } from "@/modules/submissions/service.js";
 import type { SubmissionReaders } from "@/modules/submissions/service.js";
+import {
+  applyAvailability,
+  availabilityRunning,
+  confirmListed,
+  runAvailability,
+} from "./availability.js";
+import type { VideoState } from "./availability.js";
+import { readSettings } from "./settings.js";
 
 export type SubscriptionKind =
   | "uploader"
@@ -50,11 +57,11 @@ export interface Subscription {
 
 // 后台任务写入时的操作者；不能审核，收录的都是未审核
 const scanner: Actor = { id: "subscription", username: "订阅", kind: "system" };
-const checker: Actor = { id: "checker", username: "失效检查", kind: "system" };
 
 // 最新在前的来源：第一次完整扫描后，只读到没有新视频的那一页为止
 const newestFirst = new Set<SubscriptionKind>(["uploader", "favorite"]);
-const FIRST_SCAN_PAGES = 50;
+// 完整扫描最多读的页数（每页 20–30 个视频）；平时的增量扫描最多读的页数
+const FULL_SCAN_PAGES = 200;
 const LATER_SCAN_PAGES = 10;
 // 扫描最长占用时间，超过后认为进程中断，可以重新开始
 const STALE_RUN = "1 hour";
@@ -75,7 +82,8 @@ type Row = {
   last_run_at: string | null;
   last_result: ScanResult | null;
   last_error: string | null;
-  cursor: { complete?: boolean };
+  // complete：第一次完整扫描已完成；sinceFull：距上次完整扫描的扫描次数
+  cursor: { complete?: boolean; sinceFull?: number };
 };
 
 const toSubscription = (row: Row): Subscription => ({
@@ -300,14 +308,20 @@ async function scan(
   };
   if (subscription.kind === "video")
     return scanVideo(pool, subscription, readers, signal);
+  // 最新在前的来源平时只读到没有新视频为止；每隔几次（设置项）完整读一遍，
+  // 顺带确认库里这些视频还在
+  const { fullScanEvery } = await readSettings(pool);
+  const sinceFull = subscription.cursor?.sinceFull ?? 0;
   const incremental =
     newestFirst.has(subscription.kind) &&
-    subscription.cursor?.complete === true;
+    subscription.cursor?.complete === true &&
+    sinceFull + 1 < fullScanEvery;
   let complete = subscription.cursor?.complete === true;
+  let fullPass = false;
   try {
     let page = 1,
       after: string | undefined;
-    const limit = incremental ? LATER_SCAN_PAGES : FIRST_SCAN_PAGES;
+    const limit = incremental ? LATER_SCAN_PAGES : FULL_SCAN_PAGES;
     while (page <= limit) {
       const result = await readers.source({
         kind: subscription.kind,
@@ -319,6 +333,11 @@ async function scan(
       if (!result.items) throw new Error(result.message || "来源列表读取失败");
       const items = result.items.filter(
         (item) => item.bvid && !item.unavailable,
+      );
+      // 列表里出现的视频还公开可见，算作刚确认过
+      await confirmListed(
+        pool,
+        items.map((item) => item.bvid!),
       );
       counts.found += items.length;
       const wanted = subscription.keyword_filter
@@ -357,20 +376,24 @@ async function scan(
       }
       if (result.finished) {
         complete = true;
+        fullPass = !incremental;
         break;
       }
       if (incremental && !fresh.length) break;
       page = (result.page ?? page) + 1;
       after = result.nextSourceCursor;
     }
-    await finish(pool, subscription.id, counts, null, complete);
+    await finish(pool, subscription.id, counts, null, {
+      complete,
+      sinceFull: fullPass ? 0 : sinceFull + 1,
+    });
   } catch (error) {
     await finish(
       pool,
       subscription.id,
       counts,
       (error as Error).message || "扫描失败",
-      complete,
+      { complete, sinceFull: sinceFull + 1 },
     );
   }
   return counts;
@@ -406,6 +429,21 @@ async function scanVideo(
     );
     const failure = results.find((r) => r.status === "failed");
     if (failure?.status === "failed") error = failure.message;
+    else {
+      // 读到了完整分 P 列表：库里这个视频的每个分 P 都按它更新可用性
+      const pages = results.flatMap((r) =>
+        r.status === "failed" ? [] : [r.page],
+      );
+      // 订阅目标可能是 av 号，库里按 BV 号存，取结果里的 BV 号
+      const bvid = results.find((r) => r.status !== "failed")?.bvid;
+      if (bvid) {
+        const rows = await pool.query<VideoState>(
+          "SELECT id,page,available FROM videos WHERE bvid=$1",
+          [bvid],
+        );
+        await applyAvailability(pool, rows.rows, { status: "ok", pages });
+      }
+    }
     counts.found = results.filter((r) => r.status !== "failed").length;
     counts.created = results.filter((r) => r.status === "created").length;
     counts.known = results.filter(
@@ -414,7 +452,7 @@ async function scanVideo(
   } catch (cause) {
     error = (cause as Error).message || "扫描失败";
   }
-  await finish(pool, subscription.id, counts, error, true);
+  await finish(pool, subscription.id, counts, error, { complete: true });
   return counts;
 }
 
@@ -423,12 +461,12 @@ async function finish(
   id: string,
   counts: ScanResult,
   error: string | null,
-  complete: boolean,
+  cursor: Row["cursor"],
 ) {
   await pool.query(
     `UPDATE subscriptions SET running_since=NULL,last_run_at=now(),
       last_result=$2,last_error=$3,cursor=$4 WHERE id=$1`,
-    [id, JSON.stringify(counts), error, JSON.stringify({ complete })],
+    [id, JSON.stringify(counts), error, JSON.stringify(cursor)],
   );
 }
 
@@ -450,60 +488,6 @@ export async function runDueSubscription(
   if (!id) return null;
   const claimed = await claim(pool, id);
   return claimed ? scan(pool, claimed, readers, signal) : null;
-}
-
-/**
- * 失效检查：取最久没检查的一批资源，按 BV 号查询；
- * 确定失效的标为不可用（不删除），恢复的标回可用，查不清的不改
- * @returns 本轮检查的资源数与状态变化数
- */
-export async function checkAvailability(
-  pool: Pool,
-  readers: SubmissionReaders,
-  { batch = 10, signal }: { batch?: number; signal?: AbortSignal } = {},
-) {
-  const claimed = await pool.query<{
-    id: string;
-    bvid: string;
-    page: number;
-    available: boolean;
-  }>(
-    `UPDATE videos SET checked_at=now() WHERE id IN (
-       SELECT id FROM videos WHERE review<>'rejected'
-       ORDER BY checked_at NULLS FIRST,id LIMIT $1 FOR UPDATE SKIP LOCKED)
-     RETURNING id,bvid,page,available`,
-    [batch],
-  );
-  const byBvid = new Map<string, typeof claimed.rows>();
-  for (const row of claimed.rows)
-    byBvid.set(row.bvid, [...(byBvid.get(row.bvid) ?? []), row]);
-  let changed = 0;
-  for (const [bvid, rows] of byBvid) {
-    const state = await readers.availability(bvid, signal);
-    if (state.status === "unknown") continue;
-    for (const row of rows) {
-      const available = state.status === "ok" && state.pages.includes(row.page);
-      const reason =
-        state.status === "gone"
-          ? state.reason
-          : available
-            ? null
-            : "分 P 已不存在";
-      if (available !== row.available) {
-        await applyChanges(
-          pool,
-          [{ type: "video.update", id: row.id, data: { available } }],
-          checker,
-        );
-        changed++;
-      }
-      await pool.query("UPDATE videos SET unavailable_reason=$2 WHERE id=$1", [
-        row.id,
-        reason,
-      ]);
-    }
-  }
-  return { checked: claimed.rows.length, changed };
 }
 
 /**
@@ -531,7 +515,7 @@ export function startBackgroundJobs(
       log("Subscription scan failed", error);
     }
     try {
-      await checkAvailability(pool, readers);
+      await runAvailability(pool, readers);
     } catch (error) {
       log("Availability check failed", error);
     } finally {
@@ -546,4 +530,19 @@ export function startBackgroundJobs(
     clearTimeout(first);
     clearInterval(timer);
   };
+}
+
+/**
+ * 立即开始一次失效检查（不等运行间隔），在后台进行；网页刷新设置页看状态
+ * @returns 已经在检查时 started 为 false
+ */
+export async function startAvailabilityCheck(
+  pool: Pool,
+  actor: Actor,
+  readers: SubmissionReaders,
+) {
+  requireAdmin(actor);
+  if (availabilityRunning()) return { started: false };
+  void runAvailability(pool, readers, { force: true }).catch(() => {});
+  return { started: true };
 }

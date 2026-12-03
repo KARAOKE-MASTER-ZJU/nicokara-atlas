@@ -1,0 +1,187 @@
+import type { Pool } from "pg";
+import type { Actor } from "@/modules/accounts/model.js";
+import { applyChanges } from "@/modules/catalog/changes.js";
+import type {
+  Availability,
+  SubmissionReaders,
+} from "@/modules/submissions/service.js";
+import {
+  emptyStatus,
+  readSettings,
+  readStatus,
+  writeStatus,
+} from "./settings.js";
+import type { AvailabilityStatus } from "./settings.js";
+
+// 失效检查写入时的操作者
+const checker: Actor = { id: "checker", username: "失效检查", kind: "system" };
+// 连续这么多个视频查不清（通常是被风控）就暂停
+const PAUSE_AFTER_UNKNOWN = 5;
+const PAUSE_MINUTES = 10;
+// 查不清的视频过多久再试（小时）
+const RETRY_UNKNOWN_HOURS = 6;
+// 每轮最多查的视频数；没查完的下一轮接着查
+const VIDEOS_PER_ROUND = 200;
+
+export type VideoState = { id: string; page: number; available: boolean };
+
+/**
+ * 按一次查询结果更新同一个视频的若干分 P：可用状态变化记入操作日志，
+ * 并记下失效原因与检查时间；查不清时什么都不改
+ * @returns 可用状态发生变化的分 P 数
+ */
+export async function applyAvailability(
+  pool: Pool,
+  rows: readonly VideoState[],
+  state: Availability,
+) {
+  if (state.status === "unknown") return 0;
+  let changed = 0;
+  for (const row of rows) {
+    const available = state.status === "ok" && state.pages.includes(row.page);
+    const reason =
+      state.status === "gone"
+        ? state.reason
+        : available
+          ? null
+          : "分 P 已不存在";
+    if (available !== row.available) {
+      await applyChanges(
+        pool,
+        [{ type: "video.update", id: row.id, data: { available } }],
+        checker,
+      );
+      changed++;
+    }
+    await pool.query(
+      "UPDATE videos SET unavailable_reason=$2,checked_at=now() WHERE id=$1",
+      [row.id, reason],
+    );
+  }
+  return changed;
+}
+
+/**
+ * 订阅列表里出现的视频还公开可见：库里它可用的分 P 都算刚确认过
+ * （不确认分 P 级别；不可用的不因为出现在列表里就改，留给到期复查）
+ */
+export async function confirmListed(pool: Pool, bvids: readonly string[]) {
+  if (!bvids.length) return;
+  await pool.query(
+    "UPDATE videos SET checked_at=now() WHERE bvid=ANY($1) AND available",
+    [bvids],
+  );
+}
+
+// 本进程里同一时间只跑一次检查（后台循环与手动触发共用）
+let active = false;
+export const availabilityRunning = () => active;
+
+/**
+ * 失效检查：到了运行间隔（或手动触发）就开始一次检查，把超过复查间隔没确认过的资源
+ * 按 BV 号逐个查完。请求经过共享的 B 站风控策略控制速度；每轮最多查一批，没查完的
+ * 下一轮接着查；连续查不清就暂停一会儿再继续
+ * @param force 不等运行间隔，立即开始一次检查
+ * @returns 本轮是否运行，以及当前状态
+ */
+export async function runAvailability(
+  pool: Pool,
+  readers: SubmissionReaders,
+  {
+    force = false,
+    signal,
+    now = Date.now,
+  }: { force?: boolean; signal?: AbortSignal; now?: () => number } = {},
+): Promise<{ ran: boolean; status: AvailabilityStatus }> {
+  if (active) return { ran: false, status: await readStatus(pool) };
+  active = true;
+  try {
+    return await sweep(pool, readers, { force, signal, now });
+  } finally {
+    active = false;
+  }
+}
+
+async function sweep(
+  pool: Pool,
+  readers: SubmissionReaders,
+  {
+    force,
+    signal,
+    now,
+  }: { force: boolean; signal?: AbortSignal; now: () => number },
+): Promise<{ ran: boolean; status: AvailabilityStatus }> {
+  const settings = await readSettings(pool);
+  let status = await readStatus(pool);
+  const started = now();
+  if (status.pausedUntil && Date.parse(status.pausedUntil) > started)
+    return { ran: false, status };
+  if (!status.runningSince) {
+    const due =
+      force ||
+      !status.lastFinishedAt ||
+      Date.parse(status.lastFinishedAt) +
+        settings.checkIntervalHours * 3600_000 <=
+        started;
+    if (!due) return { ran: false, status };
+    status = {
+      ...emptyStatus,
+      lastFinishedAt: status.lastFinishedAt,
+      runningSince: new Date(started).toISOString(),
+    };
+  }
+  status = { ...status, pausedUntil: null };
+
+  let unknownInRow = 0;
+  for (let round = 0; round < VIDEOS_PER_ROUND; round++) {
+    const next = await pool.query<{ bvid: string }>(
+      `SELECT bvid FROM videos WHERE review<>'rejected'
+        AND (checked_at IS NULL OR checked_at < now()-$1::int*interval '1 hour')
+        ORDER BY checked_at NULLS FIRST,id LIMIT 1`,
+      [settings.recheckHours],
+    );
+    const bvid = next.rows[0]?.bvid;
+    if (!bvid) {
+      status = {
+        ...status,
+        runningSince: null,
+        lastFinishedAt: new Date(now()).toISOString(),
+      };
+      await writeStatus(pool, status);
+      return { ran: true, status };
+    }
+    // 同一个视频的分 P 一次请求就能确认，不论各自是否到期
+    const rows = await pool.query<VideoState>(
+      "SELECT id,page,available FROM videos WHERE bvid=$1 AND review<>'rejected'",
+      [bvid],
+    );
+    const state = await readers.availability(bvid, signal);
+    if (state.status === "unknown") {
+      status = { ...status, unknown: status.unknown + 1 };
+      // 过一段时间再试，不在这次检查里反复卡住
+      await pool.query(
+        `UPDATE videos SET checked_at=now()-greatest($2::int-$3::int,0)*interval '1 hour'
+          WHERE bvid=$1`,
+        [bvid, settings.recheckHours, RETRY_UNKNOWN_HOURS],
+      );
+      if (++unknownInRow >= PAUSE_AFTER_UNKNOWN) {
+        status = {
+          ...status,
+          pausedUntil: new Date(now() + PAUSE_MINUTES * 60_000).toISOString(),
+        };
+        await writeStatus(pool, status);
+        return { ran: true, status };
+      }
+      continue;
+    }
+    unknownInRow = 0;
+    const changed = await applyAvailability(pool, rows.rows, state);
+    status = {
+      ...status,
+      checked: status.checked + rows.rows.length,
+      changed: status.changed + changed,
+    };
+  }
+  await writeStatus(pool, status);
+  return { ran: true, status };
+}

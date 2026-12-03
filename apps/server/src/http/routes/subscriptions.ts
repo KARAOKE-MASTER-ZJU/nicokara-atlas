@@ -3,9 +3,14 @@ import {
   createSubscription,
   deleteSubscription,
   listSubscriptions,
+  startAvailabilityCheck,
   startScan,
   updateSubscription,
 } from "@/modules/subscriptions/service.js";
+import {
+  readMaintenance,
+  updateSettings,
+} from "@/modules/subscriptions/settings.js";
 import { account } from "@/http/request.js";
 import type { ApiOptions, JsonRoute } from "@/http/request.js";
 
@@ -58,4 +63,22 @@ export const subscriptionRoutes: FastifyPluginAsync<ApiOptions> = async (
       return started;
     },
   );
+
+  // 订阅与失效检查的设置和运行状态
+  app.get("/api/maintenance", async (request) =>
+    readMaintenance(pool, await account(pool, request)),
+  );
+  app.patch<JsonRoute>("/api/maintenance", async (request) =>
+    updateSettings(pool, request.body, await account(pool, request)),
+  );
+  // 立即开始一次失效检查（后台进行）
+  app.post<JsonRoute>("/api/maintenance/check", async (request, reply) => {
+    const result = await startAvailabilityCheck(
+      pool,
+      await account(pool, request),
+      readers,
+    );
+    reply.code(202);
+    return result;
+  });
 };

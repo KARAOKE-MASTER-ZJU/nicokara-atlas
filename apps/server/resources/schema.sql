@@ -100,6 +100,13 @@ alter table subscriptions drop constraint if exists subscriptions_kind_check;
 alter table subscriptions add constraint subscriptions_kind_check
   check (kind in ('uploader', 'season', 'series', 'favorite', 'video'));
 
+-- 站点设置与后台任务状态（键值，见 modules/subscriptions/settings.ts）
+create table if not exists app_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
 -- 用户对资源的报错，与审核状态无关；管理员处理后标为已解决（resolved）或忽略（ignored）
 create table if not exists reports (
   id bigserial primary key,

@@ -7,10 +7,15 @@ import {
   createSubscription,
   deleteSubscription,
   listSubscriptions,
+  readMaintenance,
   runSubscription,
+  startAvailabilityCheck,
+  updateMaintenance,
   updateSubscription,
 } from "@/services/api/subscriptions-client.ts";
 import type {
+  AvailabilityStatus,
+  MaintenanceSettings,
   Subscription,
   SubscriptionFields,
   SubscriptionKind,
@@ -27,6 +32,33 @@ const loading = ref(true),
   adding = ref(false),
   pending = ref("");
 let timer: ReturnType<typeof setTimeout> | undefined;
+// 维护设置：表单里的值与服务器上的值分开，改了才显示保存
+const settings = ref<MaintenanceSettings | null>(null);
+const form = ref<MaintenanceSettings>({
+  fullScanEvery: 5,
+  recheckHours: 168,
+  checkIntervalHours: 24,
+});
+const status = ref<AvailabilityStatus | null>(null);
+const savingSettings = ref(false);
+const settingsDirty = computed(
+  () =>
+    !!settings.value &&
+    (Object.keys(form.value) as (keyof MaintenanceSettings)[]).some(
+      (key) => form.value[key] !== settings.value![key],
+    ),
+);
+// 复查间隔应长于订阅完整扫描的周期，否则被订阅覆盖的资源也会被单独复查
+const coverage = computed(() => {
+  const longest = Math.max(
+    24,
+    ...list.value
+      .filter((item) => item.enabled)
+      .map((item) => item.intervalHours),
+  );
+  return longest * form.value.fullScanEvery;
+});
+const checking = computed(() => !!status.value?.runningSince);
 
 const kindNames: Record<SubscriptionKind, string> = {
   uploader: "UP 主",
@@ -42,7 +74,9 @@ const intervals = [
   { value: 72, label: "每 3 天" },
   { value: 168, label: "每周" },
 ];
-const anyRunning = computed(() => list.value.some((item) => item.running));
+const anyRunning = computed(
+  () => list.value.some((item) => item.running) || checking.value,
+);
 
 async function load() {
   clearTimeout(timer);
@@ -50,7 +84,15 @@ async function load() {
     const before = new Set(
       list.value.filter((item) => item.running).map((item) => item.id),
     );
-    list.value = await listSubscriptions();
+    const [subscriptions, maintenance] = await Promise.all([
+      listSubscriptions(),
+      readMaintenance(),
+    ]);
+    list.value = subscriptions;
+    status.value = maintenance.status;
+    if (!settings.value || !settingsDirty.value)
+      form.value = { ...maintenance.settings };
+    settings.value = maintenance.settings;
     error.value = "";
     // 刚扫完的订阅可能收录了新资源，刷新曲库（审核角标随之更新）
     if (list.value.some((item) => before.has(item.id) && !item.running))
@@ -137,6 +179,57 @@ function sourceLink(item: Subscription) {
     return "https://www.bilibili.com/medialist/detail/ml" + item.target;
   return undefined;
 }
+
+async function saveSettings() {
+  savingSettings.value = true;
+  try {
+    const result = await updateMaintenance(form.value);
+    settings.value = result.settings;
+    form.value = { ...result.settings };
+    status.value = result.status;
+    notify("设置已保存");
+  } catch (cause) {
+    notify(errorMessage(cause));
+  } finally {
+    savingSettings.value = false;
+  }
+}
+async function checkNow() {
+  try {
+    const { started } = await startAvailabilityCheck();
+    notify(started ? "已开始失效检查" : "失效检查已经在进行");
+    await load();
+  } catch (cause) {
+    notify(errorMessage(cause));
+  }
+}
+const days = (hours: number) =>
+  hours % 24 === 0 ? "（" + hours / 24 + " 天）" : "";
+const statusText = computed(() => {
+  const value = status.value;
+  if (!value) return "";
+  const counts = (prefix: string) =>
+    prefix +
+    "查了 " +
+    value.checked +
+    " 条，" +
+    value.changed +
+    " 条状态变化" +
+    (value.unknown ? "，" + value.unknown + " 个视频查不清" : "");
+  if (value.pausedUntil && Date.parse(value.pausedUntil) > Date.now())
+    return counts(
+      "连续查不清（可能被 B 站限流），暂停到 " +
+        new Date(value.pausedUntil).toLocaleTimeString("zh-CN", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }) +
+        " 再继续；已",
+    );
+  if (value.runningSince) return counts("正在检查，已");
+  if (value.lastFinishedAt)
+    return counts("上次检查 " + ago(value.lastFinishedAt) + "完成，");
+  return "还没有检查过";
+});
 
 function resultText(item: Subscription) {
   const result = item.lastResult;
@@ -302,6 +395,81 @@ function ago(value: string) {
         </li>
       </ul>
     </div>
+
+    <form
+      v-if="settings"
+      class="subs-panel maintenance"
+      data-maintenance
+      @submit.prevent="saveSettings"
+    >
+      <h2>订阅与失效检查</h2>
+      <div class="settings-grid">
+        <label
+          >完整扫描<span class="field"
+            >每
+            <input
+              v-model.number="form.fullScanEvery"
+              type="number"
+              min="1"
+              max="100"
+              name="fullScanEvery"
+            />
+            次扫描完整读一遍来源</span
+          ></label
+        >
+        <label
+          >失效复查间隔<span class="field"
+            ><input
+              v-model.number="form.recheckHours"
+              type="number"
+              min="1"
+              max="8760"
+              name="recheckHours"
+            />
+            小时{{ days(form.recheckHours) }}没确认过就复查</span
+          ></label
+        >
+        <label
+          >失效检查<span class="field"
+            >每
+            <input
+              v-model.number="form.checkIntervalHours"
+              type="number"
+              min="1"
+              max="720"
+              name="checkIntervalHours"
+            />
+            小时运行一次，查完所有到期的资源</span
+          ></label
+        >
+      </div>
+      <p class="hint">
+        订阅扫描时，列表里出现的视频算作刚确认过；平时只读最新几页，完整扫描时读完整个来源，所以复查间隔最好长于「订阅扫描间隔
+        × 完整扫描频率」（当前最长 {{ coverage }} 小时）。检查速度由 B
+        站风控策略自动控制，连续查不清会暂停 10 分钟再继续。
+      </p>
+      <p v-if="form.recheckHours <= coverage" class="warn">
+        复查间隔不长于 {{ coverage }} 小时，被订阅覆盖的资源也会被单独复查。
+      </p>
+      <div class="maintenance-foot">
+        <span class="check-status" data-check-status>{{ statusText }}</span>
+        <button
+          type="button"
+          data-check-now
+          :disabled="checking"
+          @click="checkNow"
+        >
+          立即检查
+        </button>
+        <button
+          type="submit"
+          class="primary-button"
+          :disabled="!settingsDirty || savingSettings"
+        >
+          保存设置
+        </button>
+      </div>
+    </form>
   </section>
 </template>
 
@@ -311,6 +479,9 @@ function ago(value: string) {
     max-inline-size: 980px;
     margin-inline: auto;
     padding: 16px var(--gutter, 16px) 32px;
+  }
+  .subs-panel + .subs-panel {
+    margin-block-start: 16px;
   }
   .subs-panel {
     border: 1px solid var(--line);
@@ -442,7 +613,61 @@ function ago(value: string) {
   .ghost:hover:not(:disabled) {
     color: var(--danger);
   }
+  .maintenance {
+    display: grid;
+    gap: 10px;
+    padding: 16px 20px;
+  }
+  .maintenance h2 {
+    margin: 0;
+    font-size: var(--text-body);
+  }
+  .settings-grid {
+    display: grid;
+    gap: 8px;
+  }
+  .settings-grid label {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .field {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+  }
+  .field input {
+    inline-size: 5.5rem;
+    min-block-size: 30px;
+  }
+  .warn {
+    margin: 0;
+    color: var(--danger);
+    font-size: var(--text-small);
+  }
+  .maintenance-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--line);
+  }
+  .check-status {
+    flex: 1;
+    min-inline-size: 12rem;
+    color: var(--muted);
+    font-size: var(--text-small);
+  }
   @media (max-width: 720px) {
+    .settings-grid label {
+      grid-template-columns: minmax(0, 1fr);
+    }
     .add-fields {
       grid-template-columns: minmax(0, 1fr);
     }
