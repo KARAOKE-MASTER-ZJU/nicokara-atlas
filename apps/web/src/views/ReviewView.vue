@@ -671,7 +671,7 @@ const emptyText = {
 </template>
 
 <style scoped>
-/* 克制：底色只用白与极浅灰，强调色只用于文字、图标和当前页签，不做大面积染色 */
+/* 克制：用中性灰底分层次；主题色只用于文字、图标和当前页签，不用主题色调出的浅色底 */
 @layer components {
   .review-page {
     max-inline-size: 980px;
@@ -750,7 +750,9 @@ const emptyText = {
   }
   .tab-hint {
     margin: 0;
-    padding: 10px 20px 0;
+    padding: 10px 20px;
+    border-block-end: 1px solid var(--line);
+    background: var(--subtle);
     color: var(--muted);
     font-size: var(--text-small);
   }
@@ -814,7 +816,7 @@ const emptyText = {
     border-block-start: 1px solid var(--line);
   }
   .review-item.selected {
-    background: var(--hover);
+    background: var(--subtle);
   }
   .item-check {
     margin-block-start: 5px;
@@ -909,11 +911,11 @@ const emptyText = {
     flex: none;
   }
 
-  /* 关联槽：白底细边框，已关联用左侧强调色细线 */
+  /* 关联槽：浅灰底细边框，已关联用左侧强调色细线 */
   .slot {
     border: 1px solid var(--line);
     border-radius: var(--control-radius);
-    background: var(--surface);
+    background: var(--subtle);
     font-size: var(--text-small);
   }
   .song-name {
@@ -977,11 +979,15 @@ const emptyText = {
     align-items: center;
     gap: 10px;
     padding: 6px 8px 6px 12px;
-    border-block-start: 1px dashed var(--line);
+    border-block-start: 1px solid var(--line);
   }
   .candidate-tag {
     flex: none;
-    color: var(--muted);
+    padding: 1px 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--secondary);
     font-size: 0.75rem;
   }
   .attach {
@@ -994,6 +1000,7 @@ const emptyText = {
   .search-card,
   .create-card {
     overflow: hidden;
+    background: var(--surface);
   }
   .search-head {
     display: flex;
@@ -1068,11 +1075,14 @@ const emptyText = {
     gap: 8px;
     padding: 4px 6px 4px 12px;
     border-block-start: 1px solid var(--line);
+    background: var(--subtle);
     color: var(--muted);
   }
 
   .create-head {
-    padding: 8px 12px 0;
+    padding: 8px 12px;
+    border-block-end: 1px solid var(--line);
+    background: var(--subtle);
     color: var(--ink);
     font-weight: 600;
   }
@@ -1080,7 +1090,7 @@ const emptyText = {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px 12px;
-    padding: 10px 12px;
+    padding: 12px;
   }
   .create-fields label {
     display: grid;
@@ -1091,7 +1101,9 @@ const emptyText = {
     display: flex;
     justify-content: flex-end;
     gap: 8px;
-    padding: 0 12px 12px;
+    padding: 8px 12px;
+    border-block-start: 1px solid var(--line);
+    background: var(--subtle);
   }
 
   .item-actions {
