@@ -293,12 +293,22 @@ export async function insertReport(
   );
 }
 
-/** 关闭一条资源上全部未处理的报错 */
-export async function resolveReports(client: PoolClient, videoId: string) {
-  await client.query(
-    "UPDATE reports SET resolved_at=now() WHERE video_id=$1 AND resolved_at IS NULL",
-    [videoId],
+/**
+ * 关闭这些资源上全部未处理的报错
+ * @returns 关闭的报错条数
+ */
+export async function resolveReports(
+  client: PoolClient,
+  videoIds: readonly string[],
+  resolution: "resolved" | "ignored",
+  actor: string,
+) {
+  const result = await client.query(
+    `UPDATE reports SET resolved_at=now(),resolution=$2,resolved_by=$3
+      WHERE video_id=ANY($1) AND resolved_at IS NULL`,
+    [videoIds, resolution, actor],
   );
+  return result.rowCount ?? 0;
 }
 
 /** 未处理的报错，按资源分组 */

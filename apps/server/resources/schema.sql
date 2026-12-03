@@ -75,7 +75,7 @@ create table if not exists video_tags (
   primary key (video_id, tag_id)
 );
 
--- 用户对资源的报错；报错后资源退回未审核，审核通过或拒绝时关闭
+-- 用户对资源的报错，与审核状态无关；管理员处理后标为已解决（resolved）或忽略（ignored）
 create table if not exists reports (
   id bigserial primary key,
   video_id text not null references videos(id) on delete cascade,
@@ -85,6 +85,8 @@ create table if not exists reports (
   created_at timestamptz not null default now(),
   resolved_at timestamptz
 );
+alter table reports add column if not exists resolution text check (resolution in ('resolved', 'ignored'));
+alter table reports add column if not exists resolved_by text;
 create index if not exists reports_open on reports (video_id) where resolved_at is null;
 
 -- 每次写入一条；before / after 为整条记录（含 tagIds），可据此撤回

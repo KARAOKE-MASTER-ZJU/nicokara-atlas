@@ -10,7 +10,12 @@ defineProps<{
     | "mic"
     | "edit"
     | "search"
-    | "flag";
+    | "flag"
+    | "external"
+    | "music"
+    | "check"
+    | "plus"
+    | "unlinked";
 }>();
 </script>
 
@@ -50,6 +55,21 @@ defineProps<{
       <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
     </template>
     <path v-else-if="name === 'flag'" d="M5 21V4h12l-2 4 2 4H5" />
+    <path
+      v-else-if="name === 'external'"
+      d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
+    />
+    <template v-else-if="name === 'music'">
+      <path d="M9 18V5l11-2v13" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <circle cx="17.5" cy="16" r="2.5" />
+    </template>
+    <path v-else-if="name === 'check'" d="m5 12.5 4.5 4.5L19 7" />
+    <path v-else-if="name === 'plus'" d="M12 5v14M5 12h14" />
+    <template v-else-if="name === 'unlinked'">
+      <circle cx="12" cy="12" r="8" />
+      <path d="M8.5 12h7" />
+    </template>
     <template v-else-if="name === 'search'">
       <circle cx="11" cy="11" r="7" />
       <path d="m20 20-3.5-3.5" />

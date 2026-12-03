@@ -27,7 +27,7 @@ async function submit() {
     await reportVideo(resource.id, kind.value, note.value);
     open.value = false;
     submissions.close();
-    notify("已收到报错，该资源将重新进入审核");
+    notify("已收到报错，管理员会尽快处理");
     void catalog.reload();
   } catch (failure) {
     error.value = errorMessage(failure);

@@ -11,6 +11,7 @@ import EditDialogs from "./features/editing/EditDialogs.vue";
 import AddResourcesDialog from "./features/submissions/AddResourcesDialog.vue";
 import ReportDialog from "./features/submissions/ReportDialog.vue";
 import { useSubmissionStore } from "./features/submissions/submission-store.ts";
+import { readReports } from "./services/api/submissions-client.ts";
 import { useAccountStore } from "./features/account/account-store.ts";
 import { useCatalogStore } from "./features/catalog/catalog-store.ts";
 import { useKtvStore } from "./features/ktv/ktv-store.ts";
@@ -31,11 +32,31 @@ const accountDialogs = useTemplateRef("accountDialogs"),
   ktvDialogs = useTemplateRef("ktvDialogs");
 const coordinator = useTemplateRef("coordinator");
 const view = ref<"library" | "favorites" | "review">("library");
-// 待审核的资源数（公开曲库里已包含未审核资源）；非管理员不显示审核入口
+// 审核页角标：待审核与被报错的资源数（去重）；非管理员不显示审核入口
+const reportedVideos = ref<readonly string[]>([]);
+watch(
+  () => [account.isAdmin, catalog.online, catalog.saved] as const,
+  ([admin, online]) => {
+    if (!admin || !online) {
+      reportedVideos.value = [];
+      return;
+    }
+    readReports()
+      .then((list) => {
+        reportedVideos.value = list.map((report) => report.videoId);
+      })
+      .catch(() => {});
+  },
+  { immediate: true },
+);
 const reviewCount = computed(() =>
   account.isAdmin && catalog.online
-    ? catalog.saved.videos.filter((video) => video.review === "unreviewed")
-        .length
+    ? new Set([
+        ...catalog.saved.videos
+          .filter((video) => video.review === "unreviewed")
+          .map((video) => video.id),
+        ...reportedVideos.value,
+      ]).size
     : null,
 );
 const skin = ref<"pink" | "blue">(

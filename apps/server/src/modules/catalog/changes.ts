@@ -186,13 +186,9 @@ async function update(
   }
   if (entity !== "tag" && tagIds)
     await repository.replaceTags(client, entity, current.id, tagIds);
-  // 审核过（通过或拒绝）就关闭这条资源上未处理的报错
-  if (
-    entity === "video" &&
-    extra.reviewed_by &&
-    columns.review !== "unreviewed"
-  )
-    await repository.resolveReports(client, current.id);
+  // 资源被拒绝后不再显示，它上面未处理的报错随之算作已解决
+  if (entity === "video" && extra.reviewed_by && columns.review === "rejected")
+    await repository.resolveReports(client, [current.id], "resolved", actor);
   const after = (await repository.readOne(client, entity, current.id))!;
   if (action === "update" && same(after, current)) return after;
   await repository.writeAudit(client, {
@@ -329,7 +325,7 @@ export async function applyChanges(
 }
 
 /**
- * 报错：记一条报错，并把资源退回未审核（未登录也可以报错）
+ * 报错：记一条报错（未登录也可以）。报错与审核状态无关，不改动资源
  * @param pool 数据库连接池
  * @param input { videoId, kind, note }
  * @param actor 当前登录账号；未登录为 null
@@ -346,28 +342,48 @@ export async function reportVideo(
   const note = input.note === undefined ? "" : input.note;
   if (typeof note !== "string" || note.length > 500)
     throw fail(400, "说明最多 500 字");
-  const reporter = actor ? actorKey(actor) : "guest";
   await transaction(pool, async (client) => {
-    const current = await repository.lockOne(client, "video", videoId);
-    if (!current) throw fail(404, "资源不存在", "NOT_FOUND");
+    if (!(await repository.lockOne(client, "video", videoId)))
+      throw fail(404, "资源不存在", "NOT_FOUND");
     await repository.insertReport(client, {
       videoId,
       kind: input.kind as string,
       note: note.trim(),
-      reporter,
+      reporter: actor ? actorKey(actor) : "guest",
     });
-    if (current.review !== "unreviewed")
-      // 报错把资源退回未审核，是系统行为，不要求报错的人能审核
-      await update(
-        { client, actor: reporter, reviewer: true },
-        "video",
-        current,
-        {
-          review: "unreviewed",
-        },
-      );
   });
   return { reported: true };
+}
+
+/**
+ * 处理报错：把这些资源上未处理的报错标为已解决（改正了）或忽略（报错不成立）
+ * @param input { videoIds, resolution: "resolved" | "ignored" }
+ * @param actor 当前登录账号，须为管理员
+ */
+export async function resolveVideoReports(
+  pool: Pick<Pool, "connect">,
+  input: unknown,
+  actor: Actor,
+) {
+  requireEditor(actor);
+  if (!canReview(actor))
+    throw fail(403, "只有管理员可以处理报错", "REVIEW_FORBIDDEN");
+  if (
+    !isRecord(input) ||
+    !Array.isArray(input.videoIds) ||
+    !input.videoIds.length
+  )
+    throw fail(400, "请选择要处理的资源");
+  if (input.videoIds.length > MAX_CHANGES)
+    throw fail(400, `一次最多处理 ${MAX_CHANGES} 个资源`);
+  if (input.resolution !== "resolved" && input.resolution !== "ignored")
+    throw fail(400, "处理结果只能是已解决或忽略");
+  const ids = input.videoIds.map((id) => checkId(id, "资源"));
+  const resolution = input.resolution;
+  const closed = await transaction(pool, (client) =>
+    repository.resolveReports(client, ids, resolution, actorKey(actor)),
+  );
+  return { closed };
 }
 
 /**

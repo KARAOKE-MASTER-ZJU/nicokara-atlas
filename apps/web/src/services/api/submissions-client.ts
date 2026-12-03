@@ -80,6 +80,14 @@ export interface OpenReport {
   readonly createdAt: string;
 }
 
+/** 处理报错：已解决（改正了）或忽略（报错不成立），仅管理员 */
+export async function resolveReports(
+  videoIds: readonly string[],
+  resolution: "resolved" | "ignored",
+) {
+  await apiRequest("/reports/resolve", { body: { videoIds, resolution } });
+}
+
 export async function readReports() {
   return (await apiRequest("/reports")) as OpenReport[];
 }

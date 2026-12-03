@@ -319,29 +319,54 @@ test("未登录不能收录", async () => {
   }
 });
 
-test("任何人都能报错：资源退回未审核；审核后报错关闭", async () => {
+test("任何人都能报错；报错不改变审核状态，由管理员标为已解决或忽略", async () => {
   const { db, call, video } = await setup();
   try {
     await call("POST", "/submissions", {
-      links: ["BV1aa411c7mA"],
+      links: ["BV1aa411c7mA", "BV1bb411c7mB"],
       review: "reviewed",
     });
-    const { id } = await video("BV1aa411c7mA");
-    const report = await call(
-      "POST",
-      "/reports",
-      { videoId: id, kind: "wrong_song", note: "其实是翻唱版" },
-      false,
-    );
-    assert.equal(report.status, 200, JSON.stringify(report.body));
-    assert.equal((await video("BV1aa411c7mA")).review, "unreviewed");
-    const open = (await call("GET", "/reports")).body;
+    const a = (await video("BV1aa411c7mA")).id;
+    const b = (await video("BV1bb411c7mB")).id;
+    for (const [videoId, kind] of [
+      [a, "wrong_tag"],
+      [b, "wrong_song"],
+    ])
+      assert.equal(
+        (await call("POST", "/reports", { videoId, kind }, false)).status,
+        200,
+      );
+    assert.equal((await video("BV1aa411c7mA")).review, "reviewed");
     assert.deepEqual(
-      open.map((r) => [r.videoId, r.kind, r.note]),
-      [[id, "wrong_song", "其实是翻唱版"]],
+      (await call("GET", "/reports")).body.map((r) => r.videoId).sort(),
+      [a, b].sort(),
     );
-    await call("PATCH", "/videos/" + id, { review: "reviewed" });
+    const denied = await call(
+      "POST",
+      "/reports/resolve",
+      { videoIds: [a], resolution: "resolved" },
+      "member",
+    );
+    assert.equal(denied.status, 403, "普通账号不能处理报错");
+    await call("POST", "/reports/resolve", {
+      videoIds: [a],
+      resolution: "resolved",
+    });
+    await call("POST", "/reports/resolve", {
+      videoIds: [b],
+      resolution: "ignored",
+    });
     assert.deepEqual((await call("GET", "/reports")).body, []);
+    const closed = await db.query(
+      "SELECT video_id,resolution FROM reports ORDER BY video_id",
+    );
+    assert.deepEqual(
+      closed.rows.map((row) => [row.video_id, row.resolution]).sort(),
+      [
+        [a, "resolved"],
+        [b, "ignored"],
+      ].sort(),
+    );
     assert.equal(
       (await call("GET", "/reports", undefined, false)).status,
       401,

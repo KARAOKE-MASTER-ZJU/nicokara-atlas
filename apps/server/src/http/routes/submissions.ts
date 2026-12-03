@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
-import { reportVideo } from "@/modules/catalog/changes.js";
+import { reportVideo, resolveVideoReports } from "@/modules/catalog/changes.js";
 import { readOpenReports } from "@/modules/catalog/read.js";
 import { expandLink, submitLinks } from "@/modules/submissions/service.js";
 import { account } from "@/http/request.js";
@@ -43,6 +43,11 @@ export const submissionRoutes: FastifyPluginAsync<ApiOptions> = async (
     });
     return reportVideo(pool, request.body, actor);
   });
+
+  // 处理报错：已解决或忽略（管理员）
+  app.post<JsonRoute>("/api/reports/resolve", async (request) =>
+    resolveVideoReports(pool, request.body, await account(pool, request)),
+  );
 
   // 未处理的报错
   app.get("/api/reports", async (request) =>
