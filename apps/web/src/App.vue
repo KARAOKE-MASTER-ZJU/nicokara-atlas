@@ -28,7 +28,12 @@ const catalog = useCatalogStore(),
 const edit = useEditingStore();
 const submissions = useSubmissionStore();
 provideEditingUi();
-const { text: notice, notify } = provideNotice();
+const {
+  notice,
+  notify,
+  pause: pauseNotice,
+  resume: resumeNotice,
+} = provideNotice();
 const accountDialogs = useTemplateRef("accountDialogs"),
   ktvDialogs = useTemplateRef("ktvDialogs");
 const coordinator = useTemplateRef("coordinator");
@@ -121,7 +126,7 @@ watch(
 watch(
   () => account.restoreError,
   (value) => {
-    if (value) notify(value);
+    if (value) notify(value, "error");
   },
 );
 
@@ -186,7 +191,7 @@ onMounted(async () => {
   <EditDialogs />
   <AddResourcesDialog v-if="submissions.adding" />
   <ReportDialog v-if="submissions.reporting" />
-  <ActionToast :text="notice" />
+  <ActionToast :notice="notice" @pause="pauseNotice" @resume="resumeNotice" />
 </template>
 
 <style scoped>

@@ -43,7 +43,7 @@ export function useTagDrop(kind: "track" | "video", id: () => string) {
           : "没有可添加此标签的条目",
       );
     } catch (error) {
-      notify(errorMessage(error));
+      notify(errorMessage(error), "error");
     }
   }
   return { highlighted, over, leave, drop, dragged: ui.draggedTag };

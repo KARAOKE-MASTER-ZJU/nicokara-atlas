@@ -23,7 +23,7 @@ function remove(id: string) {
       if (song) song.tagIds = song.tagIds.filter((tag) => tag !== id);
     });
   } catch (error) {
-    notify(errorMessage(error));
+    notify(errorMessage(error), "error");
   }
 }
 </script>

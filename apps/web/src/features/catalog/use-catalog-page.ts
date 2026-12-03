@@ -170,7 +170,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
   watch(
     () => favorites.loadError,
     (message) => {
-      if (message) notify(message);
+      if (message) notify(message, "error");
     },
   );
 
@@ -204,13 +204,8 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
   }
   async function copy(value: string, complete: boolean) {
     const success = await copyResourceText(value);
-    notify(
-      success
-        ? complete
-          ? "已复制完整视频分享文本"
-          : "已复制链接"
-        : "复制失败，请手动复制",
-    );
+    if (success) notify(complete ? "已复制完整视频分享文本" : "已复制链接");
+    else notify("复制失败，请手动复制", "error");
   }
 
   function requireAccount() {
@@ -228,7 +223,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     try {
       await favorites.toggleFavorite(id);
     } catch (error) {
-      notify("收藏同步失败：" + errorMessage(error));
+      notify("收藏同步失败：" + errorMessage(error), "error");
     }
   }
 
@@ -246,7 +241,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     try {
       if (await favorites.setFavorites(ids, true)) notify("已添加收藏");
     } catch (error) {
-      notify("批量收藏同步失败：" + errorMessage(error));
+      notify("批量收藏同步失败：" + errorMessage(error), "error");
     }
   }
 
@@ -269,7 +264,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
       if (value !== undefined)
         notify(value ? "已设为偏好资源" : "已取消偏好资源");
     } catch (error) {
-      notify(errorMessage(error));
+      notify(errorMessage(error), "error");
     }
   }
 

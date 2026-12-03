@@ -108,7 +108,7 @@ async function act(operation: () => Promise<unknown>, done: string) {
     closeForms();
     await Promise.all([load(), catalog.reload()]);
   } catch (cause) {
-    notify(errorMessage(cause));
+    notify(errorMessage(cause), "error");
     await load();
   } finally {
     busy.value = false;

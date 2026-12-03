@@ -28,7 +28,7 @@ function submit() {
         : "没有需要移除的标签",
     );
   } catch (error) {
-    notify(errorMessage(error));
+    notify(errorMessage(error), "error");
   }
 }
 </script>

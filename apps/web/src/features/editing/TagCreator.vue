@@ -17,7 +17,7 @@ function create() {
     name.value = "";
     emit("created", tag.id);
   } catch (error) {
-    notify(errorMessage(error));
+    notify(errorMessage(error), "error");
   }
 }
 </script>

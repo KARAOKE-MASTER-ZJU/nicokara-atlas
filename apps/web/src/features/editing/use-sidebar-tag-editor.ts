@@ -59,7 +59,7 @@ export function useSidebarTagEditor() {
         );
         return dimensionFor(scope, group);
       } catch (error) {
-        notify(errorMessage(error));
+        notify(errorMessage(error), "error");
       }
     },
     dropOnTab(event, dimension) {

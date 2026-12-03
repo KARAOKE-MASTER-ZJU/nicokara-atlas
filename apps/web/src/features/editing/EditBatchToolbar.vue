@@ -52,7 +52,7 @@ function remove() {
     emit("clear");
     notify("已删除 " + summary + "，保存后生效");
   } catch (error) {
-    notify(errorMessage(error));
+    notify(errorMessage(error), "error");
   }
 }
 

@@ -77,7 +77,7 @@ function makeSong() {
     );
     notify("已新建歌曲，请补充歌名和演唱者");
   } catch (error) {
-    notify(errorMessage(error));
+    notify(errorMessage(error), "error");
   }
 }
 const article = useTemplateRef("article");
@@ -148,7 +148,7 @@ function deleteSong() {
       );
     });
   } catch (error) {
-    notify(errorMessage(error));
+    notify(errorMessage(error), "error");
   }
 }
 let lastInline: "name" | "tag" = "name";
@@ -157,7 +157,7 @@ function toggleEditor(mode: "name" | "tag") {
     lastInline = mode;
     edit.toggleInline(song.value.id, mode);
   } catch (error) {
-    notify(errorMessage(error));
+    notify(errorMessage(error), "error");
   }
 }
 function focusEditorTrigger() {

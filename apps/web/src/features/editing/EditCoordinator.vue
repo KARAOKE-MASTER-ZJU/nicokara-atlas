@@ -25,7 +25,7 @@ async function enter() {
   try {
     await edit.begin();
   } catch (error) {
-    notify(errorMessage(error));
+    notify(errorMessage(error), "error");
   }
 }
 
@@ -73,7 +73,8 @@ async function save(navigate = false) {
     if (navigate)
       failure.value =
         "保存失败，修改仍保留。请重试或继续编辑。" + errorMessage(error);
-    else notify("保存失败，修改仍保留在编辑模式。" + errorMessage(error));
+    else
+      notify("保存失败，修改仍保留在编辑模式。" + errorMessage(error), "error");
   }
 }
 

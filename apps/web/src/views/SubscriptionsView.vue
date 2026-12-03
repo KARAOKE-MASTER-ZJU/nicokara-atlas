@@ -121,7 +121,7 @@ async function add() {
     await runSubscription(created.id);
     await load();
   } catch (cause) {
-    notify(errorMessage(cause));
+    notify(errorMessage(cause), "error");
   } finally {
     adding.value = false;
   }
@@ -135,7 +135,7 @@ async function change(item: Subscription, fields: SubscriptionFields) {
       entry.id === updated.id ? updated : entry,
     );
   } catch (cause) {
-    notify(errorMessage(cause));
+    notify(errorMessage(cause), "error");
   } finally {
     pending.value = "";
   }
@@ -147,7 +147,7 @@ async function run(item: Subscription) {
     notify("已开始扫描「" + item.name + "」");
     await load();
   } catch (cause) {
-    notify(errorMessage(cause));
+    notify(errorMessage(cause), "error");
   } finally {
     pending.value = "";
   }
@@ -163,7 +163,7 @@ async function remove(item: Subscription) {
     list.value = list.value.filter((entry) => entry.id !== item.id);
     notify("已取消订阅");
   } catch (cause) {
-    notify(errorMessage(cause));
+    notify(errorMessage(cause), "error");
   } finally {
     pending.value = "";
   }
@@ -190,7 +190,7 @@ async function saveSettings() {
     status.value = result.status;
     notify("设置已保存");
   } catch (cause) {
-    notify(errorMessage(cause));
+    notify(errorMessage(cause), "error");
   } finally {
     savingSettings.value = false;
   }
@@ -201,7 +201,7 @@ async function checkNow() {
     notify(started ? "已开始失效检查" : "失效检查已经在进行");
     await load();
   } catch (cause) {
-    notify(errorMessage(cause));
+    notify(errorMessage(cause), "error");
   }
 }
 const days = (hours: number) =>

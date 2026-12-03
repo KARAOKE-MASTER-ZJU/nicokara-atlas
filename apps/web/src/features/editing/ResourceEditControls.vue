@@ -21,7 +21,7 @@ function change(operation: Parameters<typeof edit.change>[0]) {
   try {
     edit.change(operation);
   } catch (error) {
-    notify(errorMessage(error));
+    notify(errorMessage(error), "error");
   }
 }
 function remove(id: string) {
