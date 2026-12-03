@@ -900,9 +900,9 @@ const statusTone = computed(() => {
     color: transparent;
   }
   .chip-toggle[aria-pressed="true"] .mini-check {
-    border-color: var(--ink);
-    background: var(--ink);
-    color: var(--surface);
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
   }
   .subs-page .mini-check :deep(svg) {
     inline-size: 10px;
