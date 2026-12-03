@@ -293,6 +293,30 @@ async function applyOne(context: Context, change: unknown) {
 }
 
 /**
+ * 被排除的歌不在曲库里显示，它上面不能挂着显示中的资源：
+ * 排除歌曲前要先把资源移走；资源也不能关联到、或在撤销排除时落回已排除的歌上。
+ * 整批执行完再检查，所以同一批里先移资源再排除是可以的
+ * @param ids 这批修改涉及的歌曲与资源
+ */
+async function checkExcludedSongs(client: PoolClient, ids: readonly string[]) {
+  const found = await client.query<{ song: string; video: string }>(
+    `SELECT s.title AS song, v.title AS video FROM videos v
+      JOIN songs s ON s.id=v.song_id
+      WHERE v.review<>'rejected' AND s.review='rejected'
+        AND (v.id=ANY($1) OR s.id=ANY($1))
+      LIMIT 1`,
+    [ids],
+  );
+  const row = found.rows[0];
+  if (row)
+    throw fail(
+      409,
+      `歌曲「${row.song}」已排除，资源「${row.video}」不能挂在它上面；先把资源移到别的歌上`,
+      "SONG_EXCLUDED",
+    );
+}
+
+/**
  * 在一个事务里依次执行一批修改；任何一条失败则整批不生效
  * @param pool 数据库连接池
  * @param changes 修改列表，格式见 CatalogChange
@@ -322,6 +346,10 @@ export async function applyChanges(
         throw Object.assign(error as Error, { index });
       }
     }
+    await checkExcludedSongs(
+      client,
+      records.map((record) => record.id),
+    );
     return { version: await repository.currentVersion(client), records };
   });
 }

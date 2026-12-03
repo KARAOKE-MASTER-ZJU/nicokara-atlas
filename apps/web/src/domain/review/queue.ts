@@ -70,7 +70,12 @@ export function reviewQueue(
   });
 }
 
-/** 各分类的数量，用于页签上的数字 */
+/** 被排除的歌（「已排除」分类里与资源一起列出，可以撤销），后排除的在前 */
+export function excludedSongs(snapshot: CatalogSnapshot) {
+  return snapshot.songs.filter((song) => song.review === "rejected").reverse();
+}
+
+/** 各分类的数量，用于页签上的数字；已排除含歌曲与资源 */
 export function reviewCounts(
   snapshot: CatalogSnapshot,
   reports: readonly ReviewReport[],
@@ -81,7 +86,8 @@ export function reviewCounts(
       (video) => video.review === "unreviewed" && !reported.has(video.id),
     ).length,
     reported: reported.size,
-    rejected: snapshot.videos.filter((video) => video.review === "rejected")
-      .length,
+    rejected:
+      snapshot.videos.filter((video) => video.review === "rejected").length +
+      excludedSongs(snapshot).length,
   };
 }

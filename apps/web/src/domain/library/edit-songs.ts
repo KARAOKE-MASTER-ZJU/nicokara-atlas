@@ -102,3 +102,36 @@ export function deleteCatalogItems(
   data.videos = data.videos.filter((item) => !groups.videos.has(item.id));
   return new Set([...groups.songs, ...groups.videos]);
 }
+
+/**
+ * 排除选中的歌（管理员）：被排除的歌不在曲库里显示，编号保留，不会再被导入；可以在审核页撤销。
+ * 歌上还挂着资源时不排除，先把资源移到别的歌上
+ * @returns 排除的歌曲数
+ */
+export function excludeSongs(
+  data: LibraryDraft,
+  picks: readonly CatalogPick[],
+) {
+  const picked = new Set(
+    picks.filter((item) => item.kind === "track").map((item) => item.id),
+  );
+  const songs = data.songs.filter(
+    (song) => picked.has(song.id) && song.review !== "rejected",
+  );
+  if (!songs.length) throw new Error("请先选择要排除的歌曲");
+  const busy = songs.filter((song) =>
+    data.videos.some(
+      (video) => video.songId === song.id && video.review !== "rejected",
+    ),
+  );
+  if (busy.length)
+    throw new Error(
+      "「" +
+        busy[0]!.title +
+        "」" +
+        (busy.length > 1 ? "等 " + busy.length + " 首歌" : "") +
+        "上还挂着资源，先把资源移到别的歌上再排除",
+    );
+  for (const song of songs) song.review = "rejected";
+  return songs.length;
+}

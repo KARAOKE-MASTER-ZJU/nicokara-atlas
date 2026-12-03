@@ -13,6 +13,7 @@ import {
   createSongFromVideo,
   deleteCatalogItems,
   deletionFor,
+  excludeSongs,
   renameSong,
 } from "../../apps/web/src/domain/library/edit-songs.ts";
 import { moveResource } from "../../apps/web/src/domain/library/move-resource.ts";
@@ -258,6 +259,27 @@ test("把没挂歌的资源建成一首新歌，资源挂到新歌下", async ()
       "某首歌 卡拉OK",
     );
     assert.equal(library.videos[0].songId, "s_made");
+  } finally {
+    await db.end();
+  }
+});
+
+test("排除没挂资源的歌后，前台看不到它；挂着资源的歌不能排除", async () => {
+  const { db, submit, read, editAndSave } = await server();
+  try {
+    await submit(seed);
+    const draft = draftFrom(await read());
+    assert.throws(
+      () => excludeSongs(draft, [{ kind: "track", id: "s_source" }]),
+      /「源曲」上还挂着资源/,
+    );
+    const { library } = await editAndSave((next) =>
+      assert.equal(excludeSongs(next, [{ kind: "track", id: "s_target" }]), 1),
+    );
+    assert.deepEqual(
+      library.songs.map((song) => song.id),
+      ["s_source"],
+    );
   } finally {
     await db.end();
   }

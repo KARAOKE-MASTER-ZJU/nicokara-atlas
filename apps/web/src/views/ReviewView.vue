@@ -7,7 +7,11 @@ import { useNotice } from "@/composables/notice.ts";
 import { emptyCatalog } from "@/domain/catalog/model.ts";
 import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 import { localId } from "@/domain/library/document.ts";
-import { reviewCounts, reviewQueue } from "@/domain/review/queue.ts";
+import {
+  excludedSongs,
+  reviewCounts,
+  reviewQueue,
+} from "@/domain/review/queue.ts";
 import type { ReviewItem, ReviewTab } from "@/domain/review/queue.ts";
 import { readCatalog, saveChanges } from "@/services/api/catalog-client.ts";
 import { errorMessage } from "@/services/api/http.ts";
@@ -52,6 +56,10 @@ const items = computed(() =>
   reviewQueue(snapshot.value, reports.value, tab.value),
 );
 const visible = computed(() => items.value.slice(0, limit.value));
+// 「已排除」分类里另外列出被排除的歌
+const songsOut = computed(() =>
+  tab.value === "rejected" ? excludedSongs(snapshot.value) : [],
+);
 const allChecked = computed(
   () =>
     visible.value.length > 0 &&
@@ -125,6 +133,20 @@ const update = (item: ReviewItem, data: Record<string, unknown>) =>
     expected: item.video.updatedAt,
     data,
   }) as CatalogChange;
+
+function restoreSong(song: CatalogSnapshot["songs"][number]) {
+  void save(
+    [
+      {
+        type: "song.update",
+        id: song.id,
+        expected: song.updatedAt,
+        data: { review: "reviewed" },
+      } as CatalogChange,
+    ],
+    "已撤销排除「" + song.title + "」",
+  );
+}
 
 function review(
   list: readonly ReviewItem[],
@@ -255,7 +277,7 @@ function setVocal(item: ReviewItem, id: string) {
 const emptyText = {
   unreviewed: "没有待审核的资源",
   reported: "没有未处理的报错",
-  rejected: "没有被排除的资源",
+  rejected: "没有被排除的歌曲或资源",
 };
 </script>
 
@@ -348,11 +370,42 @@ const emptyText = {
         先在下方改正（例如更换关联歌曲），再标为已解决；报错不成立就忽略。处理报错不影响资源的审核状态。
       </p>
       <p v-else-if="tab === 'rejected'" class="tab-hint">
-        被排除的资源不在曲库中显示，再次提交也不会重新收录。撤销排除后回到待审核。
+        被排除的歌曲和资源不在曲库中显示，再次提交或导入也不会重新收录。资源撤销排除后回到待审核，歌曲撤销排除后直接恢复。
       </p>
       <StatusMessage :text="error" tone="error" />
       <p v-if="loading" class="empty">正在载入…</p>
-      <p v-else-if="!items.length" class="empty">{{ emptyText[tab] }}</p>
+      <p v-else-if="!items.length && !songsOut.length" class="empty">
+        {{ emptyText[tab] }}
+      </p>
+      <template v-if="!loading && songsOut.length">
+        <h3 class="list-label">歌曲 {{ songsOut.length }}</h3>
+        <ul class="review-list">
+          <li
+            v-for="song in songsOut"
+            :key="song.id"
+            class="review-item"
+            :data-excluded-song="song.id"
+          >
+            <div class="item-main">
+              <strong class="excluded-title">{{ song.title }}</strong>
+              <span class="excluded-artist">{{
+                song.artist || "未填写演唱者"
+              }}</span>
+            </div>
+            <div class="item-actions">
+              <button
+                type="button"
+                :data-restore-song="song.id"
+                :disabled="busy"
+                @click="restoreSong(song)"
+              >
+                撤销排除
+              </button>
+            </div>
+          </li>
+        </ul>
+        <h3 v-if="items.length" class="list-label">资源 {{ items.length }}</h3>
+      </template>
 
       <ul v-else class="review-list">
         <li
@@ -1111,6 +1164,23 @@ const emptyText = {
     display: flex;
     flex: none;
     gap: 8px;
+  }
+  .list-label {
+    margin: 0;
+    padding: 10px 20px 6px;
+    border-block-start: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--text-small);
+    font-weight: 500;
+  }
+  .excluded-title {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .excluded-artist {
+    margin-block-start: -6px;
+    color: var(--muted);
+    font-size: var(--text-small);
   }
   .item-actions button {
     min-inline-size: 64px;

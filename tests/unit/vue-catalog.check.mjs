@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { indexCatalog } from "../../apps/web/src/domain/catalog/index.ts";
 import { catalogForReading } from "../../apps/web/src/domain/catalog/snapshot.ts";
 import {
+  excludedSongs,
   reviewCounts,
   reviewQueue,
 } from "../../apps/web/src/domain/review/queue.ts";
@@ -259,13 +260,14 @@ test("按审核状态筛选：只看已审核时未审核的资源不出现，�
   );
 });
 
-test("审核页每条资源只在一个分类里，未关联歌曲的资源给出同名歌曲作为候选", () => {
+test("审核页每条资源只在一个分类里，未关联歌曲的资源给出同名歌曲作为候选，被排除的歌不当候选", () => {
   const snapshot = {
     version: "1",
     tags: [],
     songs: [
       song("s1", "Palette", "島村卯月", []),
       song("s2", "星图", "歌手 A", []),
+      { ...song("s3", "Palette", "重复导入", []), review: "rejected" },
     ],
     videos: [
       { ...video("a", "s2", "星图 KTV", []), review: "reviewed" },
@@ -283,6 +285,11 @@ test("审核页每条资源只在一个分类里，未关联歌曲的资源给�
   assert.deepEqual(ids("unreviewed"), ["b"], "被报错的只出现在被报错里");
   assert.deepEqual(ids("reported"), ["c"]);
   assert.deepEqual(ids("rejected"), ["d"]);
+  assert.deepEqual(
+    excludedSongs(snapshot).map((song) => song.id),
+    ["s3"],
+    "被排除的歌另外列出",
+  );
   const [loose] = reviewQueue(snapshot, reports, "unreviewed");
   assert.deepEqual(
     loose.candidates.map((song) => song.id),
@@ -291,6 +298,6 @@ test("审核页每条资源只在一个分类里，未关联歌曲的资源给�
   assert.deepEqual(reviewCounts(snapshot, reports), {
     unreviewed: 1,
     reported: 1,
-    rejected: 1,
+    rejected: 2,
   });
 });

@@ -408,3 +408,81 @@ test("普通账号新建与编辑直接生效（已审核），但不能审核�
     await db.end();
   }
 });
+
+test("排除歌曲：上面还挂着资源时不行，同一批里先把资源移走就可以；已排除的歌不能再挂资源", async () => {
+  const { db, library, save } = await setup();
+  try {
+    await save([
+      {
+        type: "song.create",
+        id: "s_keep",
+        data: { title: "春日影", artist: "乐队" },
+      },
+      {
+        type: "song.create",
+        id: "s_dup",
+        data: { title: "春日影", artist: "乐队 " },
+      },
+      {
+        type: "video.create",
+        id: "v_dup",
+        data: { bvid: "BV1aa411c7mA", title: "春日影 KTV", songId: "s_dup" },
+      },
+    ]);
+    const all = await library("?all=1");
+    const blocked = await save([
+      {
+        type: "song.update",
+        id: "s_dup",
+        expected: songOf(all, "s_dup").updatedAt,
+        data: { review: "rejected" },
+      },
+    ]);
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.code, "SONG_EXCLUDED");
+    assert.equal(songOf(await library("?all=1"), "s_dup").review, "reviewed");
+
+    const moved = await save([
+      {
+        type: "song.update",
+        id: "s_dup",
+        expected: songOf(all, "s_dup").updatedAt,
+        data: { review: "rejected" },
+      },
+      {
+        type: "video.update",
+        id: "v_dup",
+        expected: videoOf(all, "v_dup").updatedAt,
+        data: { songId: "s_keep" },
+      },
+    ]);
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+    const after = await library("?all=1");
+    assert.equal(songOf(after, "s_dup").review, "rejected");
+    assert.equal(videoOf(after, "v_dup").songId, "s_keep");
+    assert.equal(songOf(await library(), "s_dup"), undefined, "前台看不到");
+
+    const relink = await save([
+      {
+        type: "video.update",
+        id: "v_dup",
+        expected: videoOf(after, "v_dup").updatedAt,
+        data: { songId: "s_dup" },
+      },
+    ]);
+    assert.equal(relink.status, 409);
+
+    const restored = await save([
+      {
+        type: "song.update",
+        id: "s_dup",
+        expected: songOf(after, "s_dup").updatedAt,
+        data: { review: "reviewed" },
+      },
+    ]);
+    assert.equal(restored.status, 200);
+    assert.equal(songOf(await library(), "s_dup").title, "春日影");
+  } finally {
+    await db.end();
+  }
+});

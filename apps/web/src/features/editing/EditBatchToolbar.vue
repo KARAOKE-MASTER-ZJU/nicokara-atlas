@@ -3,7 +3,9 @@ import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import {
   deletionFor,
   deleteCatalogItems,
+  excludeSongs,
 } from "@/domain/library/edit-songs.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 import { batchTags } from "@/domain/library/edit-tags.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import { useNotice } from "@/composables/notice.ts";
@@ -24,6 +26,7 @@ const emit = defineEmits<{
 }>();
 const edit = useEditingStore(),
   ui = useEditingUi(),
+  account = useAccountStore(),
   notify = useNotice();
 
 function remove() {
@@ -51,6 +54,18 @@ function remove() {
     });
     emit("clear");
     notify("已删除 " + summary + "，保存后生效");
+  } catch (error) {
+    notify(errorMessage(error), "error");
+  }
+}
+
+/** 排除选中的歌（管理员）：用于导入进来的重复歌；可在审核页「已排除」里撤销 */
+function exclude() {
+  if (!edit.draft || !props.picks.length) return;
+  try {
+    const count = edit.change((next) => excludeSongs(next.data, props.picks));
+    emit("clear");
+    notify("已排除 " + count + " 首歌曲，保存后生效");
   } catch (error) {
     notify(errorMessage(error), "error");
   }
@@ -106,6 +121,16 @@ function openTags() {
       @click="openTags"
     >
       删除标签
+    </button>
+    <button
+      v-if="account.isAdmin"
+      type="button"
+      data-batch-exclude
+      :disabled="edit.busy || !songs"
+      title="被排除的歌不在曲库中显示，也不会再被导入；可在审核页撤销"
+      @click="exclude"
+    >
+      排除歌曲
     </button>
   </div>
 </template>
