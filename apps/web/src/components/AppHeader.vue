@@ -2,7 +2,9 @@
 defineProps<{
   skin: "pink" | "blue";
   viewerName: string;
-  view: "library" | "favorites";
+  view: "library" | "favorites" | "review";
+  // 管理员才有审核页；数字为待审核资源数
+  reviewCount?: number | null;
   room?: string;
   editing: boolean;
   editBusy: boolean;
@@ -10,7 +12,7 @@ defineProps<{
 }>();
 const emit = defineEmits<{
   setSkin: [value: "pink" | "blue"];
-  navigate: [view: "library" | "favorites"];
+  navigate: [view: "library" | "favorites" | "review"];
   account: [];
   ktv: [];
   edit: [];
@@ -46,6 +48,17 @@ const emit = defineEmits<{
           @click="emit('navigate', 'favorites')"
         >
           收藏
+        </button>
+        <button
+          v-if="reviewCount != null"
+          type="button"
+          data-page="review"
+          :aria-current="view === 'review' ? 'page' : undefined"
+          @click="emit('navigate', 'review')"
+        >
+          审核<span v-if="reviewCount" class="nav-count">{{
+            reviewCount
+          }}</span>
         </button>
       </nav>
       <div class="topbar-tools">
@@ -114,6 +127,15 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
+.nav-count {
+  margin-inline-start: 5px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
 @layer components {
   .topbar {
     position: sticky;

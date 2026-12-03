@@ -13,11 +13,9 @@ import { openResource } from "@/services/browser/resource-actions.ts";
 import BatchPickBox from "./BatchPickBox.vue";
 import ResourceEditControls from "@/features/editing/ResourceEditControls.vue";
 import { useTagDrop } from "@/features/editing/use-tag-drop.ts";
-import { useEditingStore } from "@/features/editing/editing-store.ts";
 import { useCatalogStore } from "./catalog-store.ts";
 import { useSubmissionStore } from "@/features/submissions/submission-store.ts";
 import { isDerivedTag } from "@/domain/catalog/snapshot.ts";
-import { reportKinds } from "@/services/api/submissions-client.ts";
 
 const props = defineProps<{
   resource: Resource;
@@ -80,24 +78,12 @@ const vocal = computed(() =>
       ),
 );
 const catalog = useCatalogStore(),
-  edit = useEditingStore(),
   submissions = useSubmissionStore();
 const review = computed(
   () =>
     ({ unreviewed: "未审核", rejected: "已拒绝", reviewed: "" })[
       props.resource.review
     ],
-);
-// 编辑模式下显示还没处理的报错
-const reports = computed(() =>
-  props.editing
-    ? (edit.reports.get(props.resource.id) ?? []).map(
-        (report) =>
-          "被报错：" +
-          reportKinds[report.kind] +
-          (report.note ? "（" + report.note + "）" : ""),
-      )
-    : [],
 );
 const pick = computed(() => "video:" + props.resource.id);
 const drop = useTagDrop("video", () => props.resource.id);
@@ -181,13 +167,6 @@ function chooseResource(event: MouseEvent) {
             class="mini-tag review-badge"
             :data-review="resource.review"
             >{{ review }}</span
-          >
-          <span
-            v-for="text in reports"
-            :key="text"
-            class="mini-tag report-badge"
-            data-open-report
-            >{{ text }}</span
           >
           <span v-if="unavailable" class="video-resource-status"
             ><span class="mini-tag">{{ status }}</span></span
@@ -274,8 +253,7 @@ function chooseResource(event: MouseEvent) {
   .review-badge {
     color: var(--warning, #b26a00);
   }
-  .review-badge[data-review="rejected"],
-  .report-badge {
+  .review-badge[data-review="rejected"] {
     color: var(--danger);
   }
   .report-button {

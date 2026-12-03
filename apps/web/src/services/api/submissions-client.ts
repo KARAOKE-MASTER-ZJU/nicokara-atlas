@@ -4,7 +4,7 @@ export type PartResult =
   | {
       readonly bvid: string;
       readonly page: number;
-      readonly status: "created" | "exists";
+      readonly status: "created" | "exists" | "rejected";
       readonly id: string;
       readonly songId: string | null;
       readonly title: string;

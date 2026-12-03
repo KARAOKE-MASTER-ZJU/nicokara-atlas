@@ -9,8 +9,6 @@ import type { SongNames } from "@/domain/library/edit-songs.ts";
 import { catalogForReading } from "@/domain/catalog/snapshot.ts";
 import { indexCatalog } from "@/domain/catalog/index.ts";
 import { saveChanges } from "@/services/api/catalog-client.ts";
-import { readReports } from "@/services/api/submissions-client.ts";
-import type { OpenReport } from "@/services/api/submissions-client.ts";
 import { ApiError } from "@/services/api/http.ts";
 import { useAccountStore } from "@/features/account/account-store.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
@@ -38,8 +36,6 @@ export const useEditingStore = defineStore("editing", () => {
     original = shallowRef<Draft | null>(null);
   const undoStack = shallowRef<readonly Draft[]>([]);
   const busy = ref(false);
-  // 进入编辑模式时读取未处理的报错，显示在对应资源上
-  const reports = shallowRef<ReadonlyMap<string, OpenReport[]>>(new Map());
   const inline = ref<InlineTarget | null>(null);
   let initialInline = "";
   const inlineDirty = computed(
@@ -108,17 +104,6 @@ export const useEditingStore = defineStore("editing", () => {
       const value: Draft = { data: draftFrom(catalog.saved), owner };
       if (account.profile?.username === owner)
         original.value = draft.value = value;
-      void readReports()
-        .then((list) => {
-          const grouped = new Map<string, OpenReport[]>();
-          for (const report of list)
-            grouped.set(report.videoId, [
-              ...(grouped.get(report.videoId) ?? []),
-              report,
-            ]);
-          reports.value = grouped;
-        })
-        .catch(() => {});
     } finally {
       busy.value = false;
     }
@@ -211,7 +196,6 @@ export const useEditingStore = defineStore("editing", () => {
     draft,
     active,
     busy,
-    reports,
     dirty,
     inline,
     inlineDirty,

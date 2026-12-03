@@ -37,7 +37,8 @@ export type PartResult =
   | {
       readonly bvid: string;
       readonly page: number;
-      readonly status: "created" | "exists";
+      // rejected：这个分 P 之前被管理员拒绝过，不再收录（可在审核页撤销拒绝）
+      readonly status: "created" | "exists" | "rejected";
       readonly id: string;
       readonly songId: string | null;
       readonly title: string;
@@ -59,7 +60,7 @@ const MAX_LINKS = 5;
 
 /**
  * 收录资源：读取视频详情，逐个分 P 匹配歌曲、标注人声与 LIVE，写入曲库
- * - 已收录的分 P 跳过并返回已有记录
+ * - 已收录的分 P 跳过并返回已有记录；被拒绝过的返回 rejected，不再收录
  * - 指定 songId 时，单 P 视频或指定了分 P 的链接直接挂到这首歌；多 P 视频仍按规则匹配
  * - 默认写成未审核；review 为 reviewed 时直接算已审核
  * - 一个视频失败不影响同一请求里的其他视频
@@ -132,10 +133,14 @@ export async function submitLinks(
     }
     const existing = new Map(
       (
-        await pool.query<{ page: number; id: string; song_id: string | null }>(
-          "SELECT page,id,song_id FROM videos WHERE bvid=$1",
-          [video.bvid],
-        )
+        await pool.query<{
+          page: number;
+          id: string;
+          song_id: string | null;
+          review: string;
+        }>("SELECT page,id,song_id,review FROM videos WHERE bvid=$1", [
+          video.bvid,
+        ])
       ).rows.map((row) => [row.page, row]),
     );
     const changes: CatalogChange[] = [];
@@ -149,7 +154,7 @@ export async function submitLinks(
         results.push({
           bvid: video.bvid,
           page,
-          status: "exists",
+          status: known.review === "rejected" ? "rejected" : "exists",
           id: known.id,
           songId: known.song_id,
           title,

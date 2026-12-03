@@ -14,7 +14,6 @@ import {
   deleteCatalogItems,
   deletionFor,
   renameSong,
-  reviewVideos,
 } from "../../apps/web/src/domain/library/edit-songs.ts";
 import { moveResource } from "../../apps/web/src/domain/library/move-resource.ts";
 import {
@@ -235,36 +234,6 @@ test("别人先改过同一首歌时，基于旧副本的保存整批不生效",
       library.videos.find((video) => video.id === "v_two").songId,
       "s_source",
       "同一批里的其他修改也没有生效",
-    );
-  } finally {
-    await db.end();
-  }
-});
-
-test("编辑模式里审核：拒绝的资源前台不再显示，通过的变成已审核", async () => {
-  const { db, submit, read, editAndSave } = await server();
-  try {
-    await submit([
-      ...seed,
-      {
-        type: "video.create",
-        id: "v_new",
-        data: {
-          bvid: "BV1222222222",
-          title: "新收录",
-          songId: "s_target",
-          review: "unreviewed",
-        },
-      },
-    ]);
-    await editAndSave((draft) => {
-      reviewVideos(draft, [{ kind: "video", id: "v_new" }], "reviewed");
-      reviewVideos(draft, [{ kind: "track", id: "s_source" }], "rejected");
-    });
-    const library = await read();
-    assert.deepEqual(
-      library.videos.map((video) => [video.id, video.review]),
-      [["v_new", "reviewed"]],
     );
   } finally {
     await db.end();

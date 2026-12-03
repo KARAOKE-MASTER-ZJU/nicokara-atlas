@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { indexCatalog } from "../../apps/web/src/domain/catalog/index.ts";
 import { catalogForReading } from "../../apps/web/src/domain/catalog/snapshot.ts";
 import {
+  reviewCounts,
+  reviewQueue,
+} from "../../apps/web/src/domain/review/queue.ts";
+import {
   countCatalogTags,
   searchCatalog,
 } from "../../apps/web/src/domain/catalog/search.ts";
@@ -253,4 +257,40 @@ test("按审核状态筛选：只看已审核时未审核的资源不出现，�
     ]),
     [["loose", true]],
   );
+});
+
+test("审核页按分类列出资源，未关联歌曲的资源给出同名歌曲作为候选", () => {
+  const snapshot = {
+    version: "1",
+    tags: [],
+    songs: [
+      song("s1", "Palette", "島村卯月", []),
+      song("s2", "星图", "歌手 A", []),
+    ],
+    videos: [
+      { ...video("a", "s2", "星图 KTV", []), review: "reviewed" },
+      {
+        ...video("b", null, "【ニコカラ】Palette – CINDERELLA GIRLS", []),
+        review: "unreviewed",
+      },
+      { ...video("c", "s2", "星图 报错的", []), review: "unreviewed" },
+      { ...video("d", null, "广告", []), review: "rejected" },
+    ],
+  };
+  const reports = [{ id: "1", videoId: "c", kind: "wrong_tag", note: "" }];
+  const ids = (tab) =>
+    reviewQueue(snapshot, reports, tab).map((item) => item.video.id);
+  assert.deepEqual(ids("unreviewed"), ["c", "b"], "最新收录的在前");
+  assert.deepEqual(ids("reported"), ["c"]);
+  assert.deepEqual(ids("rejected"), ["d"]);
+  const [, loose] = reviewQueue(snapshot, reports, "unreviewed");
+  assert.deepEqual(
+    loose.candidates.map((song) => song.id),
+    ["s1"],
+  );
+  assert.deepEqual(reviewCounts(snapshot, reports), {
+    unreviewed: 2,
+    reported: 1,
+    rejected: 1,
+  });
 });

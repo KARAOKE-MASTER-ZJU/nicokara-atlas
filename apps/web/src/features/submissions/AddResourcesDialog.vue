@@ -116,6 +116,7 @@ const summary = computed(() => {
       (item) => item.songId || attached.value.has(item.id),
     ).length,
     exists: list.filter((item) => item.status === "exists").length,
+    rejected: list.filter((item) => item.status === "rejected").length,
     failed: list.filter((item) => item.status === "failed"),
   };
 });
@@ -194,6 +195,7 @@ async function submit() {
     !error.value &&
     !cancelled.value &&
     !summary.value.failed.length &&
+    !summary.value.rejected &&
     !pendingCandidates.value.length
   ) {
     notify(summaryText());
@@ -227,7 +229,12 @@ function again() {
   progress.value = error.value = "";
 }
 
-const statusLabel = { created: "新收录", exists: "已收录", failed: "失败" };
+const statusLabel = {
+  created: "新收录",
+  exists: "已收录",
+  rejected: "已拒绝",
+  failed: "失败",
+};
 const linkedSong = (item: Created) =>
   item.songId || attached.value.get(item.id) || "";
 
@@ -341,6 +348,10 @@ function dismiss() {
           ><b>{{ summary.exists }}</b
           >此前已收录</span
         >
+        <span v-if="summary.rejected" class="bad"
+          ><b>{{ summary.rejected }}</b
+          >此前已被拒绝</span
+        >
         <span :class="{ bad: summary.failed.length }"
           ><b>{{ summary.failed.length }}</b
           >失败</span
@@ -374,7 +385,10 @@ function dismiss() {
                   :title="item.title"
                   >{{ item.title }}</a
                 >
-                <span class="row-meta">{{
+                <span v-if="item.status === 'rejected'" class="row-meta bad"
+                  >此前已被管理员拒绝，不会重新收录</span
+                >
+                <span v-else class="row-meta">{{
                   linkedSong(item)
                     ? "关联到「" + songTitle(linkedSong(item)) + "」"
                     : "未关联歌曲"
@@ -502,7 +516,8 @@ function dismiss() {
     background: var(--accent-soft);
     color: var(--accent);
   }
-  .pill[data-tone="failed"] {
+  .pill[data-tone="failed"],
+  .pill[data-tone="rejected"] {
     background: var(--danger-soft);
     color: var(--danger);
   }

@@ -390,3 +390,22 @@ test("没挂上歌的资源列出曲库里的同名歌曲，供用户确认要�
     await db.end();
   }
 });
+
+test("被拒绝过的分 P 再提交时不会重新收录，并标明此前已被拒绝", async () => {
+  const { db, call, video } = await setup();
+  try {
+    await call("POST", "/submissions", { links: ["BV1aa411c7mA"] });
+    const { id } = await video("BV1aa411c7mA");
+    await call("PATCH", "/videos/" + id, { review: "rejected" });
+    const again = await call("POST", "/submissions", {
+      links: ["BV1aa411c7mA"],
+    });
+    assert.deepEqual(
+      again.body.results.map((r) => [r.status, r.id]),
+      [["rejected", id]],
+    );
+    assert.equal((await video("BV1aa411c7mA")).review, "rejected");
+  } finally {
+    await db.end();
+  }
+});

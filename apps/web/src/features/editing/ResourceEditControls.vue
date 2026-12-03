@@ -2,7 +2,6 @@
 import type { Resource, Tag } from "@/domain/catalog/model.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
-import { useAccountStore } from "@/features/account/account-store.ts";
 import {
   deletionFor,
   deleteCatalogItems,
@@ -15,7 +14,6 @@ const props = defineProps<{
   labels: readonly Tag[];
   variant: "tags" | "actions";
 }>();
-const account = useAccountStore();
 const edit = useEditingStore(),
   ui = useEditingUi(),
   notify = useNotice();
@@ -34,14 +32,6 @@ function remove(id: string) {
     if (item) item.tagIds = item.tagIds.filter((tag) => tag !== id);
   });
 }
-function setReview(review: "reviewed" | "rejected") {
-  change((next) => {
-    const item = next.data.videos.find(
-      (video) => video.id === props.resource.id,
-    );
-    if (item) item.review = review;
-  });
-}
 function removeVideo() {
   change((next) => {
     deleteCatalogItems(
@@ -54,25 +44,6 @@ function removeVideo() {
 
 <template>
   <div v-if="variant === 'actions'" class="video-edit-actions">
-    <button
-      v-if="account.isAdmin && resource.review !== 'reviewed'"
-      type="button"
-      :data-approve-video="resource.id"
-      :disabled="edit.busy"
-      @click="setReview('reviewed')"
-    >
-      通过
-    </button>
-    <button
-      v-if="account.isAdmin && resource.review !== 'rejected'"
-      type="button"
-      :data-reject-video="resource.id"
-      :disabled="edit.busy"
-      title="拒绝后该资源不在曲库中显示"
-      @click="setReview('rejected')"
-    >
-      拒绝
-    </button>
     <button
       type="button"
       :data-move-video="resource.id"

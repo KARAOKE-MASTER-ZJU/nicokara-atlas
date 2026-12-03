@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 import AppHeader from "./components/AppHeader.vue";
 import ActionToast from "./components/ui/ActionToast.vue";
 import CatalogView from "./views/CatalogView.vue";
+import ReviewView from "./views/ReviewView.vue";
 import AccountDialogs from "./features/account/AccountDialogs.vue";
 import KtvDialogs from "./features/ktv/KtvDialogs.vue";
 import EditCoordinator from "./features/editing/EditCoordinator.vue";
@@ -29,7 +30,14 @@ const { text: notice, notify } = provideNotice();
 const accountDialogs = useTemplateRef("accountDialogs"),
   ktvDialogs = useTemplateRef("ktvDialogs");
 const coordinator = useTemplateRef("coordinator");
-const view = ref<"library" | "favorites">("library");
+const view = ref<"library" | "favorites" | "review">("library");
+// 待审核的资源数（公开曲库里已包含未审核资源）；非管理员不显示审核入口
+const reviewCount = computed(() =>
+  account.isAdmin && catalog.online
+    ? catalog.saved.videos.filter((video) => video.review === "unreviewed")
+        .length
+    : null,
+);
 const skin = ref<"pink" | "blue">(
   document.documentElement.dataset.skin === "blue" ? "blue" : "pink",
 );
@@ -44,7 +52,7 @@ function leaveEditing(next: () => void) {
   if (edit.active || edit.busy) coordinator.value?.exit(next);
   else next();
 }
-function navigate(next: "library" | "favorites") {
+function navigate(next: "library" | "favorites" | "review") {
   leaveEditing(() => {
     if (next !== "library" && !accountDialogs.value?.requireAccount()) return;
     view.value = next;
@@ -78,7 +86,12 @@ function showAccount() {
 watch(
   () => account.profile,
   (value) => {
-    if (!value || value.mustChangePassword) view.value = "library";
+    if (
+      !value ||
+      value.mustChangePassword ||
+      (view.value === "review" && value.role !== "admin")
+    )
+      view.value = "library";
   },
 );
 watch(
@@ -106,6 +119,7 @@ onMounted(async () => {
     :skin="skin"
     :viewer-name="account.profile?.username ?? ''"
     :view="view"
+    :review-count="reviewCount"
     :room="ktv.room?.roomId"
     :editing="edit.active"
     :edit-busy="edit.busy"
@@ -128,9 +142,11 @@ onMounted(async () => {
       重试失败项
     </button>
   </div>
+  <ReviewView v-if="view === 'review' && account.isAdmin" />
   <CatalogView
-    :active="true"
-    :view="view"
+    v-show="view !== 'review'"
+    :active="view !== 'review'"
+    :view="view === 'review' ? 'library' : view"
     :loading="catalog.state === 'loading' && !catalog.snapshot.songs.length"
     @require-account="showAccount"
     @connect-ktv="(after) => ktvDialogs?.showRoom(after)"

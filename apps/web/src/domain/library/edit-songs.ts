@@ -67,35 +67,6 @@ export function createSongFromVideo(
   return song;
 }
 
-/**
- * 批量审核选中的资源（选中歌曲时包括它的全部资源）
- * @returns 改动的资源数
- */
-export function reviewVideos(
-  data: LibraryDraft,
-  picks: readonly CatalogPick[],
-  review: "reviewed" | "rejected",
-) {
-  const cards = new Set(
-    picks.filter((item) => item.kind === "track").map((item) => item.id),
-  );
-  const videos = new Set(
-    picks.filter((item) => item.kind === "video").map((item) => item.id),
-  );
-  let changed = 0;
-  for (const video of data.videos) {
-    const picked =
-      videos.has(video.id) ||
-      cards.has(video.id) ||
-      (video.songId !== null && cards.has(video.songId));
-    if (picked && video.review !== review) {
-      video.review = review;
-      changed++;
-    }
-  }
-  return changed;
-}
-
 /** 选中项对应要删除的歌曲与资源：删除歌曲时连同它的资源一起删除 */
 export function deletionFor(data: LibraryDraft, picks: readonly CatalogPick[]) {
   const pickedSongs = new Set(
