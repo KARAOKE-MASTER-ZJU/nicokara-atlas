@@ -4,6 +4,7 @@ import AppHeader from "./components/AppHeader.vue";
 import ActionToast from "./components/ui/ActionToast.vue";
 import CatalogView from "./views/CatalogView.vue";
 import ReviewView from "./views/ReviewView.vue";
+import SubscriptionsView from "./views/SubscriptionsView.vue";
 import AccountDialogs from "./features/account/AccountDialogs.vue";
 import KtvDialogs from "./features/ktv/KtvDialogs.vue";
 import EditCoordinator from "./features/editing/EditCoordinator.vue";
@@ -31,7 +32,8 @@ const { text: notice, notify } = provideNotice();
 const accountDialogs = useTemplateRef("accountDialogs"),
   ktvDialogs = useTemplateRef("ktvDialogs");
 const coordinator = useTemplateRef("coordinator");
-const view = ref<"library" | "favorites" | "review">("library");
+type View = "library" | "favorites" | "review" | "subscriptions";
+const view = ref<View>("library");
 // 审核页角标：待审核与被报错的资源数（去重）；非管理员不显示审核入口
 const reportedVideos = ref<readonly string[]>([]);
 watch(
@@ -73,7 +75,7 @@ function leaveEditing(next: () => void) {
   if (edit.active || edit.busy) coordinator.value?.exit(next);
   else next();
 }
-function navigate(next: "library" | "favorites" | "review") {
+function navigate(next: View) {
   leaveEditing(() => {
     if (next !== "library" && !accountDialogs.value?.requireAccount()) return;
     view.value = next;
@@ -110,7 +112,8 @@ watch(
     if (
       !value ||
       value.mustChangePassword ||
-      (view.value === "review" && value.role !== "admin")
+      ((view.value === "review" || view.value === "subscriptions") &&
+        value.role !== "admin")
     )
       view.value = "library";
   },
@@ -164,10 +167,11 @@ onMounted(async () => {
     </button>
   </div>
   <ReviewView v-if="view === 'review' && account.isAdmin" />
+  <SubscriptionsView v-else-if="view === 'subscriptions' && account.isAdmin" />
   <CatalogView
-    v-show="view !== 'review'"
-    :active="view !== 'review'"
-    :view="view === 'review' ? 'library' : view"
+    v-show="view === 'library' || view === 'favorites'"
+    :active="view === 'library' || view === 'favorites'"
+    :view="view === 'favorites' ? 'favorites' : 'library'"
     :loading="catalog.state === 'loading' && !catalog.snapshot.songs.length"
     @require-account="showAccount"
     @connect-ktv="(after) => ktvDialogs?.showRoom(after)"

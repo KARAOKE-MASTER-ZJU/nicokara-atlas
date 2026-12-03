@@ -63,6 +63,7 @@ create table if not exists videos (
 );
 create index if not exists videos_song on videos (song_id);
 create index if not exists videos_review on videos (review);
+create index if not exists videos_checked on videos (checked_at nulls first);
 
 create table if not exists song_tags (
   song_id text not null references songs(id) on delete cascade,
@@ -73,6 +74,26 @@ create table if not exists video_tags (
   video_id text not null references videos(id) on delete cascade,
   tag_id text not null references tags(id) on delete cascade,
   primary key (video_id, tag_id)
+);
+
+-- 订阅：定期扫描 UP 主投稿 / 合集 / 列表 / 收藏夹，新视频走收录流水线（docs/redesign.md §6）
+create table if not exists subscriptions (
+  id text primary key,
+  kind text not null check (kind in ('uploader', 'season', 'series', 'favorite')),
+  target text not null,
+  name text not null default '',
+  enabled boolean not null default true,
+  interval_hours integer not null default 24 check (interval_hours between 1 and 720),
+  -- 只收标题含卡拉 OK 关键词的视频（UP 主默认开，合集 / 收藏夹默认关）
+  keyword_filter boolean not null default true,
+  -- 第一次完整扫描是否完成；之后按最新在前的来源只读到没有新视频为止
+  cursor jsonb not null default '{}',
+  running_since timestamptz,
+  last_run_at timestamptz,
+  last_result jsonb,
+  last_error text,
+  created_at timestamptz not null default now(),
+  unique (kind, target)
 );
 
 -- 用户对资源的报错，与审核状态无关；管理员处理后标为已解决（resolved）或忽略（ignored）

@@ -1,3 +1,4 @@
+import { createVideoReader } from "@atlas/bilibili";
 import { bilibili } from "@/infra/bilibili/runtime.js";
 import type { SubmissionReaders } from "./service.js";
 
@@ -19,6 +20,30 @@ export const bilibiliReaders: SubmissionReaders = {
     if (result.status !== 200 || !result.body.item)
       throw upstreamFailure(result.body);
     return result.body.item;
+  },
+  async availability(bvid, signal) {
+    const reader = createVideoReader({
+      signal,
+      run: (operation) => bilibili.policy.run(operation, signal),
+    });
+    let body;
+    try {
+      body = await reader.details(bvid, { allowUnavailable: true });
+    } catch {
+      signal?.throwIfAborted();
+      return { status: "unknown" };
+    }
+    // 下架、不存在、仅 UP 主自己可见
+    if ([-404, 62002, 62004, 62012].includes(body.code))
+      return {
+        status: "gone",
+        reason: body.code === 62012 ? "仅 UP 主自己可见" : "视频已失效",
+      };
+    if (body.code !== 0 || !body.data) return { status: "unknown" };
+    if (typeof body.data.state === "number" && body.data.state !== 0)
+      return { status: "gone", reason: "视频当前不可播放" };
+    const pages = (body.data.pages ?? []).map((page) => Number(page.page));
+    return pages.length ? { status: "ok", pages } : { status: "unknown" };
   },
   async source({ kind, input, page, after, signal }) {
     const result = await bilibili.readSourcePage({

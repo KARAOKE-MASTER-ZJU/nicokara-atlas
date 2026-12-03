@@ -2,7 +2,7 @@
 defineProps<{
   skin: "pink" | "blue";
   viewerName: string;
-  view: "library" | "favorites" | "review";
+  view: "library" | "favorites" | "review" | "subscriptions";
   // 管理员才有审核页；数字为待审核资源数
   reviewCount?: number | null;
   room?: string;
@@ -12,7 +12,7 @@ defineProps<{
 }>();
 const emit = defineEmits<{
   setSkin: [value: "pink" | "blue"];
-  navigate: [view: "library" | "favorites" | "review"];
+  navigate: [view: "library" | "favorites" | "review" | "subscriptions"];
   account: [];
   ktv: [];
   edit: [];
@@ -59,6 +59,15 @@ const emit = defineEmits<{
           审核<span v-if="reviewCount" class="nav-count">{{
             reviewCount
           }}</span>
+        </button>
+        <button
+          v-if="reviewCount != null"
+          type="button"
+          data-page="subscriptions"
+          :aria-current="view === 'subscriptions' ? 'page' : undefined"
+          @click="emit('navigate', 'subscriptions')"
+        >
+          订阅
         </button>
       </nav>
       <div class="topbar-tools">

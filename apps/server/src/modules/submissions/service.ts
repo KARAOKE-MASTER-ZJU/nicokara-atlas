@@ -28,9 +28,20 @@ export type SourceReader = (query: {
   signal?: AbortSignal;
 }) => Promise<SourceResult>;
 
+/** 视频是否还在：ok 带现有分 P；gone 为确定失效；unknown 为这次没能确认（不改动） */
+export type Availability =
+  | { readonly status: "ok"; readonly pages: readonly number[] }
+  | { readonly status: "gone"; readonly reason: string }
+  | { readonly status: "unknown" };
+export type AvailabilityReader = (
+  bvid: string,
+  signal?: AbortSignal,
+) => Promise<Availability>;
+
 export interface SubmissionReaders {
   readonly video: VideoReader;
   readonly source: SourceReader;
+  readonly availability: AvailabilityReader;
 }
 
 export type PartResult =
@@ -96,6 +107,41 @@ export async function submitLinks(
     return { line, ...target };
   });
 
+  const results = await collectVideos(pool, targets, {
+    actor,
+    readers,
+    review,
+    songId,
+    source: "submission",
+    signal,
+  });
+  return { results };
+}
+
+/**
+ * 收录流水线本体：读详情 → 逐个分 P 去重、匹配、标注 → 写入
+ * 网页提交和订阅扫描共用
+ * @param targets 视频（id 为 BV 或 av 号；page 为空表示全部分 P）
+ */
+export async function collectVideos(
+  pool: Pool,
+  targets: readonly { line: string; id: string; page: number | null }[],
+  {
+    actor,
+    readers,
+    review = "unreviewed",
+    songId = null,
+    source,
+    signal,
+  }: {
+    actor: Actor;
+    readers: SubmissionReaders;
+    review?: "reviewed" | "unreviewed";
+    songId?: string | null;
+    source: string;
+    signal?: AbortSignal;
+  },
+): Promise<PartResult[]> {
   const songs = (
     await pool.query<SongIdentity>(
       "SELECT id,title,artist,aliases FROM songs WHERE review<>'rejected'",
@@ -185,7 +231,7 @@ export async function submitLinks(
             partTitle,
             song ? [song.title, ...song.aliases] : [],
           ),
-          source: "submission",
+          source,
         },
       });
       created.push({
@@ -216,7 +262,7 @@ export async function submitLinks(
       });
     }
   }
-  return { results };
+  return results;
 }
 
 /**
