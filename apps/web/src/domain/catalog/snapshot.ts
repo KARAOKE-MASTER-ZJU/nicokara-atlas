@@ -80,7 +80,7 @@ const reviewTag = (id: string, name: string, order: number): Tag => ({
 export const reviewTags = {
   reviewed: reviewTag("review-reviewed", "已审核", 0),
   unreviewed: reviewTag("review-unreviewed", "未审核", 1),
-  rejected: reviewTag("review-rejected", "已拒绝", 2),
+  rejected: reviewTag("review-rejected", "已排除", 2),
 };
 export const isDerivedTag = (id: string) =>
   id === "unrecorded" || id.startsWith("review-");

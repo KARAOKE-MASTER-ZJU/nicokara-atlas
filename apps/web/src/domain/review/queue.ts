@@ -27,8 +27,8 @@ export interface ReviewItem {
  * - 待审核：未审核、且没有未处理报错的资源
  * - 被报错：有未处理报错的资源（不论审核状态）；处理完后，未审核的回到待审核
  * 一条资源只出现在一个分类里
- * - 已拒绝：被拒绝的资源，可以撤销拒绝
- * @param snapshot 含已拒绝记录的曲库（GET /api/library?all=1）
+ * - 已排除：被排除的资源，可以撤销排除
+ * @param snapshot 含已排除记录的曲库（GET /api/library?all=1）
  */
 export function reviewQueue(
   snapshot: CatalogSnapshot,

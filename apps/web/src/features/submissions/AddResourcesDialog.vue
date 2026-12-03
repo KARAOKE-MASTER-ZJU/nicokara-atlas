@@ -232,7 +232,7 @@ function again() {
 const statusLabel = {
   created: "新收录",
   exists: "已收录",
-  rejected: "已拒绝",
+  rejected: "已排除",
   failed: "失败",
 };
 const linkedSong = (item: Created) =>
@@ -350,7 +350,7 @@ function dismiss() {
         >
         <span v-if="summary.rejected" class="bad"
           ><b>{{ summary.rejected }}</b
-          >此前已被拒绝</span
+          >此前已被排除</span
         >
         <span :class="{ bad: summary.failed.length }"
           ><b>{{ summary.failed.length }}</b
@@ -386,7 +386,7 @@ function dismiss() {
                   >{{ item.title }}</a
                 >
                 <span v-if="item.status === 'rejected'" class="row-meta bad"
-                  >此前已被管理员拒绝，不会重新收录</span
+                  >此前已被管理员排除，不会重新收录</span
                 >
                 <span v-else class="row-meta">{{
                   linkedSong(item)

@@ -416,7 +416,7 @@ test("没挂上歌的资源列出曲库里的同名歌曲，供用户确认要�
   }
 });
 
-test("被拒绝过的分 P 再提交时不会重新收录，并标明此前已被拒绝", async () => {
+test("被排除过的分 P 再提交时不会重新收录，并标明此前已被排除", async () => {
   const { db, call, video } = await setup();
   try {
     await call("POST", "/submissions", { links: ["BV1aa411c7mA"] });

@@ -132,7 +132,7 @@ test("只有管理员能管理订阅；同一来源不能订阅两次", async ()
   }
 });
 
-test("扫描 UP 主：只收卡拉 OK 视频，写成未审核；之后只收新投稿，已在库里的（含被拒绝的）不再收录", async () => {
+test("扫描 UP 主：只收卡拉 OK 视频，写成未审核；之后只收新投稿，已在库里的（含被排除的）不再收录", async () => {
   const { db, call, library, bilibili } = await setup();
   try {
     bilibili.upload("BV1aa411c7mA", "春日影 卡拉OK");
@@ -162,7 +162,7 @@ test("扫描 UP 主：只收卡拉 OK 视频，写成未审核；之后只收新
     // 刚扫过，没到间隔不会再扫
     assert.equal(await runDueSubscription(db, bilibili.readers), null);
 
-    // 拒绝一个，再有新投稿；把上次扫描时间往前调，让它到期
+    // 排除一个，再有新投稿；把上次扫描时间往前调，让它到期
     const rejected = videos.find((v) => v.bvid === "BV1aa411c7mA");
     await call("PATCH", "/videos/" + rejected.id, { review: "rejected" });
     bilibili.upload("BV1dd411c7mD", "碧天伴走 KTV");
@@ -176,7 +176,7 @@ test("扫描 UP 主：只收卡拉 OK 视频，写成未审核；之后只收新
     assert.equal(
       videos.find((v) => v.bvid === "BV1aa411c7mA").review,
       "rejected",
-      "被拒绝的不会重新收录",
+      "被排除的不会重新收录",
     );
 
     const [listed] = (await call("GET", "/subscriptions")).body;
@@ -267,7 +267,7 @@ test("失效检查：确定失效的标为不可用但不删除，恢复后标�
   }
 });
 
-test("订阅一个视频的分 P：默认用视频标题命名；之后只收新追加的分 P，被拒绝过的不再收", async () => {
+test("订阅一个视频的分 P：默认用视频标题命名；之后只收新追加的分 P，被排除过的不再收", async () => {
   const { db, call, library, bilibili } = await setup();
   try {
     bilibili.videos.set(

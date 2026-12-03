@@ -33,7 +33,7 @@ export interface ScanResult {
   found: number;
   // 新收录的分 P 数
   created: number;
-  // 已在库里的视频数（含被拒绝的）
+  // 已在库里的视频数（含被排除的）
   known: number;
   // 标题不含卡拉 OK 关键词而跳过的视频数
   skipped: number;
@@ -290,7 +290,7 @@ async function claim(pool: Pool, id: string) {
 }
 
 /**
- * 扫描一个订阅：按页读取来源，跳过已在库里的视频（含被拒绝的），
+ * 扫描一个订阅：按页读取来源，跳过已在库里的视频（含被排除的），
  * UP 主订阅默认只收标题含卡拉 OK 关键词的，新视频交给收录流水线写成未审核
  */
 async function scan(
@@ -400,7 +400,7 @@ async function scan(
 }
 
 /**
- * 扫描一个视频的分 P：已收录的（含被拒绝的）跳过，新出现的分 P 收录为未审核
+ * 扫描一个视频的分 P：已收录的（含被排除的）跳过，新出现的分 P 收录为未审核
  */
 async function scanVideo(
   pool: Pool,

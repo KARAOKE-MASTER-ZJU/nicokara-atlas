@@ -44,7 +44,7 @@ const titleInput = ref<HTMLInputElement[]>([]);
 const tabs: { id: ReviewTab; label: string }[] = [
   { id: "unreviewed", label: "待审核" },
   { id: "reported", label: "被报错" },
-  { id: "rejected", label: "已拒绝" },
+  { id: "rejected", label: "已排除" },
 ];
 const counts = computed(() => reviewCounts(snapshot.value, reports.value));
 const items = computed(() =>
@@ -132,8 +132,8 @@ function review(
   if (!list.length) return;
   const label = {
     reviewed: "已通过",
-    rejected: "已拒绝",
-    unreviewed: "已撤销拒绝",
+    rejected: "已排除",
+    unreviewed: "已撤销排除",
   }[value];
   void save(
     list.map((item) => update(item, { review: value })),
@@ -254,7 +254,7 @@ function setVocal(item: ReviewItem, id: string) {
 const emptyText = {
   unreviewed: "没有待审核的资源",
   reported: "没有未处理的报错",
-  rejected: "没有被拒绝的资源",
+  rejected: "没有被排除的资源",
 };
 </script>
 
@@ -308,7 +308,7 @@ const emptyText = {
                 :disabled="busy"
                 @click="review(picked(), 'rejected')"
               >
-                批量拒绝
+                批量排除
               </button>
             </template>
             <template v-else-if="tab === 'reported'">
@@ -337,7 +337,7 @@ const emptyText = {
               :disabled="busy"
               @click="review(picked(), 'unreviewed')"
             >
-              批量撤销拒绝
+              批量撤销排除
             </button>
           </template>
         </div>
@@ -347,7 +347,7 @@ const emptyText = {
         先在下方改正（例如更换关联歌曲），再标为已解决；报错不成立就忽略。处理报错不影响资源的审核状态。
       </p>
       <p v-else-if="tab === 'rejected'" class="tab-hint">
-        被拒绝的资源不在曲库中显示，再次提交也不会重新收录。撤销拒绝后回到待审核。
+        被排除的资源不在曲库中显示，再次提交也不会重新收录。撤销排除后回到待审核。
       </p>
       <StatusMessage :text="error" tone="error" />
       <p v-if="loading" class="empty">正在载入…</p>
@@ -622,7 +622,7 @@ const emptyText = {
                 :disabled="busy"
                 @click="review([item], 'rejected')"
               >
-                拒绝
+                排除
               </button>
             </template>
             <template v-else-if="tab === 'reported'">
@@ -653,7 +653,7 @@ const emptyText = {
               :disabled="busy"
               @click="review([item], 'unreviewed')"
             >
-              撤销拒绝
+              撤销排除
             </button>
           </div>
         </li>

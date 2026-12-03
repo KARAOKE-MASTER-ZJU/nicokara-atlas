@@ -65,7 +65,7 @@ export const toTag = (row: Row): CatalogTag => ({
 /**
  * 读取全部歌曲、资源与标签
  * @param db 数据库查询对象（应处于只读快照事务中，保证三张表一致）
- * @param includeRejected 是否包含已拒绝的歌曲与资源
+ * @param includeRejected 是否包含已排除的歌曲与资源
  */
 export async function readAll(db: DatabaseQuery, includeRejected: boolean) {
   const visible = includeRejected ? "" : " WHERE review<>'rejected'";

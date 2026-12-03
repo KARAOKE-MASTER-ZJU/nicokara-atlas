@@ -81,7 +81,7 @@ const catalog = useCatalogStore(),
   submissions = useSubmissionStore();
 const review = computed(
   () =>
-    ({ unreviewed: "未审核", rejected: "已拒绝", reviewed: "" })[
+    ({ unreviewed: "未审核", rejected: "已排除", reviewed: "" })[
       props.resource.review
     ],
 );

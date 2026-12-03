@@ -186,7 +186,7 @@ async function update(
   }
   if (entity !== "tag" && tagIds)
     await repository.replaceTags(client, entity, current.id, tagIds);
-  // 资源被拒绝后不再显示，它上面未处理的报错随之算作已解决
+  // 资源被排除后不再显示，它上面未处理的报错随之算作已解决
   if (entity === "video" && extra.reviewed_by && columns.review === "rejected")
     await repository.resolveReports(client, [current.id], "resolved", actor);
   const after = (await repository.readOne(client, entity, current.id))!;

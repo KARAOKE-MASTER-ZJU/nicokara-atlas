@@ -8,7 +8,7 @@ import { apiRequest } from "./http.ts";
 
 /**
  * 读取整个曲库
- * @param all 是否包含已拒绝的记录（需要登录）
+ * @param all 是否包含已排除的记录（需要登录）
  */
 export async function readCatalog(all = false): Promise<CatalogSnapshot> {
   return parseCatalog(
