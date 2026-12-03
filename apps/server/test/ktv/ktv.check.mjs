@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createKtvClient as realKtvClient } from "../../dist/modules/ktv/client.js";
+import { createKtvClient } from "../../dist/modules/ktv/client.js";
+import { createKaralive } from "../../dist/modules/ktv/karalive.js";
 import { createKtvResourceVerifier } from "../../dist/modules/ktv/resource-verifier.js";
 import { normalizeKtvTitle as normalize } from "@atlas/shared/rules/ktv-title";
 test("risk-control responses never trigger invalid-resource fallback", async () => {
@@ -12,13 +13,11 @@ test("risk-control responses never trigger invalid-resource fallback", async () 
       (error) => error.code === "KTV_RESOURCE_UNVERIFIED",
     );
 });
-const createKtvClient = (fetcher) => realKtvClient(fetcher, async () => {});
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 const uuid = "d100892b-055b-469a-b370-10e14e514fde";
 const input = () => ({
   roomId: "0d000721",
   uuid,
-  requestId: "d23c98fc-efca-4f63-8694-5f1e765b4322",
   song: {
     id: "ca9c69fd-7b7d-4fca-a917-242aa63f6740",
     title: "Song P3",
@@ -26,7 +25,6 @@ const input = () => ({
     url: "https://www.bilibili.com/video/BV1GyKm6gE5M/?p=3&share_source=copy",
   },
 });
-const list = (queued = []) => ({ uuid, queued, sung: [], singing: null });
 test("video validity requires a successful Bilibili response and the requested P3", async () => {
   for (const [data, code] of [
     [{ code: -404 }, "KTV_RESOURCE_INVALID"],
@@ -142,26 +140,6 @@ test("a rejected signed endpoint remains unverified and preserves diagnostic con
       error.stage === "签名视频详情",
   );
 });
-test("an invalid resource never reaches addSong", async () => {
-  let writes = 0;
-  const client = realKtvClient(
-    async (url, options) => {
-      if (options.method === "POST") writes++;
-      return Response.json({ list: list() });
-    },
-    async () => {
-      throw Object.assign(Error("invalid"), {
-        code: "KTV_RESOURCE_INVALID",
-        status: 409,
-      });
-    },
-  );
-  await assert.rejects(
-    client.add(input()),
-    (error) => error.code === "KTV_RESOURCE_INVALID",
-  );
-  assert.equal(writes, 0);
-});
 test("platform title normalization removes bracketed karaoke labels and sharing suffixes", () => {
   assert.equal(
     normalize("【纯K投屏/自用】STAR BEAT!～ホシノコドウ～-Poppin'Party"),
@@ -171,102 +149,208 @@ test("platform title normalization removes bracketed karaoke labels and sharing 
   assert.equal(normalize("【【ニコカラ】Song (Off Vocal)】"), "Song");
   assert.equal(normalize("Song (Acoustic Version)"), "Song (Acoustic Version)");
 });
-test("nickname is required and limited before contacting the platform", async () => {
-  const client = createKtvClient(() => {
-    throw Error("Must not contact platform");
-  });
-  for (const addedBy of [undefined, "   ", "a".repeat(21), "bad\nname"])
-    await assert.rejects(
-      client.add({ ...input(), song: { ...input().song, addedBy } }),
-      /点歌用户名/,
-    );
-});
-test("forwards only a fixed platform and preserves P3; checks room identity before writing", async () => {
+
+/**
+ * 按 karalive 协议回应的假平台：addSongs 整批校验、按 id 去重；出错也是 HTTP 200 + success:false
+ */
+function fakeKaralive({ roomUuid = uuid, rejectTitle, lose = 0 } = {}) {
+  const room = { uuid: roomUuid, queued: [], sung: [], singing: null };
   const calls = [];
-  const client = createKtvClient(async (url, options) => {
-    calls.push({ url, options });
-    if (options.method !== "POST") return Response.json({ list: list() });
-    const { song } = JSON.parse(options.body);
-    assert.equal(song.addedBy, "自定义用户");
-    assert.equal(song.url, "https://www.bilibili.com/video/BV1GyKm6gE5M/?p=3");
-    assert.equal(options.headers["request-id"], input().requestId);
-    return Response.json({ success: true, song });
-  });
-  assert.equal((await client.add(input())).success, true);
-  assert.equal(calls.length, 3);
-  assert(
-    calls.every((call) =>
-      call.url.startsWith("https://ktv.starfreedomx.top/api/"),
-    ),
-  );
+  let lost = 0;
+  const fetcher = async (url, options = {}) => {
+    const target = new URL(url);
+    assert.equal(target.origin, "https://ktv.starfreedomx.top");
+    calls.push(target.pathname);
+    if (target.searchParams.get("roomId") !== "0d000721")
+      return Response.json({ success: false, msg: "房间不存在" });
+    if (target.pathname === "/api/songListInfo")
+      return Response.json({ list: room });
+    const { songs } = JSON.parse(options.body);
+    const index = songs.findIndex((song) => song.title === rejectTitle);
+    if (index !== -1)
+      return Response.json({ success: false, index, msg: "歌曲名称不合法" });
+    const known = new Set([...room.queued, ...room.sung].map((s) => s.id));
+    const addedIds = [],
+      skippedIds = [];
+    for (const song of songs) {
+      if (known.has(song.id)) skippedIds.push(song.id);
+      else {
+        room.queued.push(song);
+        known.add(song.id);
+        addedIds.push(song.id);
+      }
+    }
+    // 模拟写进去了但响应丢了
+    if (lost++ < lose) throw new Error("connection reset");
+    return Response.json({ success: true, addedIds, skippedIds });
+  };
+  return { room, calls, platform: createKaralive(fetcher) };
+}
+const client = (karalive, verifyResource = async () => {}) =>
+  createKtvClient({ platform: karalive.platform, verifyResource });
+const song = (n, title = "Song " + n) => ({
+  id: "ca9c69fd-7b7d-4fca-a917-" + String(n).padStart(12, "0"),
+  title,
+  addedBy: "自定义用户",
+  url:
+    "https://www.bilibili.com/video/BV1GyKm6gE5M/?p=" +
+    n +
+    "&share_source=copy",
 });
-test("a replaced room prevents adding and rejects non-Bilibili URLs", async () => {
-  let writes = 0;
-  const client = createKtvClient(async (url, options) => {
-    if (options.method === "POST") writes++;
-    return Response.json({
-      list: { ...list(), uuid: "f100892b-055b-469a-b370-10e14e514fde" },
+const batch = (songs) => ({ roomId: "0d000721", uuid, songs });
+
+test("单首点歌：规整链接与标题后加入房间，保留分 P", async () => {
+  const karalive = fakeKaralive();
+  assert.equal((await client(karalive).add(input())).success, true);
+  assert.deepEqual(karalive.room.queued, [
+    {
+      id: input().song.id,
+      title: "Song P3",
+      addedBy: "自定义用户",
+      url: "https://www.bilibili.com/video/BV1GyKm6gE5M/?p=3",
+    },
+  ]);
+});
+
+test("单首点歌结果不明时，用同一个 id 重试不会重复加入", async () => {
+  const karalive = fakeKaralive({ lose: 1 });
+  await assert.rejects(
+    client(karalive).add(input()),
+    (error) => error.code === "KTV_UNCERTAIN",
+  );
+  assert.equal((await client(karalive).add(input())).success, true);
+  assert.equal(karalive.room.queued.length, 1);
+});
+
+test("资源确定失效时不会加入房间；暂时查不清的要明确允许才加入", async () => {
+  for (const code of ["KTV_RESOURCE_UNVERIFIED", "KTV_RESOURCE_INVALID"]) {
+    const karalive = fakeKaralive();
+    const ktv = client(karalive, async () => {
+      throw Object.assign(Error("verification failed"), { code });
+    });
+    await assert.rejects(ktv.add(input()), (error) => error.code === code);
+    const retried = ktv.add({ ...input(), allowUnverified: true });
+    if (code === "KTV_RESOURCE_UNVERIFIED")
+      assert.equal((await retried).success, true);
+    else await assert.rejects(retried, (error) => error.code === code);
+    assert.equal(
+      karalive.room.queued.length,
+      code === "KTV_RESOURCE_UNVERIFIED" ? 1 : 0,
+    );
+  }
+});
+
+test("连接时选择跳过资源检查后不再检查，但链接仍然校验", async () => {
+  const karalive = fakeKaralive();
+  let checks = 0;
+  const ktv = client(karalive, async () => {
+    checks++;
+    throw Object.assign(Error("Cannot verify"), {
+      code: "KTV_RESOURCE_UNVERIFIED",
     });
   });
   await assert.rejects(
-    client.add(input()),
-    (error) => error.code === "KTV_ROOM_CHANGED",
+    ktv.add({ ...input(), skipResourceCheck: "true" }),
+    (error) => error.code === "KTV_RESOURCE_UNVERIFIED",
   );
+  assert.equal(
+    (await ktv.add({ ...input(), skipResourceCheck: true })).success,
+    true,
+  );
+  assert.equal(checks, 1);
   await assert.rejects(
-    client.add({
+    ktv.add({
       ...input(),
-      song: { ...input().song, url: "https://evil.example/video/BV1GyKm6gE5M" },
+      skipResourceCheck: true,
+      song: { ...song(2), url: "https://evil.test/video/BV1GyKm6gE5M/" },
     }),
     /仅支持/,
   );
-  assert.equal(writes, 0);
 });
-for (const mode of ["timeout", "duplicate"])
-  test(`${mode} reconciles the same song ID without another write`, async () => {
-    let reads = 0,
-      writes = 0;
-    const client = createKtvClient(async (url, options) => {
-      if (options.method === "POST") {
-        writes++;
-        if (mode === "timeout") throw new Error("lost response");
-        return Response.json({ success: false, duplicated: true });
-      }
-      reads++;
-      return Response.json({ list: list(reads > 1 ? [input().song] : []) });
-    });
-    assert.equal((await client.add(input())).success, true);
-    assert.equal(writes, 1);
-    assert.equal((await client.add(input())).success, true);
-    assert.equal(writes, 1);
+
+test("点歌用户名必填且有长度限制，不合法时不联系平台", async () => {
+  const karalive = fakeKaralive();
+  for (const addedBy of [undefined, "   ", "a".repeat(21), "bad\nname"])
+    await assert.rejects(
+      client(karalive).add({ ...input(), song: { ...input().song, addedBy } }),
+      /点歌用户名/,
+    );
+  assert.deepEqual(karalive.calls, []);
+});
+
+test("房间号被复用成新房间时不点歌；房间不存在时提示重新连接", async () => {
+  const karalive = fakeKaralive({
+    roomUuid: "f100892b-055b-469a-b370-10e14e514fde",
   });
-test("unconfirmed add remains retryable and cannot be presented as success", async () => {
-  const client = createKtvClient(async (url, options) =>
-    options.method === "POST"
-      ? Response.json({ duplicated: true })
-      : Response.json({ list: list() }),
+  await assert.rejects(
+    client(karalive).add(input()),
+    (error) => error.code === "KTV_ROOM_CHANGED",
   );
   await assert.rejects(
-    client.add(input()),
-    (error) => error.code === "KTV_UNCERTAIN",
+    client(karalive).addMany(batch([song(1)])),
+    (error) => error.code === "KTV_ROOM_CHANGED",
+  );
+  await assert.rejects(
+    client(fakeKaralive()).addMany({ ...batch([song(1)]), roomId: "gone" }),
+    (error) => error.code === "KTV_ROOM_CHANGED",
+  );
+  assert.deepEqual(karalive.room.queued, []);
+});
+
+test("批量点歌按顺序追加；同一批重试时已加入的跳过", async () => {
+  const karalive = fakeKaralive();
+  const songs = [1, 2, 3].map((n) => song(n));
+  const first = await client(karalive).addMany(batch(songs));
+  assert.deepEqual(
+    first.addedIds,
+    songs.map((s) => s.id),
+  );
+  const again = await client(karalive).addMany(batch([song(3), song(4)]));
+  assert.deepEqual(again.skippedIds, [song(3).id]);
+  assert.deepEqual(again.addedIds, [song(4).id]);
+  assert.deepEqual(
+    karalive.room.queued.map((s) => s.title),
+    ["Song 1", "Song 2", "Song 3", "Song 4"],
   );
 });
-test("API exposes room and add without database writes and blocks cross-site mutations", async () => {
-  let writes = 0;
+
+test("批量点歌里有一首不合法时整批不加入，并指出是第几首", async () => {
+  // 本站先校验
+  const karalive = fakeKaralive();
+  await assert.rejects(
+    client(karalive).addMany(batch([song(1), { ...song(2), addedBy: "" }])),
+    (error) => error.status === 400 && error.index === 1,
+  );
+  // 平台再校验
+  const strict = fakeKaralive({ rejectTitle: "Song 2" });
+  await assert.rejects(
+    client(strict).addMany(batch([song(1), song(2), song(3)])),
+    (error) => error.code === "KTV_SONG_REJECTED" && error.index === 1,
+  );
+  assert.deepEqual(karalive.room.queued, []);
+  assert.deepEqual(strict.room.queued, []);
+});
+
+test("批量点歌每次 1 到 20 首，同一批里不能有重复的歌", async () => {
+  const karalive = fakeKaralive();
+  for (const songs of [[], Array.from({ length: 21 }, (_, n) => song(n + 1))])
+    await assert.rejects(client(karalive).addMany(batch(songs)), /1 到 20 首/);
+  await assert.rejects(
+    client(karalive).addMany(batch([song(1), song(1)])),
+    (error) => error.index === 1,
+  );
+  assert.deepEqual(karalive.room.queued, []);
+});
+
+test("接口：读房间与点歌不写数据库，拦下跨站提交，批量出错时返回出错的那一首", async () => {
+  const karalive = fakeKaralive({ rejectTitle: "Song 2" });
   const api = createTestApp(
     {
       query() {
         throw Error("Unexpected database query");
       },
     },
-    {
-      ktv: {
-        readRoom: async () => ({ roomId: "0d000721", uuid, queuedCount: 0 }),
-        add: async () => {
-          writes++;
-          return { success: true };
-        },
-      },
-    },
+    { ktv: client(karalive) },
   );
   assert.equal(
     (
@@ -276,9 +360,9 @@ test("API exposes room and add without database writes and blocks cross-site mut
     ).statusCode,
     200,
   );
-  const send = (origin) =>
+  const send = (path, body, origin = "https://atlas.test") =>
     api.inject({
-      url: "https://atlas.test/api/ktv/song",
+      url: "https://atlas.test/api/ktv/" + path,
       method: "POST",
       headers: {
         host: "atlas.test",
@@ -286,77 +370,18 @@ test("API exposes room and add without database writes and blocks cross-site mut
         "Content-Type": "application/json",
         Origin: origin,
       },
-      payload: JSON.stringify(input()),
+      payload: JSON.stringify(body),
     });
-  assert.equal((await send("https://evil.test")).statusCode, 403);
-  assert.equal((await send("https://atlas.test")).statusCode, 200);
-  assert.equal(writes, 1);
-});
-test("unverified resources require explicit opt-in; invalid resources remain blocked", async () => {
-  for (const code of ["KTV_RESOURCE_UNVERIFIED", "KTV_RESOURCE_INVALID"]) {
-    const client = realKtvClient(
-      async (url, options) =>
-        options.method === "POST"
-          ? Response.json({
-              success: true,
-              song: JSON.parse(options.body).song,
-            })
-          : Response.json({ list: list() }),
-      async () => {
-        throw Object.assign(Error("verification failed"), { code });
-      },
-    );
-    await assert.rejects(client.add(input()), (error) => error.code === code);
-    if (code === "KTV_RESOURCE_UNVERIFIED")
-      assert.equal(
-        (await client.add({ ...input(), allowUnverified: true })).success,
-        true,
-      );
-    else
-      await assert.rejects(
-        client.add({ ...input(), allowUnverified: true }),
-        (error) => error.code === code,
-      );
-  }
-});
-test("connection opt-in skips verification entirely while room and URL checks remain enforced", async () => {
-  let checks = 0,
-    writes = 0;
-  const client = realKtvClient(
-    async (_url, options) => {
-      if (options.method === "POST") {
-        writes++;
-        return Response.json({
-          success: true,
-          song: JSON.parse(options.body).song,
-        });
-      }
-      return Response.json({ list: list() });
-    },
-    async () => {
-      checks++;
-      throw Object.assign(Error("Cannot verify"), {
-        code: "KTV_RESOURCE_UNVERIFIED",
-      });
-    },
-  );
-  await assert.rejects(
-    client.add({ ...input(), skipResourceCheck: "true" }),
-    (error) => error.code === "KTV_RESOURCE_UNVERIFIED",
-  );
-  assert.equal(checks, 1);
   assert.equal(
-    (await client.add({ ...input(), skipResourceCheck: true })).success,
-    true,
+    (await send("song", input(), "https://evil.test")).statusCode,
+    403,
   );
-  assert.equal(checks, 1);
-  assert.equal(writes, 1);
-  await assert.rejects(
-    client.add({
-      ...input(),
-      skipResourceCheck: true,
-      song: { ...input().song, url: "https://evil.test/video/BV1GyKm6gE5M/" },
-    }),
-    /仅支持/,
-  );
+  assert.equal((await send("song", input())).statusCode, 200);
+  const rejected = await send("songs", batch([song(1), song(2)]));
+  assert.equal(rejected.statusCode, 400);
+  assert.equal(rejected.json().index, 1);
+  const accepted = await send("songs", batch([song(1), song(3)]));
+  assert.equal(accepted.statusCode, 200);
+  assert.equal(accepted.json().addedIds.length, 2);
+  assert.equal(karalive.room.queued.length, 3);
 });

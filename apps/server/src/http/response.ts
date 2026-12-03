@@ -8,6 +8,8 @@ interface Failure {
   message?: string;
   code?: string;
   conflicts?: unknown;
+  // 批量提交里出错的那一项（从 0 开始）
+  index?: number;
 }
 
 /**
@@ -64,5 +66,9 @@ export function sendError(
       code,
       // 仅在 409 冲突响应中附带冲突详情
       conflicts: status === 409 ? error.conflicts : undefined,
+      index:
+        status && status < 500 && typeof error.index === "number"
+          ? error.index
+          : undefined,
     });
 }

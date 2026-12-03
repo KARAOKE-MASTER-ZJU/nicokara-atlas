@@ -212,21 +212,8 @@ do $$ begin
 end $$;
 
 -- 点歌
-create table if not exists ktv_batches (
-  id uuid primary key,
-  items jsonb not null,
-  status text not null default 'queued',
-  completed integer not null default 0,
-  succeeded integer not null default 0,
-  failed integer not null default 0,
-  attempts integer not null default 0,
-  results jsonb not null default '[]',
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-alter table ktv_batches add column if not exists item_attempts jsonb not null default '{}';
-alter table ktv_batches add column if not exists resource_error jsonb;
-create index if not exists ktv_batch_queue on ktv_batches (created_at) where status in ('queued', 'running');
+-- 批量点歌改为网页分批直接提交（docs/redesign.md §9），不再有服务端队列
+drop table if exists ktv_batches;
 
 -- B 站搜索限速状态与请求缓存
 create table if not exists search_runtime_state (

@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { computed, onScopeDispose, ref, shallowRef } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import type {
   KtvCandidate,
@@ -18,13 +18,11 @@ import { preferredResource } from "@/domain/catalog/resources.ts";
 import type { Resource } from "@/domain/catalog/model.ts";
 import { ApiError, errorMessage } from "@/services/api/http.ts";
 import {
-  confirmBatch,
   connectKtv,
-  readBatch,
-  submitBatch,
   submitKtvSong,
+  submitKtvSongs,
 } from "@/services/api/ktv-client.ts";
-import type { KtvProgress } from "@/services/api/ktv-client.ts";
+import { MAX_BATCH_SONGS, newBatch, sendBatch } from "@/domain/ktv/batch.ts";
 import {
   persistKtvBatch,
   persistKtvPending,
@@ -40,46 +38,34 @@ type AskToSkip = (code?: string) => Promise<boolean>;
 export const useKtvStore = defineStore("ktv", () => {
   const enabled = ref(false);
   const room = shallowRef<KtvRoom | null>(null);
+  // 正在提交的批量点歌；中断后等用户「继续点歌」的放在 leftover
   const batch = shallowRef<SavedBatch | null>(null);
-  const retry = shallowRef<SavedBatch | null>(null);
+  const leftover = shallowRef<SavedBatch | null>(null);
   const message = ref("");
   const activeVideo = ref("");
   const rejected = shallowRef<ReadonlySet<string>>(new Set());
   const completedPicks = shallowRef<readonly CatalogPick[]>([]);
   const runningBatch = computed(() => batch.value !== null);
-  const canRetry = computed(
+  const canResume = computed(
     () =>
       !runningBatch.value &&
       !!room.value &&
-      retry.value?.items[0]?.uuid === room.value.uuid,
+      leftover.value?.uuid === room.value.uuid,
   );
   let pending = new Map<string, KtvSongInput>();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let polling = false;
   let ask: AskToSkip = async () => false;
   let notify: (text: string) => void = () => {};
   const waiters = new Set<() => void>();
-  const seenResults = new Set<number>();
   let serial = Promise.resolve<void>(undefined);
   const queued = new Map<string, Promise<void>>();
-  onScopeDispose(() => clearTimeout(timer));
 
   function storeRoom(value: KtvRoom | null) {
     room.value = value;
     persistKtvRoom(value);
   }
-  function storeBatch(value: SavedBatch | null) {
-    batch.value = value;
+  function storeLeftover(value: SavedBatch | null) {
+    leftover.value = value;
     persistKtvBatch(value);
-    if (!value) {
-      seenResults.clear();
-      for (const resolve of waiters) resolve();
-      waiters.clear();
-    }
-  }
-  function storeRetry(value: SavedBatch | null) {
-    retry.value = value;
-    persistKtvBatch(value, "retry");
   }
 
   function initialize(
@@ -93,13 +79,15 @@ export const useKtvStore = defineStore("ktv", () => {
     if (!configured) return;
     room.value = restoreKtvRoom();
     pending = restoreKtvPending();
-    retry.value = restoreKtvBatch("retry");
-    batch.value = restoreKtvBatch();
-    if (batch.value) {
-      message.value = "正在恢复服务器批量点歌进度…";
-      void poll();
-    } else if (canRetry.value)
-      message.value = "上一批点歌有失败项，点击「重试失败项」继续";
+    leftover.value = restoreKtvBatch();
+    if (leftover.value)
+      message.value =
+        "上次批量点歌没有完成，还剩 " +
+        leftover.value.remaining.length +
+        " 首" +
+        (canResume.value
+          ? "，点击「继续点歌」"
+          : "，连接房间 " + leftover.value.roomId + " 后可以继续");
   }
 
   async function connect(rawRoomId: string, rawName: string) {
@@ -125,7 +113,6 @@ export const useKtvStore = defineStore("ktv", () => {
       roomId: connected.roomId,
       uuid: connected.uuid,
       connectionId: connected.connectionId,
-      requestId: saved?.requestId ?? crypto.randomUUID(),
       skipResourceCheck: connected.skipResourceCheck === true,
       song: saved?.song ?? {
         id: crypto.randomUUID(),
@@ -277,112 +264,84 @@ export const useKtvStore = defineStore("ktv", () => {
     });
   }
 
-  function updateProgress(state: SavedBatch, job: KtvProgress) {
-    const picks: CatalogPick[] = [];
-    for (const item of job.results) {
-      const input = state.items[item.index],
-        choice = state.choices[item.index];
-      if (!item.success || !input || !choice || seenResults.has(item.index))
-        continue;
-      seenResults.add(item.index);
-      picks.push(...choice.picks);
-      const key = input.uuid + ":" + choice.videoId;
-      if (pending.get(key)?.song.id === input.song.id) pending.delete(key);
-    }
-    if (picks.length) completedPicks.value = picks;
-    persistKtvPending(pending);
-    if (job.status !== "completed") {
+  /** 批量点歌：浏览器按 20 首一批顺序提交，进度存在本地，中断后可以续点 */
+  async function runBatch(state: SavedBatch, connected: KtvRoom) {
+    const total = state.songs.length;
+    const show = (current: SavedBatch) => {
+      const done = current.succeeded + current.failed.length;
       message.value =
-        "服务器批量点歌 " +
-        job.completed +
+        "批量点歌 " +
+        done +
         "/" +
-        job.total +
-        " · 成功 " +
-        job.succeeded +
-        " · 失败 " +
-        job.failed +
-        " · 关闭网页后仍会继续";
-      return;
-    }
-    const failed = job.results.filter(
-      (item) => !item.success && item.code !== "KTV_ROOM_CHANGED",
+        total +
+        (current.failed.length ? " · 失败 " + current.failed.length : "") +
+        " · 请保持网页打开";
+    };
+    batch.value = state;
+    storeLeftover(null);
+    persistKtvBatch(state);
+    show(state);
+    const outcome = await sendBatch(
+      state,
+      (songs) => submitKtvSongs(state.roomId, state.uuid, songs),
+      {
+        progress(next, succeeded) {
+          const current = { ...next, choices: state.choices };
+          batch.value = current;
+          persistKtvBatch(current);
+          const picks = succeeded.flatMap((i) => state.choices[i]?.picks ?? []);
+          if (picks.length) completedPicks.value = picks;
+          for (const i of succeeded) {
+            const key = state.uuid + ":" + state.choices[i]?.videoId;
+            if (pending.get(key)?.song.id === state.songs[i]?.id)
+              pending.delete(key);
+          }
+          persistKtvPending(pending);
+          show(current);
+        },
+        shouldStop: () => room.value?.connectionId !== connected.connectionId,
+      },
     );
-    const items = failed.flatMap((item) => state.items[item.index] ?? []);
-    const choices = failed.flatMap((item) => state.choices[item.index] ?? []);
-    storeRetry(
-      items.length ? { ...state, items, choices, decision: undefined } : null,
-    );
-    if (
-      job.results.some((item) => item.code === "KTV_ROOM_CHANGED") &&
-      room.value?.uuid === state.items[0]?.uuid
-    )
-      disconnect();
-    storeBatch(null);
-    message.value =
-      "批量点歌完成 · 成功 " +
-      job.succeeded +
-      " · 失败 " +
-      job.failed +
-      (items.length ? "，点击「重试失败项」重试" : "");
-  }
-
-  async function poll() {
-    if (!batch.value || polling) return;
-    polling = true;
-    let state = batch.value;
-    try {
-      let progress = state.accepted
-        ? await readBatch(state.id)
-        : await submitBatch(state.id, state.items);
-      if (!state.accepted) {
-        state = { ...state, accepted: true };
-        storeBatch(state);
-      }
-      if (progress.status === "awaiting_confirmation") {
-        message.value = "批量点歌已暂停，正在等待资源检查确认…";
-        const paused = progress.resourceError;
-        const input = paused && state.items[paused.index];
-        if (!input) throw new Error("服务器未返回待确认的点歌资源");
-        const decision =
-          state.decision ?? (await allowSkip(input.connectionId, paused.code));
-        state = { ...state, decision };
-        storeBatch(state);
-        progress = await confirmBatch(state.id, decision);
-      }
-      if (
-        state.decision !== undefined &&
-        progress.status !== "awaiting_confirmation"
-      ) {
-        state = { ...state, decision: undefined };
-        storeBatch(state);
-      }
-      updateProgress(state, progress);
-    } catch (error) {
-      if (
-        error instanceof ApiError &&
-        [400, 403, 404, 409].includes(error.status)
-      ) {
-        storeBatch(null);
-        message.value = error.message;
-      } else {
-        message.value = state.accepted
-          ? "暂时无法获取进度，服务器仍在处理；稍后自动重查"
-          : "提交结果尚未确认，正在重试确认，请暂时保留网页";
-      }
-    } finally {
-      polling = false;
-      if (batch.value) timer = setTimeout(() => void poll(), 2500);
+    const final: SavedBatch = { ...outcome.state, choices: state.choices };
+    batch.value = null;
+    for (const resolve of waiters) resolve();
+    waiters.clear();
+    const first = final.failed[0];
+    const summary =
+      "成功 " +
+      final.succeeded +
+      (first
+        ? " · 失败 " +
+          final.failed.length +
+          "（「" +
+          state.songs[first.index]?.title +
+          "」" +
+          first.message +
+          "）"
+        : "");
+    const left = final.remaining.length;
+    if (outcome.kind === "done") {
+      persistKtvBatch(null);
+      message.value = "批量点歌完成 · " + summary;
+    } else if (outcome.kind === "room-changed") {
+      persistKtvBatch(null);
+      if (room.value?.uuid === state.uuid) disconnect();
+      message.value = outcome.message + "，还有 " + left + " 首没有点";
+    } else if (outcome.kind === "stopped" && outcome.message) {
+      persistKtvBatch(null);
+      message.value = outcome.message + "，还有 " + left + " 首没有点";
+    } else {
+      storeLeftover(final);
+      message.value =
+        (outcome.kind === "paused"
+          ? outcome.message + "。"
+          : "批量点歌已中断。") +
+        (final.succeeded ? "已点 " + final.succeeded + " 首，" : "") +
+        "还剩 " +
+        left +
+        " 首" +
+        (canResume.value ? "，点击「继续点歌」" : "");
     }
-  }
-
-  async function beginBatch(
-    items: readonly KtvSongInput[],
-    choices: SavedBatch["choices"],
-  ) {
-    storeBatch({ id: crypto.randomUUID(), accepted: false, items, choices });
-    storeRetry(null);
-    message.value = "正在提交 " + items.length + " 首歌曲到服务器…";
-    await poll();
   }
 
   function queueBatch(choices: readonly KtvChoice[]) {
@@ -392,37 +351,53 @@ export const useKtvStore = defineStore("ktv", () => {
     return enqueue(
       "batch",
       async () => {
+        const current = room.value;
         if (
           runningBatch.value ||
-          room.value?.connectionId !== connected.connectionId
+          !current ||
+          current.connectionId !== connected.connectionId
         )
           return;
         if (!choices.length) {
           message.value = "所选内容没有可点歌的 B 站资源";
           return;
         }
-        if (choices.length > 1000) {
-          message.value = "每次最多点 1,000 首歌曲，请分批选择";
+        if (choices.length > MAX_BATCH_SONGS) {
+          message.value =
+            "每次最多点 " +
+            MAX_BATCH_SONGS.toLocaleString() +
+            " 首歌曲，请分批选择";
           return;
         }
-        const current = room.value;
-        await beginBatch(
-          choices.map((item) => pendingInput(item, current).input),
-          choices.map((item) => ({
-            videoId: item.video.id,
-            picks: item.picks,
-          })),
+        const songs = choices.map(
+          (item) => pendingInput(item, current).input.song,
+        );
+        await runBatch(
+          {
+            ...newBatch(
+              crypto.randomUUID(),
+              current.roomId,
+              current.uuid,
+              songs,
+            ),
+            choices: choices.map((item) => ({
+              videoId: item.video.id,
+              picks: item.picks,
+            })),
+          },
+          current,
         );
       },
       false,
     );
   }
 
-  function retryBatch() {
-    if (!canRetry.value) return;
-    const previous = retry.value;
+  /** 接着点上次没点完的（同一批歌曲 id，已加入的平台会跳过） */
+  function resumeBatch() {
+    if (!canResume.value) return;
+    const saved = leftover.value;
     const connected = room.value;
-    if (!previous || !connected) return;
+    if (!saved || !connected) return;
     return enqueue(
       "batch",
       async () => {
@@ -431,12 +406,7 @@ export const useKtvStore = defineStore("ktv", () => {
           room.value?.connectionId !== connected.connectionId
         )
           return;
-        const items = previous.items.map((item) => ({
-          ...item,
-          connectionId: connected.connectionId,
-          skipResourceCheck: connected.skipResourceCheck === true,
-        }));
-        await beginBatch(items, previous.choices);
+        await runBatch(saved, connected);
       },
       false,
     );
@@ -447,7 +417,7 @@ export const useKtvStore = defineStore("ktv", () => {
     message,
     activeVideo,
     runningBatch,
-    canRetry,
+    canResume,
     rejected,
     completedPicks,
     initialize,
@@ -456,6 +426,6 @@ export const useKtvStore = defineStore("ktv", () => {
     addVideo,
     addTrack,
     queueBatch,
-    retryBatch,
+    resumeBatch,
   };
 });

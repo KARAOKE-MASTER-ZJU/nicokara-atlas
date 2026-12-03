@@ -185,8 +185,8 @@ onMounted(async () => {
   </div>
   <div v-if="ktv.message" class="atlas-frame ktv-status">
     <span role="status">{{ ktv.message }}</span>
-    <button v-if="ktv.canRetry" type="button" @click="ktv.retryBatch()">
-      重试失败项
+    <button v-if="ktv.canResume" type="button" @click="ktv.resumeBatch()">
+      继续点歌
     </button>
   </div>
   <ReviewView

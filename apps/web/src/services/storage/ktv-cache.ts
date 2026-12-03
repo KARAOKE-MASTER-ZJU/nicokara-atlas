@@ -1,5 +1,7 @@
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
-import type { KtvRoom, KtvSongInput } from "@/domain/ktv/requests.ts";
+import type { KtvRoom, KtvSong, KtvSongInput } from "@/domain/ktv/requests.ts";
+import { MAX_BATCH_SONGS } from "@/domain/ktv/batch.ts";
+import type { BatchState } from "@/domain/ktv/batch.ts";
 import { roomIdPattern, uuidPattern } from "@/domain/ktv/requests.ts";
 import { isRecord } from "@/services/api/http.ts";
 import { readPreference, writePreference } from "./preferences.ts";
@@ -8,19 +10,16 @@ export interface SavedChoice {
   readonly videoId: string;
   readonly picks: readonly CatalogPick[];
 }
-export interface SavedBatch {
-  readonly id: string;
-  readonly accepted: boolean;
-  readonly items: readonly KtvSongInput[];
+/** 浏览器里保存的批量点歌进度：网页关闭或中断后，连回同一房间可以接着点 */
+export interface SavedBatch extends BatchState {
+  // 与 songs 一一对应：每首来自哪个资源、点完后要取消选中的条目
   readonly choices: readonly SavedChoice[];
-  readonly decision?: boolean;
 }
 
 const keys = {
   room: "nicokara-ktv-room",
   pending: "nicokara-ktv-pending",
-  batch: "nicokara-ktv-batch",
-  retry: "nicokara-ktv-retry",
+  batch: "nicokara-ktv-batches",
 } as const;
 
 function read(key: string): unknown {
@@ -36,11 +35,17 @@ function isSong(value: unknown): value is KtvSongInput {
   return (
     typeof value.roomId === "string" &&
     typeof value.uuid === "string" &&
-    typeof value.requestId === "string" &&
-    typeof value.song.id === "string" &&
-    typeof value.song.title === "string" &&
-    typeof value.song.url === "string" &&
-    typeof value.song.addedBy === "string"
+    isKtvSong(value.song)
+  );
+}
+
+function isKtvSong(value: unknown): value is KtvSong {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.title === "string" &&
+    typeof value.url === "string" &&
+    typeof value.addedBy === "string"
   );
 }
 
@@ -106,30 +111,48 @@ export function restoreKtvPending(): Map<string, KtvSongInput> {
   );
 }
 
-export function restoreKtvBatch(
-  kind: "batch" | "retry" = "batch",
-): SavedBatch | null {
-  const saved = read(keys[kind]);
+export function restoreKtvBatch(): SavedBatch | null {
+  const saved = read(keys.batch);
   if (
     !isRecord(saved) ||
     typeof saved.id !== "string" ||
-    !uuidPattern.test(saved.id) ||
-    !Array.isArray(saved.items) ||
-    !saved.items.length ||
-    saved.items.length > 1000 ||
-    !saved.items.every(isSong) ||
+    typeof saved.roomId !== "string" ||
+    !roomIdPattern.test(saved.roomId) ||
+    typeof saved.uuid !== "string" ||
+    !uuidPattern.test(saved.uuid) ||
+    !Array.isArray(saved.songs) ||
+    !saved.songs.length ||
+    saved.songs.length > MAX_BATCH_SONGS ||
+    !saved.songs.every(isKtvSong) ||
     !Array.isArray(saved.choices) ||
-    saved.items.length !== saved.choices.length
+    saved.choices.length !== saved.songs.length ||
+    !Array.isArray(saved.remaining) ||
+    typeof saved.succeeded !== "number" ||
+    !Array.isArray(saved.failed)
   )
     return null;
+  const songs = saved.songs;
   const choices = saved.choices.map(readChoice);
   if (choices.some((choice) => !choice)) return null;
+  const remaining = saved.remaining.filter(
+    (i): i is number => Number.isInteger(i) && i >= 0 && i < songs.length,
+  );
+  if (!remaining.length) return null;
   return {
     id: saved.id,
-    items: saved.items,
+    roomId: saved.roomId,
+    uuid: saved.uuid,
+    songs,
     choices: choices.filter((choice) => choice !== undefined),
-    accepted: saved.accepted === true,
-    decision: typeof saved.decision === "boolean" ? saved.decision : undefined,
+    remaining,
+    succeeded: saved.succeeded,
+    failed: saved.failed.flatMap((item: unknown) =>
+      isRecord(item) &&
+      typeof item.index === "number" &&
+      typeof item.message === "string"
+        ? [{ index: item.index, message: item.message }]
+        : [],
+    ),
   };
 }
 
@@ -137,7 +160,5 @@ export const persistKtvRoom = (room: KtvRoom | null) =>
   writePreference(keys.room, JSON.stringify(room));
 export const persistKtvPending = (pending: ReadonlyMap<string, KtvSongInput>) =>
   writePreference(keys.pending, JSON.stringify([...pending].slice(-1000)));
-export const persistKtvBatch = (
-  batch: SavedBatch | null,
-  kind: "batch" | "retry" = "batch",
-) => writePreference(keys[kind], JSON.stringify(batch));
+export const persistKtvBatch = (batch: SavedBatch | null) =>
+  writePreference(keys.batch, JSON.stringify(batch));

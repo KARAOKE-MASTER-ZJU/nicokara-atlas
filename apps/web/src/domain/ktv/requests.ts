@@ -22,18 +22,20 @@ export interface KtvRoom {
   readonly resourceCheckPrompted?: boolean;
 }
 
+// 交给点歌平台的一首歌；id 由网页生成，重试时沿用，平台据此去重
+export interface KtvSong {
+  readonly id: string;
+  readonly title: string;
+  readonly url: string;
+  readonly addedBy: string;
+}
+
 export interface KtvSongInput {
   readonly roomId: string;
   readonly uuid: string;
   readonly connectionId: string;
-  readonly requestId: string;
   readonly skipResourceCheck: boolean;
-  readonly song: {
-    readonly id: string;
-    readonly title: string;
-    readonly url: string;
-    readonly addedBy: string;
-  };
+  readonly song: KtvSong;
 }
 
 export interface KtvCandidate {

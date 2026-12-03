@@ -1,20 +1,6 @@
-import type { KtvSongInput } from "@/domain/ktv/requests.ts";
+import type { KtvSong, KtvSongInput } from "@/domain/ktv/requests.ts";
 import { roomIdPattern, uuidPattern } from "@/domain/ktv/requests.ts";
 import { ApiError, apiRequest, isRecord } from "./http.ts";
-
-export interface KtvProgress {
-  readonly status: "queued" | "running" | "awaiting_confirmation" | "completed";
-  readonly total: number;
-  readonly completed: number;
-  readonly succeeded: number;
-  readonly failed: number;
-  readonly results: readonly {
-    index: number;
-    success: boolean;
-    code?: string;
-  }[];
-  readonly resourceError?: { index: number; code?: string };
-}
 
 async function request(path: string, body?: unknown) {
   try {
@@ -63,57 +49,21 @@ export async function submitKtvSong(input: KtvSongInput) {
     : input.song.title;
 }
 
-function parseProgress(data: unknown): KtvProgress {
-  if (
-    !isRecord(data) ||
-    (data.status !== "queued" &&
-      data.status !== "running" &&
-      data.status !== "awaiting_confirmation" &&
-      data.status !== "completed") ||
-    typeof data.total !== "number" ||
-    typeof data.completed !== "number" ||
-    typeof data.succeeded !== "number" ||
-    typeof data.failed !== "number" ||
-    !Array.isArray(data.results)
-  )
-    throw new Error("服务器点歌进度不完整");
-  const results = data.results.flatMap((item: unknown) =>
-    isRecord(item) &&
-    typeof item.index === "number" &&
-    typeof item.success === "boolean"
-      ? [
-          {
-            index: item.index,
-            success: item.success,
-            code: typeof item.code === "string" ? item.code : undefined,
-          },
-        ]
-      : [],
-  );
-  const error = data.resourceError;
-  const resourceError =
-    isRecord(error) && typeof error.index === "number"
-      ? {
-          index: error.index,
-          code: typeof error.code === "string" ? error.code : undefined,
-        }
-      : undefined;
-  return {
-    status: data.status,
-    total: data.total,
-    completed: data.completed,
-    succeeded: data.succeeded,
-    failed: data.failed,
-    results,
-    resourceError,
-  };
+/**
+ * 批量点歌的一批（最多 20 首）
+ * @returns 平台确认加入或已在房间里的歌曲 id
+ */
+export async function submitKtvSongs(
+  roomId: string,
+  uuid: string,
+  songs: readonly KtvSong[],
+) {
+  const result = await request("/songs", { roomId, uuid, songs });
+  const ids = (value: unknown) =>
+    Array.isArray(value)
+      ? value.filter((id): id is string => typeof id === "string")
+      : [];
+  if (!isRecord(result))
+    throw new ApiError("点歌结果尚未确认，请重试", 502, "KTV_UNCERTAIN");
+  return [...ids(result.addedIds), ...ids(result.skippedIds)];
 }
-
-export const readBatch = async (id: string) =>
-  parseProgress(await request("/batches?id=" + encodeURIComponent(id)));
-export const submitBatch = async (id: string, items: readonly KtvSongInput[]) =>
-  parseProgress(await request("/batches", { id, items }));
-export const confirmBatch = async (id: string, skipResourceCheck: boolean) =>
-  parseProgress(
-    await request("/batches", { id, action: "resume", skipResourceCheck }),
-  );

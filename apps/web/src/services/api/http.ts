@@ -1,12 +1,15 @@
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
+  // 批量提交里出错的那一项（从 0 开始）
+  readonly index?: number;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, index?: number) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.index = index;
   }
 }
 
@@ -92,6 +95,7 @@ export async function apiRequest(
         : "请求未成功（" + response.status + "）",
       response.status,
       typeof record.code === "string" ? record.code : undefined,
+      typeof record.index === "number" ? record.index : undefined,
     );
   }
   return data;

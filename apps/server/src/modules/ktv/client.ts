@@ -1,45 +1,41 @@
-import { prepareSong } from "./song-input.js";
-import { createRoomPlatform } from "./platform.js";
+import { prepareSong, prepareSongs, requireRoomId } from "./song-input.js";
+import { createKaralive } from "./karalive.js";
 import { createKtvResourceVerifier } from "./resource-verifier.js";
 import { ktvFailure } from "./model.js";
-import type { AddInput, KtvFailure, RoomList } from "./model.js";
+import type { AddInput, KtvFailure, KtvPlatform, RoomList } from "./model.js";
+
+const roomEntries = (list: RoomList) =>
+  [...list.queued, ...list.sung, list.singing].filter((entry) => !!entry);
 
 /**
- * 在房间的待唱、已唱与正在演唱三份列表中按条目 ID 查找点歌记录
- * @param list 房间歌单快照
- * @param id 点歌条目 UUID
- * @returns 命中的歌曲条目，未找到时返回 undefined
+ * 点歌客户端：在点歌平台之上加房间身份核对与（单首点歌的）B 站资源检查
+ * @param platform 点歌目标平台，默认 karalive
+ * @param verifyResource 单首点歌前的 B 站资源检查
  */
-function findRoomEntry(list: RoomList, id: string) {
-  return [...list.queued, ...list.sung, list.singing].find(
-    (entry) => entry?.id === id,
-  );
-}
-
-/**
- * 创建具备资源校验、房间身份复核与回执不明二次确认能力的 KTV 点歌客户端
- * @param fetcher HTTP 请求函数，默认使用全局 fetch
- * @param verifyResource 发单前视频资源核验函数
- * @returns 包含 readRoom、add、prepare 的 KTV 客户端对象
- */
-export function createKtvClient(
-  fetcher = fetch,
+export function createKtvClient({
+  platform = createKaralive(),
   verifyResource = createKtvResourceVerifier(),
-) {
-  const platform = createRoomPlatform(fetcher);
+}: {
+  platform?: KtvPlatform;
+  verifyResource?: (url: string) => Promise<void>;
+} = {}) {
+  /** 读房间；给了 expectedUuid 时房间号被平台复用成新房间就报 409 */
+  async function readRoom(roomId: unknown, expectedUuid?: unknown) {
+    requireRoomId(roomId);
+    const list = await platform.readRoom(roomId);
+    if (expectedUuid && list.uuid !== expectedUuid)
+      throw ktvFailure("房间已更换，请重新连接", 409, "KTV_ROOM_CHANGED");
+    return { roomId, uuid: list.uuid, queuedCount: list.queued.length, list };
+  }
 
-  /**
-   * 按请求配置执行发单前 B 站资源核验
-   * @param input 规整后的点歌入参
-   */
   async function checkResource(input: AddInput) {
-    if (input.skipResourceCheck === true) return;
+    if (input.skipResourceCheck) return;
     try {
       await verifyResource(input.song.url);
     } catch (error) {
-      // 仅当调用方明确允许未核验且错误属于暂时无法确认时放行，明确失效错误依然阻断
+      // 只有调用方明确允许、且只是暂时查不清时放行；确定失效的仍然拦下
       if (
-        input.allowUnverified !== true ||
+        !input.allowUnverified ||
         (error as KtvFailure).code !== "KTV_RESOURCE_UNVERIFIED"
       )
         throw error;
@@ -47,54 +43,33 @@ export function createKtvClient(
   }
 
   /**
-   * 发单回执不明（KTV_UNCERTAIN 或 duplicated）时，回查房间三份歌单确认条目是否已入队
-   * @param input 规整后的点歌入参
-   * @returns 在房间歌单中找到的歌曲条目；房间变更透传 409，仍未找到则抛出 KTV_UNCERTAIN
-   */
-  async function confirmRoomEntry({ roomId, uuid, song }: AddInput) {
-    // 同名歌曲可能是他人所点，且本条可能已进入在唱或已唱，因此必须跨三份列表精确核对条目 ID
-    try {
-      const room = await platform.readRoom(roomId, uuid);
-      const found = findRoomEntry(room.list, song.id);
-      if (found) return found;
-    } catch (error) {
-      if ((error as KtvFailure).code === "KTV_ROOM_CHANGED") throw error;
-    }
-    throw ktvFailure(
-      "结果尚未确认，请点击重试确认；不会重复加入同一次点歌",
-      502,
-      "KTV_UNCERTAIN",
-    );
-  }
-
-  /**
-   * 向指定房间点一首歌：先查重幂等返回，核验视频后再复核房间身份，发单结果不明时回查房单确认
-   * @param value 客户端提交的原始点歌请求
-   * @returns 成功结果，包含确认后的歌曲条目与房间号
+   * 点一首歌：已在房间里（同一 id）直接算成功；否则检查 B 站资源后加入。
+   * 结果不明时网页用同一个 id 重试即可，不会重复加入
    */
   async function add(value: unknown) {
     const input = prepareSong(value);
     const { roomId, uuid, song } = input;
-    // 1. 发单前先读房间并按条目 ID 查重，已存在则幂等返回，避免重复点同一首歌
-    const room = await platform.readRoom(roomId, uuid);
-    const existing = findRoomEntry(room.list, song.id);
+    const room = await readRoom(roomId, uuid);
+    const existing = roomEntries(room.list).find((item) => item.id === song.id);
     if (existing) return { success: true, song: existing, roomId };
-
-    // 2. 核验 B 站视频可用性
     await checkResource(input);
-    // 3. 视频核验耗时期间房间号可能已被平台复用为新房间，发单前再次核对房间 UUID
-    await platform.readRoom(roomId, uuid);
-    // 4. 向平台提交点歌；仅在明确回执不明（KTV_UNCERTAIN）或 duplicated 时进入房单回查
-    try {
-      const accepted = await platform.submitSong(input);
-      if (accepted) return { success: true, song: accepted, roomId };
-    } catch (error) {
-      if ((error as KtvFailure).code !== "KTV_UNCERTAIN") throw error;
-    }
-    return { success: true, song: await confirmRoomEntry(input), roomId };
+    // 检查资源要几秒，这期间房间号可能被平台复用，提交前再核对一次
+    await readRoom(roomId, uuid);
+    await platform.addSongs(roomId, [song]);
+    return { success: true, song, roomId };
   }
 
-  return { readRoom: platform.readRoom, add, prepare: prepareSong };
+  /**
+   * 批量点歌的一批（最多 20 首）：核对房间后原样交给平台，按顺序追加。
+   * 不逐首检查 B 站资源（曲库有失效检查，平台也会解析链接）
+   */
+  async function addMany(value: unknown) {
+    const { roomId, uuid, songs } = prepareSongs(value);
+    await readRoom(roomId, uuid);
+    return { roomId, ...(await platform.addSongs(roomId, songs)) };
+  }
+
+  return { readRoom, add, addMany };
 }
 
 // KTV 点歌客户端实例类型
