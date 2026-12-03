@@ -25,16 +25,14 @@ import {
 import { applyAutomaticBandoriOriginalCredits } from "./original-credits.js";
 import { applyBandoriCoverPerformers } from "./performers.js";
 
-// Our Notes separates Original from the named non-original music categories.
-// This inclusion policy is explicit user scope; it does not rewrite source songType.
+/** 按本库约定的来源分类筛选可收录的邦多利翻唱。保留来源对歌曲的原始分类。 */
 export function isBandoriCover(track: MetadataTrack) {
   if (track.typeConflict) return false;
   if (track.songType === "cover") return true;
   if (track.songType !== null) return false;
   const sources = track.sources || [track.source];
   const categories = track.sourceType?.split(",") ?? [];
-  // These named genres and tie-ups were explicitly accepted for the cover library;
-  // they remain genres, not an inferred song type in the source catalog.
+  // 库里单独确认过这些曲风和联动分类可以收进翻唱区。来源目录中仍保留它们原来的分类。
   return (
     (sources.some((ref) => ref.source === "bestdori") &&
       categories.includes("tie_up")) ||
@@ -45,7 +43,7 @@ export function isBandoriCover(track: MetadataTrack) {
   );
 }
 
-// Reviewed work identities. A title alone must never create a source association.
+// 这些联动曲与库内作品的对应关系已经人工核实，只有标题相同不足以建立关联。
 const confirmedTieUps = new Map([
   [
     "bestdori:music:450",
@@ -205,12 +203,12 @@ function confirmedTarget(
   });
   return known;
 }
+/** 先按已确认的来源关联寻找对应作品。只碰到同名曲时记录待核对，避免把翻唱误挂到另一首歌上。 */
 function matchCover(source: MetadataTrack, state: CoverImport) {
   const { data, catalog, report, reviews } = state;
   let target = confirmedTarget(source, findSourceTrack(data, source.id), state);
   if (!target) {
-    // A title is a collision warning, not proof that two works are identical.
-    // Keep source IDs already linked by a human; defer all unlinked exact matches.
+    // 同名只能提示可能重复。已有人工来源关联的沿用其曲目 ID，其余同名项交给核对。
     const candidates = data.tracks.filter((t) => t.title === source.title);
     if (candidates.length) {
       const evidence = {
@@ -243,6 +241,7 @@ function matchCover(source: MetadataTrack, state: CoverImport) {
   } else report.matchedTracks++;
   state.targets.set(source.id, target);
 }
+/** 为收录的翻唱关联曲目和演唱版本。翻唱阵容只能证明谁唱了这一版，缺少原唱证据时保留待补标记。 */
 function attachVersion(
   source: MetadataVersion,
   track: LibraryTrack,
@@ -275,7 +274,6 @@ function attachVersion(
     report.existingVersions++;
     return;
   }
-  // A source performance identifies the cover, but it is not evidence of the work's original singer.
   const pending = ensureTag(
     data,
     "performer-unadded",

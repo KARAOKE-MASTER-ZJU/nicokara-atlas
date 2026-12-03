@@ -76,6 +76,7 @@ function refreshResourceTitle(
       });
 }
 
+/** 把一次视频查询的结果应用到曲库里关联的各个分 P，更新可用状态，并分别统计已检查、失效和跳过的条数。 */
 export function applyResourceInspection(
   data: LibraryData,
   item: CheckItem,
@@ -168,12 +169,12 @@ function recordAvailable(
   }
 }
 
+/** 优先按 CID 找回原来的分 P，即使 UP 主调整页序也能找到同一段视频。缺少旧 CID 或找不到对应分 P 时，才按原页码匹配。 */
 function matchingPage(
   target: CheckTarget,
   result: AvailableInspection,
   cid?: string | number,
 ) {
-  // CID follows the audio when the uploader reorders pages. If the CID was replaced, recheck the numbered page.
   return (
     (cid && result.pages.find((page) => String(page.cid) === String(cid))) ||
     result.pages.find((page) => page.page === target.page)

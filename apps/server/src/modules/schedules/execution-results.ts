@@ -50,6 +50,7 @@ function queueOutcome(jobs: QueueJob[], expected: number) {
   return { status: "completed", summary } as const;
 }
 
+/** 按上次保存的任务 ID 查询队列。还有任务未结束就保留「已提交」，全部结束后再回写本次调度结果。 */
 export async function refreshSubmittedSchedules(pool: DatabaseQuery) {
   const { rows: tasks } = await repository.readSubmittedTasks(pool);
   for (const task of tasks) {

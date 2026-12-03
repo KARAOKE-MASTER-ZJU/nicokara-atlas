@@ -13,6 +13,7 @@ const searchCache: SearchCache = {
 };
 
 export default {
+  /** 处理边缘健康检查和 B 站查询。共享客户端没有匹配到 API 时，交给 Cloudflare 的静态资源绑定处理。 */
   async fetch(request, env, context) {
     if (new URL(request.url).pathname === "/api/health") {
       return new Response(

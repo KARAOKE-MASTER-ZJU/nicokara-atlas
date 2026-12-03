@@ -50,12 +50,13 @@ function collectionReport(
       })),
   };
 }
+/** 采集 Bestdori 和 Moenotes 的歌曲与演唱信息，合并成来源目录，并把各站的结果和失败原因写入报告。 */
 export async function main(args: readonly string[]) {
   const jpOnly = args.includes("--jp-only");
   const outputRoot = process.env.BANDORI_OUTPUT_ROOT || "outputs";
   const out = outputRoot + (jpOnly ? "/bang-dream-jp" : "/bang-dream");
   await mkdir(out, { recursive: true });
-  // Daily runs must revalidate the directory, rather than reuse yesterday's 24h cache.
+  // 日更需要向来源核对最新目录，不能沿用昨天采到的内容。
   const http = new HttpClient(outputRoot + "/bang-dream/cache", {
     ttl: args.includes("--refresh") ? 0 : 86400000,
   });
@@ -66,7 +67,7 @@ export async function main(args: readonly string[]) {
   const record = (evidence: SongEvidence) => {
     records.push(creditSong(catalog, evidence));
   };
-  // A failed region retains its successful rows for review. Only a complete snapshot can be published.
+  // 某个区域采集失败时，已取得的资料仍供人工核对。正式更新要等到快照完整。
   async function attempt(
     stage: string,
     url: string,

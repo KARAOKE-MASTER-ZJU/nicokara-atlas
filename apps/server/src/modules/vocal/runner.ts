@@ -37,6 +37,7 @@ async function runItems(
   }
 }
 
+/** 尝试领取一个人声检测任务。可用内存不足时标记等待，条件满足时从已保存的进度逐条处理。 */
 export async function runVocalQueue(
   pool: Pool,
   {
@@ -47,7 +48,7 @@ export async function runVocalQueue(
     signal,
   }: VocalRunOptions = {},
 ) {
-  // A session lock covers the download and model without holding a database transaction open.
+  // 独占锁持有到下载和检测结束，耗时的模型推理放在数据库事务之外。
   const lease = await pool.connect();
   const processor = new VocalItemProcessor(pool, {
     workDirectory,

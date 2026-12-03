@@ -26,6 +26,7 @@ async function withPasswordHashSlot<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
+/** 用令牌的哈希查找有效的普通用户会话。调用方要求已改初始密码时，同时检查改密标记。 */
 export async function userSession(
   db: DatabaseQuery,
   token: string,
@@ -39,6 +40,7 @@ export async function userSession(
   return row;
 }
 
+/** 给客户端签发新的随机令牌，数据库只保存令牌哈希和所属用户。 */
 async function issueUserSession(
   db: DatabaseQuery,
   row: UserAccount,
@@ -75,7 +77,7 @@ export async function loginUser(
   if (typeof password !== "string" || [...password].length > 128)
     throw fail("用户名或密码错误");
   const row = await repository.findUserForLogin(db, name);
-  // Missing accounts also pay the verification cost to avoid revealing usernames through timing.
+  // 账号不存在时也计算一次密码哈希，使响应耗时难以透露用户名是否存在。
   const valid = await withPasswordHashSlot(() =>
     row?.password_hash
       ? verifyPassword(password, row.password_hash)
@@ -85,6 +87,7 @@ export async function loginUser(
   return issueUserSession(db, row);
 }
 
+/** 锁住账号并核验当前密码，在同一事务中改密、注销该账号的旧会话，并给本次请求签发新令牌。 */
 export async function changePassword(
   pool: Pool,
   token: string,
@@ -143,6 +146,7 @@ export async function isAdmin(db: DatabaseQuery, token: unknown) {
   return repository.hasAdminSession(db, tokenHash(token));
 }
 
+/** 从会话令牌确定操作者，并区分普通用户和管理员，供权限检查和操作记录使用。 */
 export async function resolveActor(
   db: DatabaseQuery,
   token: string,

@@ -13,6 +13,7 @@ export type Review = {
 };
 
 type SourceVersion = SourceSong["songVersions"][number];
+/** 从该演唱版本实际列出的角色和声优生成署名。角色表只用来补姓名与成员 ID，不能把整个组合都算进这次演唱。 */
 function membersFor(artist: ArtistVariant | undefined) {
   const set = artist?.artistConfigurationCastSet;
   const config = set?.artistConfiguration;
@@ -29,13 +30,13 @@ function membersFor(artist: ArtistVariant | undefined) {
   }));
 }
 type Cast = ReturnType<typeof membersFor>;
+/** 找出这条署名需要人工核对的原因，例如缺声优、一个角色对应多个声优，或客串者是否演唱尚未确认。 */
 function missingCredits(
   v: SourceVersion,
   artist: ArtistVariant | undefined,
   members: Cast,
 ) {
   const reasons = [];
-  // Only a version's exact cast-set is counted. Configuration characters only supply names.
   if (v.artistVariantId && !artist) reasons.push("unresolved_artist_variant");
   if (!members.length) reasons.push("actual_members_unconfirmed");
   if (members.some((m) => !m.name)) reasons.push("member_name_missing");
@@ -189,7 +190,7 @@ export function describeSongs(
   }));
   return { candidates, missing };
 }
-// The provider separates singers with "、". A collaboration name containing "×" is a single credit.
+/** 按来源使用的顿号拆分联合署名，含「×」的组合名整体保留。 */
 export const splitLlFansSingers = (name: string) => [
   ...new Set(
     String(name)

@@ -9,6 +9,7 @@ import { finishVocalItem } from "./results.js";
 
 const maxInterruptedAttempts = 3;
 
+/** 把数据库中的任务状态和进程退出信号合成一个取消信号，供下载与推理共用。返回的 stop 用于结束本条目的轮询。 */
 function watchJob(pool: Pool, jobId: string, shutdown?: AbortSignal) {
   const stopped = new AbortController();
   let reading = false;
@@ -55,7 +56,7 @@ interface ProcessingOptions {
   modelFactory: () => VocalModel;
 }
 
-// Keep one model warm while a job advances. A failed child is discarded before the next item.
+/** 一个任务内复用 Python 模型处理多条音频。子进程失败后释放模型，下条需要推理时重新启动。 */
 export class VocalItemProcessor {
   private model: VocalModel | null = null;
   private readonly pool: Pool;
@@ -65,6 +66,7 @@ export class VocalItemProcessor {
     this.options = options;
   }
 
+  /** 准备音频后调用模型。源信息要求人工核对，或实际解码时长明显短于原片时，返回待确认结果。 */
   private async analyze(
     job: VocalJob,
     item: VocalItem,
@@ -85,7 +87,7 @@ export class VocalItemProcessor {
       progressFor(this.pool, job),
       signal,
     );
-    // Incomplete audio can sound instrumental even when the missing section has vocals.
+    // 缺失的尾段可能恰好有歌声，不能用不完整音频判定整首是伴奏。
     if (
       result.durationSeconds &&
       audio.duration &&
@@ -95,6 +97,7 @@ export class VocalItemProcessor {
     return result;
   }
 
+  /** 处理游标对应的一条资源，记录检测结果并清理本条音频。正常完成返回 true，任务暂停或进程退出时返回 false，调用方停止本轮。 */
   async process(job: VocalJob, shutdown?: AbortSignal) {
     const item = job.items[job.completed];
     const started = Date.now();
@@ -110,13 +113,12 @@ export class VocalItemProcessor {
       if (!vocalEligible(video, item) || video.url !== item.url) {
         result = { mean: null, coverage: 0 };
       } else if (job.current_attempts >= maxInterruptedAttempts) {
-        // Crashes leave their attempt charged. After three, record a failure and advance.
+        // 进程崩溃会留下已计入的尝试。连续三次中断后记失败并推进游标，避免整队卡在同一首歌。
         result = { error: "检测多次被中断，已跳过；请手动核对" };
         elapsedSeconds = 0;
       } else {
         await repository.startAttempt(this.pool, [job.id, item.title]);
         charged = true;
-        // Both the downloader and the inference child observe the same item signal.
         result = await this.analyze(job, item, watch.signal);
         watch.signal.throwIfAborted();
       }
@@ -141,8 +143,7 @@ export class VocalItemProcessor {
       return true;
     } finally {
       watch.stop();
-      // Pause already clears the counter. Only orderly service shutdown refunds a started
-      // attempt; the cursor predicate prevents a late refund reaching the next item.
+      // 暂停操作会清零计数。正常停机只退还当前条目已开始的尝试，核对游标以免误退到下一条。
       if (shutdown?.aborted && charged)
         await repository.refundInterruptedAttempt(this.pool, [
           job.id,

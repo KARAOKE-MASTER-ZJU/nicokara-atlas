@@ -63,7 +63,7 @@ export function validateSchedule(value: unknown) {
   }
   return { name, kind, config };
 }
-// All calendar times are Beijing time; execution hosts may use a different zone.
+/** 按北京时间计算严格晚于 now 的下一次执行时间，返回 UTC 时间字符串。主机所在时区不影响每天或每周的排期。 */
 export function nextScheduleTime(
   config: ScheduleConfig,
   after: Date | string | number = new Date(),

@@ -62,6 +62,7 @@ function runDownloader(
   });
 }
 
+/** 下载指定分 P 并取回最终文件路径。下载器报告 HTTP 412 时，用同一分 P 的公开音频信息再试一次。 */
 async function downloadAudio(
   workDirectory: string,
   directory: string,
@@ -75,7 +76,6 @@ async function downloadAudio(
     signal.throwIfAborted();
     if (!(error instanceof Error && error.message.includes("HTTP Error 412")))
       throw error;
-    // Only this extractor error uses public metadata for the same video part.
     const info = await fetchPublicAudio(url, signal);
     const file = path.join(directory, "public-audio.json");
     await writeFile(file + ".tmp", JSON.stringify(info));
@@ -85,6 +85,7 @@ async function downloadAudio(
   return readDownloadPath(directory);
 }
 
+/** 为选定的分 P 准备模型可读的音频，能复用缓存就跳过下载。返回文件路径、源时长，以及和声或异常时长是否需要人工核对。 */
 export async function prepareAudio(
   item: VocalItem,
   signal: AbortSignal,

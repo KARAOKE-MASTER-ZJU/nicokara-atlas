@@ -30,6 +30,7 @@ function changesResponse(saved: LibraryRow, base?: LibraryRow) {
   };
 }
 
+/** 把逐字段修改合入当前曲库，并重新检查关联、更新派生标签。如果同一字段已被别人改过，或修改会破坏关联，抛出带冲突明细的 409 错误。 */
 function applyChanges(
   previous: LibraryData,
   changes: readonly libraryChanges.LibraryChange[],
@@ -54,6 +55,7 @@ function applyChanges(
   return validated;
 }
 
+/** 保存 PATCH 提交的字段变更。无实际变化时沿用当前版本，有变化时把曲库、历史和编辑记录一起提交。 */
 export async function saveLibraryChanges(
   pool: Pool,
   changes: unknown,
@@ -102,6 +104,7 @@ export async function saveLibraryChanges(
   });
 }
 
+/** 保存整份曲库。首次创建传 null，替换已有曲库须带上读到的修订号，过期会返回 409。 */
 export async function saveLibrary(
   pool: Pool,
   data: unknown,
@@ -140,7 +143,7 @@ export async function saveLibrary(
       enforceReviewTags(validated, null);
       saved = await repository.insertLibrary(client, validated, version);
     } else {
-      // Row locking plus an exact version predicate prevents both concurrent writers from succeeding.
+      // 写入前在行锁内再比对版本，两个用户基于同一份快照保存时，后到的一方能看到冲突。
       const current = await repository.lockLibrary(client);
       if (current?.version !== expectedVersion) throw conflict();
       previous = current.data;

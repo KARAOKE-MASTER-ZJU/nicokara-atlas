@@ -3,6 +3,7 @@ import type { FastifyReply } from "fastify";
 import type { UserSessionResponse } from "@/modules/accounts/model.js";
 
 const cookieName = "__Host-atlas_session=";
+/** 从请求中取会话令牌。命令行客户端可传 Authorization，浏览器通常带会话 Cookie，两者都有时优先使用前者。 */
 export function readToken({ authorization, cookie }: IncomingHttpHeaders) {
   const cookieToken =
     cookie

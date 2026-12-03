@@ -12,6 +12,7 @@ import types
 import tempfile
 
 
+# 按块读取 FFmpeg 解码出的单声道音频。32 kHz 的 float32 每个样本占 4 字节，每块最多 10 秒，最后一块保留实际长度。
 def stream_blocks(command):
     """Bounded PCM reader; stderr goes to disk to avoid pipe deadlocks."""
     import numpy as np
@@ -66,6 +67,7 @@ def peak_memory_mib():
     return counters.PeakWorkingSetSize / 1024**2
 
 
+# 加载 PANNs 的 Cnn14_DecisionLevelMax 模型，为每段音频计算歌声分数。后台进程从标准输入逐条传入音频路径，共用已加载的模型。
 def main():
     started = time.perf_counter()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -86,8 +88,7 @@ def main():
     import numpy as np
     import torch
     import imageio_ffmpeg
-    # Upstream config downloads labels into the user's home with wget.
-    # Supply the identical official label table from the project instead.
+    # PANNs 默认会自行下载标签表。这里读取随项目发布的同一份官方标签，确保模型输出的列能对应到正确的声音类别。
     with Path(__file__).with_name('panns-class-labels.csv').open(encoding='utf-8') as handle:
         label_rows = list(csv.reader(handle))[1:]
     config = types.ModuleType('panns_inference.config')
@@ -141,8 +142,7 @@ def main():
                 if not block_size:
                     raise ValueError('Empty audio')
                 blocks = (audio[p:p+block_size] for p in range(0, len(audio), block_size))
-            # Preserve the original stereo conversion/resampling, then average
-            # channels in FFmpeg to halve pipe traffic and avoid a NumPy copy.
+            # FFmpeg 先重采样到 32 kHz，再把左右声道取平均。模型只用单声道，管道也只需传一份样本。
             decode_done = time.perf_counter()
             windows = []
             class_sum = None
@@ -157,7 +157,7 @@ def main():
                 inference_start = time.perf_counter()
                 scores = model.inference(block[None])[0]
                 inference_seconds += time.perf_counter() - inference_start
-                # The official SED model emits one prediction per 320-sample hop.
+                # 模型每 320 个样本给出一次预测。最后一块可能为推理补过零，汇总时只取真实音频覆盖的帧。
                 valid = min(len(scores), int(np.ceil(true_length/320)))
                 if not args.stream:
                     total = scores[:valid].sum(axis=0)
@@ -179,6 +179,7 @@ def main():
                     print('PANNSEVENT '+json.dumps({'type':'progress','audio':source,'seconds':position/32000}),flush=True)
             if not position:
                 raise ValueError('Empty audio')
+            # 每个窗口约一秒。剔除静音后再算歌声均分，片头片尾的留白不会压低这个分数。
             active = [w for w in windows if w['rmsDb'] > -50]
             summary = {}
             for name in indices:
@@ -201,6 +202,7 @@ def main():
             if args.stream:
                 row['topClasses'] = []
             if args.events:
+                # coverage 按时长计算。最后一窗可能不足一秒，只计实际播放时长。
                 active_duration = sum(max(0,min(1,position/32000-w['seconds'])) for w in active)
                 singing_duration = sum(max(0,min(1,position/32000-w['seconds'])) for w in active if w['Singing']>=.005)
                 event={'type':'result','audio':source,'durationSeconds':position/32000,

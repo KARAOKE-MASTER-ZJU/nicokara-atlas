@@ -33,8 +33,7 @@ export async function archiveManualSnapshot(
   );
 }
 
-// The writer holds the current row lock. Copy the JSON in PostgreSQL so a large
-// snapshot is not re-serialized; the database clock throttles history across processes.
+/** 后台任务持有曲库行锁时，按数据库时间限频归档。旧快照在 PostgreSQL 内直接复制，避免把大块 JSON 再传回服务端。 */
 export async function archiveBackgroundSnapshot(
   client: PoolClient,
   version: string,
@@ -48,6 +47,7 @@ export async function archiveBackgroundSnapshot(
   );
 }
 
+/** 按保存时间从新到旧保留快照，同时限制数量和总字节数。即使最新一份单独超额，也留下它。 */
 export async function pruneHistory(pool: Pool) {
   return transaction(pool, async (client) => {
     // Retention is best effort; parallel API and worker processes need only one pruner.

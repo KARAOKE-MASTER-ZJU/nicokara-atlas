@@ -135,6 +135,7 @@ export class LockedCollections {
     folder.name = name;
   }
 
+  /** 把所选条目加入指定合集。替换模式还会从其他合集中移出这些条目，最后按实际归属同步收藏状态。 */
   private async changeMembership({
     collectionIds,
     itemIds,
@@ -165,12 +166,11 @@ export class LockedCollections {
       await repository.removeFavoriteItems(this.client, this.owner, removed);
   }
 
+  /** 保存整份合集的新顺序。当前顺序已等于目标就视为重试成功，否则必须仍与用户开始排序时的顺序一致。 */
   private async reorder(
     folder: FavoriteCollection,
     { itemIds, baseItemIds }: Extract<CollectionCommand, { action: "reorder" }>,
   ) {
-    // A replay after a lost response is already complete. Any other stale base
-    // would overwrite a membership or order change made in another session.
     if (sameOrder(folder.itemIds, itemIds)) return;
     if (!sameOrder(folder.itemIds, baseItemIds)) {
       throw Object.assign(Error("合集内容或顺序已变化，请取消调整后重试"), {
@@ -210,11 +210,11 @@ export class LockedCollections {
       await repository.removeFavoriteItems(this.client, this.owner, unfiled);
   }
 
+  /** 删除自建合集时，把仅在该合集里的条目移回默认收藏夹，其余条目保留原有归属。 */
   private async deleteFolder(folder: FavoriteCollection) {
     if (folder.id === "default") throw invalidCollection("默认收藏夹不能删除");
     const removed = folder.itemIds;
     await this.write(folder, []);
-    // Deleting a folder preserves songs that would otherwise lose their last membership.
     await this.assignUnfiledToDefault(removed);
     await repository.removeCollection(this.client, this.owner, folder.id);
     this.folders.splice(this.folders.indexOf(folder), 1);

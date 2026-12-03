@@ -5,6 +5,7 @@ import { createPool } from "@/infra/db/database.js";
 import { databaseEnvironment, storageRequest } from "./backup.js";
 import { withBackupDump } from "./backup-restore.js";
 
+/** 把已校验的备份恢复到单独的验证库，逐表对照源库和验证库中六张业务表的行数据。 */
 export async function restoreCheck({
   env = process.env,
   request = storageRequest,

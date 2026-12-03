@@ -4,6 +4,7 @@ import { checkDatabase, createPool } from "./infra/db/database.js";
 import { createHttpApp } from "./http/app.js";
 import { logFault } from "./http/logging.js";
 
+/** 检查 PostgreSQL 连接并启动后台队列，然后开始监听 HTTP 请求。关闭服务时先停止接收请求，再释放数据库连接。 */
 export async function main(_args: readonly string[]) {
   const pool = createPool();
   const app = createHttpApp(pool, {

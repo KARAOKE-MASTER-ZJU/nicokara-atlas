@@ -44,6 +44,7 @@ export async function markSubscriptionUnavailable(
     row.config.input,
   ]);
 }
+/** 刷新订阅来源的名称和归属信息。确认来源已消失时停用订阅，临时查询错误只记入状态。 */
 export async function refreshSubscriptionInfo(
   pool: DatabaseQuery,
   row: Pick<ScheduleRow, "id" | "config">,

@@ -9,19 +9,19 @@ import {
 import { runScheduledTask } from "./run-task.js";
 import { refreshPendingSubscriptionInfo } from "./subscriptions/info.js";
 
+/** 找出到期计划，并在标记执行时重新核对状态。用户若刚暂停或修改计划，本轮可能认领不到。 */
 async function claimDueTask(pool: DatabaseQuery, skipMetadata: boolean) {
   const {
     rows: [due],
   } = await repository.readDueTask(pool, skipMetadata);
   if (!due) return;
-  // The worker owns the session lock, but an API user can still pause or edit the task.
-  // The conditional UPDATE rechecks eligibility before handing work to the runner.
   const {
     rows: [claimed],
   } = await repository.claimTask(pool, [due.id, nextScheduleTime(due.config)]);
   return claimed;
 }
 
+/** 驱动一次次调度循环。刷新前次派出的任务结果，再认领下一条到期计划。元数据采集在后台运行，其他类型仍可继续调度。 */
 export function createScheduleDispatcher(
   pool: Pool,
   {
@@ -37,8 +37,7 @@ export function createScheduleDispatcher(
     failure = error;
   }
 
-  // A source import can run for hours. Keep at most one metadata child and one
-  // pending-info lookup in flight while other due tasks continue to be claimed.
+  // 一次采集可能持续数小时。同一时间只运行一个元数据子进程和一次订阅信息查询。
   function refreshPendingInfoInBackground() {
     if (infoWork) return;
     infoWork = refreshPendingInfo(pool)

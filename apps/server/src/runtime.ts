@@ -19,6 +19,7 @@ import { vocalJobSchema } from "./modules/vocal/repository.js";
 import { ktvBatchSchema } from "./modules/ktv/repository.js";
 import { startKtvBatchRunner } from "./modules/ktv/batch-runner.js";
 
+/** 准备任务表、补齐默认计划，并在 API 进程内启动资源队列、资源检查和批量点歌。定时调度与人声检测各有独立进程。 */
 export async function initializeRuntime(pool: Pool) {
   await pool.query(taskSubmissionSchema);
   await pool.query(resourceJobSchema);

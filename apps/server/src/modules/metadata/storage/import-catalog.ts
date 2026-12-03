@@ -41,7 +41,7 @@ async function writeVersionLinks(client: PoolClient, catalog: MetadataCatalog) {
       await repository.linkPerformer(client, [version.id, performerId]);
   }
 }
-/** The caller owns the transaction so a source can commit its sidecar and library together or separately. */
+/** 写入来源目录里的实体、演唱关系、出处和待核对记录。事务由调用方管理，各来源可按自身的入库步骤决定何时提交。 */
 export async function storeCatalog(client: PoolClient, input: MetadataCatalog) {
   const catalog = splitBandoriPerformerCredits(input);
   validateCatalog(catalog);

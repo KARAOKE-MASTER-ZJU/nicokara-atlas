@@ -5,9 +5,10 @@ import { createScheduleDispatcher } from "@/modules/schedules/dispatcher.js";
 import { runScheduledTask } from "@/modules/schedules/run-task.js";
 import { executeMetadata } from "@/modules/schedules/metadata-process.js";
 import { resolveRuntimePaths } from "@/runtime-paths.js";
+/** 取得调度进程的独占锁，把上次中断的执行记为失败，然后认领到期计划。收到退出信号后等已派出的工作结束。 */
 export async function main(_args: readonly string[]) {
   const pool = createPool();
-  // Keep one session for the process lock. Exiting closes it before systemd starts a replacement.
+  // 单独保留这条数据库连接来持有进程锁，进程退出时 PostgreSQL 会随连接释放它。
   const lock = await pool.connect();
   await pool.query(scheduleSchema);
   if (!(await repository.tryRunnerLock(lock)).rows[0].locked)
@@ -32,8 +33,7 @@ export async function main(_args: readonly string[]) {
       const worked = await dispatcher.tick();
       if (worked) continue;
     } catch (error) {
-      // A lost result write must not leave a claimed task running forever.
-      // systemd restarts the worker; startup marks interrupted claims retryable.
+      // 若执行结果没能写回，让 systemd 重启进程。下次启动会把遗留的 running 记录标为失败，用户可重新执行。
       console.error("Schedule tick:", (error as Error).message);
       process.exit(1);
     }

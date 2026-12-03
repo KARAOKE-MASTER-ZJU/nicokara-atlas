@@ -151,8 +151,7 @@ async function decryptFile(source: string, target: string, key: Buffer) {
   );
 }
 
-// The consumer can see plaintext only after all hashes and GCM authentication pass.
-// A private, unique directory also isolates simultaneous restore attempts.
+/** 在本次恢复专用的临时目录中下载并解密备份。校验哈希和 GCM 认证通过后才把明文文件交给回调，结束时清理。 */
 export async function withBackupDump<T>(
   {
     status,

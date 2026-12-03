@@ -152,6 +152,7 @@ async function saveSearchLibrary(
   });
 }
 
+/** 把一首歌的搜索结果写回曲库，并将任务进度推到下一首。任务已被暂停或取消时丢弃这次迟到的结果。 */
 export async function saveSearchSuccess(
   pool: Pool,
   job: ResourceJob,
@@ -160,8 +161,7 @@ export async function saveSearchSuccess(
   elapsed: () => number,
 ) {
   await transaction(pool, async (client) => {
-    // Pause/cancel and search results compete for the job row. Take it before
-    // the library so that resources and their cursor either commit together or neither does.
+    // 先锁任务行确认仍在运行，再锁曲库行。这样新增资源与任务进度能一起提交。
     const state = (await queueRepository.lockStatus(client, [job.id])).rows[0];
     if (state?.status !== "running") return;
     await searchRepository.addElapsed(client, [job.id, elapsed()]);
@@ -198,6 +198,7 @@ export async function saveSearchSuccess(
   });
 }
 
+/** 记录单曲搜索错误，并决定下次从哪首开始。当前曲目耗尽重试时原地暂停，连续跳过多首时也会冷却。 */
 async function recordFailure(
   client: PoolClient,
   job: ResourceJob,

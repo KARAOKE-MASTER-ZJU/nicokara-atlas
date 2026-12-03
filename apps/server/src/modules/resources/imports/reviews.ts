@@ -52,6 +52,7 @@ export async function listImportReviews(
   return { items, total, page: index };
 }
 
+/** 执行一次人工核对，可关联到指定歌曲、放入未分类或忽略。已处理的记录直接返回原状态，避免重复入库。 */
 export async function resolveImportReview(
   pool: Pool,
   value: unknown,

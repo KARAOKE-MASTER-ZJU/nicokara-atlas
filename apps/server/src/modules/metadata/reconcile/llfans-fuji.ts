@@ -16,8 +16,7 @@ import {
 import type { LibraryPolicyReport } from "./merge.js";
 import type { SourceBinding } from "./references.js";
 
-// The catalog decisions recorded in scripts/metadata/README.md (2026-10-12)
-// distinguish a manually excluded song from a radio exercise outside the karaoke catalog.
+// 收录约定见 scripts/metadata/README.md（2026-10-12）。249 是人工排除，625 是不收录到常规曲库的广播体操。
 const radioExerciseId = "625";
 const radioExerciseTracks = new Set(["llfans:track:" + radioExerciseId]);
 export const excludedLlSongs = new Map([
@@ -25,9 +24,8 @@ export const excludedLlSongs = new Map([
   [radioExerciseId, "广播体操：排除出常规可唱曲库"],
 ]);
 
-// LL 594 and Fuji 5841 credit different casts for the same recording of 異次元★♥BIGBANG.
-// Only this pair has been confirmed. Matching the title would also merge unrelated versions.
-// Official release credits: https://www.ijigen-fes.jp/utagassen/theme.php
+// LL 594 和 Fuji 5841 对应《異次元★♥BIGBANG》的同一录音，两站记载的演唱名单不同。这对来源 ID 已人工核实。
+// 七人名单见官方发行资料 https://www.ijigen-fes.jp/utagassen/theme.php
 const bigBang = {
   llTrack: "llfans:track:594",
   fujiTrack: "fujiwarahaji:music:5841",
@@ -45,13 +43,12 @@ const bigBang = {
   source: "https://www.lovelive-anime.jp/nijigasaki/detail.php?p=01_2579",
 };
 
+/** 把两个来源的曲目 ID 归到同一条曲目。先入库的记录可通过任一来源 ID 找回，若两条旧记录同时存在则保留 LL 的 ID。 */
 function mergeBigBangTracks(input: LibraryData) {
   const ll = sourceTrack(input, bigBang.llTrack);
   const fuji = sourceTrack(input, bigBang.fujiTrack);
   const keep = ll ?? fuji;
   if (!keep) return;
-  // The first import already registered both source IDs. Keep its library ID;
-  // when both standalone records predate the rule, the LL record takes precedence.
   const merged =
     fuji && fuji !== keep ? mergeConfirmedTracks(input, keep, fuji) : undefined;
   const library = merged?.library ?? input;
@@ -98,6 +95,7 @@ function officialCredits(tags: LibraryTag[]) {
   return { tags: updatedTags, ids };
 }
 
+/** 用官方七人名单更新演唱者和署名出处，同时保留该版本上的其他标签。 */
 function creditBigBangVersion(
   library: LibraryData,
   trackId: string,
@@ -166,6 +164,7 @@ function mergeBigBangVersions(library: LibraryData, trackId: string) {
   };
 }
 
+/** 移除没有挂视频的广播体操，合并已核实的联动曲及其演唱版本。返回处理后的曲库，以及需要在数据库中迁移的曲目和版本 ID。 */
 export function applyLlLibraryPolicy(input: LibraryData) {
   const { library, removedTracks, removedVersions } = removeTracksWithoutVideos(
     input,

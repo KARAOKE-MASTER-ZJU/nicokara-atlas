@@ -69,6 +69,7 @@ async function submitSubscription(
   };
 }
 
+/** 按计划类型派工。元数据更新等采集子进程返回报告，订阅和资源巡检则提交队列任务，后续再跟踪结果。 */
 export async function runScheduledTask(
   pool: Pool,
   task: ScheduleRow,

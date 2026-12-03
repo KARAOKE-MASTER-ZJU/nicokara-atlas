@@ -44,6 +44,7 @@ async function loadPolicy(http: HttpClient, out: string) {
     collectedAt: policy.collectedAt,
   });
 }
+/** 把歌曲关联的乐队整理成演唱署名。日服模式取日文名，跨区模式保留各区的名称作为别名。 */
 function bandCredit(
   song: Song,
   bands: Record<string, Band>,
@@ -52,7 +53,7 @@ function bandCredit(
 ): PerformerCredit[] {
   const names = bands[song.bandId]?.bandName;
   const name = jpOnly ? names?.[0] : names?.find(Boolean);
-  // Band 24 groups collaboration releases; it is not a performing ensemble.
+  // 24 是联动发行的分类，不能把它当作演唱这首歌的乐队。
   if (!name || !names || song.bandId === 24) return [];
   return [
     {
@@ -70,6 +71,7 @@ function bandCredit(
     },
   ];
 }
+/** 读取 Bestdori 的歌曲和乐队目录，逐首把歌名、乐队与原创或翻唱分类交给 record。日服模式只收已有日文标题和日服发行日期的歌曲。 */
 export async function collectBestdori(
   http: HttpClient,
   out: string,

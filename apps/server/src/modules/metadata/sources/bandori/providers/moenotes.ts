@@ -129,6 +129,7 @@ function groupCredits(
       ),
     }));
 }
+/** 读取一首歌的名称、组合和演唱角色，交给 record 收录。其他可选唱法按角色另列，遇到无法识别的角色则交给 unknownVocal 记录。 */
 function recordSong(
   song: Music,
   context: RegionContext,
@@ -159,7 +160,7 @@ function recordSong(
       tables.categories.find((category) => category.id === id)?.textKey,
     ),
   );
-  // Only Original is a work type here. J-POP, anime and the other genre labels are kept as source evidence.
+  // 「原创」可作为作品类型。J-POP、动画等描述的是曲风或出处，单凭这些分类不能判作翻唱。
   const songType =
     categories.includes("オリジナル") || categories.includes("Original")
       ? "original"
@@ -178,7 +179,7 @@ function recordSong(
     sourceType,
     basis: "source_band_and_vocal_character_credit",
   });
-  // Each alternate is a separate selectable performance. Combining them would invent a duet.
+  // 这些角色对应玩家可以分别选择的独唱版本。把名字合在一起会误记成合唱。
   for (const id of song.anotherVocalIDs ?? []) {
     const person = characterCredit(id, tables);
     if (!person) {

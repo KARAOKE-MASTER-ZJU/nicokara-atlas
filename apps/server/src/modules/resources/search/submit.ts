@@ -30,13 +30,12 @@ export async function createResourceJob(
   );
 }
 
+/** 找出可合并的搜索任务，按歌曲 ID 去重并保留每首歌的提交者。只合并最后一个导入任务之后的搜索，保证导入和搜索的先后顺序。 */
 function planSearchSubmission(
   active: ResourceJob[],
   ids: string[],
   actor?: Actor | null,
 ) {
-  // An import reserves its place in the shared queue. A search submitted after it
-  // may join later searches, but must not jump ahead of it.
   const barrier = active.findLastIndex(
     (job) => job.job_type && job.job_type !== "search",
   );

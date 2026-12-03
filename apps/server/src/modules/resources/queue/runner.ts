@@ -36,6 +36,7 @@ export function startResourceJobRunner(
   return timer;
 }
 
+/** 优先接手已在运行的任务，其次按创建顺序领取排队任务或已到恢复时间的任务。手动暂停的任务留给用户恢复。领取成功返回任务，未领到则返回 undefined。 */
 async function claimNextJob(lease: PoolClient, now: () => number) {
   const dueAt = new Date(now()).toISOString();
   const job = (await queueRepository.readNextJob(lease, [dueAt])).rows[0];
@@ -52,6 +53,7 @@ async function claimNextJob(lease: PoolClient, now: () => number) {
     return job;
 }
 
+/** 取得搜索与导入共用的执行锁，认领一个任务，再按任务类型交给对应的执行函数。 */
 async function runNextJob(
   pool: Pool,
   now: () => number,
@@ -59,8 +61,7 @@ async function runNextJob(
 ) {
   const lease = await pool.connect();
   try {
-    // This is a session lock. Hold its connection through the upstream requests;
-    // the short result transactions can then use another connection and release their row locks.
+    // 等待 B 站响应期间用独立连接持有会话锁。写结果另开短事务，曲库行锁只占用到写完为止。
     if (!(await queueRepository.tryRunnerLock(lease)).rows[0].locked) return;
     try {
       const claimed = await claimNextJob(lease, now);

@@ -21,6 +21,7 @@ function textContent(node: HtmlNode): string {
   return "childNodes" in node ? node.childNodes.map(textContent).join("") : "";
 }
 
+/** 读取歌曲网页首个「ユニット」行中指向 Fuji 组合页的绝对链接，返回组合 ID。空栏返回空数组，避免读到后面其他歌曲的组合。 */
 export function pageUnitIds(html: string): string[] {
   for (const row of elements(parseFragment(html), "tr")) {
     const heading = row.childNodes.find(
@@ -34,7 +35,6 @@ export function pageUnitIds(html: string): string[] {
       const match = /^https:\/\/fujiwarahaji\.me\/unit\/(\d+)\/?$/.exec(href);
       if (match) ids.push(match[1]);
     }
-    // An empty unit row is authoritative; later tables can describe related songs.
     return ids;
   }
   return [];

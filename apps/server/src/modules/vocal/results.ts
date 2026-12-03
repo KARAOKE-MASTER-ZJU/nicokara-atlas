@@ -7,6 +7,7 @@ import { applyVocalResult, classifyVocal } from "./classification.js";
 import type { VocalItem, VocalJob, VocalResult } from "./model.js";
 import * as repository from "./repository.js";
 
+/** 核对任务游标仍指向这条视频，再把人声标签和本条处理结果一起提交。迟到的推理结果不会改动已暂停或已推进的任务。 */
 export async function finishVocalItem(
   pool: Pool,
   job: Pick<VocalJob, "id">,
@@ -15,7 +16,6 @@ export async function finishVocalItem(
   elapsedSeconds: number,
 ) {
   return transaction(pool, async (client) => {
-    // Lock the job cursor first. A paused or advanced item must never publish a stale tag.
     const current = (await repository.lockJob(client, [job.id])).rows[0];
     if (
       current?.status !== "running" ||

@@ -35,6 +35,7 @@ export async function setFavoritesBatch(
   });
 }
 
+/** 把请求解析成一个合集操作，锁住账号的收藏记录后执行，返回修改后的全部合集。 */
 export async function changeFavoriteCollections(
   pool: Pool,
   owner: string,

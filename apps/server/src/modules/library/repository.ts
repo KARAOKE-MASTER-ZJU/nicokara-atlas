@@ -38,13 +38,12 @@ export async function lockLibrary(
   return result.rows[0];
 }
 
+/** 锁住当前曲库。调用方预先读过快照时，先在锁内核对版本，版本一致即可复用，发生变化就重读。 */
 export async function requireLockedLibrary(
   client: PoolClient,
   snapshot?: LibraryRow,
 ): Promise<LibraryRow> {
   if (snapshot) {
-    // Importers can match a video before locking the library. Reuse that snapshot
-    // only after locking its version; this avoids reading the full JSON twice.
     const locked = await client.query<{ version: string }>(
       "SELECT version FROM library_state WHERE id = 'main' FOR UPDATE",
     );
@@ -68,8 +67,7 @@ export async function insertLibrary(
   return result.rows[0];
 }
 
-// A foreground edit has a version supplied or resolved by the caller. Keep the
-// snapshot and the conditional write in the same transaction so a 409 undoes both.
+/** 用前台编辑所依据的修订号更新曲库。归档和条件写入共用一个事务，版本不匹配时由调用方报冲突并回滚。 */
 export async function replaceLibraryAtVersion(
   client: PoolClient,
   current: LibraryRow,
@@ -84,8 +82,7 @@ export async function replaceLibraryAtVersion(
   return result.rows[0];
 }
 
-// The caller has already read the current row FOR UPDATE on this client.
-// Reopening a transaction here would lose that lock and separate the write from its other effects.
+/** 用调用方已经锁定的曲库行写回结果，返回新修订号。沿用这条连接，任务进度或来源记录才能和曲库一起提交。 */
 export async function replaceLockedLibrary(
   client: PoolClient,
   current: LibraryRow,

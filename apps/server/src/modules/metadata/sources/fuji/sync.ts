@@ -52,6 +52,7 @@ async function readInputs(out: string, mode: string, offline: boolean) {
   };
 }
 
+/** 逐首比较目录和上次选曲结果。增量模式可复用署名，歌名或分类变动的条目重新读取详情和演唱证据。 */
 async function collectSongs(
   client: FujiClient,
   directory: DirectoryRow[],
@@ -67,8 +68,7 @@ async function collectSongs(
     try {
       const id = String(row.song_id);
       const prior = inputs.previous.get(id);
-      // The directory is authoritative for identity and links. A link-only change
-      // keeps the reviewed credits, while a renamed or reclassified song needs a fresh detail.
+      // 歌名、类别和链接以新目录为准。只改链接可以沿用已核过的署名，改名或改类别则需要重查。
       if (
         prior &&
         prior.title === row.name &&
@@ -150,6 +150,7 @@ function collectionReport(
   };
 }
 
+/** 从来源目录生成本轮选曲文件、待核对记录和采集报告，并返回待入库的歌曲与元数据目录。 */
 export async function sync({
   out = process.env.FUJI_OUT ?? "outputs/idolmaster-originals",
   offline = false,

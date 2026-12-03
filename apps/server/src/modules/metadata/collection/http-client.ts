@@ -17,6 +17,7 @@ interface RequestOptions {
   force?: boolean;
 }
 
+/** 为采集请求保存磁盘快照，并执行站点访问规则。命中仍有效的缓存时直接返回原始响应及其采集时间。 */
 export class HttpClient {
   readonly events: HttpEvent[] = [];
   readonly access: SourceAccess;
@@ -55,7 +56,7 @@ export class HttpClient {
       { url, origin: target.origin, access: this.access, policyProbe, cached },
       async (response) => {
         if (response.status === 304 && cached) {
-          // Revalidation renews freshness; the original collection time still identifies the evidence.
+          // 304 表示原内容仍有效，只更新缓存时间，保留原采集时间以便追溯出处。
           cached.time = Date.now();
           await atomicJson(file, cached);
           return { ...cached, cached: true };

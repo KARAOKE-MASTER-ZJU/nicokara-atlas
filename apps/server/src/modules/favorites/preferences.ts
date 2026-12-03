@@ -13,6 +13,7 @@ export async function listResourcePreferences(
   return Object.fromEntries(rows.map((row) => [row.track_id, row.video_id]));
 }
 
+/** 为用户指定某首歌优先使用的视频。传 null 可清除偏好，视频已删除或已移到别的歌时返回 409。 */
 export async function setResourcePreference(
   db: DatabaseQuery,
   userId: string,

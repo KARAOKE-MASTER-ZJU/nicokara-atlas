@@ -19,8 +19,7 @@ export async function bindSources(
   }
 }
 
-// Use the caller's library transaction. Publishing a new canonical ID without
-// moving its references would leave favorites and source evidence pointing at the old ID.
+/** 在写曲库的同一事务内清除已删除实体的来源关联，迁移 user_favorites 和元数据表中的旧 ID，再登记本次来源对应的曲库 ID。 */
 export async function persistReconciliation(
   client: PoolClient,
   report: LibraryPolicyReport,

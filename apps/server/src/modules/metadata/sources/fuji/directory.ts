@@ -34,6 +34,7 @@ export const duplicateWorks = Object.freeze([
     musicType: "as",
   },
 ]);
+/** 按已审核的来源 ID 对去重。两条记录都存在且歌名、分类仍与核对时一致，才移除重复那条。 */
 function mergeReviewedDuplicates(byId: Map<string, DirectoryRow>) {
   const merged = [];
   for (const rule of duplicateWorks) {
@@ -68,6 +69,7 @@ function findTitleCollisions(directory: DirectoryRow[]) {
   }
   return [...names.values()].filter((rows) => rows.length > 1);
 }
+/** 根据收录范围筛选来源目录，合并人工确认过的重复 ID，另列同名曲供核对。 */
 export function planDirectory(list: DirectoryRow[], excluded: FujiId[] = []) {
   const skip = new Set([...excluded.map(String), ...excludedFujiSongIds]);
   const byId = new Map<string, DirectoryRow>();

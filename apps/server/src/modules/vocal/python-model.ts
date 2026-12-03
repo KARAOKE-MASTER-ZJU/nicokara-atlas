@@ -51,12 +51,12 @@ export class PythonVocalModel implements VocalModel {
     );
   }
 
+  /** 解析 Python 标记为 PANNSEVENT 的输出，按音频路径匹配当前请求，再分别转交进度和最终结果。 */
   private readEvent(line: string) {
     const pending = this.pending;
     if (!pending || !line.startsWith(eventPrefix)) return;
     try {
       const event = JSON.parse(line.slice(eventPrefix.length)) as ModelEvent;
-      // A model process serves successive files. Attribute events to the active file.
       if (event.audio !== pending.source) return;
       if (event.type === "progress") pending.progress(event.seconds);
       if (event.type === "result") {
@@ -76,6 +76,7 @@ export class PythonVocalModel implements VocalModel {
     this.pending = null;
   }
 
+  /** 把本地音频路径写给常驻的 PANNs 子进程。进度通过回调上报，最终返回平均歌声分和覆盖率，取消时终止子进程。 */
   infer(
     source: string,
     progress: (seconds: number) => void,

@@ -10,6 +10,7 @@ import { logFault } from "./logging.js";
 import { sendError } from "./response.js";
 import { registerBilibili } from "./routes/bilibili.js";
 
+/** 装配 Fastify 应用并返回实例，监听端口由 main 负责。已知 API 路径遇到不支持的方法会返回 405，其余请求交给静态文件处理。 */
 export function createHttpApp(
   pool: Pool,
   {
@@ -50,7 +51,7 @@ export function createHttpApp(
   app.addHook("preParsing", async (request, reply, payload) => {
     if (request.method === "GET" || request.method === "HEAD") return payload;
     const decoded = decodePayload(payload, request.headers["content-encoding"]);
-    // The incoming request can close normally before gzip has flushed its output.
+    // 请求体读完时，gzip 可能还在输出解压数据。等响应连接关闭才销毁解压流。
     reply.raw.once("close", () => decoded.destroy());
     return decoded;
   });

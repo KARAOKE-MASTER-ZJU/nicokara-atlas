@@ -20,6 +20,7 @@ interface CheckWindowOptions {
 const scanSleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** 从已完成的位置取一批视频检查。上游结果可以乱序返回，写库只能从当前游标连续向后推进。 */
 export async function runResourceCheckWindow(
   pool: Pool,
   job: CheckJob,
@@ -75,7 +76,7 @@ export async function runResourceCheckWindow(
         stopped = true;
         controller.abort();
       }
-      // A later video can finish first. Only a contiguous prefix can advance the durable cursor.
+      // 后面的条目先查完也得等前面的结果，否则重启时会跨过还没查完的视频。
       const prefix = readyPrefix(ready, cursor);
       if (
         prefix.length &&

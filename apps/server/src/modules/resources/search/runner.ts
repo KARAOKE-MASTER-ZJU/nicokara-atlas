@@ -19,6 +19,7 @@ export function nextResourceStep(job: ResourceJob) {
     : null;
 }
 
+/** 用曲库里的当前歌名搜索一首歌，把候选视频或失败原因交给结果处理函数。搜索中途收到暂停或取消时停止本次请求。 */
 async function searchOneTrack(
   pool: Pool,
   job: ResourceJob,
@@ -69,6 +70,7 @@ async function searchOneTrack(
   return true;
 }
 
+/** 从已完成数量定位下一首歌。每首结束后重读任务，运行期间合并进来的歌曲也会被处理。 */
 export async function runSearchJob(
   pool: Pool,
   first: ResourceJob,
@@ -83,7 +85,6 @@ export async function runSearchJob(
       return;
     }
     if (!(await searchOneTrack(pool, job, step, now, wait))) return;
-    // Submissions can merge more tracks into this row, even while a song is being searched.
     job = (await queueRepository.readJob(pool, [job.id])).rows[0];
   }
 }

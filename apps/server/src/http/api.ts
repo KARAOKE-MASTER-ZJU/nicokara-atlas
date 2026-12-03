@@ -12,6 +12,7 @@ import { resourceRoutes } from "./routes/resources.js";
 import { scheduleRoutes } from "./routes/schedules.js";
 import { vocalRoutes } from "./routes/vocal.js";
 
+/** 给业务路由统一加上写请求的来源、限流和只读检查。返回每条路径支持的方法，供 HTTP 层生成 405 响应。 */
 export function registerApi(
   app: FastifyInstance,
   options: Omit<ApiOptions, "rateLimit">,

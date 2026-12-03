@@ -28,6 +28,7 @@ interface Submission {
   kind: string;
   intent: unknown;
 }
+/** 用账号和 requestId 找回已受理的任务。同一编号重提相同内容会拿到原任务，改了内容则返回 409。省略编号时直接提交。 */
 export function acceptTaskSubmission<T extends { id: string | number }>(
   pool: Pool,
   { requestId, actor, kind, intent }: Submission,
@@ -50,7 +51,7 @@ export function acceptTaskSubmission<T extends { id: string | number }>(
     .update(JSON.stringify(intent))
     .digest("hex");
   return transaction(pool, async (client) => {
-    // Lock the receipt before letting the submitter touch the queue. Concurrent retries then reuse the committed job, even when the submission merged into existing work.
+    // 先锁住这次请求的回执，再改队列。即使新提交合并进了已有任务，同时到达的重试也能读回同一个任务 ID。
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
       [JSON.stringify(identity)],

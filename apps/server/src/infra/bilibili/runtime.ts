@@ -23,6 +23,7 @@ export function searchBilibili(
   return bilibili.search(input, { cache, ...io });
 }
 
+/** 把 PostgreSQL 的缓存和限速记录接入 B 站客户端，使服务重启后还能沿用上次的请求节奏。 */
 export async function initializeSearchRuntime(
   pool: DatabaseQuery,
   options?: SearchPolicyOptions,

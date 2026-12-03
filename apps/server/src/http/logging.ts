@@ -1,7 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 
-// Never attach requests, responses, error messages or stacks. PostgreSQL
-// diagnostics can quote a failed record, including entire JSON documents.
+/** 为故障日志提取错误类别和可识别的错误码。PostgreSQL 的原始错误可能带上整行曲库数据，因此省略错误正文和堆栈。 */
 function faultFields(cause: unknown) {
   const { code, name } =
     cause && typeof cause === "object"

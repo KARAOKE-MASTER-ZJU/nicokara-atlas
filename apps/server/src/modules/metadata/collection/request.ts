@@ -62,8 +62,7 @@ function sourceError(
   return issue;
 }
 
-// Reading the body can fail after fetch has resolved; keep consumption inside
-// the same attempt. Invalid JSON and an explicitly refused HTTP response are final.
+/** 请求来源站点，并在同一次尝试中读完响应体。连接中断或读取中断可以重试，429 和服务端错误按等待时间重试，403 或无效 JSON 则直接抛错。 */
 export async function requestSource<T>(
   request: SourceRequest,
   consume: (response: Response) => Promise<T>,

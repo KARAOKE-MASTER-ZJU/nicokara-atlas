@@ -126,6 +126,7 @@ async function publishOriginals(
   await atomicJson(join(out, "excluded-tagged.json"), excluded);
   return rows.length;
 }
+/** 比较本轮日服原创曲候选与上次目录。采集失败、候选为空，或有旧曲消失且未经确认时，保留上次正式目录。 */
 async function reconcileSnapshot(
   out: string,
   runId: string,

@@ -28,6 +28,7 @@ interface PlannedPart {
   destination: PartDestination;
 }
 
+/** 无法直接确定歌曲时，用相近歌名生成核对候选。没有候选且无需复核的分 P 归入「未分类」。 */
 function unmatchedDestination(
   data: LibraryData,
   item: DetailedVideo,
@@ -44,7 +45,7 @@ function unmatchedDestination(
       ...suggestions.map((match) => match.track.id),
     ]),
   ];
-  // Split vocals, MV/live compilations and collaborations can contain multiple songs even with no name match.
+  // 分词版、MV 合集和联动视频可能包含多首歌，即使没有匹配的歌名也需要人工核对。
   const needsReview = /(?:分词版|mv\s*&\s*live|live现场|cp联动)/iu.test(
     item.title,
   );
@@ -60,6 +61,7 @@ function unmatchedDestination(
   };
 }
 
+/** 对视频中符合收录条件的分 P 逐个计算资源标识和初步归属，供后续入库使用。 */
 export function planVideoParts(data: LibraryData, item: DetailedVideo) {
   const existing = new Set(
     data.videos.map((video) => resourceIdentity(video.url)),
@@ -90,6 +92,7 @@ export function planVideoParts(data: LibraryData, item: DetailedVideo) {
   };
 }
 
+/** 结合人工核对状态和本轮已新增的曲目，决定这个分 P 是跳过、挂到歌曲、留在未分类，还是交给人工核对。 */
 export function choosePartDestination(
   data: LibraryData,
   item: DetailedVideo,
@@ -101,11 +104,10 @@ export function choosePartDestination(
   const alreadyAdded = data.videos.some(
     (video) => resourceIdentity(video.url) === part.id,
   );
-  // A removed match can be proposed again. A curated resource stays on its assigned songs.
+  // 已核对且仍在曲库里的资源保留人工归属。曾经匹配但后来被删除的，可以重新提出候选。
   if (alreadyAdded && (status === "resolved" || !part.entry.trackId))
     return { kind: "skip" };
-  // Earlier parts of this same upload can create the unclassified track or a singer version.
-  // Use those new names for fuzzy suggestions, as we would on the next import.
+  // 同一投稿的前几个分 P 可能已创建未分类曲目或演唱版本，后面的分 P 要用更新后的歌名和版本重新找候选。
   if (catalogExtended && !part.entry.trackId)
     return unmatchedDestination(data, item, part.entry);
   return part.destination;

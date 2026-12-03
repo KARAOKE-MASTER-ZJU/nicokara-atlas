@@ -54,6 +54,7 @@ async function readVerifiedCatalogs(outputRoot: string) {
     throw new Error("Incomplete or mismatched full source refresh");
   return { catalog, full };
 }
+/** 先保存来源目录，再更新原创和翻唱曲库。三步各自提交，后一步失败时，前面已经入库的数据仍然有效。 */
 export async function main() {
   const outputRoot = process.env.BANDORI_OUTPUT_ROOT || "outputs";
   await refreshOriginals();

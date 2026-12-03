@@ -225,6 +225,7 @@ export function parseImportSource(
       : "请粘贴对应的 UP 主空间或合集链接",
   );
 }
+/** 读取指定来源的一页视频，或只查询来源信息。UP 主投稿列表支持用上一页的游标接着读，其他分页来源使用页码。 */
 export async function readSourcePage(
   {
     kind,
@@ -278,8 +279,7 @@ export async function readSourcePage(
         );
       const raw: unknown = await response.json();
       const body = raw as UpstreamEnvelope<SourcePageWire>;
-      // Only a missing source itself is terminal. A deleted member video or a
-      // failed nav/owner lookup must not invalidate its containing collection.
+      // 只有来源本身消失才会终止订阅。列表里的单个视频删除、或另一次查询失败，都不能据此判定整个来源已失效。
       if (
         body.code === -404 &&
         !body.data?.v_voucher &&

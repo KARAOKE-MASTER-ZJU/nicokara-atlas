@@ -33,8 +33,7 @@ export function mergeNotes(first?: string, second?: string): string {
   return [...new Set([first, second].filter(Boolean))].join("\n\n");
 }
 
-// Callers decide which IDs may be removed. Check every attached version before
-// removing any records so one video cannot be orphaned by a partial deletion.
+/** 按已确认的曲目 ID 删除曲目及所属演唱版本。只要其中一个版本仍挂着视频就终止整次删除，并给出调用方传入的原因。 */
 export function removeTracksWithoutVideos(
   library: LibraryData,
   ids: ReadonlySet<string>,
@@ -64,8 +63,7 @@ export function removeTracksWithoutVideos(
   };
 }
 
-// Matching belongs to the source rule. These two operations only merge a pair
-// that it has already identified. The archived copy retains the absorbed record.
+/** 合并已确认是同一作品的两条曲目。保留 keep 的 ID，把 absorb 的演唱版本移过去，保留旧记录，并返回供数据库迁移引用的 ID 对照。 */
 export function mergeConfirmedTracks(
   library: LibraryData,
   keep: LibraryTrack,
@@ -105,6 +103,7 @@ export function mergeConfirmedTracks(
   };
 }
 
+/** 合并同一录音的两个演唱版本，把视频改挂到保留版本。返回新曲库、保留的版本和旧 ID 到新 ID 的对照。 */
 export function mergeConfirmedVersions(
   library: LibraryData,
   keep: LibraryVersion,

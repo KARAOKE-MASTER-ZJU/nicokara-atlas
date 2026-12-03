@@ -19,6 +19,7 @@ interface UpdateRun {
   finishedAt?: string;
   elapsedSeconds?: number;
 }
+/** 比较这次采集的曲数和上次成功入库的数量。收缩超过一成就拒绝写库，通过后才在同一事务内写曲库和来源资料。 */
 async function importSelection(
   pool: Pool,
   out: string,
@@ -37,7 +38,6 @@ async function importSelection(
   await pool.query(
     await readFile(resolveRuntimePaths().metadataSchema, "utf8"),
   );
-  // Credits, user references and source metadata must describe the same library revision.
   await transaction(pool, async (client) => {
     run.libraryImport = await importFujiLibrary(client, result.songs);
     run.metadataImport = await storeCatalog(client, result.catalog);

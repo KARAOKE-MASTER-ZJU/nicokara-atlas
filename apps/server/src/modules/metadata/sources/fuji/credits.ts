@@ -26,6 +26,7 @@ function rosterEvidence(unit: Credit, url: string): Evidence {
   return { kind: unitRoster, members: unit.member ?? [], unit, url };
 }
 
+/** 从唱片或演出资料里提取这首歌的演唱证据。曲目行里列的成员和关联组合名册分开记录。 */
 export function extractEvidence(response: Cached<Taxonomy>, songId: FujiId) {
   const record = response.data;
   const entries: Evidence[] = [];
@@ -36,8 +37,7 @@ export function extractEvidence(response: Cached<Taxonomy>, songId: FujiId) {
     )
       continue;
     const idols = (row.member ?? []).filter((member) => member.type === "idol");
-    // Only an ordered setlist attaches these singers to this track. The top-level
-    // cast of a concert or disc also includes artists who did not sing this song.
+    // 有序曲目表才能把成员对应到这一首歌。整张唱片或整场演出的总名单还包含其他曲目的演员。
     if (record.setlist === true && idols.length)
       entries.push({
         kind: record.type === "live" ? "现场演唱成员" : "唱片曲目成员",
@@ -51,6 +51,7 @@ export function extractEvidence(response: Cached<Taxonomy>, songId: FujiId) {
   return entries;
 }
 
+/** 有单曲演唱记录时优先采用其中的成员。只有组合资料时才使用组合成员，成员缺失则保留组合名和依据。 */
 export function pickCredits(entries: Evidence[]): Selection {
   const direct = entries.filter(
     (entry) => entry.kind !== unitRoster && entry.members.length,
@@ -105,6 +106,7 @@ async function associatedRecordings(
   return found;
 }
 
+/** 先查歌曲自己的成员，再看人工确认的组合关联，之后查关联唱片和演出。都没有证据时，才读歌曲网页的组合栏。 */
 export async function resolveCredits(
   client: FujiClient,
   row: DirectoryRow,
@@ -122,8 +124,7 @@ export async function resolveCredits(
       kind: "歌曲级关联成员（可能跨版本）",
       sourceUrls: [response.url],
     };
-  // A reviewed association is authoritative even when its unit is empty. Falling
-  // through would silently replace that decision with another recording's cast.
+  // 人工指定了组合就按该决定处理，即使组合名册为空，也不能从别场录音补入演唱者。
   const override = overrides.unitAssociations[String(row.song_id)];
   if (override) {
     const unit = await client.get("tax", override.unitId);
@@ -132,8 +133,7 @@ export async function resolveCredits(
     );
   }
   const entries = await associatedRecordings(client, row, response.data, known);
-  // Even a named unit with no member list counts as evidence. Scrape the page
-  // only if the recordings supplied no evidence of any kind.
+  // 只有组合名称也算已有证据。完全没有录音证据时才读取网页。
   if (!entries.length) {
     const html = await readUnitPage(client, row, pages);
     for (const id of html ? pageUnitIds(html) : []) {

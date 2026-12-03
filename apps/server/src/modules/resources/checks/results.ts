@@ -9,6 +9,7 @@ import { applyResourceInspection } from "./inspection.js";
 import * as checkRepository from "./repository.js";
 import * as libraryRepository from "@/modules/library/repository.js";
 
+/** 核对任务状态后，把连续完成的检查结果和进度一起保存。返回实际提交的条数，执行器据此推进游标。 */
 export async function finishResourceCheckBatch(
   pool: Pool,
   job: { id: string },
@@ -16,8 +17,7 @@ export async function finishResourceCheckBatch(
   elapsedSeconds = 0,
 ) {
   return transaction(pool, async (client) => {
-    // Take the check job row before the library. A pause may flush the finished prefix;
-    // cancellation must see either the whole committed prefix and cursor or neither.
+    // 先锁检查任务，再锁曲库。暂停时可以保存此前已查完的连续结果，取消与写入不会互相错过。
     const current = (await checkRepository.lockCheck(client, [job.id])).rows[0];
     if (!current || !["running", "paused"].includes(current.status))
       return { committed: 0, status: current?.status };
@@ -51,6 +51,7 @@ export async function finishResourceCheckBatch(
   });
 }
 
+/** 从已完成的位置起，依次核对检查结果的序号和资源标识。遇到首个不符就停止，返回本轮可以安全提交的部分。 */
 function acceptedPrefix(job: CheckJob, entries: CheckEntry[]) {
   const accepted: CheckEntry[] = [];
   for (const entry of entries) {

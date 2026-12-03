@@ -45,11 +45,12 @@ export async function readLibrary(pool: DatabaseQuery) {
   return row;
 }
 
+/** 按客户端已有的曲库修订号选择响应。版本相同只回 unchanged，有旧快照且差量更小时回差量，其余情况回完整曲库。 */
 export async function readLibraryUpdate(
   pool: DatabaseQuery,
   since: string | null,
 ) {
-  // A version-only read avoids detoasting and serializing the entire JSONB value.
+  // 先只读版本号，已同步的客户端无需读出整份 JSONB。
   const head = await repository.readVersion(pool);
   if (!head) return null;
   if (since === head.version) return { version: head.version, unchanged: true };
@@ -70,7 +71,6 @@ export async function readLibraryUpdate(
         baseVersion: since,
         delta: libraryChanges.delta(base.data, current.data),
       };
-      // A large replacement is more efficient as a full snapshot.
       if (JSON.stringify(update).length < JSON.stringify(current).length)
         return update;
     }

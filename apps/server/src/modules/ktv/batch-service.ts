@@ -28,6 +28,7 @@ export async function readKtvBatch(pool: DatabaseQuery, id: string | null) {
   if (!row) throw fail("批量点歌任务不存在", 404);
   return publicKtvBatch(row);
 }
+/** 按传入顺序建立同一房间的点歌批次。相同批次 ID 和相同内容可重提，内容不同会返回冲突。 */
 export async function createKtvBatch(
   pool: Pool,
   value: unknown,
@@ -79,6 +80,7 @@ export async function createKtvBatch(
     );
   });
 }
+/** 恢复等待资源确认的批次。选择继续点歌时，当前及后续歌曲都跳过资源检查。选择跳过时，只将当前歌曲记为失败。 */
 export async function resumeKtvBatch(pool: Pool, value: unknown) {
   const input = value as { id: string; skipResourceCheck: boolean };
   if (

@@ -109,6 +109,7 @@ function performerTags(library: LibraryData, displayName: string): string[] {
   });
 }
 
+/** 把本次选出的演唱者写到曲库中稳定的版本 ID 下。即使来源下次选中了另一版本，已有视频的关联也能保留。 */
 function updateVersion(
   library: LibraryData,
   trackId: string,
@@ -116,7 +117,6 @@ function updateVersion(
   previous: LlSong | undefined,
   overrides: Overrides,
 ): boolean {
-  // The selected source version can change. Resources belong to this stable library ID.
   const id = "llfans:selected:" + song.song_id;
   const version = library.versions.find((item) => hasSourceId(item, id));
   const name = song.performer.name;
@@ -144,6 +144,7 @@ function updateVersion(
   return false;
 }
 
+/** 按 LL 的来源顺序整理 LL 曲目，只替换原先属于 LL 的位置，其他企划保持原位。 */
 function sortLlTracks(tracks: LibraryData["tracks"]) {
   const belongsToLl = (track: LibraryData["tracks"][number]) =>
     /^llfans:track:\d+$/.test(track.id);
@@ -153,7 +154,6 @@ function sortLlTracks(tracks: LibraryData["tracks"]) {
       (a, b) => Number(a.id.split(":").at(-1)) - Number(b.id.split(":").at(-1)),
     );
   let next = 0;
-  // Use only existing LL slots so an update does not reorder other projects.
   return tracks.map((track) => (belongsToLl(track) ? ordered[next++] : track));
 }
 

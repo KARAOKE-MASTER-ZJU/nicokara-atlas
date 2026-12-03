@@ -79,6 +79,7 @@ type ImportPage = ImportCursor & {
   items: SourceItem[];
 };
 
+/** 从任务游标恢复当前页和页内位置。已有页内容就继续使用，首次进入这一页才去来源取清单。 */
 async function loadPage(
   pool: Pool,
   job: ImportJob,
@@ -181,6 +182,7 @@ async function loadItem(
   return { sourceKey, fingerprint, skipped, video, prepared };
 }
 
+/** 提交当前视频的入库或核对结果，保存来源指纹，并将页内位置移到下一项。它们属于同一事务。 */
 async function commitItem(
   pool: Pool,
   job: ImportJob,
@@ -189,8 +191,7 @@ async function commitItem(
   state: ImportItemState,
 ) {
   await transaction(pool, async (client) => {
-    // A pause can land while the video is being read. Lock the job first so the
-    // library write, fingerprint and next position belong to the same running step.
+    // 读取视频时用户可能刚点了暂停。先锁任务确认仍在运行，再锁曲库写本项结果。
     const locked = (await queueRepository.lockStatus(client, [job.id])).rows[0];
     if (locked?.status !== "running") return;
     let counts = { added: 0, pending: 0, filtered: 0 };
@@ -260,6 +261,7 @@ async function advanceImport(
   return true;
 }
 
+/** 来源本身已消失时结束任务。其他错误保留当前位置并暂停，可重试的错误同时设置恢复时间。 */
 async function recordImportFailure(
   pool: Pool,
   id: string,

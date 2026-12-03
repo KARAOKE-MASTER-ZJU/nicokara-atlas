@@ -29,9 +29,9 @@ export function createKtvClient(
     }
   }
 
+  /** 发单结果不明时，按点歌条目 ID 查询待唱、在唱和已唱列表。仍找不到就返回待确认状态。 */
   async function confirmRoomEntry({ roomId, uuid, song }: AddInput) {
-    // A timeout can follow a successful POST. Check all three lists by entry ID:
-    // another singer can request the same title, and this entry may already be playing.
+    // 同名歌可能是别人点的，自己的条目也可能已经开唱，所以查三份列表并核对 ID。
     try {
       const room = await platform.readRoom(roomId, uuid);
       const found = findRoomEntry(room.list, song.id);
@@ -46,6 +46,7 @@ export function createKtvClient(
     );
   }
 
+  /** 向指定房间点一首歌。已有同一条目就返回原结果，核验视频后再次核对房间身份，再向平台发单。 */
   async function add(value: unknown) {
     const input = prepareSong(value);
     const { roomId, uuid, song } = input;
@@ -54,7 +55,7 @@ export function createKtvClient(
     if (existing) return { success: true, song: existing, roomId };
 
     await checkResource(input);
-    // The room number can be reassigned while Bilibili verifies the video.
+    // 验证视频期间，平台可能已把同一房间号分配给另一个房间。
     await platform.readRoom(roomId, uuid);
     try {
       const accepted = await platform.submitSong(input);

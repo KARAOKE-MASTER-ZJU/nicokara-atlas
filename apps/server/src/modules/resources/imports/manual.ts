@@ -59,6 +59,7 @@ export async function createManualImportJob(
   );
 }
 
+/** 把视频挂到用户指定的歌曲和演唱版本。链接带页码时只添加对应分 P，否则逐个添加。 */
 export async function importManualItem(
   client: PoolClient,
   row: LibraryRow,

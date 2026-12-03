@@ -40,6 +40,7 @@ async function stopAfterRoomChange(
   );
 }
 
+/** 发出批次中的一首歌并保存结果。回执不明时可再次确认，资源核验失败则停下来等用户选择。 */
 async function sendBatchEntry(
   client: PoolClient,
   ktv: SongSender,
@@ -92,6 +93,7 @@ async function sendBatchEntry(
   return result;
 }
 
+/** 从已保存的逐首结果找出下一首，保持原点歌顺序。房间已更换时，将剩余条目标记为失败。 */
 async function advanceNextBatch(client: PoolClient, ktv: SongSender) {
   const job = (await repository.readNextBatch(client)).rows[0];
   if (!job) return;
@@ -103,13 +105,12 @@ async function advanceNextBatch(client: PoolClient, ktv: SongSender) {
   const remaining = job.items
     .map((_, index) => index)
     .filter((index) => !finished.has(index));
-  // The process can stop after recording a room change but before marking the tail.
+  // 房间变更可能已经记录，但进程还没来得及处理后面的歌。
   if (job.results.some((result) => result.code === "KTV_ROOM_CHANGED")) {
     await stopAfterRoomChange(client, job, remaining);
     return;
   }
-  // Submit in playlist order. Hold the session lock through the upstream call
-  // and its checkpoint so a second worker cannot overtake an unfinished song.
+  // 会话锁覆盖发单和保存进度，另一个进程不会在这首歌结束前抢发下一首。
   const [next, ...later] = remaining;
   if (next === undefined) return;
   const result = await sendBatchEntry(client, ktv, job, next);

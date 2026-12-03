@@ -14,6 +14,7 @@ const reportKeys = [
   "coverLibraryImport",
 ] as const;
 
+/** 逐行读取采集进程输出中的 JSON，只收集入库统计。进度文字和截断的行会跳过，整段没有统计才报错。 */
 function readReports(output: string) {
   const reports: ImportStats[] = [];
   for (const line of output.split("\n")) {
@@ -33,6 +34,7 @@ function readReports(output: string) {
   return reports;
 }
 
+/** 从采集子进程的输出末尾提取入库报告，合计曲目、演唱版本和待核对数量，生成任务页显示的摘要。 */
 export function metadataUpdateResult(output: string) {
   const stats = {
     addedTracks: 0,
@@ -47,8 +49,7 @@ export function metadataUpdateResult(output: string) {
     stats.addedVersions += Number(report.addedVersions) || 0;
     stats.pendingReviews += Number(report.pendingReviews) || 0;
     stats.searchSongs += report.resourceSearch?.songs || 0;
-    // Sources also report matched rows on an unchanged run. Count updates only
-    // when that run actually changed the library.
+    // 来源即使没有改动也可能报告匹配条数，只在实际写入时把它们计入更新数。
     if (report.changed !== false) {
       stats.updatedTracks += Number(report.updatedTracks) || 0;
       stats.updatedVersions += Number(report.updatedVersions) || 0;

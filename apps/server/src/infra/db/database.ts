@@ -13,6 +13,7 @@ export function createPool(connectionString = process.env.DATABASE_URL): Pool {
   });
 }
 
+/** 把同一条数据库连接交给回调。回调内的查询共用事务和行锁，成功一起提交，抛错一起回滚。 */
 export async function transaction<T>(
   pool: Pick<Pool, "connect">,
   operation: (client: PoolClient) => Promise<T>,

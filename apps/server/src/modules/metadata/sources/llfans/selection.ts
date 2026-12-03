@@ -200,6 +200,7 @@ function hasNamedVocals(version: CleanVersion): version is NamedVersion {
   return !version.instrumental && Boolean(version.performer?.name);
 }
 
+/** 在有演唱者署名的非伴奏版本中，按数值取最小的来源版本 ID。找不到合格版本就返回空。 */
 function smallestNamedVocal(
   versions: CleanVersion[],
 ): NamedVersion | undefined {
@@ -214,7 +215,7 @@ function smallestNamedVocal(
   return first;
 }
 
-// This editorial convention selects a credit even when the source cannot establish cover status.
+/** 为每首纳入范围的 LL 歌曲选一个署名版本，缺少合格版本的留待核对。最小 ID 是本库的选版约定，来源是否为翻唱仍需另行确认。 */
 export function selectLlFans(
   songs: SourceSong[],
   dictionary: ArtistDictionary,

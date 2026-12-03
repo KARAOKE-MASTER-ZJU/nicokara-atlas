@@ -57,6 +57,7 @@ function downloadFresh(root: string): Promise<void> {
   });
 }
 
+/** 读取分页下载的歌曲和演唱者字典。取回的曲数须与来源报告总数一致，才开始选版。 */
 async function readSelection(root: string) {
   const read = async <T>(name: string): Promise<T> =>
     JSON.parse(await readFile(join(root, name + ".json"), "utf8"));
@@ -74,14 +75,14 @@ async function readSelection(root: string) {
   return { download, selection, fetchedSongs: songs.length };
 }
 
+/** 先读取上次的来源署名，再导入本次选版。曲库、来源记录及其 ID 关联在同一事务中提交。 */
 async function importSelection(
   pool: Pool,
   selection: Selection,
   run: UpdateReport,
 ) {
   return transaction(pool, async (client) => {
-    // Read the previous source values before replacing provenance. They distinguish
-    // user edits from upstream changes. Commit the library and its links together.
+    // 保留上次采集的值作比较，才能区分用户手改的歌名和来源新改的歌名。
     run.libraryImport = await importLlFansLibrary(client, selection.selected);
     run.metadataImport = await storeCatalog(client, selection.catalog);
     const library = await readLibraryData(client);
