@@ -28,6 +28,7 @@ export const subscriptionRoutes: FastifyPluginAsync<ApiOptions> = async (
       pool,
       request.body,
       await account(pool, request),
+      readers,
     );
     reply.code(201);
     return created;

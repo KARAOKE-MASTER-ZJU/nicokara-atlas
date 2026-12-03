@@ -1,6 +1,7 @@
 import { apiRequest } from "./http.ts";
 
-export type SubscriptionKind = "uploader" | "season" | "series" | "favorite";
+export type SubscriptionKind =
+  "uploader" | "season" | "series" | "favorite" | "video";
 
 export interface ScanResult {
   readonly found: number;

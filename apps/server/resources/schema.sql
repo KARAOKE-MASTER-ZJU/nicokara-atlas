@@ -76,10 +76,11 @@ create table if not exists video_tags (
   primary key (video_id, tag_id)
 );
 
--- 订阅：定期扫描 UP 主投稿 / 合集 / 列表 / 收藏夹，新视频走收录流水线（docs/redesign.md §6）
+-- 订阅：定期扫描 UP 主投稿 / 合集 / 列表 / 收藏夹，或一个持续追加分 P 的视频，
+-- 新视频（分 P）走收录流水线（docs/redesign.md §6）
 create table if not exists subscriptions (
   id text primary key,
-  kind text not null check (kind in ('uploader', 'season', 'series', 'favorite')),
+  kind text not null,
   target text not null,
   name text not null default '',
   enabled boolean not null default true,
@@ -95,6 +96,9 @@ create table if not exists subscriptions (
   created_at timestamptz not null default now(),
   unique (kind, target)
 );
+alter table subscriptions drop constraint if exists subscriptions_kind_check;
+alter table subscriptions add constraint subscriptions_kind_check
+  check (kind in ('uploader', 'season', 'series', 'favorite', 'video'));
 
 -- 用户对资源的报错，与审核状态无关；管理员处理后标为已解决（resolved）或忽略（ignored）
 create table if not exists reports (

@@ -108,11 +108,6 @@ test("只有管理员能管理订阅；同一来源不能订阅两次", async ()
     assert.equal(created.body.kind, "uploader");
     assert.equal(created.body.keywordFilter, true, "UP 主默认只收卡拉 OK 视频");
     assert.equal((await call("POST", "/subscriptions", { link })).status, 409);
-    assert.equal(
-      (await call("POST", "/subscriptions", { link: "BV1aa411c7mA" })).status,
-      400,
-      "单个视频不能订阅",
-    );
     const updated = await call("PATCH", "/subscriptions/" + created.body.id, {
       enabled: false,
       intervalHours: 6,
@@ -258,6 +253,65 @@ test("失效检查：确定失效的标为不可用但不删除，恢复后标�
     bilibili.readers.availability = async () => ({ status: "unknown" });
     await checkAvailability(db, bilibili.readers, { batch: 10 });
     assert.equal((await state())["BV1aa411c7mA#1"], true, "查不清时不改");
+  } finally {
+    await db.end();
+  }
+});
+
+test("订阅一个视频的分 P：默认用视频标题命名；之后只收新追加的分 P，被拒绝过的不再收", async () => {
+  const { db, call, library, bilibili } = await setup();
+  try {
+    bilibili.videos.set(
+      "BV1gg411c7mG",
+      video("BV1gg411c7mG", "纯k投屏合集", 2),
+    );
+    const created = await call("POST", "/subscriptions", {
+      link: "https://www.bilibili.com/video/BV1gg411c7mG/?p=2",
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.deepEqual(
+      [
+        created.body.kind,
+        created.body.target,
+        created.body.name,
+        created.body.keywordFilter,
+      ],
+      ["video", "BV1gg411c7mG", "纯k投屏合集", false],
+    );
+    assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
+      found: 2,
+      created: 2,
+      known: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    const first = (await library()).videos.find((v) => v.page === 1);
+    await call("PATCH", "/videos/" + first.id, { review: "rejected" });
+    // UP 主在同一个视频里追加了第 3 P
+    bilibili.videos.get("BV1gg411c7mG").parts.push({
+      page: 3,
+      part: "新加的一首",
+      duration: 200,
+    });
+    await db.query(
+      "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+    );
+    assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
+      found: 3,
+      created: 1,
+      known: 2,
+      skipped: 0,
+      failed: 0,
+    });
+    const parts = (await library()).videos
+      .filter((v) => v.bvid === "BV1gg411c7mG")
+      .map((v) => [v.page, v.review])
+      .sort();
+    assert.deepEqual(parts, [
+      [1, "rejected"],
+      [2, "unreviewed"],
+      [3, "unreviewed"],
+    ]);
   } finally {
     await db.end();
   }

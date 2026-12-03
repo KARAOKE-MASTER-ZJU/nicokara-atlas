@@ -13,7 +13,13 @@ import { parseSubmission } from "@/modules/submissions/links.js";
 import { collectVideos } from "@/modules/submissions/service.js";
 import type { SubmissionReaders } from "@/modules/submissions/service.js";
 
-export type SubscriptionKind = "uploader" | "season" | "series" | "favorite";
+export type SubscriptionKind =
+  | "uploader"
+  | "season"
+  | "series"
+  | "favorite"
+  // 一个持续追加分 P 的视频
+  | "video";
 
 export interface ScanResult {
   // 列表里读到的视频数
@@ -96,6 +102,7 @@ const kindNames: Record<SubscriptionKind, string> = {
   season: "合集",
   series: "列表",
   favorite: "收藏夹",
+  video: "视频",
 };
 
 export async function listSubscriptions(pool: Pool, actor: Actor) {
@@ -109,19 +116,29 @@ export async function listSubscriptions(pool: Pool, actor: Actor) {
 /**
  * 新建订阅
  * @param input { link, name?, intervalHours?, keywordFilter? }
+ * @param readers 订阅视频分 P 时读取视频标题作为默认名称
  */
 export async function createSubscription(
   pool: Pool,
   input: unknown,
   actor: Actor,
+  readers?: SubmissionReaders,
 ) {
   requireAdmin(actor);
   if (!isRecord(input) || typeof input.link !== "string")
-    throw fail(400, "请粘贴 UP 主、合集、列表或收藏夹链接");
-  const target = parseSubmission(input.link);
-  if (target.kind === "video")
-    throw fail(400, "单个视频请直接用「添加资源」收录");
+    throw fail(400, "请粘贴 UP 主、合集、列表、收藏夹或视频链接");
+  const parsed = parseSubmission(input.link);
+  const target =
+    parsed.kind === "video"
+      ? { kind: "video" as const, input: parsed.id }
+      : parsed;
   const fields = parseFields(input);
+  let name = fields.name;
+  if (!name && target.kind === "video" && readers)
+    name = await readers
+      .video(target.input)
+      .then((video) => video.title.slice(0, 100))
+      .catch(() => undefined);
   const id = newId("u");
   try {
     await pool.query(
@@ -131,7 +148,7 @@ export async function createSubscription(
         id,
         target.kind,
         target.input,
-        fields.name ?? kindNames[target.kind] + " " + shortTarget(target.input),
+        name ?? kindNames[target.kind] + " " + shortTarget(target.input),
         fields.intervalHours ?? 24,
         fields.keywordFilter ?? target.kind === "uploader",
       ],
@@ -281,6 +298,8 @@ async function scan(
     skipped: 0,
     failed: 0,
   };
+  if (subscription.kind === "video")
+    return scanVideo(pool, subscription, readers, signal);
   const incremental =
     newestFirst.has(subscription.kind) &&
     subscription.cursor?.complete === true;
@@ -354,6 +373,48 @@ async function scan(
       complete,
     );
   }
+  return counts;
+}
+
+/**
+ * 扫描一个视频的分 P：已收录的（含被拒绝的）跳过，新出现的分 P 收录为未审核
+ */
+async function scanVideo(
+  pool: Pool,
+  subscription: Row,
+  readers: SubmissionReaders,
+  signal?: AbortSignal,
+): Promise<ScanResult> {
+  const counts: ScanResult = {
+    found: 0,
+    created: 0,
+    known: 0,
+    skipped: 0,
+    failed: 0,
+  };
+  let error: string | null = null;
+  try {
+    const results = await collectVideos(
+      pool,
+      [{ line: subscription.target, id: subscription.target, page: null }],
+      {
+        actor: scanner,
+        readers,
+        source: "subscription:" + subscription.id,
+        signal,
+      },
+    );
+    const failure = results.find((r) => r.status === "failed");
+    if (failure?.status === "failed") error = failure.message;
+    counts.found = results.filter((r) => r.status !== "failed").length;
+    counts.created = results.filter((r) => r.status === "created").length;
+    counts.known = results.filter(
+      (r) => r.status === "exists" || r.status === "rejected",
+    ).length;
+  } catch (cause) {
+    error = (cause as Error).message || "扫描失败";
+  }
+  await finish(pool, subscription.id, counts, error, true);
   return counts;
 }
 

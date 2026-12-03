@@ -33,6 +33,7 @@ const kindNames: Record<SubscriptionKind, string> = {
   season: "合集",
   series: "列表",
   favorite: "收藏夹",
+  video: "视频分 P",
 };
 const intervals = [
   { value: 6, label: "每 6 小时" },
@@ -130,6 +131,8 @@ function sourceLink(item: Subscription) {
   if (/^https?:\/\//.test(item.target)) return item.target;
   if (item.kind === "uploader" && /^\d+$/.test(item.target))
     return "https://space.bilibili.com/" + item.target;
+  if (item.kind === "video")
+    return "https://www.bilibili.com/video/" + item.target + "/";
   if (item.kind === "favorite" && /^\d+$/.test(item.target))
     return "https://www.bilibili.com/medialist/detail/ml" + item.target;
   return undefined;
@@ -139,8 +142,8 @@ function resultText(item: Subscription) {
   const result = item.lastResult;
   if (!result) return "";
   return [
-    "新收录 " + result.created,
-    "已在库 " + result.known,
+    "新收录 " + result.created + (item.kind === "video" ? " 个分 P" : ""),
+    "已在库 " + result.known + (item.kind === "video" ? " 个分 P" : ""),
     item.keywordFilter ? "非卡拉 OK 跳过 " + result.skipped : "",
     result.failed ? "失败 " + result.failed : "",
   ]
@@ -168,7 +171,7 @@ function ago(value: string) {
             name="link"
             required
             aria-label="订阅链接"
-            placeholder="UP 主空间、合集、列表或收藏夹链接，或 UP 主 UID"
+            placeholder="UP 主空间、合集、列表、收藏夹或视频链接，或 UP 主 UID"
           />
           <input
             v-model="name"
@@ -181,7 +184,9 @@ function ago(value: string) {
           </button>
         </div>
         <p class="hint">
-          定期扫描来源里的新视频，收录为未审核，在审核页处理。已在曲库里的（包括被拒绝的）不会重复收录。
+          定期扫描来源里的新视频，收录为未审核，在审核页处理。已在曲库里的（包括被拒绝的）不会重复收录。有些
+          UP 主是在同一个视频里持续追加分
+          P，这种直接订阅那个视频，会只收新出现的分 P。
         </p>
       </form>
 
