@@ -177,6 +177,7 @@ onMounted(async () => {
   <AppHeader
     :skin="skin"
     :viewer-name="account.profile?.username ?? ''"
+    :viewer-admin="account.isAdmin"
     :view="view"
     :review-count="reviewCount"
     :show-status="catalog.online"

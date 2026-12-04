@@ -5,6 +5,7 @@ import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 defineProps<{
   skin: "pink" | "blue";
   viewerName: string;
+  viewerAdmin?: boolean;
   view:
     "library" | "favorites" | "status" | "review" | "subscriptions" | "import";
   // 管理员才有审核页；数字为待审核资源数
@@ -172,30 +173,51 @@ onBeforeUnmount(() => {
             class="account-button"
             data-account
             :title="viewerName || '登录'"
+            :data-role="viewerName ? (viewerAdmin ? 'admin' : 'user') : 'guest'"
             @click="
               closeMenu();
               emit('account');
             "
           >
-            {{ viewerName || "登录" }}
+            <!-- 窄屏菜单里是一整行：头像、用户名与说明、右箭头；宽屏只显示用户名 -->
+            <span class="avatar" aria-hidden="true"
+              ><AtlasIcon :name="viewerName ? 'user' : 'log-in'"
+            /></span>
+            <span class="account-text">
+              <span class="account-name"
+                >{{ viewerName || "登录"
+                }}<span v-if="!viewerName" class="menu-only">账号</span></span
+              >
+              <span class="account-sub menu-only">{{
+                viewerName
+                  ? viewerAdmin
+                    ? "管理员 · 账号管理"
+                    : "账号设置"
+                  : "同步收藏与偏好"
+              }}</span>
+            </span>
+            <AtlasIcon name="chevron-right" class="chev" />
           </button>
-          <div class="skin-switch" role="group" aria-label="皮肤">
-            <button
-              type="button"
-              data-set-skin="pink"
-              :aria-pressed="skin === 'pink'"
-              @click="emit('setSkin', 'pink')"
-            >
-              樱粉
-            </button>
-            <button
-              type="button"
-              data-set-skin="blue"
-              :aria-pressed="skin === 'blue'"
-              @click="emit('setSkin', 'blue')"
-            >
-              蔚蓝
-            </button>
+          <div class="skin-section">
+            <span class="skin-label menu-only">外观皮肤</span>
+            <div class="skin-switch" role="group" aria-label="皮肤">
+              <button
+                type="button"
+                data-set-skin="pink"
+                :aria-pressed="skin === 'pink'"
+                @click="emit('setSkin', 'pink')"
+              >
+                <span class="skin-dot" data-skin="pink"></span>樱粉
+              </button>
+              <button
+                type="button"
+                data-set-skin="blue"
+                :aria-pressed="skin === 'blue'"
+                @click="emit('setSkin', 'blue')"
+              >
+                <span class="skin-dot" data-skin="blue"></span>蔚蓝
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -313,8 +335,18 @@ onBeforeUnmount(() => {
   .menu-panel {
     display: contents;
   }
-  .menu-panel > .skin-switch {
+  .skin-section {
+    display: contents;
+  }
+  .skin-section > .skin-switch {
     margin-inline-start: 8px;
+  }
+  .menu-only,
+  .avatar,
+  .account-sub,
+  .chev,
+  .skin-dot {
+    display: none;
   }
   .topbar-tools > button,
   .menu-panel > .account-button {
@@ -466,30 +498,126 @@ onBeforeUnmount(() => {
     .menu-panel {
       display: none;
     }
+    /* 菜单：上面一整行账号（头像、名字与说明、右箭头），细线下面是皮肤切换 */
     .menu-panel[data-open] {
       position: absolute;
       inset-block-start: calc(100% + 6px);
       inset-inline-end: 0;
       z-index: 20;
-      display: grid;
-      gap: 8px;
-      min-inline-size: 168px;
-      padding: 10px;
+      display: block;
+      inline-size: 208px;
+      overflow: hidden;
       border: 1px solid var(--line);
-      border-radius: 10px;
+      border-radius: 12px;
       background: var(--surface);
-      box-shadow: 0 8px 24px rgb(16 24 40 / 0.12);
+      box-shadow:
+        0 14px 36px rgb(16 24 40 / 0.14),
+        0 2px 6px rgb(16 24 40 / 0.05);
     }
     .menu-panel > .account-button {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      inline-size: calc(100% - 12px);
       max-inline-size: none;
-      min-block-size: 34px;
+      margin: 6px;
+      padding: 8px 9px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
       text-align: start;
     }
-    .menu-panel > .skin-switch {
+    .menu-panel > .account-button:hover:not(:disabled) {
+      border: 0;
+      background: var(--subtle);
+    }
+    .menu-panel .menu-only {
+      display: inline;
+    }
+    .avatar {
+      display: inline-grid;
+      flex: none;
+      place-items: center;
+      inline-size: 30px;
+      block-size: 30px;
+      border-radius: 50%;
+      background: var(--subtle);
+      color: var(--secondary);
+    }
+    .account-button[data-role="admin"] .avatar {
+      color: var(--accent);
+    }
+    .account-button[data-role="guest"] .avatar {
+      border: 1px dashed var(--line);
+      background: transparent;
+    }
+    .avatar :deep(svg) {
+      inline-size: 15px;
+      block-size: 15px;
+    }
+    .account-text {
+      display: grid;
+      flex: 1;
+      gap: 1px;
+      min-inline-size: 0;
+    }
+    .account-name {
+      overflow: hidden;
+      color: var(--ink);
+      font-weight: 600;
+      line-height: 1.3;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .menu-panel .account-sub {
+      display: block;
+      color: var(--muted);
+      font-size: 0.72rem;
+      line-height: 1.25;
+    }
+    .chev {
+      display: inline-flex;
+      flex: none;
+      inline-size: 15px;
+      block-size: 15px;
+      color: var(--muted);
+    }
+    .skin-section {
+      display: grid;
+      gap: 7px;
+      padding: 10px 12px 12px;
+      border-block-start: 1px solid var(--line);
+    }
+    .skin-label {
+      padding-inline-start: 2px;
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-weight: 500;
+    }
+    .skin-section > .skin-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
       margin: 0;
     }
-    .menu-panel > .skin-switch > button {
-      flex: 1;
+    .skin-section > .skin-switch > button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    /* 色点固定是两套皮肤各自的主题色，不随当前皮肤变 */
+    .skin-dot {
+      display: inline-block;
+      inline-size: 7px;
+      block-size: 7px;
+      border-radius: 50%;
+      background: #cc2b67;
+    }
+    .skin-dot[data-skin="blue"] {
+      background: #1b6cb5;
+    }
+    .menu-toggle[aria-expanded="true"] {
+      background: var(--subtle);
     }
   }
   @media (forced-colors: active) {

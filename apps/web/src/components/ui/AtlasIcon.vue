@@ -2,6 +2,9 @@
 import {
   Activity,
   ArrowDownWideNarrow,
+  ChevronRight,
+  LogIn,
+  User,
   ArrowUpRight,
   Check,
   ChevronDown,
@@ -59,6 +62,9 @@ const icons = {
   alert: CircleAlert,
   sort: ArrowDownWideNarrow,
   menu: Menu,
+  "chevron-right": ChevronRight,
+  "log-in": LogIn,
+  user: User,
 };
 
 const props = defineProps<{ name: keyof typeof icons }>();
