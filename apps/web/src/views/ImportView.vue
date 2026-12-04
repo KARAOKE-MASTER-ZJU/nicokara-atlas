@@ -817,7 +817,7 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
         /></label>
         <p class="dialog-hint">
           会为它生成专属的 API
-          Key（权限等同管理员），领任务、报进度和吊销都以它为准。
+          Key，只能用来领任务、报进度和交目录；吊销后立即失效。
         </p>
       </template>
       <template v-else>

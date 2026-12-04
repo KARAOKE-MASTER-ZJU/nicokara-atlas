@@ -8,7 +8,7 @@ import {
   reportJob,
   requestJob,
 } from "@/modules/workers/service.js";
-import { account } from "@/http/request.js";
+import { account, workerAccount } from "@/http/request.js";
 import type { ApiOptions, JsonRoute } from "@/http/request.js";
 
 type IdRoute = { Params: { id: string }; Body: Record<string, unknown> };
@@ -31,13 +31,13 @@ export const workerRoutes: FastifyPluginAsync<ApiOptions> = async (
 
   // 工作程序（用自己的 API Key）：心跳、领任务、报进度 / 结束
   app.post<JsonRoute>("/api/workers/heartbeat", async (request) =>
-    heartbeat(pool, request.body, await account(pool, request)),
+    heartbeat(pool, request.body, await workerAccount(pool, request)),
   );
   app.post<JsonRoute>("/api/workers/jobs/claim", async (request, reply) => {
     const job = await claimJob(
       pool,
       request.body,
-      await account(pool, request),
+      await workerAccount(pool, request),
       request.signal,
     );
     if (!job) return reply.code(204).send();
@@ -48,7 +48,7 @@ export const workerRoutes: FastifyPluginAsync<ApiOptions> = async (
       pool,
       request.params.id,
       request.body,
-      await account(pool, request),
+      await workerAccount(pool, request),
     ),
   );
 

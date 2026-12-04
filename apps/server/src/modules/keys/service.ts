@@ -35,7 +35,8 @@ function requireAdmin(actor: Actor) {
 
 /**
  * 用 API Key 认证：一个 Key 就是一个外部工作程序（企划导入等），也是一个操作者
- *（日志里记为 key:<id>），权限等同管理员。已登记的工作程序见 workers/service.ts 的 listWorkers
+ *（日志里记为 key:<id>）。Key 只能调用导入程序接口（http/request.ts 的 workerAccount），
+ * 其他接口一律 403。已登记的工作程序见 workers/service.ts 的 listWorkers
  * @returns 有效时返回操作者；不是 API Key 的令牌返回 null
  */
 export async function keyActor(
@@ -50,7 +51,7 @@ export async function keyActor(
   );
   const row = found.rows[0];
   if (!row) throw fail(401, "API Key 无效或已吊销");
-  return { id: row.id, username: row.name, kind: "key", role: "admin" };
+  return { id: row.id, username: row.name, kind: "key" };
 }
 
 /**

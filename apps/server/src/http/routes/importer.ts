@@ -9,7 +9,7 @@ import {
   runSource,
   updateSource,
 } from "@/modules/importer/service.js";
-import { account, queryValue } from "@/http/request.js";
+import { account, queryValue, workerAccount } from "@/http/request.js";
 import type { ApiOptions, JsonRoute, QueryRoute } from "@/http/request.js";
 
 type IdRoute = { Params: { id: string }; Body: Record<string, unknown> };
@@ -42,12 +42,12 @@ export const importerRoutes: FastifyPluginAsync<ApiOptions> = async (
     knownRefs(
       pool,
       queryValue(request.query, "prefix"),
-      await account(pool, request),
+      await workerAccount(pool, request),
     ),
   );
   // 导入程序交目录
   app.post<JsonRoute>("/api/import/catalogs", async (request) =>
-    receiveCatalog(pool, request.body, await account(pool, request)),
+    receiveCatalog(pool, request.body, await workerAccount(pool, request)),
   );
   app.get<IdRoute>("/api/import/catalogs/:id", async (request) =>
     readCatalogPreview(pool, request.params.id, await account(pool, request)),

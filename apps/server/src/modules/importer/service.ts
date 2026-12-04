@@ -71,6 +71,12 @@ function requireAdmin(actor: Actor) {
     throw fail(403, "只有管理员可以管理企划导入", "REVIEW_FORBIDDEN");
 }
 
+// 交目录、查已有编号：导入程序（API Key）或管理员
+function requireImporter(actor: Actor) {
+  if (actor.kind !== "key" && !canReview(actor))
+    throw fail(403, "只有导入程序或管理员可以提交企划目录", "REVIEW_FORBIDDEN");
+}
+
 const text = (value: unknown, label: string, max: number, required = false) => {
   if (value === undefined || value === null) value = "";
   if (typeof value !== "string") throw fail(400, label + "必须是文字");
@@ -253,7 +259,7 @@ export async function requestDueCollections(db: DatabaseQuery) {
  * @param input { source, jobId?, songs, reviews?, failures? }
  */
 export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
-  requireAdmin(actor);
+  requireImporter(actor);
   if (!isRecord(input)) throw fail(400, "目录格式不正确");
   const source = (
     await pool.query<ImportSource>(
@@ -310,8 +316,9 @@ export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
       ],
     )
   ).rows[0]!.id;
+  // 自动导入是管理员事先打开的，导入程序本身不能确认导入
   if (source.autoImport && !failures.length && fresh.length)
-    await applyCatalog(pool, id, actor);
+    await importCatalog(pool, id, actor);
   return readSummary(pool, id);
 }
 
@@ -359,6 +366,10 @@ const groupId = (group: string) =>
  */
 export async function applyCatalog(pool: Pool, id: string, actor: Actor) {
   requireAdmin(actor);
+  return importCatalog(pool, id, actor);
+}
+
+async function importCatalog(pool: Pool, id: string, actor: Actor) {
   if (!/^\d{1,18}$/.test(id)) throw fail(404, "没有这份目录");
   const claimed = (
     await pool.query<{ songs: ImportSong[] }>(
@@ -455,7 +466,7 @@ export async function knownRefs(
   prefix: unknown,
   actor: Actor,
 ) {
-  requireAdmin(actor);
+  requireImporter(actor);
   if (
     typeof prefix !== "string" ||
     !/^[a-z0-9]+:[\w:.-]*$/.test(prefix) ||

@@ -312,3 +312,49 @@ test("导入程序可以查本站已有哪些外部编号（含已排除的）�
     await db.end();
   }
 });
+
+test("API Key 只能调用导入程序接口：交目录、查已有编号可以，确认导入、改曲库、管理站点都被拒且不写入", async () => {
+  const { db, importer, library } = await setup();
+  try {
+    const received = await importer(
+      "POST",
+      "/import/catalogs",
+      catalog([song(1)]),
+    );
+    assert.equal(received.status, 200);
+    assert.equal(
+      (await importer("GET", "/import/known?prefix=llfans:")).status,
+      200,
+    );
+
+    const id = received.body.id;
+    for (const [method, url, body] of [
+      ["GET", "/import/catalogs/" + id],
+      ["POST", "/import/catalogs/" + id + "/apply", {}],
+      ["GET", "/import/sources"],
+      ["PATCH", "/import/sources/lovelive", { autoImport: true }],
+      [
+        "POST",
+        "/changes",
+        {
+          changes: [
+            { type: "song.create", id: "s_key", data: { title: "Key 写的" } },
+          ],
+        },
+      ],
+      ["POST", "/submissions", { links: ["BV1xx411c7mD"] }],
+      ["GET", "/library?all=1"],
+      ["GET", "/subscriptions"],
+      ["POST", "/keys", { name: "再来一个" }],
+      ["GET", "/workers"],
+      ["POST", "/workers/jobs", { kind: "import:lovelive" }],
+    ]) {
+      const response = await importer(method, url, body);
+      assert.equal(response.status, 403, method + " " + url);
+      assert.equal(response.body.code, "KEY_NOT_ALLOWED", method + " " + url);
+    }
+    assert.deepEqual((await library()).songs, [], "没有写进任何歌");
+  } finally {
+    await db.end();
+  }
+});
