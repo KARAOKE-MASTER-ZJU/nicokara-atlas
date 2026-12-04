@@ -51,15 +51,41 @@ JOB = {
 
 
 class Process(unittest.TestCase):
+    def test_推理当前这个时已经在下载下一个(self):
+        atlas = FakeAtlas([])
+        fetching = threading.Event()
+        order = []
+
+        def fetch(url):
+            order.append("fetch " + url[-1])
+            if url.endswith("b"):
+                fetching.set()
+            return (lambda: None), url
+
+        def score(path, policy):
+            if path.endswith("a"):
+                # 第二个的下载在打第一个的分时就开始了
+                self.assertTrue(fetching.wait(5))
+            order.append("score " + path[-1])
+            return {"mean": 0.0, "coverage": 0.0}
+
+        process(atlas, JOB, fetch, score, threading.Event())
+        self.assertEqual(order, ["fetch a", "fetch b", "score a", "score b"])
+
     def test_逐个交结果和进度_失败的交错误_最后报完成(self):
         atlas = FakeAtlas([])
+        cleaned = []
 
-        def analyze(url, policy):
+        def fetch(url):
             if url.endswith("b"):
                 raise RuntimeError("下载失败")
+            return (lambda: cleaned.append(url)), url + ".m4a"
+
+        def score(path, policy):
             return {"mean": 0.05, "coverage": 0.9, "durationSec": 200}
 
-        process(atlas, JOB, analyze, threading.Event())
+        process(atlas, JOB, fetch, score, threading.Event())
+        self.assertEqual(cleaned, ["https://b/a"], "下载的音频用完就删")
         posts = [c[2] for c in atlas.calls if c[1] == "/api/vocal/results"]
         self.assertEqual(posts[0]["results"], [{"videoId": "v_a", "mean": 0.05, "coverage": 0.9, "durationSec": 200}])
         self.assertEqual(posts[1]["results"], [{"videoId": "v_b", "error": "下载失败"}])
@@ -68,18 +94,18 @@ class Process(unittest.TestCase):
     def test_任务被收回就停下(self):
         atlas = FakeAtlas([], lost_after=1)
         with self.assertRaises(JobLost):
-            process(atlas, JOB, lambda url, policy: {"mean": 0.0}, threading.Event())
+            process(atlas, JOB, lambda url: ((lambda: None), url), lambda p, policy: {"mean": 0.0}, threading.Event())
         self.assertFalse(any(c[2] and c[2].get("status") for c in atlas.calls))
 
     def test_常驻循环先发心跳再领任务(self):
         atlas = FakeAtlas([JOB])
         stop = threading.Event()
 
-        def analyze(url, policy):
+        def score(path, policy):
             stop.set()  # 做完第一个就收到停止信号
             return {"mean": 0.001, "coverage": 0}
 
-        run(atlas, analyze, stop)
+        run(atlas, lambda url: ((lambda: None), url), score, stop)
         self.assertEqual(atlas.calls[0][1], "/api/workers/heartbeat")
         self.assertEqual(atlas.calls[0][2]["capabilities"], ["vocal"])
         self.assertEqual(

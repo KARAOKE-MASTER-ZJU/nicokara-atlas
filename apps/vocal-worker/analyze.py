@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -23,6 +24,7 @@ CHECKPOINT_URL = (
     "Cnn14_DecisionLevelMax_mAP%3D0.385.pth?download=1"
 )
 CHECKPOINT_MD5 = "70539c43c18b6a289b3199c503a82c5a"
+CHECKPOINT_SIZE = 327428481
 HOP = 320  # 32 kHz 下一帧 10 毫秒
 
 
@@ -46,22 +48,80 @@ def md5(path):
         return hashlib.file_digest(handle, "md5").hexdigest()
 
 
-def ensure_checkpoint(cache):
-    """下载官方权重并校验 MD5；校验通过才放到最终位置。"""
+def fetch_range(url, first, last, path, attempts=8):
+    """把 [first, last] 这段字节下到 path；断了从已下的位置接着下。"""
+    want = last - first + 1
+    for attempt in range(1, attempts + 1):
+        have = path.stat().st_size if path.exists() else 0
+        if have >= want:
+            return
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": "atlas-vocal-worker", "Range": f"bytes={first + have}-{last}"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response, open(path, "ab") as out:
+                shutil.copyfileobj(response, out, 1 << 20)
+        except OSError as error:
+            if attempt == attempts:
+                raise
+            print(f"下载中断（{first}-{last}，第 {attempt} 次）：{error}，接着下", flush=True)
+            time.sleep(min(30, attempt * 3))
+    if path.stat().st_size < want:
+        raise RuntimeError("模型权重没有下完")
+
+
+def ensure_checkpoint(cache, parts=8):
+    """下载官方权重并校验 MD5：分成几段同时下（每段断了各自接着下），拼好校验通过才放到最终位置。"""
+    from concurrent.futures import ThreadPoolExecutor
+
     target = Path(cache) / CHECKPOINT
     if target.exists() and md5(target) == CHECKPOINT_MD5:
         return target
     target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_suffix(".part")
-    print("下载 PANNs 模型权重（约 330 MB）…", flush=True)
-    request = urllib.request.Request(CHECKPOINT_URL, headers={"User-Agent": "atlas-vocal-worker"})
-    with urllib.request.urlopen(request, timeout=60) as response, open(partial, "wb") as out:
-        shutil.copyfileobj(response, out, 1 << 20)
-    if md5(partial) != CHECKPOINT_MD5:
-        partial.unlink()
+    print(f"下载 PANNs 模型权重（约 330 MB，{parts} 段同时下）…", flush=True)
+    step = -(-CHECKPOINT_SIZE // parts)
+    pieces = [
+        (i * step, min(CHECKPOINT_SIZE, (i + 1) * step) - 1, target.with_suffix(f".part{i}"))
+        for i in range(parts)
+    ]
+    with ThreadPoolExecutor(parts) as pool:
+        for future in [pool.submit(fetch_range, CHECKPOINT_URL, *piece) for piece in pieces]:
+            future.result()
+    joined = target.with_suffix(".part")
+    with open(joined, "wb") as out:
+        for _, _, path in pieces:
+            with open(path, "rb") as piece:
+                shutil.copyfileobj(piece, out, 1 << 20)
+    for _, _, path in pieces:
+        path.unlink()
+    if md5(joined) != CHECKPOINT_MD5:
+        joined.unlink()
         raise RuntimeError("模型权重校验失败")
-    partial.replace(target)
+    joined.replace(target)
     return target
+
+
+def quiet_panns_config():
+    """panns_inference 一 import 就读 ~/panns_data/class_labels_indices.csv，没有就用 wget 去下
+    （没装 wget 的机器直接报错）。这里只用模型本身和第 27 类 Singing，不需要类别表，
+    所以在 import 之前放一份同样字段的配置进去，不让它读文件、也不下载。"""
+    import sys
+    import types
+
+    if "panns_inference.config" in sys.modules:
+        return
+    config = types.ModuleType("panns_inference.config")
+    config.sample_rate = 32000
+    config.classes_num = CLASSES
+    config.labels = [f"class {i}" for i in range(CLASSES)]
+    config.labels[SINGING] = "Singing"
+    config.ids = [""] * CLASSES
+    config.lb_to_ix = {label: i for i, label in enumerate(config.labels)}
+    config.ix_to_lb = dict(enumerate(config.labels))
+    config.id_to_ix = {}
+    config.ix_to_id = dict(enumerate(config.ids))
+    sys.modules["panns_inference.config"] = config
 
 
 class Analyzer:
@@ -69,6 +129,8 @@ class Analyzer:
 
     def __init__(self, cache, threads=2, device="cpu"):
         import torch
+
+        quiet_panns_config()
         from panns_inference.models import Cnn14_DecisionLevelMax
 
         torch.set_num_threads(threads)

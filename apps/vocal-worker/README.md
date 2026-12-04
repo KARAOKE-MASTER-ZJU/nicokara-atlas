@@ -14,7 +14,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-第一次运行会从 Zenodo 下载官方权重 `Cnn14_DecisionLevelMax_mAP=0.385.pth`（约 330 MB），按 MD5 校验后放进缓存目录。模型常驻内存约 1 GB。
+第一次运行会从 Zenodo 下载官方权重 `Cnn14_DecisionLevelMax_mAP=0.385.pth`（约 330 MB）：分 8 段同时下，每段断了各自续传，拼好按 MD5 校验后放进缓存目录。模型常驻内存约 1 GB。
 
 ## 运行
 
@@ -39,7 +39,7 @@ ATLAS_URL=https://… ATLAS_API_KEY=atk_… .venv/bin/python worker.py
 
 1. 每 60 秒心跳一次，报能做 `vocal`；长轮询领任务（最多等 25 秒）。
 2. 本站在有在线的人声工作程序、且没有排队中的人声任务时，每 5 分钟挑最多 20 个资源建一个任务：带「未标注Vocal」、可用、没排除、时长 10 秒到 12 分钟、没检测过的（失败的隔 24 小时再试，最多 3 次）。
-3. 逐个下载音轨（yt-dlp，只要音频）→ FFmpeg 转 32 kHz、左右声道平均 → 10 秒一块送进模型 → 每秒取 Singing 分数与 RMS → 交回 `mean`（活跃秒 Singing 均值）、`coverage`（活跃时长里 Singing ≥ 0.005 的占比）和时长；下载或推理失败交回错误。每做完一个报一次进度，状态页能看到。
+3. 逐个下载音轨（yt-dlp，只要音频；推理这一个时已在下载下一个，下载同一时间只有一个）→ FFmpeg 转 32 kHz、左右声道平均 → 10 秒一块送进模型 → 每秒取 Singing 分数与 RMS → 交回 `mean`（活跃秒 Singing 均值）、`coverage`（活跃时长里 Singing ≥ 0.005 的占比）和时长；下载或推理失败交回错误。每做完一个报一次进度，状态页能看到。
 4. 收到停止信号（Ctrl+C / SIGTERM）时做完手上这一个就停，任务报失败，资源回到队列。
 
 ## 测试

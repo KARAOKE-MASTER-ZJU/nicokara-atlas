@@ -65,35 +65,56 @@ def check(status, body, what):
     return body
 
 
-def process(atlas, job, analyze_url, stop):
-    """逐个资源下载、打分、交结果、报进度；全部做完报结束。"""
+def process(atlas, job, fetch, score, stop):
+    """逐个资源打分、交结果、报进度；推理这一个的同时下载下一个。全部做完报结束。
+
+    fetch(url) 下载音频，返回 (清理函数, 文件路径)；score(path, policy) 打分。
+    下载只用一个线程，所以对 B 站同一时间仍只有一个下载。
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
     videos = job["params"].get("videos", [])
     policy = job["params"]["policy"]
     path = "/api/workers/jobs/" + job["id"]
     done = 0
-    for video in videos:
-        if stop.is_set():
-            break
-        started = time.time()
-        try:
-            result = analyze_url(video["url"], policy)
-        except Exception as error:  # 下载或推理失败：交给本站记下，隔天再试
-            result = {"error": str(error)[:300] or type(error).__name__}
-        check(
-            *atlas.call("POST", "/api/vocal/results", {"jobId": job["id"], "results": [{"videoId": video["id"], **result}]}),
-            "交结果",
-        )
-        done += 1
-        check(*atlas.call("PATCH", path, {"progress": {"done": done, "total": len(videos)}}), "报进度")
-        label = result.get("error") or f"mean={result.get('mean')} coverage={result.get('coverage')}"
-        print(f"[{done}/{len(videos)}] {video['url']} {label} ({time.time() - started:.1f}s)", flush=True)
+    with ThreadPoolExecutor(1) as downloads:
+        pending = downloads.submit(fetch, videos[0]["url"]) if videos else None
+        for index, video in enumerate(videos):
+            if stop.is_set():
+                break
+            started = time.time()
+            current = pending
+            pending = downloads.submit(fetch, videos[index + 1]["url"]) if index + 1 < len(videos) else None
+            cleanup = None
+            try:
+                cleanup, audio = current.result()
+                result = score(audio, policy)
+            except Exception as error:  # 下载或推理失败：交给本站记下，隔天再试
+                result = {"error": str(error)[:300] or type(error).__name__}
+            finally:
+                if cleanup:
+                    cleanup()
+            check(
+                *atlas.call("POST", "/api/vocal/results", {"jobId": job["id"], "results": [{"videoId": video["id"], **result}]}),
+                "交结果",
+            )
+            done += 1
+            check(*atlas.call("PATCH", path, {"progress": {"done": done, "total": len(videos)}}), "报进度")
+            label = result.get("error") or f"mean={result.get('mean')} coverage={result.get('coverage')}"
+            print(f"[{done}/{len(videos)}] {video['url']} {label} ({time.time() - started:.1f}s)", flush=True)
+        if pending:  # 停下时预取的那个不用了
+            try:
+                cleanup, _ = pending.result()
+                cleanup()
+            except Exception:
+                pass
     if done < len(videos):
         check(*atlas.call("PATCH", path, {"status": "failed", "error": "工作程序已停止"}), "报结束")
     else:
         check(*atlas.call("PATCH", path, {"status": "done", "progress": {"done": done, "total": len(videos)}}), "报结束")
 
 
-def run(atlas, analyze_url, stop):
+def run(atlas, fetch, score, stop):
     """常驻：心跳、长轮询领任务、执行；连不上本站就过一会儿再试。"""
     last_beat = 0.0
     while not stop.is_set():
@@ -107,7 +128,7 @@ def run(atlas, analyze_url, stop):
             check(status, job, "领任务")
             print(f"领到任务 {job['id']}：{job['label']}", flush=True)
             try:
-                process(atlas, job, analyze_url, stop)
+                process(atlas, job, fetch, score, stop)
             except JobLost:
                 print("任务已被收回，放弃", flush=True)
         except (OSError, RuntimeError) as error:
@@ -128,23 +149,27 @@ def main():
         threads=int(os.environ.get("VOCAL_THREADS", "2")),
         device=os.environ.get("VOCAL_DEVICE", "cpu"),
     )
-    # 两个视频之间至少隔几秒，别给 B 站太大压力
+    # 两次下载开始之间至少隔几秒，别给 B 站太大压力
     interval = float(os.environ.get("VOCAL_INTERVAL_SECONDS", "2"))
     last = [0.0]
 
-    def analyze_url(url, policy):
+    def fetch(url):
         wait = last[0] + interval - time.time()
         if wait > 0:
             time.sleep(wait)
         last[0] = time.time()
-        with tempfile.TemporaryDirectory(prefix="atlas-vocal-") as directory:
-            return analyzer.analyze(download_audio(url, directory), policy)
+        directory = tempfile.TemporaryDirectory(prefix="atlas-vocal-")
+        try:
+            return directory.cleanup, download_audio(url, directory.name)
+        except BaseException:
+            directory.cleanup()
+            raise
 
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     print(f"人声检测工作程序 {VERSION} 已启动，连接 {url}", flush=True)
-    run(Atlas(url, key), analyze_url, stop)
+    run(Atlas(url, key), fetch, analyzer.analyze, stop)
 
 
 if __name__ == "__main__":
