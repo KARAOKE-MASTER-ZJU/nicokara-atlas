@@ -13,7 +13,12 @@ import {
   reviewCounts,
   reviewQueue,
 } from "@/domain/review/queue.ts";
-import type { ReviewItem, ReviewTab } from "@/domain/review/queue.ts";
+import type {
+  ReviewItem,
+  ReviewReason,
+  ReviewTab,
+} from "@/domain/review/queue.ts";
+import { NORMAL_DURATION } from "@atlas/shared/rules/karaoke";
 import { readCatalog, saveChanges } from "@/services/api/catalog-client.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import {
@@ -48,7 +53,7 @@ const searchInput = ref<HTMLInputElement[]>([]);
 const titleInput = ref<HTMLInputElement[]>([]);
 
 const tabs: { id: ReviewTab; label: string }[] = [
-  { id: "pending", label: "待确认" },
+  { id: "pending", label: "待入库" },
   { id: "unreviewed", label: "待审核" },
   { id: "reported", label: "被报错" },
   { id: "rejected", label: "已排除" },
@@ -257,7 +262,7 @@ const vocalTags = ["on", "off", "vocal-unmarked", "vocal-pending-confirmation"];
 const vocalNames: Record<string, string> = {
   on: "On Vocal",
   off: "Off Vocal",
-  "vocal-unmarked": "未标注 Vocal",
+  "vocal-unmarked": "未标注人声",
 };
 const vocalOf = (item: ReviewItem) =>
   ["on", "off"].find((tag) => item.video.tagIds.includes(tag)) ??
@@ -276,8 +281,29 @@ function setVocal(item: ReviewItem, id: string) {
     "已改为 " + vocalNames[id],
   );
 }
+// 未关联歌曲、未标注人声由关联槽和人声下拉框本身提示，这里只标其余的
+const badgeReasons = (item: ReviewItem) =>
+  item.reasons.filter((reason) => reason !== "unlinked" && reason !== "vocal");
+function reasonText(item: ReviewItem, reason: ReviewReason) {
+  const seconds = item.video.durationSec;
+  if (reason === "duration" && seconds !== null)
+    return (
+      (seconds < NORMAL_DURATION.min ? "时长过短（" : "时长超限（") +
+      duration(seconds) +
+      "）"
+    );
+  return reasonNames[reason];
+}
+const hints: Record<ReviewTab, string> = {
+  pending: "暂未在曲库显示，确认属于卡拉 OK 后放行或排除；排除后不会再收录",
+  unreviewed: "未审核资源已在曲库显示，审核通过后移除「未审核」标记",
+  reported:
+    "先在下方改正（例如更换关联歌曲），再标为已解决；报错不成立就忽略。处理报错不影响审核状态",
+  rejected:
+    "被排除的歌曲和资源不在曲库显示，再次提交或导入也不会重新收录。资源撤销排除后回到待审核，歌曲直接恢复",
+};
 const emptyText = {
-  pending: "没有待确认的资源",
+  pending: "没有待入库的资源",
   unreviewed: "没有待审核的资源",
   reported: "没有未处理的报错",
   rejected: "没有被排除的歌曲或资源",
@@ -308,7 +334,7 @@ const emptyText = {
           </button>
         </nav>
         <div v-if="visible.length" class="review-batch">
-          <label class="check-all"
+          <label class="check-all wide-only"
             ><input
               type="checkbox"
               :checked="allChecked"
@@ -369,19 +395,23 @@ const emptyText = {
         </div>
       </header>
 
-      <p v-if="tab === 'pending'" class="tab-hint">
-        收录时判断不太像卡拉 OK 的资源，确认前不在曲库中显示。是卡拉 OK
-        就通过（可以先改关联和人声），不是就排除，以后也不会再收录。
-      </p>
-      <p v-else-if="tab === 'unreviewed' && items.length" class="tab-hint">
-        未审核的资源已经能搜到。按完整程度排序：缺得多的在前，越往下越完整。
-      </p>
-      <p v-else-if="tab === 'reported'" class="tab-hint">
-        先在下方改正（例如更换关联歌曲），再标为已解决；报错不成立就忽略。处理报错不影响资源的审核状态。
-      </p>
-      <p v-else-if="tab === 'rejected'" class="tab-hint">
-        被排除的歌曲和资源不在曲库中显示，再次提交或导入也不会重新收录。资源撤销排除后回到待审核，歌曲撤销排除后直接恢复。
-      </p>
+      <div class="tab-hint">
+        <span class="hint-text">{{ hints[tab] }}</span>
+        <span
+          v-if="tab === 'unreviewed' && items.length"
+          class="sort-hint"
+          data-sort-hint
+          ><AtlasIcon name="sort" />按完整度由低到高</span
+        >
+        <label v-if="visible.length" class="check-all narrow-only"
+          ><input
+            type="checkbox"
+            :checked="allChecked"
+            :indeterminate="someChecked"
+            @change="toggleAll(($event.target as HTMLInputElement).checked)"
+          />全选</label
+        >
+      </div>
       <StatusMessage :text="error" tone="error" />
       <p v-if="loading" class="empty">正在载入…</p>
       <p v-else-if="!items.length && !songsOut.length" class="empty">
@@ -435,25 +465,35 @@ const emptyText = {
             "
           />
           <div class="item-main">
-            <a
-              class="item-title"
-              :href="videoLink(item)"
-              target="_blank"
-              rel="noreferrer"
-              :title="item.video.title"
-              ><span
-                >{{ item.video.title
-                }}<template v-if="item.video.partTitle">
-                  · {{ item.video.partTitle }}</template
-                ></span
-              ><AtlasIcon name="external"
-            /></a>
+            <div class="title-row">
+              <a
+                class="item-title"
+                :href="videoLink(item)"
+                target="_blank"
+                rel="noreferrer"
+                :title="item.video.title"
+                ><span
+                  >{{ item.video.title
+                  }}<template v-if="item.video.partTitle">
+                    · {{ item.video.partTitle }}</template
+                  ></span
+                ><AtlasIcon name="external"
+              /></a>
+              <span
+                v-for="reason in badgeReasons(item)"
+                :key="reason"
+                class="reason"
+                :data-reason="reason"
+                ><AtlasIcon name="alert" />{{ reasonText(item, reason) }}</span
+              >
+            </div>
             <div class="item-meta">
               <span v-if="item.video.durationSec !== null">{{
                 duration(item.video.durationSec)
               }}</span>
               <span v-if="item.video.uploaderName"
-                >UP 主：{{ item.video.uploaderName }}</span
+                ><span class="wide-only">UP 主：</span
+                >{{ item.video.uploaderName }}</span
               >
               <span class="bvid"
                 >{{ item.video.bvid
@@ -462,7 +502,7 @@ const emptyText = {
                 ></span
               >
               <select
-                class="vocal-select"
+                class="vocal-select wide-only"
                 aria-label="人声"
                 :data-vocal="vocalOf(item)"
                 :data-vocal-video="item.video.id"
@@ -487,15 +527,6 @@ const emptyText = {
                 "
                 class="dead"
                 >链接已失效</span
-              >
-            </div>
-            <div v-if="item.reasons.length" class="reasons">
-              <span
-                v-for="reason in item.reasons"
-                :key="reason"
-                class="reason"
-                :data-reason="reason"
-                >{{ reasonNames[reason] }}</span
               >
             </div>
 
@@ -684,6 +715,21 @@ const emptyText = {
           </div>
 
           <div class="item-actions">
+            <!-- 窄屏：人声放到底部一行左侧，与通过 / 排除同排 -->
+            <select
+              class="vocal-select narrow-only"
+              aria-label="人声"
+              :data-vocal="vocalOf(item)"
+              :value="vocalOf(item)"
+              :disabled="busy"
+              @change="
+                setVocal(item, ($event.target as HTMLSelectElement).value)
+              "
+            >
+              <option v-for="(name, id) in vocalNames" :key="id" :value="id">
+                {{ name }}
+              </option>
+            </select>
             <template v-if="tab === 'unreviewed' || tab === 'pending'">
               <button
                 type="button"
@@ -803,6 +849,10 @@ const emptyText = {
     font-size: var(--text-small);
     font-weight: 400;
   }
+  .review-tabs button[aria-current="page"] .tab-count {
+    color: var(--accent);
+    font-weight: 600;
+  }
   .tab-count[data-alert] {
     color: var(--danger);
     font-weight: 600;
@@ -828,12 +878,29 @@ const emptyText = {
     font-size: var(--text-small);
   }
   .tab-hint {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 16px;
     margin: 0;
-    padding: 10px 20px;
+    padding: 8px 20px;
     border-block-end: 1px solid var(--line);
     background: var(--subtle);
     color: var(--muted);
-    font-size: var(--text-small);
+    font-size: 0.75rem;
+  }
+  .sort-hint {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+  }
+  .sort-hint :deep(svg) {
+    inline-size: 13px;
+    block-size: 13px;
+  }
+  .narrow-only {
+    display: none;
   }
   .empty {
     margin: 0;
@@ -954,22 +1021,36 @@ const emptyText = {
   .bvid {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
+  /* 人声：自己画的小下拉框；还没标的用琥珀色虚线框，一眼看出缺什么 */
   .vocal-select {
     flex: none;
     inline-size: auto;
-    min-block-size: 0;
+    min-block-size: 24px;
     margin-inline-start: 10px;
-    padding: 0 18px 0 6px;
-    border-color: var(--line);
+    padding: 0 22px 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
     background-color: var(--surface);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23768096' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 6px center;
     color: var(--secondary);
-    font-size: var(--text-small);
+    font-size: 0.75rem;
+    font-weight: 500;
+    appearance: none;
   }
   .vocal-select[data-vocal="on"] {
     color: var(--vocal-on);
+    font-weight: 600;
   }
   .vocal-select[data-vocal="off"] {
     color: var(--vocal-off);
+    font-weight: 600;
+  }
+  .vocal-select[data-vocal="vocal-unmarked"] {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--warning) 45%, var(--line));
+    color: var(--warning);
   }
   .dead {
     color: var(--danger);
@@ -1052,6 +1133,7 @@ const emptyText = {
   .unlinked-head .muted :deep(svg) {
     inline-size: 15px;
     block-size: 15px;
+    color: var(--warning);
   }
   .candidate {
     display: flex;
@@ -1190,18 +1272,37 @@ const emptyText = {
     flex: none;
     gap: 8px;
   }
-  .reasons {
+  .title-row {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    align-items: center;
+    gap: 8px;
+    min-inline-size: 0;
   }
+  .title-row > .item-title {
+    min-inline-size: 0;
+  }
+  /* 关联槽与人声框之外的问题（没有关键词、时长、失效）用琥珀色小标提示 */
   .reason {
-    padding: 1px 6px;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-inline-start: auto;
+    padding: 1px 7px;
     border: 1px solid var(--line);
-    border-radius: 4px;
-    background: var(--surface);
-    color: var(--secondary);
-    font-size: 0.75rem;
+    border-radius: 5px;
+    background: var(--subtle);
+    color: var(--warning);
+    font-size: 0.72rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .reason + .reason {
+    margin-inline-start: 0;
+  }
+  .reason :deep(svg) {
+    inline-size: 12px;
+    block-size: 12px;
   }
   .list-label {
     margin: 0;
@@ -1236,6 +1337,47 @@ const emptyText = {
     .tab-hint {
       padding-inline: 14px;
     }
+    .wide-only,
+    .tab-hint .hint-text {
+      display: none;
+    }
+    .tab-hint:not(:has(.sort-hint)) .hint-text {
+      display: inline;
+    }
+    .narrow-only {
+      display: revert;
+    }
+    .check-all.narrow-only {
+      display: flex;
+      flex: none;
+      margin-inline-start: auto;
+    }
+    .review-tabs {
+      flex: 1;
+      justify-content: space-between;
+      gap: 0;
+    }
+    .review-batch:not(:has(.picked)) {
+      display: none;
+    }
+    .title-row {
+      flex-wrap: wrap;
+      row-gap: 4px;
+    }
+    .reason {
+      margin-inline-start: 0;
+    }
+    .unlinked-head {
+      flex-wrap: wrap;
+      padding: 8px 10px;
+    }
+    .unlinked-head .muted {
+      flex-basis: 100%;
+    }
+    .unlinked-head > button {
+      flex: 1;
+      justify-content: center;
+    }
     .review-item {
       flex-wrap: wrap;
     }
@@ -1245,6 +1387,13 @@ const emptyText = {
     .item-actions {
       inline-size: 100%;
       justify-content: flex-end;
+    }
+    .item-check ~ .item-actions {
+      padding-inline-start: 30px;
+    }
+    .item-actions > .vocal-select {
+      margin: 0 auto 0 0;
+      min-block-size: 32px;
     }
     .create-fields {
       grid-template-columns: minmax(0, 1fr);

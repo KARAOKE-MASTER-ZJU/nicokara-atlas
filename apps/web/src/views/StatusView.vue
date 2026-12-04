@@ -126,39 +126,50 @@ const health = computed(() => {
   ];
 });
 
+// 曲库概况分两组：左边是规模与健康，右边是审核队列（顺序与审核页的四个分类一致）；
+// slot 是窄屏 3×3 九宫格里的位置
 const stats = computed(() => {
   const c = status.value?.catalog;
-  if (!c) return [];
+  if (!c) return null;
   const item = (
     label: string,
     value: number,
+    slot: number,
     extra: { tab?: ReviewTab; hint?: string; signed?: boolean } = {},
   ) => ({
     label,
     value,
+    slot,
     text: (extra.signed && value ? "+" : "") + value.toLocaleString(),
     // 管理员才能点进审核页
     tab: extra.tab && account.isAdmin ? extra.tab : undefined,
     hint: extra.hint,
   });
   return [
-    item("歌曲", c.songs),
-    item("资源", c.videos),
-    item("近 7 天新增", c.recent, { signed: true }),
-    item("待复查", c.dueForCheck, {
-      hint: "超过复查间隔、等待失效检查的视频",
-    }),
-    item("待确认", c.pending, {
-      tab: "pending",
-      hint: "不太像卡拉 OK 的资源，确认前不在曲库里显示",
-    }),
-    item("待审核", c.unreviewed, { tab: "unreviewed" }),
-    item("被报错", c.reported, { tab: "reported" }),
-    item("不可用", c.unavailable),
-    item("已排除", c.excluded, {
-      tab: "rejected",
-      hint: "管理员排除的资源不在曲库里显示，再次提交也不会重新收录",
-    }),
+    [
+      item("歌曲", c.songs, 0),
+      item("资源", c.videos, 1),
+      item("近 7 天", c.recent, 2, {
+        signed: true,
+        hint: "近 7 天新收录的资源",
+      }),
+      item("待复查", c.dueForCheck, 6, {
+        hint: "超过复查间隔、等待失效检查的视频",
+      }),
+      item("不可用", c.unavailable, 7),
+    ],
+    [
+      item("待入库", c.pending, 3, {
+        tab: "pending",
+        hint: "不太像卡拉 OK 的资源，确认前不在曲库里显示",
+      }),
+      item("待审核", c.unreviewed, 4, { tab: "unreviewed" }),
+      item("被报错", c.reported, 5, { tab: "reported" }),
+      item("已排除", c.excluded, 8, {
+        tab: "rejected",
+        hint: "管理员排除的资源不在曲库里显示，再次提交也不会重新收录",
+      }),
+    ],
   ];
 });
 
@@ -293,13 +304,19 @@ const songText = (video: RunVideo) =>
           <h2 class="card-title">曲库</h2>
         </header>
         <div class="stat-wrap">
-          <div class="stat-board">
+          <div
+            v-for="(group, index) in stats ?? []"
+            :key="index"
+            class="stat-board"
+            :data-stat-group="index ? 'queue' : 'overview'"
+          >
             <component
               :is="item.tab ? 'button' : 'div'"
-              v-for="item in stats"
+              v-for="item in group"
               :key="item.label"
               class="stat"
               :class="{ 'is-link': item.tab }"
+              :style="{ '--slot': item.slot }"
               :type="item.tab ? 'button' : undefined"
               :title="item.tab ? '在审核页查看' : item.hint"
               :data-review-link="item.tab"
@@ -473,7 +490,7 @@ const songText = (video: RunVideo) =>
                     <span class="video-right">
                       <span class="video-song">{{ songText(video) }}</span>
                       <span v-if="video.review === 'pending'" class="tag"
-                        >待确认</span
+                        >待入库</span
                       >
                       <span
                         v-else-if="video.review === 'unreviewed'"
@@ -637,13 +654,17 @@ const songText = (video: RunVideo) =>
     background: var(--field-line);
   }
 
-  /* 曲库：一条浅灰托盘，九项用细竖线隔开 */
+  /* 曲库：左边规模与健康 5 项、右边审核队列 4 项，各一条浅灰托盘，项之间用细竖线隔开 */
   .stat-wrap {
+    display: grid;
+    grid-template-columns: 5fr 4fr;
+    gap: 12px;
     padding: 14px 22px 18px;
   }
   .stat-board {
     display: grid;
-    grid-template-columns: repeat(9, minmax(0, 1fr));
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
     margin: 0;
     padding: 4px;
     border: 1px solid var(--line);
@@ -1121,11 +1142,20 @@ const songText = (video: RunVideo) =>
     .health-tiles {
       grid-template-columns: minmax(0, 1fr);
     }
-    .stat-board {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      row-gap: 4px;
+    /* 窄屏：九项排成 3×3，每项一块浅灰小卡，按 --slot 排位 */
+    .stat-wrap {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
     }
-    .stat:nth-child(4n + 1)::before {
+    .stat-board {
+      display: contents;
+    }
+    .stat {
+      order: var(--slot);
+      border-color: var(--line);
+      background: var(--subtle);
+    }
+    .stat + .stat::before {
       display: none;
     }
     .schedule-foot {
@@ -1133,15 +1163,6 @@ const songText = (video: RunVideo) =>
     }
   }
   @media (max-width: 480px) {
-    .stat-board {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .stat:nth-child(4n + 1)::before {
-      display: block;
-    }
-    .stat:nth-child(2n + 1)::before {
-      display: none;
-    }
     .video-item {
       flex-direction: column;
       align-items: stretch;

@@ -11,16 +11,16 @@ export type ReviewTab = "pending" | "unreviewed" | "reported" | "rejected";
 
 /**
  * 需要人看的原因（规则预审）：
- * - 待确认：为什么不像卡拉 OK（没有关键词、时长异常）
+ * - 待入库：为什么不像卡拉 OK（没有关键词、时长异常）
  * - 待审核：没关联到歌、人声没判断出来、时长异常、链接已失效；
  *   列表按缺得多少排序（见 reviewQueue），不分组
  */
 export type ReviewReason = KaraokeDoubt | "unlinked" | "vocal" | "unavailable";
 export const reasonNames: Record<ReviewReason, string> = {
-  "no-keyword": "标题和 B 站标签里没有卡拉 OK 关键词",
+  "no-keyword": "无卡拉 OK 关键词",
   duration: "时长异常",
   unlinked: "未关联歌曲",
-  vocal: "人声未判断",
+  vocal: "未标注人声",
   unavailable: "链接已失效",
 };
 
@@ -55,7 +55,7 @@ function reasonsOf(video: Resource, song: Song | null, tab: ReviewTab) {
 
 /**
  * 审核页的一个分类，最新收录的在前
- * - 待确认：收录时判断不太像卡拉 OK、还不显示的资源
+ * - 待入库：收录时判断不太像卡拉 OK、还不显示的资源
  * - 待审核：未审核、且没有未处理报错的资源；按完整程度排序，缺得多的在前，
  *   一样多的新收录的在前
  * - 被报错：有未处理报错的资源（不论审核状态）；处理完后，未审核的回到待审核

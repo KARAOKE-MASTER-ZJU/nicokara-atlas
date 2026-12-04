@@ -47,9 +47,9 @@ const view = ref<View>("library");
 const reviewTab = ref<"pending" | "unreviewed" | "reported" | "rejected">(
   "unreviewed",
 );
-// 审核页角标：待确认、待审核与被报错的资源数（去重）；非管理员不显示审核入口
+// 审核页角标：待入库、待审核与被报错的资源数（去重）；非管理员不显示审核入口
 const reportedVideos = ref<readonly string[]>([]);
-// 待确认的资源不在公开曲库里，数量从状态页接口读
+// 待入库的资源不在公开曲库里，数量从状态页接口读
 const pendingCount = ref(0);
 watch(
   () => [account.isAdmin, catalog.online, catalog.saved] as const,

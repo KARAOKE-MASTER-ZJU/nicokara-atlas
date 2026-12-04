@@ -82,7 +82,7 @@ const catalog = useCatalogStore(),
 const review = computed(
   () =>
     ({
-      pending: "待确认",
+      pending: "待入库",
       unreviewed: "未审核",
       rejected: "已排除",
       reviewed: "",

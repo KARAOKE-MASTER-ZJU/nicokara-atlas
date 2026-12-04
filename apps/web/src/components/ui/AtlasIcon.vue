@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   Activity,
+  ArrowDownWideNarrow,
   ArrowUpRight,
   Check,
   ChevronDown,
@@ -11,6 +12,7 @@ import {
   ExternalLink,
   Flag,
   Heart,
+  Menu,
   ListFilter,
   Mic,
   Music,
@@ -55,6 +57,8 @@ const icons = {
   trash: Trash2,
   "check-circle": CircleCheck,
   alert: CircleAlert,
+  sort: ArrowDownWideNarrow,
+  menu: Menu,
 };
 
 const props = defineProps<{ name: keyof typeof icons }>();

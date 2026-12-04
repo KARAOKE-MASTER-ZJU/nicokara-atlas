@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from "vue";
+import AtlasIcon from "@/components/ui/AtlasIcon.vue";
+
 defineProps<{
   skin: "pink" | "blue";
   viewerName: string;
@@ -29,6 +32,19 @@ const emit = defineEmits<{
   edit: [];
   add: [];
 }>();
+
+// 窄屏：账号与皮肤收进右上角的菜单；宽屏菜单按钮不显示，两者照常排在工具栏里
+const menuOpen = ref(false);
+const closeMenu = () => (menuOpen.value = false);
+const onKey = (event: KeyboardEvent) => event.key === "Escape" && closeMenu();
+onMounted(() => {
+  document.addEventListener("click", closeMenu);
+  document.addEventListener("keydown", onKey);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("click", closeMenu);
+  document.removeEventListener("keydown", onKey);
+});
 </script>
 
 <template>
@@ -104,18 +120,24 @@ const emit = defineEmits<{
           v-if="canAdd && !editing"
           type="button"
           data-add-resources
+          title="添加资源"
           @click="emit('add')"
         >
-          添加资源
+          <AtlasIcon name="plus" class="tool-icon" /><span class="tool-text"
+            >添加资源</span
+          >
         </button>
         <button
           type="button"
           data-edit-mode
           :aria-pressed="editing"
           :disabled="editBusy"
+          :title="editing ? '退出编辑' : '编辑'"
           @click="emit('edit')"
         >
-          {{ editing ? "退出编辑" : "编辑" }}
+          <AtlasIcon name="edit" class="tool-icon" /><span class="tool-text">{{
+            editing ? "退出编辑" : "编辑"
+          }}</span>
         </button>
         <button
           type="button"
@@ -130,35 +152,52 @@ const emit = defineEmits<{
             :class="{ online: room }"
             aria-hidden="true"
           ></span
-          ><span>{{ room ? "KTV " + room : "KTV" }}</span>
+          ><span
+            >KTV<span v-if="room" class="ktv-room"> {{ room }}</span></span
+          >
         </button>
         <button
           type="button"
-          class="account-button"
-          data-account
-          :title="viewerName || '登录'"
-          @click="emit('account')"
+          class="menu-toggle"
+          data-header-menu
+          aria-label="账号与皮肤"
+          :aria-expanded="menuOpen"
+          @click.stop="menuOpen = !menuOpen"
         >
-          {{ viewerName || "登录" }}
+          <AtlasIcon name="menu" />
         </button>
-      </div>
-      <div class="skin-switch" role="group" aria-label="皮肤">
-        <button
-          type="button"
-          data-set-skin="pink"
-          :aria-pressed="skin === 'pink'"
-          @click="emit('setSkin', 'pink')"
-        >
-          樱粉
-        </button>
-        <button
-          type="button"
-          data-set-skin="blue"
-          :aria-pressed="skin === 'blue'"
-          @click="emit('setSkin', 'blue')"
-        >
-          蔚蓝
-        </button>
+        <div class="menu-panel" :data-open="menuOpen || undefined" @click.stop>
+          <button
+            type="button"
+            class="account-button"
+            data-account
+            :title="viewerName || '登录'"
+            @click="
+              closeMenu();
+              emit('account');
+            "
+          >
+            {{ viewerName || "登录" }}
+          </button>
+          <div class="skin-switch" role="group" aria-label="皮肤">
+            <button
+              type="button"
+              data-set-skin="pink"
+              :aria-pressed="skin === 'pink'"
+              @click="emit('setSkin', 'pink')"
+            >
+              樱粉
+            </button>
+            <button
+              type="button"
+              data-set-skin="blue"
+              :aria-pressed="skin === 'blue'"
+              @click="emit('setSkin', 'blue')"
+            >
+              蔚蓝
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </header>
@@ -263,12 +302,28 @@ const emit = defineEmits<{
     min-inline-size: 0;
     margin-inline-start: auto;
   }
-  .topbar-tools > button {
+  .topbar-tools {
+    position: relative;
+    align-items: center;
+  }
+  .tool-icon,
+  .menu-toggle {
+    display: none;
+  }
+  .menu-panel {
+    display: contents;
+  }
+  .menu-panel > .skin-switch {
+    margin-inline-start: 8px;
+  }
+  .topbar-tools > button,
+  .menu-panel > .account-button {
     padding-inline: 12px;
     border-radius: 8px;
     white-space: nowrap;
   }
-  .topbar-tools > button:hover:not(:disabled) {
+  .topbar-tools > button:hover:not(:disabled),
+  .menu-panel > .account-button:hover:not(:disabled) {
     border-color: var(--field-line);
     background: var(--subtle);
   }
@@ -277,7 +332,7 @@ const emit = defineEmits<{
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .topbar-tools [aria-pressed="true"] {
+  .topbar-tools > [aria-pressed="true"] {
     border-color: var(--accent-border);
     background: var(--accent-soft);
     color: var(--accent);
@@ -333,23 +388,19 @@ const emit = defineEmits<{
     box-shadow: 0 1px 2px rgb(16 24 40 / 0.08);
   }
 
+  /* 窄屏两行：第一行品牌与图标工具（添加、编辑、KTV、菜单），第二行主导航独占整行 */
   @media (max-width: 960px) {
     .topbar-inner {
       display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-columns: auto minmax(0, 1fr);
       grid-template-rows: 43px 40px;
-      gap: 0 5px;
+      gap: 0 8px;
       padding-inline: 14px;
     }
     .brand {
-      grid-column: 1 / 3;
+      grid-column: 1;
       grid-row: 1;
       font-size: var(--text-title);
-    }
-    .topbar-inner > .skin-switch {
-      grid-column: 3;
-      grid-row: 1;
-      justify-self: end;
     }
     .topbar-inner::after {
       content: "";
@@ -360,35 +411,85 @@ const emit = defineEmits<{
       pointer-events: none;
     }
     .primary-nav {
-      grid-column: 1;
+      grid-column: 1 / -1;
       grid-row: 2;
       align-self: stretch;
       min-block-size: 0;
       margin-inline-start: 0;
       gap: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
     .primary-nav > button {
-      padding-inline: 6px;
+      flex: 1 0 auto;
+      padding-inline: 8px;
     }
     .primary-nav > button[aria-current="page"]::after {
-      inset-inline: 6px;
+      inset-inline: 8px;
     }
     .topbar-tools {
-      grid-column: 2 / 4;
-      grid-row: 2;
-      min-inline-size: 0;
-      gap: 4px;
+      grid-column: 2;
+      grid-row: 1;
+      gap: 6px;
       margin: 0;
     }
     .topbar-tools > button {
-      padding-inline: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      min-inline-size: 32px;
       min-block-size: 32px;
+      padding-inline: 8px;
     }
-    .topbar-tools .account-button {
-      max-inline-size: min(22vw, 100px);
+    .tool-icon,
+    .menu-toggle {
+      display: inline-flex;
     }
-    .topbar-tools .ktv-control {
-      max-inline-size: min(20vw, 110px);
+    .tool-icon {
+      inline-size: 16px;
+      block-size: 16px;
+    }
+    .tool-text,
+    .ktv-room {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .menu-toggle :deep(svg) {
+      inline-size: 17px;
+      block-size: 17px;
+    }
+    .menu-panel {
+      display: none;
+    }
+    .menu-panel[data-open] {
+      position: absolute;
+      inset-block-start: calc(100% + 6px);
+      inset-inline-end: 0;
+      z-index: 20;
+      display: grid;
+      gap: 8px;
+      min-inline-size: 168px;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--surface);
+      box-shadow: 0 8px 24px rgb(16 24 40 / 0.12);
+    }
+    .menu-panel > .account-button {
+      max-inline-size: none;
+      min-block-size: 34px;
+      text-align: start;
+    }
+    .menu-panel > .skin-switch {
+      margin: 0;
+    }
+    .menu-panel > .skin-switch > button {
+      flex: 1;
     }
   }
   @media (forced-colors: active) {
