@@ -265,6 +265,11 @@ export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
   if (!Array.isArray(input.songs) || input.songs.length > MAX_SONGS)
     throw fail(400, `目录应为 0 到 ${MAX_SONGS} 首歌`);
   const songs = input.songs.map(parseSong);
+  // 导入程序只交新歌时，用它报的目录总数
+  const total =
+    Number.isInteger(input.total) && (input.total as number) >= songs.length
+      ? (input.total as number)
+      : songs.length;
   const reviews = notes(input.reviews);
   // 同一份目录里编号重复的，只留第一首，其余记进需要人看
   const seen = new Set<string>();
@@ -298,7 +303,7 @@ export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
       [
         source.id,
         jobId,
-        songs.length,
+        total,
         JSON.stringify(fresh),
         JSON.stringify(reviews),
         JSON.stringify(failures),
@@ -439,6 +444,30 @@ export async function applyCatalog(pool: Pool, id: string, actor: Actor) {
     JSON.stringify(result),
   ]);
   return readSummary(pool, id);
+}
+
+/**
+ * 本站已有的外部编号（含已排除的）：导入程序据此只读新歌的详情
+ * @param prefix 编号前缀，如 fujiwarahaji:music:
+ */
+export async function knownRefs(
+  db: DatabaseQuery,
+  prefix: unknown,
+  actor: Actor,
+) {
+  requireAdmin(actor);
+  if (
+    typeof prefix !== "string" ||
+    !/^[a-z0-9]+:[\w:.-]*$/.test(prefix) ||
+    prefix.length > 80
+  )
+    throw fail(400, "编号前缀格式不正确，如 fujiwarahaji:music:");
+  const like = prefix.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+  const rows = await db.query<{ ref: string }>(
+    "SELECT external_ref AS ref FROM songs WHERE external_ref LIKE $1 ORDER BY external_ref",
+    [like],
+  );
+  return { refs: rows.rows.map((row) => row.ref) };
 }
 
 /** 放弃一份待确认的目录：这次不导入，下次采集还会再列出来 */

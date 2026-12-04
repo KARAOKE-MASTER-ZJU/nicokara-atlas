@@ -28,12 +28,12 @@
 
 本站的歌是「曲名 + 演唱者」一条，所以编号对应的是外部数据库里的**演唱版本**，而不是曲目：
 
-| 企划        | 来源                                     | 一首歌 =                                              | 编号                                                                          |
-| ----------- | ---------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
-| LoveLive!   | LL-Fans（ll-fans.jp）                    | 一首曲目的一个原唱演唱者（见 §3.1）                   | `llfans:song:<songId>:artist:<variantId>`                                     |
-| IDOL M@STER | fujiwarahaji（`api.fujiwarahaji.me/v4`） | 歌曲在唱片 / 演出里的一个演唱组合                     | `fujiwarahaji:music:<songId>:unit:<组合编号>`（无组合时为成员编号排序后拼接） |
-| BanG Dream! | Bestdori                                 | 歌曲的默认演唱乐队                                    | `bestdori:music:<id>`                                                         |
-| BanG Dream! | Moenotes（`metadata.bdon.moe`）          | 歌曲的默认演唱，或一个角色独唱版（`anotherVocalIDs`） | `moenotes:music:<id>`、`moenotes:music:<id>:vocal:<characterId>`              |
+| 企划        | 来源                                       | 一首歌 =                                         | 编号                                      |
+| ----------- | ------------------------------------------ | ------------------------------------------------ | ----------------------------------------- |
+| LoveLive!   | LL-Fans（ll-fans.jp）                      | 一首曲目的一个原唱演唱者（见 §3.1）              | `llfans:song:<songId>:artist:<variantId>` |
+| IDOL M@STER | fujiwarahaji（`api.fujiwarahaji.me/v4`）   | fujiwarahaji 的一首歌（演唱者为它关联的偶像）    | `fujiwarahaji:music:<songId>`             |
+| BanG Dream! | Bestdori（ガルパ）                         | 一首歌（固定一个乐队）                           | `bestdori:music:<id>`                     |
+| BanG Dream! | Moenotes（Our Notes，`metadata.bdon.moe`） | 一首歌；与 Bestdori 是同一首的并进 Bestdori 那首 | `moenotes:music:<id>`                     |
 
 同一曲目的几个演唱版本用同曲组关联：导入程序给出组编号（如 `llfans:song:<songId>`），本站换算成 `songs.group_id`。
 
@@ -50,6 +50,8 @@ apps/importer/
     sources/
       index.ts        已接入的企划
       lovelive.ts     LL-Fans
+      bandori.ts      Bestdori + Moenotes 与合并
+      imas.ts         fujiwarahaji
   test/               用保存的数据离线测试；worker.check.mjs 对真实的本站接口（PGlite）跑完整流程
 ```
 
@@ -81,14 +83,21 @@ interface ImportSong {
   - 只收原唱：LL-Fans 标了 `isOriginal` 的版本全收（如 Liella! 两位成员同时发行的两个版本、START:DASH!! 的 3 人版与 μ's 版），一个都没标的（较新的曲目）取编号最小的具名版本，与旧代码一致。同名演唱者合并为一首；同一曲目的几个原唱版本同组。个人 Mix、其他组合的翻唱版、TV size、Off Vocal 都不收。2026-12-04 实测 921 首曲目得到 933 首歌；与旧做法（只取编号最小）相比改正了 3 首（ホップ・ステップ・ワーイ！、Jump up HIGH!!、Eternalize Love!! 原先挑成了翻唱版）。
   - 标签：「LoveLive!」与 LL-Fans 的系列名（如「ラブライブ！」），都放在系列分区。
   - 不收：249（人工排除）、625（广播体操），沿用旧约定。
-- **IDOL M@STER**：fujiwarahaji 读歌曲目录，再读每首歌的唱片 / 演出录音，按出现过的演唱组合拆成版本。标签为「偶像大师」与品牌（765、シンデレラ……）。
-- **BanG Dream!**：
-  - Bestdori 读全部歌曲；Moenotes 按区域读歌曲、乐队、角色、多语言文本与分类表；角色独唱版单独记一条。
-  - 分类沿用旧口径：Bestdori `normal` 为原创、`anime` 为翻唱、`tie_up` 为联动；Moenotes 只有「オリジナル / Original」确定为原创，其余分类当曲风。翻唱区为：类型是翻唱，或 Bestdori `tie_up`，或 Moenotes 分类为バーチャル / J-POP / アニメ / ゲーム。原创加标签「BanG Dream!」，翻唱加「邦多利翻唱」。
-  - **跨来源合并**：先放 Bestdori，再放 Moenotes。Moenotes 的一条，标题或别名与已有某首**完全一致**（只做 Unicode NFC 与去首尾空格），且**演唱者组合完全相同**，就算同一首：别名并入，编号沿用 Bestdori 的。否则单独成一首。
-  - 需要人看的情况写进 `reviews`：命中不止一首（跨库匹配有歧义）、同名但演唱者不同、两边对原创 / 翻唱判断不一致、找不到演唱者。
+- **BanG Dream!**（已完成）：
+  - Bestdori（ガルパ）：`/api/songs/all.7.json` 与 `/api/bands/all.1.json`，只取日服已上线的。`normal` 为原创，`anime`（翻唱）与 `tie_up`（联动）算进翻唱区；演唱者是 `bandId` 对应的乐队，`bandId` 24「コラボレーション」只是分类，不当演唱者（交给人看）。「[FULL] …」「[超高難易度 SPECIAL] …」是同一首歌的另一张谱面，同一乐队已有这首就不另收；同一乐队的同名歌重复录入的只收第一首（交给人看）。
+  - Moenotes（BanG Dream! Our Notes 日服，`metadata.bdon.moe/jp/master/`）：读 `MasterLiveMusic`、`MasterBand`、`MasterLiveMusicCategory`、`MasterText`（缓存 1 天）。分类「オリジナル」为原创，バーチャル / J-POP / アニメ / ゲーム 算进翻唱区，其他分类（如「その他」）交给人看。目前没有角色独唱版（`anotherVocalIDs`）；按 LoveLive! 只收原唱的口径，以后出现也不收。
+  - 合并：先放 Bestdori，再放 Moenotes；标题或别名完全一致（NFC、去首尾空格）且演唱者相同才算同一首，别名并入、编号沿用 Bestdori 的。命中多首、原创 / 翻唱判断不一致交给人看。不同乐队唱的同一首翻唱各算一首，不建同曲组。
+  - 标签：原创「BanG Dream!」，翻唱「邦多利翻唱」。
+  - 2026-12-04 实测：Bestdori 日服 823 首、Moenotes 100 首，合并后 878 首（28 首 Moenotes 并进 Bestdori），需要人看 4 条。
+- **IDOL M@STER**（已完成）：fujiwarahaji v4 API（数据 CC BY-NC 4.0）。
+  - 目录 `list?type=music` 只收 8 个品牌：876、765AS、SideM、アイマス合同、シャイニーカラーズ、シンデレラガールズ、ミリオンライブ！、学園アイドルマスター；cover、remix 不收。不收 5728（SC《Message》，保留 CG《Message》194）；已核实的重复编号 7938→3484、8065→3506 只留前者。
+  - 每首读 `music?id=`（缓存 30 天），演唱者是 `member` 里的偶像（可能跨版本），用「、」连接；声优名义的歌（电台歌曲等，只列声优）用声优名；都没有的仍收，交给人看。旧代码在没有 `member` 时还会查唱片、演出和网页，这一版先不做。
+  - 2026-12-04 实测：2039 首，没有演唱者的 20 首；关联超过 20 人的 54 首（最多 109 人，如《お願い！シンデレラ》），其中 27 首演唱者超过 200 字，会被本站截断。
+  - 标签：「偶像大师」与品牌名，都放在系列分区。
 
-请求节奏：串行，两次请求至少隔 1.5 秒，单次超时 60 秒；页面缓存在 `IMPORTER_CACHE`（默认 `.cache/importer`）。只读元数据，不读媒体和歌词。
+**只读新歌**：导入过的歌以后不再碰，所以采集前先问本站已有哪些编号（`/api/import/known`），LoveLive! 只读新曲目的页面、偶像大师只读新歌的详情，平时一次更新只有几次到几十次请求；只交新歌时目录带上 `total`（已导入的 + 这次的）。本地 `run` 没设本站地址或加 `--full` 时全部读。BanG Dream! 是整表下载，不受影响。
+
+请求节奏：默认串行、两次请求开始至少隔 1.5 秒（`IMPORTER_CONCURRENCY`、`IMPORTER_INTERVAL_MS` 可调，开发时初次全量可以放快），单次超时 60 秒；页面缓存在 `IMPORTER_CACHE`（默认 `.cache/importer`）。只读元数据，不读媒体和歌词。
 
 ### 3.2 运行方式（已完成）
 
@@ -134,12 +143,13 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 
 接口（都要管理员或 API Key）：
 
-| 方法 | 路径                               | 说明                                                            |
-| ---- | ---------------------------------- | --------------------------------------------------------------- |
-| POST | `/api/import/catalogs`             | 导入程序交目录 `{ source, jobId?, songs, reviews?, failures? }` |
-| GET  | `/api/import/catalogs/:id`         | 预览：新歌列表、需要人看、失败                                  |
-| POST | `/api/import/catalogs/:id/apply`   | 确认导入                                                        |
-| POST | `/api/import/catalogs/:id/discard` | 放弃这次（下次采集还会再列出来）                                |
+| 方法 | 路径                               | 说明                                                                                          |
+| ---- | ---------------------------------- | --------------------------------------------------------------------------------------------- |
+| POST | `/api/import/catalogs`             | 导入程序交目录 `{ source, jobId?, songs, reviews?, failures? }`                               |
+| GET  | `/api/import/known?prefix=`        | 本站已有的外部编号（含已排除的），如 `prefix=fujiwarahaji:music:`；导入程序据此只读新歌的详情 |
+| GET  | `/api/import/catalogs/:id`         | 预览：新歌列表、需要人看、失败                                                                |
+| POST | `/api/import/catalogs/:id/apply`   | 确认导入                                                                                      |
+| POST | `/api/import/catalogs/:id/discard` | 放弃这次（下次采集还会再列出来）                                                              |
 
 本站收到目录后：
 
@@ -189,7 +199,7 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 
 1. 本站：放宽审核规则（§4.7）；歌曲排除（§4.6）；API Key；`worker_jobs` 与工作程序接口；`import_sources`、`import_previews` 与目录接口。
 2. 导入程序骨架：心跳、领任务、上报，`--dry-run`。
-3. 先接 LoveLive!（llfans），把整条链路跑通；再接 BanG Dream!（Bestdori + Moenotes 与合并）和 IDOL M@STER（fujiwarahaji）。
+3. 先接 LoveLive!（llfans），把整条链路跑通；再接 BanG Dream!（Bestdori + Moenotes 与合并）和 IDOL M@STER（fujiwarahaji）。（已完成）
 4. 网页「导入」页。
 
 每一项都按现有测试原则写行为测试：来源用保存的接口快照，本站用 PGlite。

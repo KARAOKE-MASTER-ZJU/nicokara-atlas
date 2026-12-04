@@ -38,6 +38,8 @@ export interface Failure {
 
 export interface Catalog {
   source: string;
+  // 目录总数（已导入的 + 这次的）；只交新歌时比 songs 多
+  total?: number;
   songs: ImportSong[];
   reviews: Review[];
   failures: Failure[];
@@ -48,6 +50,14 @@ export interface Progress {
   total: number;
 }
 
+/**
+ * 采集时可以用的本站信息：known 返回本站已有的外部编号（含已排除的）。
+ * 导入过的歌以后不再碰，所以采集器只需读新歌的详情；没有时（如本地 --dry-run）全部读
+ */
+export interface CollectContext {
+  known?: (prefix: string) => Promise<ReadonlySet<string>>;
+}
+
 /** 一个企划的采集器 */
 export interface Collector {
   // 企划编号，与本站 import_sources 一致：lovelive / imas / bandori
@@ -56,6 +66,7 @@ export interface Collector {
   collect(
     http: Http,
     onProgress: (progress: Progress) => void,
+    context?: CollectContext,
   ): Promise<Catalog>;
 }
 

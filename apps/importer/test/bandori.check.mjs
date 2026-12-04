@@ -1,0 +1,168 @@
+// BanG Dream! 采集的行为检查：用手写的小份 Bestdori / Moenotes 数据，不连外部网站
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  bandori,
+  fromBestdori,
+  fromMoenotes,
+  mergeBandori,
+} from "../src/sources/bandori.ts";
+
+const bands = {
+  1: { bandName: ["Poppin'Party"] },
+  5: { bandName: ["Roselia"] },
+  24: { bandName: ["コラボレーション"] },
+  45: { bandName: ["MyGO!!!!!"] },
+};
+const jp = (title, extra = {}) => ({
+  tag: "normal",
+  bandId: 1,
+  musicTitle: [title, title + " (EN)", null, title, null],
+  publishedAt: ["1462071600000"],
+  ...extra,
+});
+const bestdori = {
+  1: jp("Yes! BanG_Dream!"),
+  87: jp("残酷な天使のテーゼ", { tag: "anime", bandId: 5 }),
+  98: jp("海外のみ", { publishedAt: [null, "1"] }),
+  273: jp("[原曲] final phase", { tag: "tie_up", bandId: 24 }),
+  460: jp("迷星叫", { bandId: 45 }),
+  598: jp("[超高難易度 SPECIAL] 残酷な天使のテーゼ", {
+    tag: "anime",
+    bandId: 5,
+  }),
+  217: jp("[FULL] ON YOUR MARK", { bandId: 1 }),
+  786: jp("ときめき", { bandId: 1 }),
+  790: jp("ときめき", { bandId: 1 }),
+};
+const text = (id, japanese, english) => ({ id, japanese, english });
+const moenotes = {
+  music: [
+    { id: 100001, titleTextID: "t1", bandIDs: [1], musicCategories: [1] },
+    { id: 100041, titleTextID: "t2", bandIDs: [2], musicCategories: [4] },
+    { id: 100050, titleTextID: "t3", bandIDs: [2], musicCategories: [7] },
+    { id: 100060, titleTextID: "t4", bandIDs: [1], musicCategories: [4] },
+  ],
+  bands: [
+    { id: 1, nameTextID: "b1" },
+    { id: 2, nameTextID: "b2" },
+  ],
+  categories: [
+    { id: 1, textKey: "c1" },
+    { id: 4, textKey: "c4" },
+    { id: 7, textKey: "c7" },
+  ],
+  texts: [
+    text("t1", "迷星叫", "Mayoiuta"),
+    text("t2", "残酷な天使のテーゼ", "A Cruel Angel's Thesis"),
+    text("t3", "Abracadabra"),
+    text("t4", "迷星叫", "Music_Title_1"),
+    text("b1", "MyGO!!!!!"),
+    text("b2", "Ave Mujica"),
+    text("c1", "オリジナル"),
+    text("c4", "アニメ"),
+    text("c7", "その他"),
+  ],
+};
+
+test("Bestdori：只收日服已上线的；联动分类不当演唱者；谱面条目与重复录入不另收", () => {
+  const reviews = [];
+  const out = fromBestdori(bestdori, bands, reviews);
+  assert.deepEqual(
+    out.map((e) => [e.song.ref, e.song.title, e.song.artist, e.kind]),
+    [
+      ["bestdori:music:1", "Yes! BanG_Dream!", "Poppin'Party", "original"],
+      ["bestdori:music:87", "残酷な天使のテーゼ", "Roselia", "cover"],
+      ["bestdori:music:460", "迷星叫", "MyGO!!!!!", "original"],
+      ["bestdori:music:786", "ときめき", "Poppin'Party", "original"],
+      ["bestdori:music:217", "ON YOUR MARK", "Poppin'Party", "original"],
+    ],
+  );
+  assert.deepEqual(out[0].song.aliases, ["Yes! BanG_Dream! (EN)"]);
+  assert.deepEqual(
+    reviews.map((r) => [r.kind, r.ref]),
+    [
+      ["missing_artist", "bestdori:music:273"],
+      ["duplicate_entry", "bestdori:music:790"],
+    ],
+  );
+});
+
+test("Moenotes：オリジナル 为原创、アニメ等算翻唱、其他分类交给人看；占位文字不当别名", () => {
+  const reviews = [];
+  const out = fromMoenotes(moenotes, reviews);
+  assert.deepEqual(
+    out.map((e) => [e.song.ref, e.song.artist, e.kind, e.song.aliases]),
+    [
+      ["moenotes:music:100001", "MyGO!!!!!", "original", ["Mayoiuta"]],
+      [
+        "moenotes:music:100041",
+        "Ave Mujica",
+        "cover",
+        ["A Cruel Angel's Thesis"],
+      ],
+      ["moenotes:music:100060", "MyGO!!!!!", "cover", []],
+    ],
+  );
+  assert.deepEqual(
+    reviews.map((r) => r.kind),
+    ["unknown_category"],
+  );
+});
+
+test("合并：标题与演唱者都相同才算同一首，编号用 Bestdori 的；翻唱 / 原创判断不一致交给人看", () => {
+  const reviews = [];
+  const songs = mergeBandori(
+    fromBestdori(bestdori, bands, []),
+    fromMoenotes(moenotes, []),
+    reviews,
+  );
+  const mygo = songs.filter((s) => s.title === "迷星叫");
+  assert.deepEqual(
+    mygo.map((s) => s.ref),
+    ["bestdori:music:460"],
+    "两条 Moenotes 迷星叫都并进 Bestdori 那首",
+  );
+  assert.ok(mygo[0].aliases.includes("Mayoiuta"));
+  assert.deepEqual(
+    songs.filter((s) => s.title === "残酷な天使のテーゼ").map((s) => s.ref),
+    ["bestdori:music:87", "moenotes:music:100041"],
+    "不同乐队的翻唱各算一首",
+  );
+  assert.deepEqual(songs.find((s) => s.ref === "bestdori:music:87").tags, [
+    { name: "邦多利翻唱", kind: "series" },
+  ]);
+  assert.deepEqual(
+    reviews.map((r) => [r.kind, r.ref]),
+    [["type_conflict", "bestdori:music:460"]],
+  );
+});
+
+test("采集：依次读两个来源的数据表并报进度", async () => {
+  const urls = [];
+  const tables = {
+    MasterLiveMusic: moenotes.music,
+    MasterBand: {
+      _allData: moenotes.bands.map((r) => ({
+        _id: r.id,
+        nameTextID: r.nameTextID,
+      })),
+    },
+    MasterLiveMusicCategory: moenotes.categories,
+    MasterText: moenotes.texts,
+  };
+  const http = {
+    async json(url) {
+      urls.push(url);
+      if (url.endsWith("songs/all.7.json")) return bestdori;
+      if (url.endsWith("bands/all.1.json")) return bands;
+      return tables[url.split("/").pop().replace(".json", "")];
+    },
+  };
+  const progress = [];
+  const catalog = await bandori.collect(http, (p) => progress.push(p));
+  assert.equal(catalog.source, "bandori");
+  assert.equal(catalog.songs.length, 6);
+  assert.equal(urls.length, 6);
+  assert.deepEqual(progress.at(-1), { done: 7, total: 7 });
+});

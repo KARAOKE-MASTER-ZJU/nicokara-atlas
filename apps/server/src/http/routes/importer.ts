@@ -3,13 +3,14 @@ import {
   applyCatalog,
   discardCatalog,
   listSources,
+  knownRefs,
   readCatalogPreview,
   receiveCatalog,
   runSource,
   updateSource,
 } from "@/modules/importer/service.js";
-import { account } from "@/http/request.js";
-import type { ApiOptions, JsonRoute } from "@/http/request.js";
+import { account, queryValue } from "@/http/request.js";
+import type { ApiOptions, JsonRoute, QueryRoute } from "@/http/request.js";
 
 type IdRoute = { Params: { id: string }; Body: Record<string, unknown> };
 
@@ -36,6 +37,14 @@ export const importerRoutes: FastifyPluginAsync<ApiOptions> = async (
     reply.code(202);
     return runSource(pool, request.params.id, await account(pool, request));
   });
+  // 本站已有的外部编号（导入程序只读新歌的详情）
+  app.get<QueryRoute>("/api/import/known", async (request) =>
+    knownRefs(
+      pool,
+      queryValue(request.query, "prefix"),
+      await account(pool, request),
+    ),
+  );
   // 导入程序交目录
   app.post<JsonRoute>("/api/import/catalogs", async (request) =>
     receiveCatalog(pool, request.body, await account(pool, request)),

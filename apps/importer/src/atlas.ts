@@ -72,6 +72,15 @@ export function createAtlas({
         | { status: "done"; progress?: Progress; result?: unknown }
         | { status: "failed"; error: string; progress?: Progress },
     ) => call("PATCH", "/workers/jobs/" + id, { name, ...outcome }),
+    known: async (prefix: string) =>
+      new Set(
+        (
+          await call<{ refs: string[] }>(
+            "GET",
+            "/import/known?prefix=" + encodeURIComponent(prefix),
+          )
+        )?.refs ?? [],
+      ),
     submitCatalog: (catalog: Catalog, jobId?: string) =>
       call<{ id: string; status: string; total: number; newSongs: number }>(
         "POST",

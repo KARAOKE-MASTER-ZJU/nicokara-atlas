@@ -23,12 +23,16 @@ export async function runJob(
   try {
     if (!collector) throw new Error("没有这个企划的采集器：" + source);
     let reportedAt = 0;
-    const catalog = await collector.collect(http, (progress) => {
-      last = progress;
-      if (Date.now() - reportedAt < PROGRESS_MS) return;
-      reportedAt = Date.now();
-      void atlas.progress(job.id, progress).catch(() => {});
-    });
+    const catalog = await collector.collect(
+      http,
+      (progress) => {
+        last = progress;
+        if (Date.now() - reportedAt < PROGRESS_MS) return;
+        reportedAt = Date.now();
+        void atlas.progress(job.id, progress).catch(() => {});
+      },
+      { known: atlas.known },
+    );
     const summary = await atlas.submitCatalog(catalog, job.id);
     log(
       `${collector.name}：目录 ${catalog.songs.length} 首，新歌 ${summary?.newSongs ?? 0} 首`,

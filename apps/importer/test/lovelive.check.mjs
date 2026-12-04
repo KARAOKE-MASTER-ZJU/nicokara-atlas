@@ -167,4 +167,24 @@ test("采集：列表第 1 页从页面读、之后走分页接口，再逐首�
   );
   assert.deepEqual(progress.at(-1), { done: 3, total: 3 });
   assert.equal(embeddedData("<html></html>", "song"), null);
+  // 本站已有曲目 1 的歌：不再读它的页面
+  const read = [];
+  const tracking = {
+    async text(url) {
+      read.push(url);
+      return http.text(url);
+    },
+    async json(url) {
+      return JSON.parse(await this.text(url));
+    },
+  };
+  const incremental = await lovelive.collect(tracking, () => {}, {
+    known: async () => new Set(["llfans:song:1:artist:1"]),
+  });
+  assert.ok(!read.includes("https://ll-fans.jp/data/song/1"));
+  assert.deepEqual(
+    incremental.songs.map((s) => s.ref),
+    ["llfans:song:100:artist:3"],
+  );
+  assert.equal(incremental.total, 2);
 });

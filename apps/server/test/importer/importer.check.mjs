@@ -269,3 +269,49 @@ test("启用的企划到期后自动建采集任务，导入程序能领到", as
     await db.end();
   }
 });
+
+test("导入程序可以查本站已有哪些外部编号（含已排除的），只交新歌时用它报的目录总数", async () => {
+  const { db, call, importer, library } = await setup();
+  try {
+    const first = (
+      await importer("POST", "/import/catalogs", catalog([song(1), song(2)]))
+    ).body;
+    await call("POST", "/import/catalogs/" + first.id + "/apply", {});
+    const { songs } = await library();
+    await call("PATCH", "/songs/" + songs[0].id, { review: "rejected" });
+    const known = await importer(
+      "GET",
+      "/import/known?prefix=" + encodeURIComponent("llfans:version:"),
+    );
+    assert.deepEqual(known.body.refs, ["llfans:version:1", "llfans:version:2"]);
+    assert.deepEqual(
+      (
+        await importer(
+          "GET",
+          "/import/known?prefix=" + encodeURIComponent("bestdori:"),
+        )
+      ).body.refs,
+      [],
+    );
+    assert.equal(
+      (
+        await importer(
+          "GET",
+          "/import/known?prefix=" + encodeURIComponent("50%"),
+        )
+      ).status,
+      400,
+    );
+    const second = (
+      await importer(
+        "POST",
+        "/import/catalogs",
+        catalog([song(3)], { total: 3 }),
+      )
+    ).body;
+    assert.equal(second.total, 3);
+    assert.equal(second.newSongs, 1);
+  } finally {
+    await db.end();
+  }
+});

@@ -1,4 +1,5 @@
 import type { Catalog, Collector, Http, ImportSong, Review } from "../model.ts";
+import { eachLimit } from "../pool.ts";
 
 /**
  * LoveLive!：LL-Fans（https://ll-fans.jp）。
@@ -13,6 +14,8 @@ import type { Catalog, Collector, Http, ImportSong, Review } from "../model.ts";
 const ORIGIN = "https://ll-fans.jp";
 const MAX_PAGES = 500;
 const DETAIL_CACHE_DAYS = 30;
+// 同时发出的页面请求数上限（实际频率仍由 http.ts 的间隔与并发控制）
+const PARALLEL = 8;
 // 人工约定不收的曲目：249 As Time Goes By（保留人工排除）、625 广播体操
 export const EXCLUDED = new Map([
   ["249", "人工排除"],
@@ -185,27 +188,41 @@ async function listSongs(http: Http) {
 export const lovelive: Collector = {
   source: "lovelive",
   name: "LoveLive!",
-  async collect(http, onProgress) {
-    const list = await listSongs(http);
+  async collect(http, onProgress, context) {
+    const all = await listSongs(http);
+    // 已导入过任何一首的曲目不再读页面（导入过的歌以后不再碰）
+    const knownRefs = (await context?.known?.("llfans:song:")) ?? new Set();
+    const known = new Set([...knownRefs].map((ref) => ref.split(":")[2]));
+    const list = all.filter((item) => !known.has(item.id));
     const details: LlSongDetail[] = [];
-    const failures: Catalog["failures"] = [];
-    for (const [index, item] of list.entries()) {
-      if (EXCLUDED.has(item.id)) continue;
+    const failures: Catalog["failures"][number][] = [];
+    let done = 0;
+    await eachLimit(list, PARALLEL, async (item, index) => {
       const url = `${ORIGIN}/data/song/${item.id}`;
-      try {
-        const song = songFromPage(
-          await http.text(url, { cacheDays: DETAIL_CACHE_DAYS }),
-        );
-        if (!song) throw new Error("页面里没有歌曲数据");
-        details.push(song);
-      } catch (error) {
-        // 被拦截就整次停下；单页出错记下继续
-        if (/被拦截/.test((error as Error).message)) throw error;
-        failures.push({ stage: "song", url, reason: (error as Error).message });
-      }
-      onProgress({ done: index + 1, total: list.length });
-    }
-    const catalog = toCatalog(details);
-    return { ...catalog, failures };
+      if (!EXCLUDED.has(item.id))
+        try {
+          const song = songFromPage(
+            await http.text(url, { cacheDays: DETAIL_CACHE_DAYS }),
+          );
+          if (!song) throw new Error("页面里没有歌曲数据");
+          details[index] = song;
+        } catch (error) {
+          // 被拦截就整次停下；单页出错记下继续
+          if (/被拦截/.test((error as Error).message)) throw error;
+          failures[index] = {
+            stage: "song",
+            url,
+            reason: (error as Error).message,
+          };
+        }
+      onProgress({ done: ++done, total: list.length });
+    });
+    const catalog = toCatalog(details.filter(Boolean));
+    return {
+      ...catalog,
+      // 目录总数 = 已导入的 + 这次的新歌
+      total: knownRefs.size + catalog.songs.length,
+      failures: failures.filter(Boolean),
+    };
   },
 };

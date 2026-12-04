@@ -4,12 +4,13 @@ import path from "node:path";
 import type { Http } from "./model.ts";
 
 /**
- * 对外部数据库的礼貌请求：串行、两次请求之间至少隔 interval 毫秒、单次超时、
+ * 对外部数据库的礼貌请求：同时最多 concurrency 个请求（默认 1，即串行）、两次请求开始之间至少隔 interval 毫秒、单次超时、
  * 遇到验证码或拦截页直接报错停下，不重试硬闯。可选本地缓存，减少重复抓取
  */
 export function createHttp({
   fetcher = fetch,
   interval = 1500,
+  concurrency = 1,
   timeout = 60_000,
   userAgent = "nicokara-atlas-importer",
   cacheDir,
@@ -17,13 +18,28 @@ export function createHttp({
 }: {
   fetcher?: typeof fetch;
   interval?: number;
+  concurrency?: number;
   timeout?: number;
   userAgent?: string;
   cacheDir?: string;
   sleep?: (ms: number) => Promise<unknown>;
 } = {}): Http {
   let last = 0;
-  let queue = Promise.resolve();
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  // 排队拿到一个空位，再按间隔错开开始时间
+  async function slot() {
+    if (active >= concurrency)
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    active++;
+    const start = Math.max(Date.now(), last + interval);
+    last = start;
+    if (start > Date.now()) await sleep(start - Date.now());
+  }
+  const release = () => {
+    active--;
+    waiting.shift()?.();
+  };
   const cacheFile = (url: string) =>
     path.join(
       cacheDir!,
@@ -41,9 +57,6 @@ export function createHttp({
   }
 
   async function request(url: string, init: RequestInit) {
-    const wait = Math.max(0, last + interval - Date.now());
-    if (wait) await sleep(wait);
-    last = Date.now();
     const response = await fetcher(url, {
       ...init,
       headers: { "User-Agent": userAgent, ...init.headers },
@@ -67,13 +80,13 @@ export function createHttp({
       const hit = await cached(url, cacheDays);
       if (hit !== undefined) return hit;
     }
-    // 串行：同一时间只有一个请求在途
-    const result = queue.then(() => request(url, init));
-    queue = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    const body = await result;
+    await slot();
+    let body: string;
+    try {
+      body = await request(url, init);
+    } finally {
+      release();
+    }
     if (cacheable) {
       await mkdir(cacheDir!, { recursive: true });
       await writeFile(cacheFile(url), body);
