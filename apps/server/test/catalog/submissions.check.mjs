@@ -445,3 +445,47 @@ test("人手动添加的不看卡拉 OK 关键词，直接显示；B 站视频�
     await db.end();
   }
 });
+
+test("待入库的资源被人手动添加同一链接时直接放进曲库；普通账号也可以，但不能借此改别的审核状态", async () => {
+  const { db, call } = await setup();
+  try {
+    await call("POST", "/submissions", {
+      links: ["https://www.bilibili.com/video/BV1bb411c7mB/"],
+    });
+    // 模拟订阅收录时判断不像卡拉 OK
+    await db.query("UPDATE videos SET review='pending'");
+    const visible = async () =>
+      (await call("GET", "/library", undefined, false)).body.videos.map(
+        (v) => v.bvid,
+      );
+    assert.deepEqual(await visible(), []);
+
+    const added = await call(
+      "POST",
+      "/submissions",
+      { links: ["https://www.bilibili.com/video/BV1bb411c7mB/"] },
+      "member",
+    );
+    assert.deepEqual(
+      added.body.results.map((r) => r.status),
+      ["created"],
+    );
+    assert.deepEqual(await visible(), ["BV1bb411c7mB"]);
+    const [video] = (await call("GET", "/library", undefined, false)).body
+      .videos;
+    assert.equal(video.review, "reviewed");
+    assert.equal(
+      (
+        await call(
+          "PATCH",
+          "/videos/" + video.id,
+          { review: "unreviewed" },
+          "member",
+        )
+      ).status,
+      403,
+    );
+  } finally {
+    await db.end();
+  }
+});

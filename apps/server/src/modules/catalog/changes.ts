@@ -34,6 +34,8 @@ interface Context {
   actor: string;
   // 可以审核：改审核状态、排除（见 canReview）
   reviewer: boolean;
+  // 收录流水线：人手动添加了待入库的资源，放行（待入库 → 已审核）不要求管理员
+  releasePending?: boolean;
 }
 
 const reviewDenied = () =>
@@ -184,7 +186,13 @@ async function update(
     columns.review !== undefined &&
     columns.review !== (current as CatalogSong).review
   ) {
-    if (!context.reviewer) throw reviewDenied();
+    // 待入库的资源被人手动添加同一链接，等于人确认过是卡拉 OK，收录流水线可以放行；
+    // 其余审核状态的改动只有管理员能做
+    const release =
+      context.releasePending &&
+      (current as CatalogVideo).review === "pending" &&
+      columns.review === "reviewed";
+    if (!context.reviewer && !release) throw reviewDenied();
     extra.reviewed_by = actor;
   }
   try {
@@ -334,6 +342,7 @@ export async function applyChanges(
   pool: Pick<Pool, "connect">,
   changes: unknown,
   actor: Actor,
+  { releasePending = false }: { releasePending?: boolean } = {},
 ): Promise<CatalogChangeResult> {
   const key = requireEditor(actor);
   if (!Array.isArray(changes) || !changes.length)
@@ -341,7 +350,12 @@ export async function applyChanges(
   if (changes.length > MAX_CHANGES)
     throw fail(400, `一次最多保存 ${MAX_CHANGES} 条修改`);
   return transaction(pool, async (client) => {
-    const context = { client, actor: key, reviewer: canReview(actor) };
+    const context = {
+      client,
+      actor: key,
+      reviewer: canReview(actor),
+      releasePending,
+    };
     const records = [];
     for (const [index, change] of changes.entries()) {
       try {

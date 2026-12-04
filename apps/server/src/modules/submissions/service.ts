@@ -72,7 +72,8 @@ const MAX_LINKS = 5;
 
 /**
  * 收录资源：读取视频详情，逐个分 P 匹配歌曲、标注人声与 LIVE，写入曲库
- * - 已收录的分 P 跳过并返回已有记录；被排除过的返回 rejected，不再收录
+ * - 已收录的分 P 跳过并返回已有记录；被排除过的返回 rejected，不再收录；
+ *   待入库的分 P 被人手动添加时直接放进曲库（写成已审核），按新收录返回
  * - 指定 songId 时，单 P 视频或指定了分 P 的链接直接挂到这首歌；多 P 视频仍按规则匹配
  * - 人手动添加的写成已审核（审核只用来确认机器的判断，见 docs/redesign.md §4）
  * - 一个视频失败不影响同一请求里的其他视频
@@ -193,6 +194,34 @@ export async function collectVideos(
       const partTitle = String(part.part ?? "");
       const title = partText(video.title, partTitle, video.parts.length);
       const known = existing.get(page);
+      // 订阅收进待入库的分 P 又被人手动添加：人挑过的就是卡拉 OK，直接放进曲库
+      if (known?.review === "pending" && review === "reviewed") {
+        changes.push({
+          type: "video.update",
+          id: known.id,
+          data: {
+            review: "reviewed",
+            ...(!known.song_id &&
+            forced &&
+            (target.page !== null || video.parts.length === 1)
+              ? { songId: forced.id }
+              : {}),
+          },
+        });
+        created.push({
+          bvid: video.bvid,
+          page,
+          status: "created",
+          id: known.id,
+          songId:
+            known.song_id ??
+            (forced && (target.page !== null || video.parts.length === 1)
+              ? forced.id
+              : null),
+          title,
+        });
+        continue;
+      }
       if (known) {
         results.push({
           bvid: video.bvid,
@@ -262,7 +291,10 @@ export async function collectVideos(
     }
     if (!changes.length) continue;
     try {
-      await applyChanges(pool, changes, actor);
+      // 人手动添加时可以把待入库的同一分 P 放进曲库
+      await applyChanges(pool, changes, actor, {
+        releasePending: review === "reviewed",
+      });
       // 刚读过视频详情，等于检查过一次可用性，失效检查不必马上再查
       await pool.query("UPDATE videos SET checked_at=now() WHERE id=ANY($1)", [
         created.flatMap((item) => (item.status === "created" ? [item.id] : [])),
