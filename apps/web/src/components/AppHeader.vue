@@ -2,7 +2,8 @@
 defineProps<{
   skin: "pink" | "blue";
   viewerName: string;
-  view: "library" | "favorites" | "status" | "review" | "subscriptions";
+  view:
+    "library" | "favorites" | "status" | "review" | "subscriptions" | "import";
   // 管理员才有审核页；数字为待审核资源数
   reviewCount?: number | null;
   // 连着服务端时才有状态页
@@ -15,7 +16,13 @@ defineProps<{
 const emit = defineEmits<{
   setSkin: [value: "pink" | "blue"];
   navigate: [
-    view: "library" | "favorites" | "status" | "review" | "subscriptions",
+    view:
+      | "library"
+      | "favorites"
+      | "status"
+      | "review"
+      | "subscriptions"
+      | "import",
   ];
   account: [];
   ktv: [];
@@ -81,6 +88,15 @@ const emit = defineEmits<{
           @click="emit('navigate', 'subscriptions')"
         >
           订阅
+        </button>
+        <button
+          v-if="reviewCount != null"
+          type="button"
+          data-page="import"
+          :aria-current="view === 'import' ? 'page' : undefined"
+          @click="emit('navigate', 'import')"
+        >
+          导入
         </button>
       </nav>
       <div class="topbar-tools">

@@ -6,6 +6,7 @@ import CatalogView from "./views/CatalogView.vue";
 import ReviewView from "./views/ReviewView.vue";
 import SubscriptionsView from "./views/SubscriptionsView.vue";
 import StatusView from "./views/StatusView.vue";
+import ImportView from "./views/ImportView.vue";
 import AccountDialogs from "./features/account/AccountDialogs.vue";
 import KtvDialogs from "./features/ktv/KtvDialogs.vue";
 import EditCoordinator from "./features/editing/EditCoordinator.vue";
@@ -38,7 +39,8 @@ const {
 const accountDialogs = useTemplateRef("accountDialogs"),
   ktvDialogs = useTemplateRef("ktvDialogs");
 const coordinator = useTemplateRef("coordinator");
-type View = "library" | "favorites" | "status" | "review" | "subscriptions";
+type View =
+  "library" | "favorites" | "status" | "review" | "subscriptions" | "import";
 const view = ref<View>("library");
 // 从状态页点数字进审核页时，直接打开对应分类
 const reviewTab = ref<"unreviewed" | "reported" | "rejected">("unreviewed");
@@ -134,7 +136,7 @@ watch(
     if (
       !value ||
       value.mustChangePassword ||
-      ((view.value === "review" || view.value === "subscriptions") &&
+      (["review", "subscriptions", "import"].includes(view.value) &&
         value.role !== "admin")
     )
       view.value = "library";
@@ -195,6 +197,7 @@ onMounted(async () => {
   />
   <StatusView v-else-if="view === 'status'" @review="openReview" />
   <SubscriptionsView v-else-if="view === 'subscriptions' && account.isAdmin" />
+  <ImportView v-else-if="view === 'import' && account.isAdmin" />
   <CatalogView
     v-show="view === 'library' || view === 'favorites'"
     :active="view === 'library' || view === 'favorites'"
