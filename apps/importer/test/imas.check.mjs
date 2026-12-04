@@ -62,6 +62,27 @@ test("一首歌：演唱者是关联偶像，标签为偶像大师与品牌；�
     "原紗友里、青木瑠璃子",
     "声优名义的歌用声优名",
   );
+  assert.equal(
+    toSong(
+      {
+        ...row(26, "お願い！シンデレラ", "cg"),
+        member: Array.from({ length: 11 }, (_, i) => idol("偶像" + i)),
+      },
+      reviews,
+    ).artist,
+    "シンデレラガールズ",
+    "超过 10 人写品牌名",
+  );
+  assert.equal(
+    toSong(
+      {
+        ...row(27, "十人曲", "ml"),
+        member: Array.from({ length: 10 }, (_, i) => idol("偶像" + i)),
+      },
+      reviews,
+    ).artist.split("、").length,
+    10,
+  );
   toSong({ ...row(14165, "総選挙曲", "cg"), member: [] }, reviews);
   assert.deepEqual(
     reviews.map((r) => r.ref),

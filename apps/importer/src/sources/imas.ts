@@ -5,13 +5,15 @@ import { eachLimit } from "../pool.ts";
  * IDOL M@STER：fujiwarahaji（https://fujiwarahaji.me，数据 CC BY-NC 4.0）的 v4 API。
  * 目录 list?type=music 里只收 8 个品牌（cover、remix 等不收），每首歌读 music?id= 取关联偶像（member）。
  * 一首歌 = fujiwarahaji 的一首歌；演唱者是它关联的偶像（可能跨版本），用「、」连接；
- * 声优名义的歌（只列了声优）用声优名。
+ * 声优名义的歌（只列了声优）用声优名；超过 10 人的（全员曲、总主题曲）写品牌名。
  * 口径沿用旧代码（git 841344d^ 的 metadata/sources/fuji）
  */
 
 const API = "https://api.fujiwarahaji.me/v4/";
 const REF = "fujiwarahaji:music:";
 const DETAIL_CACHE_DAYS = 30;
+// 关联偶像超过这么多人时，演唱者写品牌名
+export const MAX_LISTED_MEMBERS = 10;
 // 同时发出的详情请求数上限（实际频率仍由 http.ts 的间隔与并发控制）
 const PARALLEL = 8;
 // 品牌（music_type）→ 系列标签
@@ -83,6 +85,9 @@ export function toSong(
   // 声优名义的歌（电台歌曲等）只列声优，没有偶像
   const idols = names("idol");
   const members = idols.length ? idols : names("cv");
+  // 全员曲、总主题曲（关联偶像很多）一般不会按角色找，演唱者直接写品牌名
+  const artist =
+    members.length > MAX_LISTED_MEMBERS ? brand : members.join("、");
   if (!members.length)
     reviews.push({
       kind: "missing_artist",
@@ -94,7 +99,7 @@ export function toSong(
     ref: REF + id,
     group: null,
     title,
-    artist: members.join("、"),
+    artist,
     aliases: [],
     tags: [
       { name: "偶像大师", kind: "series" },
