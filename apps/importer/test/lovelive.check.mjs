@@ -24,28 +24,91 @@ function page(key, value) {
     .join("");
 }
 
-test("每个演唱者一首：原唱组合与个人 Mix 各算一首并同组，纯伴奏与 TV size 不另算", () => {
+const version = (id, artist, isOriginal, subtitle = "") => ({
+  id: String(id),
+  name: null,
+  subtitleString: subtitle,
+  isOriginal,
+  artistVariant: artist && { id: artist[0], displayName: artist[1] },
+});
+
+test("只收原唱：个人 Mix、TV size、纯伴奏都不另算", () => {
   const { songs: out, reviews } = toCatalog(songs);
-  const live = out.filter((s) => s.group === "llfans:song:1");
-  assert.equal(live.length, 10, "μ's + 9 个人 Mix");
   assert.deepEqual(
-    live.slice(0, 2).map((s) => [s.ref, s.title, s.artist]),
+    out.map((s) => [s.ref, s.group, s.title, s.artist]),
     [
-      ["llfans:song:1:artist:1", "僕らのLIVE 君とのLIFE", "μ's"],
-      ["llfans:song:1:artist:6", "僕らのLIVE 君とのLIFE", "高坂穂乃果"],
+      [
+        "llfans:song:1:artist:1",
+        "llfans:song:1",
+        "僕らのLIVE 君とのLIFE",
+        "μ's",
+      ],
+      [
+        "llfans:song:100:artist:3",
+        "llfans:song:100",
+        "乙姫心で恋宮殿",
+        "lily white",
+      ],
     ],
   );
-  assert.deepEqual(live[0].tags, [
+  assert.deepEqual(out[0].tags, [
     { name: "LoveLive!", kind: "series" },
     { name: "ラブライブ！", kind: "series" },
   ]);
-  assert.equal(live[0].note, "https://ll-fans.jp/data/song/1");
-  const lily = out.filter((s) => s.group === "llfans:song:100");
-  assert.deepEqual(
-    lily.map((s) => s.artist),
-    ["lily white"],
-  );
+  assert.equal(out[0].note, "https://ll-fans.jp/data/song/1");
   assert.deepEqual(reviews, []);
+});
+
+test("以 isOriginal 为准：翻唱版编号更小也不选它；标了多个原唱的全收并同组，同名演唱者算一首", () => {
+  const base = { series: [], name: "ホップ・ステップ・ワーイ！" };
+  const { songs: out } = toCatalog([
+    {
+      ...base,
+      id: "193",
+      songVersions: [
+        version(828, ["34", "CYaRon！"], false, "(CYaRon！ ver.)"),
+        version(1044, ["2", "Aqours"], true),
+      ],
+    },
+    {
+      ...base,
+      id: "356",
+      name: "Memories",
+      songVersions: [
+        version(1490, ["50", "澁谷かのん"], true),
+        version(1517, ["53", "嵐 千砂都"], true),
+        version(1518, ["53", "嵐 千砂都"], true, "(TVサイズ)"),
+        version(1519, ["60", "嵐 千砂都"], true),
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    out.map((s) => [s.group, s.artist]),
+    [
+      ["llfans:song:193", "Aqours"],
+      ["llfans:song:356", "澁谷かのん"],
+      ["llfans:song:356", "嵐 千砂都"],
+    ],
+  );
+});
+
+test("没标原唱的曲目取编号最小的具名版本", () => {
+  const { songs: out } = toCatalog([
+    {
+      id: "800",
+      name: "新歌",
+      series: [],
+      songVersions: [
+        version(3001, null, false, "(Off Vocal)"),
+        version(3003, ["9", "成员"], false),
+        version(3002, ["8", "组合"], false),
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    out.map((s) => s.artist),
+    ["组合"],
+  );
 });
 
 test("没有演唱者的曲目记进需要人看；人工排除的曲目不收", () => {
@@ -97,7 +160,7 @@ test("采集：列表第 1 页从页面读、之后走分页接口，再逐首�
   };
   const progress = [];
   const catalog = await lovelive.collect(http, (p) => progress.push(p));
-  assert.equal(catalog.songs.length, 11);
+  assert.equal(catalog.songs.length, 2);
   assert.deepEqual(
     catalog.failures.map((f) => f.url),
     ["https://ll-fans.jp/data/song/777"],

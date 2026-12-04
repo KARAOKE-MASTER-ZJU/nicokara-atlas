@@ -28,12 +28,12 @@
 
 本站的歌是「曲名 + 演唱者」一条，所以编号对应的是外部数据库里的**演唱版本**，而不是曲目：
 
-| 企划        | 来源                                     | 一首歌 =                                                                          | 编号                                                                          |
-| ----------- | ---------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| LoveLive!   | LL-Fans（ll-fans.jp）                    | 一首曲目的一个演唱者（`artistVariant`）；同一演唱者的多个版本（TV size 等）算一首 | `llfans:song:<songId>:artist:<variantId>`                                     |
-| IDOL M@STER | fujiwarahaji（`api.fujiwarahaji.me/v4`） | 歌曲在唱片 / 演出里的一个演唱组合                                                 | `fujiwarahaji:music:<songId>:unit:<组合编号>`（无组合时为成员编号排序后拼接） |
-| BanG Dream! | Bestdori                                 | 歌曲的默认演唱乐队                                                                | `bestdori:music:<id>`                                                         |
-| BanG Dream! | Moenotes（`metadata.bdon.moe`）          | 歌曲的默认演唱，或一个角色独唱版（`anotherVocalIDs`）                             | `moenotes:music:<id>`、`moenotes:music:<id>:vocal:<characterId>`              |
+| 企划        | 来源                                     | 一首歌 =                                              | 编号                                                                          |
+| ----------- | ---------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
+| LoveLive!   | LL-Fans（ll-fans.jp）                    | 一首曲目的一个原唱演唱者（见 §3.1）                   | `llfans:song:<songId>:artist:<variantId>`                                     |
+| IDOL M@STER | fujiwarahaji（`api.fujiwarahaji.me/v4`） | 歌曲在唱片 / 演出里的一个演唱组合                     | `fujiwarahaji:music:<songId>:unit:<组合编号>`（无组合时为成员编号排序后拼接） |
+| BanG Dream! | Bestdori                                 | 歌曲的默认演唱乐队                                    | `bestdori:music:<id>`                                                         |
+| BanG Dream! | Moenotes（`metadata.bdon.moe`）          | 歌曲的默认演唱，或一个角色独唱版（`anotherVocalIDs`） | `moenotes:music:<id>`、`moenotes:music:<id>:vocal:<characterId>`              |
 
 同一曲目的几个演唱版本用同曲组关联：导入程序给出组编号（如 `llfans:song:<songId>`），本站换算成 `songs.group_id`。
 
@@ -78,7 +78,7 @@ interface ImportSong {
 - **LoveLive!**（已完成）：LL-Fans 在 2026-12 改版后不再公开 GraphQL 接口（`/api/graphql` 返回 404），改为：
   - 曲目列表：第 1 页嵌在 `/data/song` 页面里，之后用 `/data/song/pages?page=N`（JSON，每页 20 首）；采集中总数变化就整次停下。
   - 每首歌读 `/data/song/<id>` 页面里服务端嵌入的数据（系列、各版本与演唱者），页面在本地缓存 30 天，平时只需抓新歌的页面。单页失败记进 `failures` 继续；被拦截就整次停下。
-  - 按演唱者拆歌：例如「僕らのLIVE 君とのLIFE」的 μ's 原版与 9 个个人 Mix 是 10 首、同一组；TV size 并入原唱者那首，Off Vocal（没有演唱者）不收。版本名与曲名不同的记作别名。
+  - 只收原唱：LL-Fans 标了 `isOriginal` 的版本全收（如 Liella! 两位成员同时发行的两个版本、START:DASH!! 的 3 人版与 μ's 版），一个都没标的（较新的曲目）取编号最小的具名版本，与旧代码一致。同名演唱者合并为一首；同一曲目的几个原唱版本同组。个人 Mix、其他组合的翻唱版、TV size、Off Vocal 都不收。2026-12-04 实测 921 首曲目得到 933 首歌；与旧做法（只取编号最小）相比改正了 3 首（ホップ・ステップ・ワーイ！、Jump up HIGH!!、Eternalize Love!! 原先挑成了翻唱版）。
   - 标签：「LoveLive!」与 LL-Fans 的系列名（如「ラブライブ！」），都放在系列分区。
   - 不收：249（人工排除）、625（广播体操），沿用旧约定。
 - **IDOL M@STER**：fujiwarahaji 读歌曲目录，再读每首歌的唱片 / 演出录音，按出现过的演唱组合拆成版本。标签为「偶像大师」与品牌（765、シンデレラ……）。

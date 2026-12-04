@@ -16,7 +16,8 @@
         "artistVariant": {
           "id": "1",
           "displayName": "μ's"
-        }
+        },
+        "isOriginal": true
       },
       {
         "id": "2",
@@ -25,13 +26,15 @@
         "artistVariant": {
           "id": "1",
           "displayName": "μ's"
-        }
+        },
+        "isOriginal": false
       },
       {
         "id": "3",
         "name": null,
         "subtitleString": "(Off Vocal)",
-        "artistVariant": null
+        "artistVariant": null,
+        "isOriginal": false
       },
       {
         "id": "4",
@@ -40,7 +43,8 @@
         "artistVariant": {
           "id": "6",
           "displayName": "高坂穂乃果"
-        }
+        },
+        "isOriginal": false
       },
       {
         "id": "5",
@@ -49,7 +53,8 @@
         "artistVariant": {
           "id": "7",
           "displayName": "絢瀬絵里"
-        }
+        },
+        "isOriginal": false
       },
       {
         "id": "6",
@@ -58,7 +63,8 @@
         "artistVariant": {
           "id": "8",
           "displayName": "南ことり"
-        }
+        },
+        "isOriginal": false
       },
       {
         "id": "7",
@@ -67,7 +73,8 @@
         "artistVariant": {
           "id": "9",
           "displayName": "園田海未"
-        }
+        },
+        "isOriginal": false
       },
       {
         "id": "8",
@@ -76,7 +83,8 @@
         "artistVariant": {
           "id": "10",
           "displayName": "星空 凛"
-        }
+        },
+        "isOriginal": false
       },
       {
         "id": "9",
@@ -85,7 +93,8 @@
         "artistVariant": {
           "id": "11",
           "displayName": "西木野真姫"
-        }
+        },
+        "isOriginal": false
       },
       {
         "id": "10",
@@ -94,7 +103,8 @@
         "artistVariant": {
           "id": "12",
           "displayName": "東條 希"
-        }
+        },
+        "isOriginal": false
       },
       {
         "id": "11",
@@ -103,7 +113,8 @@
         "artistVariant": {
           "id": "13",
           "displayName": "小泉花陽"
-        }
+        },
+        "isOriginal": false
       },
       {
         "id": "12",
@@ -112,7 +123,8 @@
         "artistVariant": {
           "id": "14",
           "displayName": "矢澤にこ"
-        }
+        },
+        "isOriginal": false
       }
     ]
   },
@@ -133,13 +145,15 @@
         "artistVariant": {
           "id": "3",
           "displayName": "lily white"
-        }
+        },
+        "isOriginal": true
       },
       {
         "id": "590",
         "name": null,
         "subtitleString": "(Off Vocal)",
-        "artistVariant": null
+        "artistVariant": null,
+        "isOriginal": false
       }
     ]
   }

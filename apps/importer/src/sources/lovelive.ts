@@ -5,8 +5,9 @@ import type { Catalog, Collector, Http, ImportSong, Review } from "../model.ts";
  * 2026-12 起它不再公开 GraphQL 接口：曲目列表第 1 页嵌在 /data/song 页面里，之后用 /data/song/pages?page=N（JSON，每页 20 首），
  * 每首歌的系列与各版本演唱者从歌曲页面里嵌入的数据读取（页面在本地缓存 30 天）。
  *
- * 一首歌 = 一首曲目的一个演唱者（artistVariant）：同一演唱者的多个版本（TV size 等）算一首，
- * 不同演唱者（原唱组合、个人 Mix、其他组合）各算一首，用同曲组关联。纯伴奏（没有演唱者）不收
+ * 只收原唱：LL-Fans 标了 isOriginal 的版本全收（如 Liella! 两位成员同时发行的两个版本），
+ * 一个都没标的（较新的曲目）取编号最小的具名版本，与旧代码一致。按演唱者合并，
+ * 同一曲目的几个原唱版本用同曲组关联。个人 Mix、其他组合的翻唱版、纯伴奏都不收
  */
 
 const ORIGIN = "https://ll-fans.jp";
@@ -26,6 +27,7 @@ export interface LlSongDetail {
     id: string;
     name: string | null;
     subtitleString: string | null;
+    isOriginal: boolean;
     artistVariant: { id: string; displayName: string } | null;
   }[];
 }
@@ -91,19 +93,38 @@ export function toCatalog(songs: LlSongDetail[]): Catalog {
         .filter(Boolean)
         .map((name) => ({ name, kind: "series" as const })),
     ];
-    // 按演唱者分组：同一演唱者的版本合成一首，版本名与曲名不同的记作别名
-    const byArtist = new Map<string, { name: string; aliases: Set<string> }>();
-    for (const version of song.songVersions) {
-      const artist = version.artistVariant;
-      if (!artist || !clean(artist.displayName)) continue;
-      const entry = byArtist.get(String(artist.id)) ?? {
-        name: clean(artist.displayName),
+    const named = song.songVersions.filter((version) =>
+      clean(version.artistVariant?.displayName),
+    );
+    const originals = named.filter((version) => version.isOriginal);
+    const smallest = named.reduce<(typeof named)[number] | undefined>(
+      (first, version) =>
+        !first || BigInt(version.id) < BigInt(first.id) ? version : first,
+      undefined,
+    );
+    const chosen = originals.length ? originals : smallest ? [smallest] : [];
+    // 按演唱者合并：同名的演唱者（LL-Fans 偶尔给同一阵容两个编号）算一首，
+    // 编号用其中最小的；版本名与曲名不同的记作别名
+    const byName = new Map<string, { variant: string; aliases: Set<string> }>();
+    for (const version of chosen) {
+      const artist = version.artistVariant!;
+      const key = clean(artist.displayName);
+      const entry = byName.get(key) ?? {
+        variant: String(artist.id),
         aliases: new Set<string>(),
       };
+      if (Number(artist.id) < Number(entry.variant))
+        entry.variant = String(artist.id);
       const name = clean(version.name);
       if (name && name !== title) entry.aliases.add(name);
-      byArtist.set(String(artist.id), entry);
+      byName.set(key, entry);
     }
+    const byArtist = new Map(
+      [...byName].map(([name, entry]) => [
+        entry.variant,
+        { name, aliases: entry.aliases },
+      ]),
+    );
     if (!byArtist.size) {
       reviews.push({
         kind: "no_vocal_version",
