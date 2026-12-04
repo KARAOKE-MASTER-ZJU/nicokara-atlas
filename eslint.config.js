@@ -31,6 +31,7 @@ export default tseslint.config(
       "packages/shared/src/**/*.ts",
       "packages/bilibili/src/**/*.ts",
       "scripts/**/*.ts",
+      "apps/importer/src/**/*.ts",
     ],
     languageOptions: { globals: globals.node },
     rules: {
@@ -38,6 +39,29 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_", ignoreRestSiblings: true },
+      ],
+    },
+  },
+  {
+    // 导入程序与本站只通过 HTTP + API Key 往来（docs/importer.md §1）：不能引用服务端代码
+    files: ["apps/importer/src/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "**/apps/server/**",
+                "**/server/src/**",
+                "#atlas-server/*",
+                "@/*",
+              ],
+              message:
+                "导入程序只能通过 HTTP 调本站接口，不能引用 apps/server 的代码",
+            },
+          ],
+        },
       ],
     },
   },
@@ -60,6 +84,7 @@ export default tseslint.config(
       "apps/web/**/*.mjs",
       "packages/bilibili/**/*.mjs",
       "apps/server/**/*.mjs",
+      "apps/importer/**/*.mjs",
       "scripts/**/*.mjs",
       "packages/shared/**/*.mjs",
       "tests/**/*.mjs",

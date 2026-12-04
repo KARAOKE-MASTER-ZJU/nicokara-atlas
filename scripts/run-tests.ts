@@ -26,6 +26,7 @@ function discover(directory: string): string[] {
 const files = [
   "scripts",
   "apps/server/test",
+  "apps/importer/test",
   "apps/worker",
   "packages/bilibili/test",
   "tests",

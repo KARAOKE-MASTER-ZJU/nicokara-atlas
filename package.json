@@ -11,7 +11,7 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "test": "node scripts/run-tests.ts",
-    "typecheck": "node scripts/build-server.ts --check && tsc -b && tsc -p tsconfig.tools.json && pnpm --filter=@atlas/worker run typecheck && node apps/web/node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p apps/web/tsconfig.app.json",
+    "typecheck": "node scripts/build-server.ts --check && tsc -b && tsc -p tsconfig.tools.json && tsc -p apps/importer/tsconfig.json && pnpm --filter=@atlas/worker run typecheck && node apps/web/node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p apps/web/tsconfig.app.json",
     "start": "node scripts/start.ts",
     "start:server": "node scripts/local-server.ts",
     "deploy": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-ecs.ps1",
@@ -24,6 +24,7 @@
     "test:local": "node tests/integration/local-start.check.mjs",
     "test:list": "node scripts/run-tests.ts --list",
     "build:server": "node scripts/build-server.ts",
+    "importer": "node apps/importer/src/cli.ts",
     "server:backup": "node scripts/build-server.ts && node apps/server/dist/operations/backup/backup.js",
     "server:restore-check": "node scripts/build-server.ts && node apps/server/dist/operations/backup/restore-check.js"
   },

@@ -28,30 +28,32 @@
 
 本站的歌是「曲名 + 演唱者」一条，所以编号对应的是外部数据库里的**演唱版本**，而不是曲目：
 
-| 企划        | 来源                                     | 一首歌 =                                              | 编号                                                                          |
-| ----------- | ---------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
-| LoveLive!   | llfans（GraphQL）                        | 歌曲的一个 `songVersion`（对应一个演唱组合）          | `llfans:version:<songVersionId>`                                              |
-| IDOL M@STER | fujiwarahaji（`api.fujiwarahaji.me/v4`） | 歌曲在唱片 / 演出里的一个演唱组合                     | `fujiwarahaji:music:<songId>:unit:<组合编号>`（无组合时为成员编号排序后拼接） |
-| BanG Dream! | Bestdori                                 | 歌曲的默认演唱乐队                                    | `bestdori:music:<id>`                                                         |
-| BanG Dream! | Moenotes（`metadata.bdon.moe`）          | 歌曲的默认演唱，或一个角色独唱版（`anotherVocalIDs`） | `moenotes:music:<id>`、`moenotes:music:<id>:vocal:<characterId>`              |
+| 企划        | 来源                                     | 一首歌 =                                                                          | 编号                                                                          |
+| ----------- | ---------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| LoveLive!   | LL-Fans（ll-fans.jp）                    | 一首曲目的一个演唱者（`artistVariant`）；同一演唱者的多个版本（TV size 等）算一首 | `llfans:song:<songId>:artist:<variantId>`                                     |
+| IDOL M@STER | fujiwarahaji（`api.fujiwarahaji.me/v4`） | 歌曲在唱片 / 演出里的一个演唱组合                                                 | `fujiwarahaji:music:<songId>:unit:<组合编号>`（无组合时为成员编号排序后拼接） |
+| BanG Dream! | Bestdori                                 | 歌曲的默认演唱乐队                                                                | `bestdori:music:<id>`                                                         |
+| BanG Dream! | Moenotes（`metadata.bdon.moe`）          | 歌曲的默认演唱，或一个角色独唱版（`anotherVocalIDs`）                             | `moenotes:music:<id>`、`moenotes:music:<id>:vocal:<characterId>`              |
 
-同一曲目的几个演唱版本用 `songs.group_id` 关联，值是曲目的编号（如 `group:llfans:song:<songId>`）。
+同一曲目的几个演唱版本用同曲组关联：导入程序给出组编号（如 `llfans:song:<songId>`），本站换算成 `songs.group_id`。
 
 ## 3. 导入程序 `apps/importer`
 
 ```
 apps/importer/
   src/
-    sources/
-      lovelive/       llfans
-      imas/           fujiwarahaji
-      bandori/        bestdori、moenotes、合并
-    catalog.ts        各来源统一输出的歌曲结构
+    model.ts          交给本站的数据结构、采集器接口
+    http.ts           对外部网站的请求：串行限速、超时、识别拦截页、本地缓存
     atlas.ts          调本站接口（API Key）
     worker.ts         常驻：心跳、领任务、执行、上报
-    cli.ts            手动：pnpm importer run <企划> [--dry-run]
-  test/               用保存的接口快照离线测试
+    cli.ts            命令行：worker / run <企划> [--dry-run] [--out 文件]
+    sources/
+      index.ts        已接入的企划
+      lovelive.ts     LL-Fans
+  test/               用保存的数据离线测试；worker.check.mjs 对真实的本站接口（PGlite）跑完整流程
 ```
+
+代码边界：`apps/importer/src` 不能引用 `apps/server`（ESLint `no-restricted-imports`），只能通过 HTTP 调本站接口。不依赖任何 npm 包，用 Node 直接运行 TypeScript 源码。
 
 各来源统一输出：
 
@@ -62,8 +64,8 @@ interface ImportSong {
   title: string;
   artist: string; // 演唱者显示名（组合名，或成员名用「、」连接）
   aliases: string[]; // 其他语言标题、来源给的别名
-  tags: string[]; // 标签名，如企划名、系列 / 组合名
-  note?: string; // 来源链接等
+  tags: { name: string; kind: "series" | "performer" | "custom" }[]; // 按名字找标签，找不到时按 kind 新建
+  note: string; // 来源链接等
 }
 ```
 
@@ -73,7 +75,12 @@ interface ImportSong {
 
 采集规则沿用旧代码（git `841344d^` 的 `apps/server/src/modules/metadata/sources/`），只保留「读出歌曲目录」的部分，去掉写曲库、对账、人工覆盖记录等逻辑。
 
-- **LoveLive!**：llfans GraphQL 分页读歌曲与 `songVersions`，再读 `artistVariants` 得到演唱组合与系列名。每个 `songVersion` 一首歌；标签为「LoveLive!」与系列名（如「虹ヶ咲」）。
+- **LoveLive!**（已完成）：LL-Fans 在 2026-12 改版后不再公开 GraphQL 接口（`/api/graphql` 返回 404），改为：
+  - 曲目列表：第 1 页嵌在 `/data/song` 页面里，之后用 `/data/song/pages?page=N`（JSON，每页 20 首）；采集中总数变化就整次停下。
+  - 每首歌读 `/data/song/<id>` 页面里服务端嵌入的数据（系列、各版本与演唱者），页面在本地缓存 30 天，平时只需抓新歌的页面。单页失败记进 `failures` 继续；被拦截就整次停下。
+  - 按演唱者拆歌：例如「僕らのLIVE 君とのLIFE」的 μ's 原版与 9 个个人 Mix 是 10 首、同一组；TV size 并入原唱者那首，Off Vocal（没有演唱者）不收。版本名与曲名不同的记作别名。
+  - 标签：「LoveLive!」与 LL-Fans 的系列名（如「ラブライブ！」），都放在系列分区。
+  - 不收：249（人工排除）、625（广播体操），沿用旧约定。
 - **IDOL M@STER**：fujiwarahaji 读歌曲目录，再读每首歌的唱片 / 演出录音，按出现过的演唱组合拆成版本。标签为「偶像大师」与品牌（765、シンデレラ……）。
 - **BanG Dream!**：
   - Bestdori 读全部歌曲；Moenotes 按区域读歌曲、乐队、角色、多语言文本与分类表；角色独唱版单独记一条。
@@ -81,18 +88,22 @@ interface ImportSong {
   - **跨来源合并**：先放 Bestdori，再放 Moenotes。Moenotes 的一条，标题或别名与已有某首**完全一致**（只做 Unicode NFC 与去首尾空格），且**演唱者组合完全相同**，就算同一首：别名并入，编号沿用 Bestdori 的。否则单独成一首。
   - 需要人看的情况写进 `reviews`：命中不止一首（跨库匹配有歧义）、同名但演唱者不同、两边对原创 / 翻唱判断不一致、找不到演唱者。
 
-请求节奏：每个来源串行请求，间隔 1–2 秒，响应缓存一天（`--refresh` 跳过缓存）。只读元数据，不读媒体和歌词。
+请求节奏：串行，两次请求至少隔 1.5 秒，单次超时 60 秒；页面缓存在 `IMPORTER_CACHE`（默认 `.cache/importer`）。只读元数据，不读媒体和歌词。
 
-### 3.2 运行方式
+### 3.2 运行方式（已完成）
 
-导入程序常驻运行（服务器上一个 systemd 服务），环境变量给出本站地址和 API Key：
+```sh
+# 常驻（服务器上一个 systemd 服务）
+ATLAS_URL=https://… ATLAS_API_KEY=atk_… IMPORTER_NAME=importer-1 pnpm importer worker
+# 手动跑一次：只打印，不交给本站；--out 把目录写成 JSON
+pnpm importer run lovelive --dry-run --out lovelive.json
+```
 
-1. 每 60 秒发一次心跳，告诉本站自己在线、版本号、支持哪些企划。
-2. 长轮询领任务（最多等 25 秒）。没有任务就继续等。
-3. 领到「采集某企划」后执行，每处理一批向本站报一次进度。
-4. 采集完把目录交给本站，本站算出这次会新建哪些歌（见 §4.3）。
-
-`pnpm importer run <企划> --dry-run` 可以在本地手动跑，把目录和「会新建哪些歌」打印出来，不写入。
+1. 每 60 秒发一次心跳，告诉本站自己在线、版本号、能做哪些企划（`import:<企划>`）。
+2. 长轮询领任务（最多等 25 秒）。没有任务就继续等；连不上本站就 30 秒后重试。
+3. 领到「采集某企划」后执行，最多每 5 秒报一次进度（`{done, total}`）。
+4. 采集完把目录交给本站（本站挑出新歌，见 §4.3），再报结束；出错报失败，不影响下一个任务。
+5. 收到 SIGINT / SIGTERM 时立即停止等待并退出。
 
 ## 4. 本站要加的东西
 
