@@ -73,7 +73,9 @@ function requireAdmin(actor: Actor) {
 
 // 交目录、查已有编号：导入程序（API Key）或管理员
 function requireImporter(actor: Actor) {
-  if (actor.kind !== "key" && !canManage(actor))
+  const importer =
+    actor.kind === "key" && (actor.scopes ?? []).includes("import");
+  if (!importer && !canManage(actor))
     throw fail(403, "只有导入程序或管理员可以提交企划目录", "REVIEW_FORBIDDEN");
 }
 

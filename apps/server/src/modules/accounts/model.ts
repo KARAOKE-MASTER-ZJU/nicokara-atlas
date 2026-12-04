@@ -17,6 +17,8 @@ export interface Actor extends AccountIdentity {
   kind?: string;
   // 普通账号的分级（profiles.role）
   role?: string;
+  // API Key 能做的事（api_keys.scopes）
+  scopes?: readonly string[];
 }
 
 // 用户登录或注册成功后返回的会话信息

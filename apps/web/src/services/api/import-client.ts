@@ -1,15 +1,23 @@
 import { apiRequest } from "./http.ts";
 
-/** 一个导入程序（就是一个 API Key） */
+/** 一个工作程序（就是一个 API Key）：企划导入、人声检测等 */
 export interface Worker {
   readonly id: string;
   readonly name: string;
   readonly version: string;
   readonly capabilities: readonly string[];
+  // 它能做的事：import 企划导入、vocal 人声检测
+  readonly scopes: readonly WorkerScope[];
   readonly createdAt: string;
   readonly lastSeenAt: string | null;
   readonly online: boolean;
 }
+
+export type WorkerScope = "import" | "vocal";
+export const workerScopes: Record<WorkerScope, string> = {
+  import: "企划导入",
+  vocal: "人声检测",
+};
 
 export interface WorkerJob {
   readonly id: string;
@@ -72,9 +80,12 @@ export interface CatalogPreview extends Omit<
   }[];
 }
 
-/** 添加导入程序：生成它的 API Key，明文只返回这一次 */
-export const createWorker = async (name: string) =>
-  (await apiRequest("/keys", { body: { name } })) as {
+/** 添加工作程序：生成它的 API Key，明文只返回这一次 */
+export const createWorker = async (
+  name: string,
+  scopes: readonly WorkerScope[],
+) =>
+  (await apiRequest("/keys", { body: { name, scopes } })) as {
     id: string;
     name: string;
     token: string;

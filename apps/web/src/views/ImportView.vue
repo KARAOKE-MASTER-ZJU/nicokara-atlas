@@ -16,12 +16,14 @@ import {
   revokeWorker,
   runSource,
   updateSource,
+  workerScopes,
 } from "@/services/api/import-client.ts";
 import type {
   CatalogPreview,
   ImportSource,
   Worker,
   WorkerJob,
+  WorkerScope,
 } from "@/services/api/import-client.ts";
 import { readSiteStatus } from "@/services/api/status-client.ts";
 import type { TaskRun } from "@/services/api/status-client.ts";
@@ -104,25 +106,27 @@ async function act(
   }
 }
 
-// —— 导入程序（一个 API Key 就是一个导入程序）——
+// —— 工作程序（一个 API Key 就是一个工作程序：企划导入、人声检测等）——
 const onlineCount = computed(
   () => workers.value.filter((worker) => worker.online).length,
 );
 const adding = ref(false);
 const addName = ref("");
+const addScopes = ref<WorkerScope[]>(["import"]);
 const added = ref<{ name: string; token: string } | null>(null);
 const addBusy = ref(false);
 function openAdd() {
   addName.value = "";
+  addScopes.value = ["import"];
   added.value = null;
   adding.value = true;
 }
 async function submitAdd() {
   const name = addName.value.trim();
-  if (!name || addBusy.value) return;
+  if (!name || !addScopes.value.length || addBusy.value) return;
   addBusy.value = true;
   try {
-    const worker = await createWorker(name);
+    const worker = await createWorker(name, addScopes.value);
     added.value = { name: worker.name, token: worker.token };
     void load();
   } catch (cause) {
@@ -327,17 +331,17 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
     <section class="card" data-importer-card>
       <header class="card-head is-compact">
         <div class="head-title">
-          <h2 class="card-title">导入程序</h2>
+          <h2 class="card-title">工作程序</h2>
           <span v-if="workers.length" class="muted"
             >{{ onlineCount }} 台在线 · 共 {{ workers.length }} 台</span
           >
         </div>
         <button type="button" class="btn-soft" data-add-worker @click="openAdd">
-          <AtlasIcon name="plus" />添加导入程序
+          <AtlasIcon name="plus" />添加工作程序
         </button>
       </header>
       <p v-if="loading" class="empty">正在载入…</p>
-      <p v-else-if="!workers.length" class="empty">还没有导入程序</p>
+      <p v-else-if="!workers.length" class="empty">还没有工作程序</p>
       <ul v-else class="worker-list">
         <li
           v-for="worker in workers"
@@ -351,6 +355,13 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
           <span class="soft-pill" :class="{ 'is-muted': !worker.online }">{{
             worker.online ? "在线" : worker.lastSeenAt ? "离线" : "未连接"
           }}</span>
+          <span
+            v-for="scope in worker.scopes"
+            :key="scope"
+            class="scope-tag"
+            :data-scope="scope"
+            >{{ workerScopes[scope] ?? scope }}</span
+          >
           <template v-for="(part, index) in workerDetail(worker)" :key="index">
             <span v-if="index" class="dot-sep">·</span>
             <span class="muted">{{ part }}</span>
@@ -798,7 +809,7 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
 
     <AppDialog
       v-model="adding"
-      :title="added ? '已添加「' + added.name + '」' : '添加导入程序'"
+      :title="added ? '已添加「' + added.name + '」' : '添加工作程序'"
       :form-action="added ? undefined : '#add-importer'"
       :dirty="!added && !!addName.trim()"
       :pending="addBusy"
@@ -815,9 +826,20 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
             required
             placeholder="如：服务器上的导入程序"
         /></label>
+        <fieldset class="scope-field">
+          <legend>它能做什么</legend>
+          <label v-for="(label, scope) in workerScopes" :key="scope"
+            ><input
+              v-model="addScopes"
+              type="checkbox"
+              name="workerScopes"
+              :value="scope"
+            />{{ label }}</label
+          >
+        </fieldset>
         <p class="dialog-hint">
           会为它生成专属的 API
-          Key，只能用来领任务、报进度和交目录；吊销后立即失效。
+          Key，只能领、只能交勾选的这几种任务，改不了曲库；吊销后立即失效。
         </p>
       </template>
       <template v-else>
@@ -834,7 +856,10 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
       <template #actions="{ dismiss }">
         <template v-if="!added">
           <button type="button" @click="dismiss">取消</button>
-          <button type="submit" :disabled="addBusy || !addName.trim()">
+          <button
+            type="submit"
+            :disabled="addBusy || !addName.trim() || !addScopes.length"
+          >
             生成 API Key
           </button>
         </template>
@@ -1478,7 +1503,33 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
     font-size: 0.75rem;
   }
 
-  /* 添加导入程序弹窗 */
+  .scope-tag {
+    padding: 1px 7px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    color: var(--secondary);
+    font-size: 0.72rem;
+  }
+  .scope-field {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .scope-field legend {
+    margin-block-end: 6px;
+    padding: 0;
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .scope-field label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  /* 添加工作程序弹窗 */
   p.dialog-warn {
     display: flex;
     align-items: center;

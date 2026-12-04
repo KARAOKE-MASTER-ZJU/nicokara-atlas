@@ -8,6 +8,7 @@ import {
   isRecord,
 } from "@/modules/catalog/model.js";
 import { finishRun, startRun, updateRun } from "@/modules/status/runs.js";
+import { scopeAllows } from "@/modules/keys/service.js";
 
 /**
  * 外部工作程序协议（docs/importer.md §4.2）：工作程序主动连本站，本站从不连它。
@@ -79,7 +80,10 @@ export async function heartbeat(
   const capabilities = Array.isArray(input.capabilities)
     ? input.capabilities.filter(
         (item): item is string =>
-          typeof item === "string" && kindPattern.test(item),
+          typeof item === "string" &&
+          kindPattern.test(item) &&
+          // 只登记这个 Key 被允许做的种类，别的报了也领不到
+          scopeAllows(actor.scopes ?? [], item),
       )
     : [];
   await db.query(
@@ -98,11 +102,12 @@ export async function listWorkers(db: DatabaseQuery, actor: Actor) {
       name: string;
       version: string;
       capabilities: string[];
+      scopes: string[];
       createdAt: string;
       lastSeenAt: string | null;
       online: boolean;
     }>(
-      `SELECT id,name,version,capabilities,to_json(created_at)#>>'{}' AS "createdAt",
+      `SELECT id,name,version,capabilities,scopes,to_json(created_at)#>>'{}' AS "createdAt",
         to_json(last_seen_at)#>>'{}' AS "lastSeenAt",
         coalesce(last_seen_at > now()-$1::int*interval '1 second',false) AS online
         FROM api_keys WHERE revoked_at IS NULL ORDER BY created_at`,

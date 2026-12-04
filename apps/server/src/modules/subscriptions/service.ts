@@ -25,6 +25,7 @@ import { readSettings } from "./settings.js";
 import { finishRun, startRun, updateRun } from "@/modules/status/runs.js";
 import { expireStaleJobs } from "@/modules/workers/service.js";
 import { requestDueCollections } from "@/modules/importer/service.js";
+import { requestVocalJob } from "@/modules/vocal/service.js";
 
 export type SubscriptionKind =
   | "uploader"
@@ -551,6 +552,7 @@ export function startBackgroundJobs(
     try {
       await expireStaleJobs(pool);
       await requestDueCollections(pool);
+      await requestVocalJob(pool);
     } catch (error) {
       log("Worker jobs failed", error);
     } finally {

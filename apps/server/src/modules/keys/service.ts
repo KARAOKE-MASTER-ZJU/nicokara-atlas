@@ -14,16 +14,25 @@ import {
 // API Key 明文的前缀，用来和登录会话令牌区分
 export const KEY_PREFIX = "atk_";
 
+// Key 能做的事：只能领、只能交这些种类的任务（import 对应 import:<企划>，vocal 对应 vocal）
+export const KEY_SCOPES = ["import", "vocal"] as const;
+export type KeyScope = (typeof KEY_SCOPES)[number];
+
+/** 这个 Key 能不能做这种任务 */
+export const scopeAllows = (scopes: readonly string[], kind: string) =>
+  scopes.some((scope) => kind === scope || kind.startsWith(scope + ":"));
+
 export interface ApiKey {
   id: string;
   name: string;
   createdBy: string;
   createdAt: string;
   lastUsedAt: string | null;
+  scopes: string[];
   revokedAt: string | null;
 }
 
-const columns = `id,name,created_by AS "createdBy",
+const columns = `id,name,scopes,created_by AS "createdBy",
   to_json(created_at)#>>'{}' AS "createdAt",
   to_json(last_used_at)#>>'{}' AS "lastUsedAt",
   to_json(revoked_at)#>>'{}' AS "revokedAt"`;
@@ -44,19 +53,19 @@ export async function keyActor(
   token: string,
 ): Promise<Actor | null> {
   if (!token.startsWith(KEY_PREFIX)) return null;
-  const found = await db.query<{ id: string; name: string }>(
+  const found = await db.query<{ id: string; name: string; scopes: string[] }>(
     `UPDATE api_keys SET last_used_at=now()
-      WHERE key_hash=$1 AND revoked_at IS NULL RETURNING id,name`,
+      WHERE key_hash=$1 AND revoked_at IS NULL RETURNING id,name,scopes`,
     [tokenHash(token)],
   );
   const row = found.rows[0];
   if (!row) throw fail(401, "API Key 无效或已吊销");
-  return { id: row.id, username: row.name, kind: "key" };
+  return { id: row.id, username: row.name, kind: "key", scopes: row.scopes };
 }
 
 /**
  * 添加一个工作程序（生成它的 API Key）；明文只在这里返回一次，库里只存哈希
- * @param input { name }
+ * @param input { name, scopes? }：scopes 为能做的事（import、vocal），默认只做企划导入
  */
 export async function createKey(
   db: DatabaseQuery,
@@ -67,12 +76,25 @@ export async function createKey(
   const name = isRecord(input) ? input.name : undefined;
   if (typeof name !== "string" || !name.trim() || name.trim().length > 40)
     throw fail(400, "请填写 1 到 40 个字符的名称");
+  const scopes = isRecord(input) ? (input.scopes ?? ["import"]) : ["import"];
+  if (
+    !Array.isArray(scopes) ||
+    !scopes.length ||
+    scopes.some((scope) => !KEY_SCOPES.includes(scope as KeyScope))
+  )
+    throw fail(400, "请至少选一项它能做的事：" + KEY_SCOPES.join("、"));
   const token = KEY_PREFIX + randomBytes(32).toString("base64url");
   const key = (
     await db.query<ApiKey>(
-      `INSERT INTO api_keys(id,name,key_hash,created_by) VALUES($1,$2,$3,$4)
+      `INSERT INTO api_keys(id,name,key_hash,created_by,scopes) VALUES($1,$2,$3,$4,$5)
         RETURNING ${columns}`,
-      [newId("k"), name.trim(), tokenHash(token), actorKey(actor)],
+      [
+        newId("k"),
+        name.trim(),
+        tokenHash(token),
+        actorKey(actor),
+        [...new Set(scopes as string[])],
+      ],
     )
   ).rows[0]!;
   return { ...key, token };

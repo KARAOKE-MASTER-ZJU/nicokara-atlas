@@ -129,8 +129,8 @@ create table if not exists task_runs (
 );
 create index if not exists task_runs_started on task_runs (started_at desc);
 
--- API Key：一个 Key 就是一个外部工作程序（企划导入等），只能调用工作程序接口（docs/importer.md §4.1）；
--- 只存哈希，明文只在生成时显示一次
+-- API Key：一个 Key 就是一个外部工作程序（企划导入、人声检测等），只能调用工作程序接口（docs/importer.md §4.1）；
+-- 只存哈希，明文只在生成时显示一次。scopes 是它能做的事（import、vocal），只能领、只能交这些任务
 create table if not exists api_keys (
   id text primary key,
   name text not null,
@@ -139,6 +139,7 @@ create table if not exists api_keys (
   created_at timestamptz not null default now(),
   last_used_at timestamptz,
   revoked_at timestamptz,
+  scopes text[] not null default '{import}',
   -- 工作程序心跳时报的版本号、能做的任务种类，与最近一次心跳
   version text not null default '',
   capabilities text[] not null default '{}',
@@ -197,6 +198,19 @@ create table if not exists import_catalogs (
   decided_by text
 );
 create index if not exists import_catalogs_source on import_catalogs (source, received_at desc);
+
+-- 人声检测（docs/redesign.md「人声检测」）：每个资源最近一次的检测结果，避免重复下载；
+-- result 为 on / off 时已替换掉「未标注Vocal」，review 为模型拿不准、留给人，failed 为下载或推理失败
+create table if not exists vocal_checks (
+  video_id text primary key references videos(id) on delete cascade,
+  result text not null check (result in ('on', 'off', 'review', 'failed')),
+  mean real,
+  coverage real,
+  error text,
+  attempts integer not null default 1,
+  worker text not null,
+  checked_at timestamptz not null default now()
+);
 
 -- 用户对资源的报错，与审核状态无关；管理员处理后标为已解决（resolved）或忽略（ignored）
 create table if not exists reports (

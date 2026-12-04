@@ -1,0 +1,151 @@
+"""人声检测工作程序：连本站领「人声检测」任务，下载音频跑 PANNs，把分数交回本站。
+
+  ATLAS_URL=https://… ATLAS_API_KEY=atk_… python worker.py
+
+API Key 要在本站「导入」页添加工作程序时勾上「人声检测」。工作程序只主动连本站，不开端口。
+判定（On / Off / 拿不准）在本站，这里只算分数。环境变量见 README.md。
+"""
+import json
+import os
+import signal
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+
+VERSION = "0.1.0"
+KIND = "vocal"
+HEARTBEAT_SECONDS = 60
+CLAIM_WAIT_SECONDS = 25
+RETRY_SECONDS = 30
+
+
+class Atlas:
+    """调本站接口（Authorization: Bearer atk_…）。"""
+
+    def __init__(self, url, key):
+        self.url = url.rstrip("/")
+        self.key = key
+
+    def call(self, method, path, body=None, timeout=60):
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(
+            self.url + path,
+            data=data,
+            method=method,
+            headers={
+                "Authorization": "Bearer " + self.key,
+                "User-Agent": "atlas-vocal-worker/" + VERSION,
+                **({"Content-Type": "application/json"} if data else {}),
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                text = response.read().decode()
+                return response.status, (json.loads(text) if text else None)
+        except urllib.error.HTTPError as error:
+            text = error.read().decode("utf-8", "replace")
+            try:
+                return error.code, json.loads(text)
+            except ValueError:
+                return error.code, {"message": text[:300]}
+
+
+class JobLost(Exception):
+    """任务已经不归这个工作程序（超时被收回等），放弃剩下的。"""
+
+
+def check(status, body, what):
+    if status == 409 and (body or {}).get("code") == "JOB_LOST":
+        raise JobLost()
+    if status >= 300:
+        raise RuntimeError(f"{what}失败：HTTP {status} {(body or {}).get('message', '')}")
+    return body
+
+
+def process(atlas, job, analyze_url, stop):
+    """逐个资源下载、打分、交结果、报进度；全部做完报结束。"""
+    videos = job["params"].get("videos", [])
+    policy = job["params"]["policy"]
+    path = "/api/workers/jobs/" + job["id"]
+    done = 0
+    for video in videos:
+        if stop.is_set():
+            break
+        started = time.time()
+        try:
+            result = analyze_url(video["url"], policy)
+        except Exception as error:  # 下载或推理失败：交给本站记下，隔天再试
+            result = {"error": str(error)[:300] or type(error).__name__}
+        check(
+            *atlas.call("POST", "/api/vocal/results", {"jobId": job["id"], "results": [{"videoId": video["id"], **result}]}),
+            "交结果",
+        )
+        done += 1
+        check(*atlas.call("PATCH", path, {"progress": {"done": done, "total": len(videos)}}), "报进度")
+        label = result.get("error") or f"mean={result.get('mean')} coverage={result.get('coverage')}"
+        print(f"[{done}/{len(videos)}] {video['url']} {label} ({time.time() - started:.1f}s)", flush=True)
+    if done < len(videos):
+        check(*atlas.call("PATCH", path, {"status": "failed", "error": "工作程序已停止"}), "报结束")
+    else:
+        check(*atlas.call("PATCH", path, {"status": "done", "progress": {"done": done, "total": len(videos)}}), "报结束")
+
+
+def run(atlas, analyze_url, stop):
+    """常驻：心跳、长轮询领任务、执行；连不上本站就过一会儿再试。"""
+    last_beat = 0.0
+    while not stop.is_set():
+        try:
+            if time.time() - last_beat >= HEARTBEAT_SECONDS:
+                check(*atlas.call("POST", "/api/workers/heartbeat", {"version": VERSION, "capabilities": [KIND]}), "心跳")
+                last_beat = time.time()
+            status, job = atlas.call("POST", "/api/workers/jobs/claim", {"wait": CLAIM_WAIT_SECONDS}, timeout=CLAIM_WAIT_SECONDS + 15)
+            if status == 204 or not job:
+                continue
+            check(status, job, "领任务")
+            print(f"领到任务 {job['id']}：{job['label']}", flush=True)
+            try:
+                process(atlas, job, analyze_url, stop)
+            except JobLost:
+                print("任务已被收回，放弃", flush=True)
+        except (OSError, RuntimeError) as error:
+            print(f"连接本站失败：{error}；{RETRY_SECONDS} 秒后重试", flush=True)
+            stop.wait(RETRY_SECONDS)
+
+
+def main():
+    url, key = os.environ.get("ATLAS_URL"), os.environ.get("ATLAS_API_KEY")
+    if not url or not key:
+        sys.exit("请设置 ATLAS_URL 和 ATLAS_API_KEY")
+    from analyze import Analyzer
+    from download import download_audio
+
+    cache = os.environ.get("VOCAL_CACHE", os.path.join(os.path.dirname(__file__), ".cache"))
+    analyzer = Analyzer(
+        cache,
+        threads=int(os.environ.get("VOCAL_THREADS", "2")),
+        device=os.environ.get("VOCAL_DEVICE", "cpu"),
+    )
+    # 两个视频之间至少隔几秒，别给 B 站太大压力
+    interval = float(os.environ.get("VOCAL_INTERVAL_SECONDS", "2"))
+    last = [0.0]
+
+    def analyze_url(url, policy):
+        wait = last[0] + interval - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        last[0] = time.time()
+        with tempfile.TemporaryDirectory(prefix="atlas-vocal-") as directory:
+            return analyzer.analyze(download_audio(url, directory), policy)
+
+    stop = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stop.set())
+    print(f"人声检测工作程序 {VERSION} 已启动，连接 {url}", flush=True)
+    run(Atlas(url, key), analyze_url, stop)
+
+
+if __name__ == "__main__":
+    main()
