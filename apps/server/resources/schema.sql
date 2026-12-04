@@ -1,5 +1,7 @@
 -- 数据库结构的唯一来源：服务启动时整份执行，测试也从这里取表定义。
--- 所有语句必须可重复执行（if not exists / add column if not exists）。
+-- 所有语句必须可重复执行（if not exists / on conflict do nothing）。
+-- 新版从空库部署，不兼容旧库：上线前改表直接改建表语句、重建本地库；
+-- 上线后要改已有的表时，再在对应的表后面加可重复执行的 alter。
 
 -- 曲库（见 docs/redesign.md §3）
 create table if not exists tags (
@@ -80,7 +82,7 @@ create table if not exists video_tags (
 -- 新视频（分 P）走收录流水线（docs/redesign.md §6）
 create table if not exists subscriptions (
   id text primary key,
-  kind text not null,
+  kind text not null check (kind in ('uploader', 'season', 'series', 'favorite', 'video')),
   target text not null,
   name text not null default '',
   enabled boolean not null default true,
@@ -96,9 +98,6 @@ create table if not exists subscriptions (
   created_at timestamptz not null default now(),
   unique (kind, target)
 );
-alter table subscriptions drop constraint if exists subscriptions_kind_check;
-alter table subscriptions add constraint subscriptions_kind_check
-  check (kind in ('uploader', 'season', 'series', 'favorite', 'video'));
 
 -- 站点设置与后台任务状态（键值，见 modules/subscriptions/settings.ts）
 create table if not exists app_settings (
@@ -110,7 +109,8 @@ create table if not exists app_settings (
 -- 后台任务与收录的运行记录，状态页「最近动态」读它（见 modules/status/runs.ts），保留 90 天
 create table if not exists task_runs (
   id bigserial primary key,
-  kind text not null check (kind in ('subscription', 'availability', 'submission')),
+  -- job：外部工作程序（企划导入等）领走执行的任务，见 worker_jobs
+  kind text not null check (kind in ('subscription', 'availability', 'submission', 'job')),
   -- 订阅编号 / 提交人编号；失效检查为空
   subject text,
   -- 订阅名 / 提交人用户名 / 「失效检查」
@@ -125,12 +125,9 @@ create table if not exists task_runs (
   finished_at timestamptz
 );
 create index if not exists task_runs_started on task_runs (started_at desc);
--- job：外部工作程序（企划导入等）领走执行的任务，见 worker_jobs
-alter table task_runs drop constraint if exists task_runs_kind_check;
-alter table task_runs add constraint task_runs_kind_check
-  check (kind in ('subscription', 'availability', 'submission', 'job'));
 
--- API Key：一个 Key 就是一个外部工作程序（企划导入等），权限等同管理员；只存哈希，明文只在生成时显示一次
+-- API Key：一个 Key 就是一个外部工作程序（企划导入等），只能调用工作程序接口（docs/importer.md §4.1）；
+-- 只存哈希，明文只在生成时显示一次
 create table if not exists api_keys (
   id text primary key,
   name text not null,
@@ -138,14 +135,12 @@ create table if not exists api_keys (
   created_by text not null,
   created_at timestamptz not null default now(),
   last_used_at timestamptz,
-  revoked_at timestamptz
+  revoked_at timestamptz,
+  -- 工作程序心跳时报的版本号、能做的任务种类，与最近一次心跳
+  version text not null default '',
+  capabilities text[] not null default '{}',
+  last_seen_at timestamptz
 );
-
--- 外部工作程序就是 API Key：心跳记在 Key 上（一个 Key 对应一个导入程序，见 api_keys）
-drop table if exists workers;
-alter table api_keys add column if not exists version text not null default '';
-alter table api_keys add column if not exists capabilities text[] not null default '{}';
-alter table api_keys add column if not exists last_seen_at timestamptz;
 
 -- 交给外部工作程序的任务（docs/importer.md §4.2）：本站建任务，工作程序来领、报进度、报结束
 create table if not exists worker_jobs (
@@ -208,10 +203,10 @@ create table if not exists reports (
   note text not null default '',
   reporter text not null,
   created_at timestamptz not null default now(),
-  resolved_at timestamptz
+  resolved_at timestamptz,
+  resolution text check (resolution in ('resolved', 'ignored')),
+  resolved_by text
 );
-alter table reports add column if not exists resolution text check (resolution in ('resolved', 'ignored'));
-alter table reports add column if not exists resolved_by text;
 create index if not exists reports_open on reports (video_id) where resolved_at is null;
 
 -- 每次写入一条；before / after 为整条记录（含 tagIds），可据此撤回
@@ -232,13 +227,13 @@ create index if not exists audit_log_entity on audit_log (entity, entity_id, id 
 create table if not exists profiles (
   id uuid primary key,
   username text not null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  password_hash text,
+  must_change_password boolean not null default true,
+  -- 用户分级（user | trusted | admin）：admin 可以审核与管理，见 modules/catalog/model.ts 的 canReview
+  role text not null default 'user'
 );
 create unique index if not exists profiles_username_unique on profiles (lower(username));
-alter table profiles add column if not exists password_hash text;
-alter table profiles add column if not exists must_change_password boolean not null default true;
--- 预留给用户分级（user | trusted | admin），暂未使用
-alter table profiles add column if not exists role text not null default 'user';
 create table if not exists user_sessions (
   token_hash text primary key,
   profile_id uuid not null references profiles(id) on delete cascade,
@@ -277,17 +272,6 @@ create table if not exists user_resource_preferences (
   video_id text not null,
   primary key (profile_id, song_id)
 );
--- 旧库的列名是 track_id
-do $$ begin
-  if exists (select 1 from information_schema.columns
-             where table_name = 'user_resource_preferences' and column_name = 'track_id') then
-    alter table user_resource_preferences rename column track_id to song_id;
-  end if;
-end $$;
-
--- 点歌
--- 批量点歌改为网页分批直接提交（docs/redesign.md §9），不再有服务端队列
-drop table if exists ktv_batches;
 
 -- B 站搜索限速状态与请求缓存
 create table if not exists search_runtime_state (
