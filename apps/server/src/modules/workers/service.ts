@@ -3,7 +3,7 @@ import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
 import {
   actorKey,
-  canReview,
+  canManage,
   fail,
   isRecord,
 } from "@/modules/catalog/model.js";
@@ -55,7 +55,7 @@ const signals = new EventEmitter();
 signals.setMaxListeners(0);
 
 function requireAdmin(actor: Actor) {
-  if (!canReview(actor))
+  if (!canManage(actor))
     throw fail(403, "只有管理员可以查看工作程序与任务", "REVIEW_FORBIDDEN");
 }
 

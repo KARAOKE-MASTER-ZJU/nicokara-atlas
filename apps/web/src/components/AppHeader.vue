@@ -8,7 +8,7 @@ defineProps<{
   viewerAdmin?: boolean;
   view:
     "library" | "favorites" | "status" | "review" | "subscriptions" | "import";
-  // 管理员才有审核页；数字为待审核资源数
+  // 登录后才有审核页；数字为待入库、待审核与被报错的资源数
   reviewCount?: number | null;
   // 连着服务端时才有状态页
   showStatus?: boolean;
@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
           }}</span>
         </button>
         <button
-          v-if="reviewCount != null"
+          v-if="reviewCount != null && viewerAdmin"
           type="button"
           data-page="subscriptions"
           :aria-current="view === 'subscriptions' ? 'page' : undefined"
@@ -107,7 +107,7 @@ onBeforeUnmount(() => {
           订阅
         </button>
         <button
-          v-if="reviewCount != null"
+          v-if="reviewCount != null && viewerAdmin"
           type="button"
           data-page="import"
           :aria-current="view === 'import' ? 'page' : undefined"

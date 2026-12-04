@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
-import { canReview, fail, isRecord } from "@/modules/catalog/model.js";
+import { canManage, fail, isRecord } from "@/modules/catalog/model.js";
 
 /** 订阅与失效检查的可调设置（管理员在订阅页修改） */
 export interface MaintenanceSettings {
@@ -84,7 +84,7 @@ export const writeStatus = (db: DatabaseQuery, status: AvailabilityStatus) =>
   writeKey(db, "availability-status", status);
 
 function requireAdmin(actor: Actor) {
-  if (!canReview(actor))
+  if (!canManage(actor))
     throw fail(403, "只有管理员可以修改维护设置", "REVIEW_FORBIDDEN");
 }
 

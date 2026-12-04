@@ -225,6 +225,8 @@ create table if not exists audit_log (
   reverts bigint references audit_log(id)
 );
 create index if not exists audit_log_entity on audit_log (entity, entity_id, id desc);
+-- 状态页按时间统计近 24 小时谁改了多少
+create index if not exists audit_log_at on audit_log (at);
 
 -- 账户
 create table if not exists profiles (
@@ -233,8 +235,11 @@ create table if not exists profiles (
   created_at timestamptz not null default now(),
   password_hash text,
   must_change_password boolean not null default true,
-  -- 用户分级（user | trusted | admin）：admin 可以审核与管理，见 modules/catalog/model.ts 的 canReview
-  role text not null default 'user'
+  -- 用户分级（user | trusted | admin）：所有登录账号都能编辑、审核，admin 另外能管理站点，
+  -- 见 modules/catalog/model.ts 的 canReview、canManage
+  role text not null default 'user',
+  -- 管理员停用的账号：不能登录，已有会话失效
+  disabled boolean not null default false
 );
 create unique index if not exists profiles_username_unique on profiles (lower(username));
 create table if not exists user_sessions (

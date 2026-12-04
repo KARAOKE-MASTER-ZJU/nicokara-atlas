@@ -11,8 +11,13 @@ import {
 } from "@/domain/status/format.ts";
 import { useAccountStore } from "@/features/account/account-store.ts";
 import { errorMessage } from "@/services/api/http.ts";
-import { readRunVideos, readSiteStatus } from "@/services/api/status-client.ts";
+import {
+  readRunVideos,
+  readSiteStatus,
+  setUserDisabled,
+} from "@/services/api/status-client.ts";
 import type {
+  Editor,
   RunVideo,
   SiteStatus,
   TaskRun,
@@ -142,7 +147,7 @@ const stats = computed(() => {
     slot,
     text: (extra.signed && value ? "+" : "") + value.toLocaleString(),
     // 管理员才能点进审核页
-    tab: extra.tab && account.isAdmin ? extra.tab : undefined,
+    tab: extra.tab && account.profile ? extra.tab : undefined,
     hint: extra.hint,
   });
   return [
@@ -172,6 +177,28 @@ const stats = computed(() => {
     ],
   ];
 });
+
+// 近 24 小时的修改统计：管理员发现有人捣乱时停用账号
+const switching = ref("");
+async function toggleDisabled(editor: Editor) {
+  const action = editor.disabled ? "恢复" : "停用";
+  if (
+    !editor.disabled &&
+    !window.confirm(
+      "停用「" + editor.username + "」？停用后不能登录，已登录的会话也会失效。",
+    )
+  )
+    return;
+  switching.value = editor.id;
+  try {
+    await setUserDisabled(editor.id, !editor.disabled);
+    await load();
+  } catch (cause) {
+    window.alert(action + "失败：" + errorMessage(cause));
+  } finally {
+    switching.value = "";
+  }
+}
 
 const kindIcon = {
   subscription: "rss",
@@ -508,6 +535,49 @@ const songText = (video: RunVideo) =>
                 </ul>
               </div>
             </div>
+          </li>
+        </ul>
+      </section>
+
+      <section v-if="account.isAdmin" class="card" data-editors>
+        <header class="card-head">
+          <h2 class="card-title">近 24 小时修改</h2>
+          <span class="card-meta"
+            >普通账号改了多少条；每个账号每小时最多 1000 条，超过会被拒绝</span
+          >
+        </header>
+        <p v-if="!status.editors.length" class="idle">
+          近 24 小时没有普通账号修改曲库
+        </p>
+        <ul v-else class="recent-list">
+          <li
+            v-for="editor in status.editors"
+            :key="editor.id"
+            class="editor-row"
+            :data-editor="editor.username"
+          >
+            <strong class="recent-title">{{ editor.username }}</strong>
+            <span class="editor-count">{{
+              editor.changes.toLocaleString("zh-CN") + " 条"
+            }}</span>
+            <span v-if="editor.lastAt" class="recent-time">{{
+              "最近 " + ago(editor.lastAt, now)
+            }}</span>
+            <span v-if="editor.throttledAt" class="fail-label"
+              ><AtlasIcon name="alert" />{{
+                "触发限流 " + ago(editor.throttledAt, now)
+              }}</span
+            >
+            <span v-if="editor.disabled" class="actor-tag">已停用</span>
+            <button
+              type="button"
+              class="editor-toggle"
+              :data-disable-user="editor.username"
+              :disabled="switching === editor.id"
+              @click="toggleDisabled(editor)"
+            >
+              {{ editor.disabled ? "恢复" : "停用" }}
+            </button>
           </li>
         </ul>
       </section>
@@ -920,6 +990,27 @@ const songText = (video: RunVideo) =>
   }
   .recent-time {
     margin-inline-start: auto;
+  }
+  .editor-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 12px 22px;
+    font-size: var(--text-small);
+  }
+  .editor-row + .editor-row {
+    border-block-start: 1px solid var(--line);
+  }
+  .editor-count {
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .editor-toggle {
+    min-block-size: 28px;
+    margin-inline-start: auto;
+    padding: 0 12px;
+    font-size: 0.78rem;
   }
   .actor-tag {
     flex: none;

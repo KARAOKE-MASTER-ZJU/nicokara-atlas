@@ -38,12 +38,21 @@ export function requireEditor(actor: Actor) {
 }
 
 /**
- * 是否可以审核（改动审核状态，或新建时直接算已审核）：管理员账号，或分级为 admin 的普通账号
- * 其他人可以收录和编辑，但写入的都是未审核
+ * 是否可以管理站点（订阅、企划导入、API Key、维护设置、停用账号；状态页看提交人与错误原文）：
+ * 管理员账号，或分级为 admin 的普通账号
+ * @param actor 当前登录账号
+ */
+export const canManage = (actor: Actor) =>
+  actor.kind === "admin" || actor.role === "admin";
+
+/**
+ * 是否可以审核（通过、排除、撤销排除、处理报错）：所有登录账号（docs/redesign.md §7）。
+ * 滥用靠按账号限流（quota.ts）、状态页的修改统计、停用账号与备份兜底；
+ * 以后要收回给受信任的人，只改这里
  * @param actor 当前登录账号
  */
 export const canReview = (actor: Actor) =>
-  actor.kind === "admin" || actor.role === "admin";
+  actor.kind === "user" || canManage(actor);
 
 /**
  * 生成记录 id：前缀加 16 位随机小写字母数字

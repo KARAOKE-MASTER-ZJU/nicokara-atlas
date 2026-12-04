@@ -4,7 +4,7 @@ import type { Actor } from "@/modules/accounts/model.js";
 import { tokenHash } from "@/modules/accounts/credentials.js";
 import {
   actorKey,
-  canReview,
+  canManage,
   checkId,
   fail,
   isRecord,
@@ -29,7 +29,7 @@ const columns = `id,name,created_by AS "createdBy",
   to_json(revoked_at)#>>'{}' AS "revokedAt"`;
 
 function requireAdmin(actor: Actor) {
-  if (!canReview(actor))
+  if (!canManage(actor))
     throw fail(403, "只有管理员可以管理 API Key", "REVIEW_FORBIDDEN");
 }
 

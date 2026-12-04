@@ -11,6 +11,7 @@ import {
 } from "./credentials.js";
 import type { Actor, UserAccount, UserSessionResponse } from "./model.js";
 import * as repository from "./repository.js";
+import { canManage } from "@/modules/catalog/model.js";
 
 // 构造带 HTTP 状态码的认证错误对象
 const fail = (message: string, status = 401) =>
@@ -119,6 +120,7 @@ export async function loginUser(
       : hashPassword(password).then(() => false),
   );
   if (!valid || !row) throw fail("用户名或密码错误");
+  if (row.disabled) throw fail("这个账号已被管理员停用", 403);
   return issueUserSession(db, row);
 }
 
@@ -234,4 +236,26 @@ export async function resolveActor(
     }
     throw error;
   }
+}
+
+/**
+ * 管理员停用或恢复一个普通账号（发现捣乱时用）；管理员账号不能停用
+ * @param input { disabled: boolean }
+ */
+export async function changeUserDisabled(
+  pool: Pool,
+  id: string,
+  input: unknown,
+  actor: Actor,
+) {
+  if (!canManage(actor)) throw fail("只有管理员可以停用账号", 403);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw fail("没有这个账号", 404);
+  const disabled = (input as { disabled?: unknown } | null)?.disabled;
+  if (typeof disabled !== "boolean")
+    throw fail("disabled 必须是 true 或 false", 400);
+  const row = await transaction(pool, (client) =>
+    repository.setUserDisabled(client, id, disabled),
+  );
+  if (!row) throw fail("没有这个账号，或它是管理员", 404);
+  return { id, username: row.username, disabled };
 }

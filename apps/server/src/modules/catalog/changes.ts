@@ -21,6 +21,7 @@ import {
 } from "./model.js";
 import type { Entity } from "./model.js";
 import * as repository from "./repository.js";
+import { useQuota } from "./quota.js";
 
 type Snapshot = CatalogSong | CatalogVideo | CatalogTag;
 // 标签删除时一并记下挂载关系，撤回时恢复
@@ -39,7 +40,7 @@ interface Context {
 }
 
 const reviewDenied = () =>
-  fail(403, "只有管理员可以审核或排除", "REVIEW_FORBIDDEN");
+  fail(403, "这个账号不能审核或排除", "REVIEW_FORBIDDEN");
 
 /**
  * 新建记录的审核状态（docs/redesign.md §4）：审核只用来确认机器的判断，
@@ -349,6 +350,7 @@ export async function applyChanges(
     throw fail(400, "没有要保存的修改");
   if (changes.length > MAX_CHANGES)
     throw fail(400, `一次最多保存 ${MAX_CHANGES} 条修改`);
+  useQuota(actor, changes.length);
   return transaction(pool, async (client) => {
     const context = {
       client,
@@ -419,7 +421,7 @@ export async function resolveVideoReports(
 ) {
   requireEditor(actor);
   if (!canReview(actor))
-    throw fail(403, "只有管理员可以处理报错", "REVIEW_FORBIDDEN");
+    throw fail(403, "这个账号不能处理报错", "REVIEW_FORBIDDEN");
   if (
     !isRecord(input) ||
     !Array.isArray(input.videoIds) ||
@@ -430,6 +432,7 @@ export async function resolveVideoReports(
     throw fail(400, `一次最多处理 ${MAX_CHANGES} 个资源`);
   if (input.resolution !== "resolved" && input.resolution !== "ignored")
     throw fail(400, "处理结果只能是已解决或忽略");
+  useQuota(actor, input.videoIds.length);
   const ids = input.videoIds.map((id) => checkId(id, "资源"));
   const resolution = input.resolution;
   const closed = await transaction(pool, (client) =>

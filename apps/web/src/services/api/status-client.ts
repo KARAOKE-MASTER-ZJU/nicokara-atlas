@@ -51,7 +51,25 @@ export interface SiteStatus {
     readonly at: string;
   } | null;
   readonly recent: readonly TaskRun[];
+  // 近 24 小时普通账号的修改条数（只有管理员拿得到，其他人为空）
+  readonly editors: readonly Editor[];
 }
+
+export interface Editor {
+  readonly id: string;
+  readonly username: string;
+  readonly changes: number;
+  readonly lastAt: string | null;
+  readonly throttledAt: string | null;
+  readonly disabled: boolean;
+}
+
+/** 管理员停用或恢复一个普通账号 */
+export const setUserDisabled = async (id: string, disabled: boolean) =>
+  apiRequest("/admin/users/" + encodeURIComponent(id), {
+    method: "PATCH",
+    body: { disabled },
+  });
 
 export interface RunVideo {
   readonly id: string;

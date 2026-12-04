@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { matchedKaraokeKeywords } from "@atlas/shared/rules/search-rules";
 import type { Actor } from "@/modules/accounts/model.js";
 import {
-  canReview,
+  canManage,
   checkId,
   fail,
   isRecord,
@@ -107,7 +107,7 @@ const toSubscription = (row: Row): Subscription => ({
 });
 
 function requireAdmin(actor: Actor) {
-  if (!canReview(actor))
+  if (!canManage(actor))
     throw fail(403, "只有管理员可以管理订阅", "REVIEW_FORBIDDEN");
 }
 

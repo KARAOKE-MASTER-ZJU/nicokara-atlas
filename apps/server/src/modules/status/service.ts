@@ -1,7 +1,8 @@
 import { bilibili } from "@/infra/bilibili/runtime.js";
 import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
-import { canReview, fail } from "@/modules/catalog/model.js";
+import { canManage, fail } from "@/modules/catalog/model.js";
+import { recentlyThrottled } from "@/modules/catalog/quota.js";
 import { readSettings, readStatus } from "@/modules/subscriptions/settings.js";
 import { backgroundJobs } from "@/modules/subscriptions/service.js";
 import type { RunKind, RunProgress } from "./runs.js";
@@ -51,6 +52,18 @@ export interface SiteStatus {
   availability: { pausedUntil: string | null; nextAt: string | null };
   nextSubscription: { name: string; at: string } | null;
   recent: TaskRun[];
+  // 近 24 小时普通账号的修改条数（只给管理员看），用来发现捣乱
+  editors: Editor[];
+}
+
+export interface Editor {
+  id: string;
+  username: string;
+  changes: number;
+  lastAt: string | null;
+  // 近 24 小时被按账号限流过（quota.ts）
+  throttledAt: string | null;
+  disabled: boolean;
 }
 
 type RunRow = {
@@ -124,6 +137,7 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
     check.pausedUntil && Date.parse(check.pausedUntil) > now
       ? check.pausedUntil
       : null;
+  const editors = await readEditors(db);
   const policy = bilibili.policy.snapshot();
   const subscription = next.rows[0];
   return {
@@ -164,7 +178,43 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
           }
         : null,
     recent: recent.rows.map(toRun),
+    editors,
   } satisfies SiteStatus;
+}
+
+/** 近 24 小时改过曲库、或被限流过的普通账号，改得多的在前 */
+async function readEditors(db: DatabaseQuery): Promise<Editor[]> {
+  const throttled = recentlyThrottled();
+  const rows = await db.query<{
+    id: string;
+    username: string;
+    changes: number;
+    last_at: string | null;
+    disabled: boolean;
+  }>(
+    `WITH edits AS (
+       SELECT substr(actor,6) AS id,count(*)::int AS changes,max(at) AS last_at
+         FROM audit_log WHERE at > now()-interval '24 hours' AND actor LIKE 'user:%'
+         GROUP BY actor
+     )
+     SELECT p.id::text,p.username,coalesce(e.changes,0) AS changes,
+       to_json(e.last_at)#>>'{}' AS last_at,p.disabled
+       FROM profiles p LEFT JOIN edits e ON e.id=p.id::text
+       WHERE (e.id IS NOT NULL OR p.id::text=ANY($1)) AND p.role<>'admin'
+       ORDER BY changes DESC,p.username LIMIT 30`,
+    [[...throttled.keys()].map((key) => key.slice(5))],
+  );
+  return rows.rows.map((row) => {
+    const at = throttled.get("user:" + row.id);
+    return {
+      id: row.id,
+      username: row.username,
+      changes: row.changes,
+      lastAt: row.last_at,
+      throttledAt: at ? iso(at) : null,
+      disabled: row.disabled,
+    };
+  });
 }
 
 let cached: { at: number; value: Promise<SiteStatus> } | null = null;
@@ -195,9 +245,10 @@ export async function readSiteStatus(
     });
   }
   const status = await cached.value;
-  if (actor && canReview(actor)) return status;
+  if (actor && canManage(actor)) return status;
   return {
     ...status,
+    editors: [],
     running: status.running.map(forVisitor),
     recent: status.recent.map(forVisitor),
   };
@@ -243,7 +294,7 @@ export async function readRunVideos(
   );
   const result = toRun(row);
   return {
-    run: actor && canReview(actor) ? result : forVisitor(result),
+    run: actor && canManage(actor) ? result : forVisitor(result),
     videos: videos.rows,
   };
 }

@@ -368,7 +368,7 @@ test("preferences belong to the signed-in account and reject malformed input", a
   }
 });
 
-test("普通账号新建与编辑直接生效（已审核），但不能审核或排除", async () => {
+test("普通账号新建与编辑直接生效（已审核），也能审核和排除", async () => {
   const { db, call, library } = await setup();
   try {
     const created = await call(
@@ -389,21 +389,14 @@ test("普通账号新建与编辑直接生效（已审核），但不能审核�
       { review: "rejected" },
       "member",
     );
-    assert.equal(exclude.status, 403);
-    assert.equal(exclude.body.code, "REVIEW_FORBIDDEN");
-    const excludedAtBirth = await call(
-      "POST",
-      "/songs",
-      { title: "直接建成已排除", review: "rejected" },
-      "member",
-    );
-    assert.equal(excludedAtBirth.status, 403);
-    assert.equal(
-      (await call("PATCH", "/songs/s_m", { review: "rejected" })).status,
-      200,
-      "管理员可以排除",
-    );
+    assert.equal(exclude.status, 200);
     assert.equal(songOf(await library("?all=1"), "s_m").review, "rejected");
+    assert.equal(
+      (await call("PATCH", "/songs/s_m", { review: "reviewed" }, "member"))
+        .status,
+      200,
+      "也能撤销排除",
+    );
   } finally {
     await db.end();
   }

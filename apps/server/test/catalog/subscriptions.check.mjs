@@ -587,10 +587,9 @@ test("机器收录时不像卡拉 OK 的先待确认、不显示：要标题、�
           "member-token",
         )
       ).status,
-      403,
-      "只有管理员能确认",
+      200,
+      "登录用户都能确认",
     );
-    await call("PATCH", "/videos/" + pending.id, { review: "reviewed" });
     assert.ok((await visible()).includes("BV1bb411c7mB"), "确认后显示");
     assert.equal(
       (await call("PATCH", "/songs/s_haru", { review: "pending" })).status,

@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import {
   changePassword,
+  changeUserDisabled,
   isAdmin,
   loginAdmin,
   loginUser,
@@ -8,6 +9,7 @@ import {
   registerUser,
   userSession,
 } from "@/modules/accounts/service.js";
+import { account } from "@/http/request.js";
 import type { ApiOptions, JsonRoute } from "@/http/request.js";
 import { badRequest } from "@/http/response.js";
 import { readToken, sendSession, sessionCookie } from "@/http/session.js";
@@ -90,4 +92,15 @@ export const accountRoutes: FastifyPluginAsync<ApiOptions> = async (
   app.get("/api/admin/session", async ({ headers }) => ({
     admin: await isAdmin(pool, readToken(headers)),
   }));
+  // 管理员停用 / 恢复普通账号：{ disabled }
+  app.patch<{ Params: { id: string }; Body: Record<string, unknown> }>(
+    "/api/admin/users/:id",
+    async (request) =>
+      changeUserDisabled(
+        pool,
+        request.params.id,
+        request.body,
+        await account(pool, request),
+      ),
+  );
 };

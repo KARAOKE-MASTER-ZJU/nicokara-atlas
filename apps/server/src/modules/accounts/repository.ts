@@ -14,7 +14,7 @@ export async function findUserSession(
 ): Promise<UserAccount | undefined> {
   return (
     await db.query<UserAccount>(
-      "SELECT p.id,p.username,p.must_change_password,p.role FROM user_sessions s JOIN profiles p ON p.id=s.profile_id WHERE s.token_hash=$1 AND s.expires_at>now()",
+      "SELECT p.id,p.username,p.must_change_password,p.role FROM user_sessions s JOIN profiles p ON p.id=s.profile_id WHERE s.token_hash=$1 AND s.expires_at>now() AND NOT p.disabled",
       [hash],
     )
   ).rows[0];
@@ -51,10 +51,15 @@ export async function insertUser(
 export async function findUserForLogin(
   db: DatabaseQuery,
   name: string,
-): Promise<(UserAccount & { password_hash: string | null }) | undefined> {
+): Promise<
+  | (UserAccount & { password_hash: string | null; disabled: boolean })
+  | undefined
+> {
   return (
-    await db.query<UserAccount & { password_hash: string | null }>(
-      "SELECT id,username,password_hash,must_change_password,role FROM profiles WHERE lower(username)=lower($1)",
+    await db.query<
+      UserAccount & { password_hash: string | null; disabled: boolean }
+    >(
+      "SELECT id,username,password_hash,must_change_password,role,disabled FROM profiles WHERE lower(username)=lower($1)",
       [name],
     )
   ).rows[0];
@@ -210,4 +215,24 @@ export async function findAdminActor(db: DatabaseQuery, hash: string) {
       [hash],
     )
   ).rows[0];
+}
+
+/**
+ * 停用或恢复一个普通账号；停用时一并删掉它的会话
+ * @returns 账号的用户名与分级；没有这个账号时返回 undefined
+ */
+export async function setUserDisabled(
+  client: PoolClient,
+  id: string,
+  disabled: boolean,
+) {
+  const row = (
+    await client.query<{ username: string; role: string }>(
+      "UPDATE profiles SET disabled=$2 WHERE id=$1 AND role<>'admin' RETURNING username,role",
+      [id, disabled],
+    )
+  ).rows[0];
+  if (row && disabled)
+    await client.query("DELETE FROM user_sessions WHERE profile_id=$1", [id]);
+  return row;
 }

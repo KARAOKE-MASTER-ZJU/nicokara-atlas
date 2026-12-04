@@ -318,7 +318,7 @@ test("未登录不能收录", async () => {
   }
 });
 
-test("任何人都能报错；报错不改变审核状态，由管理员标为已解决或忽略", async () => {
+test("任何人都能报错；报错不改变审核状态，登录用户都能标为已解决或忽略", async () => {
   const { db, call, video } = await setup();
   try {
     await call("POST", "/submissions", {
@@ -340,17 +340,13 @@ test("任何人都能报错；报错不改变审核状态，由管理员标为�
       (await call("GET", "/reports")).body.map((r) => r.videoId).sort(),
       [a, b].sort(),
     );
-    const denied = await call(
+    const byMember = await call(
       "POST",
       "/reports/resolve",
       { videoIds: [a], resolution: "resolved" },
       "member",
     );
-    assert.equal(denied.status, 403, "普通账号不能处理报错");
-    await call("POST", "/reports/resolve", {
-      videoIds: [a],
-      resolution: "resolved",
-    });
+    assert.equal(byMember.status, 200, "普通账号也能处理报错");
     await call("POST", "/reports/resolve", {
       videoIds: [b],
       resolution: "ignored",
@@ -446,7 +442,7 @@ test("人手动添加的不看卡拉 OK 关键词，直接显示；B 站视频�
   }
 });
 
-test("待入库的资源被人手动添加同一链接时直接放进曲库；普通账号也可以，但不能借此改别的审核状态", async () => {
+test("待入库的资源被人手动添加同一链接时直接放进曲库，普通账号添加也一样", async () => {
   const { db, call } = await setup();
   try {
     await call("POST", "/submissions", {
@@ -474,17 +470,6 @@ test("待入库的资源被人手动添加同一链接时直接放进曲库；�
     const [video] = (await call("GET", "/library", undefined, false)).body
       .videos;
     assert.equal(video.review, "reviewed");
-    assert.equal(
-      (
-        await call(
-          "PATCH",
-          "/videos/" + video.id,
-          { review: "unreviewed" },
-          "member",
-        )
-      ).status,
-      403,
-    );
   } finally {
     await db.end();
   }

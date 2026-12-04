@@ -5,7 +5,6 @@ import {
   deleteCatalogItems,
   excludeSongs,
 } from "@/domain/library/edit-songs.ts";
-import { useAccountStore } from "@/features/account/account-store.ts";
 import { batchTags } from "@/domain/library/edit-tags.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import { useNotice } from "@/composables/notice.ts";
@@ -26,7 +25,6 @@ const emit = defineEmits<{
 }>();
 const edit = useEditingStore(),
   ui = useEditingUi(),
-  account = useAccountStore(),
   notify = useNotice();
 
 function remove() {
@@ -123,7 +121,6 @@ function openTags() {
       删除标签
     </button>
     <button
-      v-if="account.isAdmin"
       type="button"
       data-batch-exclude
       :disabled="edit.busy || !songs"
