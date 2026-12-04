@@ -18,6 +18,8 @@ import type {
 import { useAccountStore } from "@/features/account/account-store.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import { useSubmissionStore } from "./submission-store.ts";
+import { localId } from "@/domain/library/document.ts";
+import { saveChanges } from "@/services/api/catalog-client.ts";
 
 type Created = Exclude<PartResult, { status: "failed" }>;
 
@@ -26,6 +28,77 @@ const submissions = useSubmissionStore(),
   catalog = useCatalogStore(),
   notify = useNotice();
 const song = submissions.adding?.song;
+// 「添加」弹窗两栏：添加资源，或单独新建一首歌（还没有资源也可以先建好）
+const mode = ref<"resources" | "song">("resources");
+const newSong = ref({ title: "", artist: "", aliases: "" });
+const seriesIds = ref<string[]>([]);
+// 企划 / 系列标签，新建时可以直接勾上
+const seriesTags = computed(() =>
+  catalog.saved.tags
+    .filter((tag) => tag.scope === "song" && tag.kind === "series")
+    .sort((a, b) => a.name.localeCompare(b.name, "zh-CN")),
+);
+const fold = (value: string) => value.normalize("NFKC").trim().toLowerCase();
+// 曲名与演唱者都相同的歌已经有了，就不再建
+const duplicate = computed(() => {
+  const title = fold(newSong.value.title),
+    artist = fold(newSong.value.artist);
+  if (!title) return null;
+  return (
+    catalog.saved.songs.find(
+      (item) =>
+        item.review !== "rejected" &&
+        fold(item.title) === title &&
+        fold(item.artist) === artist,
+    ) ?? null
+  );
+});
+const songDirty = computed(() =>
+  Boolean(
+    newSong.value.title ||
+    newSong.value.artist ||
+    newSong.value.aliases ||
+    seriesIds.value.length,
+  ),
+);
+
+async function createSong() {
+  const title = newSong.value.title.trim();
+  if (!title) {
+    error.value = "请填写曲名";
+    return;
+  }
+  if (duplicate.value) {
+    error.value = "曲库里已有这首歌";
+    return;
+  }
+  busy.value = true;
+  error.value = "";
+  try {
+    await saveChanges([
+      {
+        type: "song.create",
+        id: localId("s"),
+        data: {
+          title,
+          artist: newSong.value.artist.trim(),
+          aliases: newSong.value.aliases
+            .split(/[\n、]/)
+            .map((alias) => alias.trim())
+            .filter(Boolean),
+          tagIds: seriesIds.value,
+        },
+      },
+    ]);
+    await catalog.reload();
+    notify("已新建歌曲「" + title + "」");
+    close();
+  } catch (failure) {
+    error.value = errorMessage(failure);
+  } finally {
+    busy.value = false;
+  }
+}
 const open = ref(true),
   text = ref(""),
   // 所有人收录的默认都是未审核；只有管理员能勾选直接算已审核
@@ -142,6 +215,7 @@ function summaryText() {
 }
 
 async function submit() {
+  if (mode.value === "song") return createSong();
   const lines = [
     ...chosen.value,
     ...text.value
@@ -248,16 +322,85 @@ function dismiss() {
 <template>
   <AppDialog
     v-model="open"
-    :title="song ? '为「' + song.title + '」找资源' : '添加资源'"
+    :title="song ? '为「' + song.title + '」找资源' : '添加'"
     form-action="#add-resources"
     wide
-    :dirty="Boolean(text || chosen.length) && !results"
+    :dirty="(Boolean(text || chosen.length) || songDirty) && !results"
     :protect="busy"
     data-add-resources-dialog
     @dismiss="dismiss"
     @submit="submit"
   >
-    <template v-if="!results">
+    <div
+      v-if="!song && !results"
+      class="mode-tabs"
+      role="tablist"
+      aria-label="添加什么"
+    >
+      <button
+        type="button"
+        role="tab"
+        data-add-mode="resources"
+        :aria-selected="mode === 'resources'"
+        @click="mode = 'resources'"
+      >
+        添加资源
+      </button>
+      <button
+        type="button"
+        role="tab"
+        data-add-mode="song"
+        :aria-selected="mode === 'song'"
+        @click="mode = 'song'"
+      >
+        新建歌曲
+      </button>
+    </div>
+    <template v-if="mode === 'song' && !song">
+      <div class="song-fields">
+        <label class="dialog-field"
+          >曲名<input
+            v-model="newSong.title"
+            name="songTitle"
+            required
+            autocomplete="off"
+        /></label>
+        <label class="dialog-field"
+          >演唱者（多位以「、」分隔）<input
+            v-model="newSong.artist"
+            name="songArtist"
+            autocomplete="off"
+        /></label>
+      </div>
+      <label class="dialog-field"
+        >别名（可选，以「、」分隔）<input
+          v-model="newSong.aliases"
+          name="songAliases"
+          autocomplete="off"
+          placeholder="其他语言的曲名、常见写法"
+      /></label>
+      <fieldset v-if="seriesTags.length" class="series-field">
+        <legend>企划 / 系列（可选）</legend>
+        <label
+          v-for="tag in seriesTags"
+          :key="tag.id"
+          class="series-chip"
+          :data-checked="seriesIds.includes(tag.id) || undefined"
+          ><input v-model="seriesIds" type="checkbox" :value="tag.id" />{{
+            tag.name
+          }}</label
+        >
+      </fieldset>
+      <p v-if="duplicate" class="dialog-hint bad" data-duplicate-song>
+        曲库里已有「{{ duplicate.title
+        }}{{ duplicate.artist ? " – " + duplicate.artist : "" }}」，不用再建
+      </p>
+      <p v-else class="dialog-hint">
+        原唱和翻唱按「曲名 +
+        演唱者」分成两首。新建后可以在这首歌上「找资源」，其他标签在编辑模式里加。
+      </p>
+    </template>
+    <template v-else-if="!results">
       <template v-if="song">
         <div class="search-row">
           <input
@@ -426,7 +569,15 @@ function dismiss() {
         <button type="button" @click="dismiss">
           {{ busy ? "停止" : "取消" }}
         </button>
-        <button type="submit" :disabled="busy">
+        <button
+          v-if="mode === 'song' && !song"
+          type="submit"
+          data-create-song
+          :disabled="busy || !newSong.title.trim() || Boolean(duplicate)"
+        >
+          {{ busy ? "新建中…" : "新建歌曲" }}
+        </button>
+        <button v-else type="submit" :disabled="busy">
           {{ busy ? "收录中…" : "收录" }}
         </button>
       </template>
@@ -436,6 +587,79 @@ function dismiss() {
 
 <style scoped>
 @layer components {
+  .mode-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--subtle);
+  }
+  .mode-tabs > button {
+    min-block-size: 30px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--secondary);
+  }
+  .mode-tabs > button[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.08);
+  }
+  .song-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .series-field {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .series-field legend {
+    margin-block-end: 6px;
+    padding: 0;
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .series-chip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--secondary);
+    font-size: var(--text-small);
+    cursor: pointer;
+  }
+  .series-chip input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .series-chip[data-checked] {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .series-chip:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .dialog-hint.bad {
+    color: var(--danger);
+  }
+  @media (max-width: 560px) {
+    .song-fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   .search-row {
     display: flex;
     gap: 8px;

@@ -121,11 +121,11 @@ onBeforeUnmount(() => {
           v-if="canAdd && !editing"
           type="button"
           data-add-resources
-          title="添加资源"
+          title="添加资源或新建歌曲"
           @click="emit('add')"
         >
           <AtlasIcon name="plus" class="tool-icon" /><span class="tool-text"
-            >添加资源</span
+            >添加</span
           >
         </button>
         <button

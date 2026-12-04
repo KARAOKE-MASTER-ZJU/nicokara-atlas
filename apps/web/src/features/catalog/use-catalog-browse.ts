@@ -22,6 +22,8 @@ export function useCatalogBrowse(
   index: () => CatalogIndex,
   editing: () => boolean,
   manualOrder: () => boolean,
+  // 收藏页按收藏显示，不隐藏没有资源的歌
+  mayHideEmpty: () => boolean = () => true,
 ) {
   const query = ref("");
   const tagQuery = ref("");
@@ -34,24 +36,61 @@ export function useCatalogBrowse(
   const pageSize = ref(pageSizes.includes(storedSize) ? storedSize : 50);
   const expanded = ref(new Set<string>());
 
-  const unfiltered = computed(() => project(searchCatalog(index(), "", [])));
-  const baseline = computed(() =>
-    countCatalogTags(index(), unfiltered.value, false),
+  // 默认不显示还没有任何资源的歌，免得找歌时被一大片空卡片挡住；
+  // 可以打开显示，编辑模式、收藏页和筛「未收录」时总是显示
+  const showEmpty = ref(readPreference("nicokara-show-empty") === "1");
+  const hideEmpty = computed(
+    () =>
+      !showEmpty.value &&
+      !editing() &&
+      mayHideEmpty() &&
+      !selection.value.includes("unrecorded"),
   );
+  const withoutEmpty = (list: CatalogResult[]) =>
+    hideEmpty.value ? list.filter((item) => item.resources.length) : list;
+
+  const everything = computed(() => project(searchCatalog(index(), "", [])));
+  const unfiltered = computed(() => withoutEmpty(everything.value));
   const hasQuery = computed(() => Boolean(query.value.trim()));
 
-  function findResults(ids: readonly string[]) {
+  function searchAll(ids: readonly string[]) {
     return ids.length || hasQuery.value
       ? project(searchCatalog(index(), query.value, ids))
+      : everything.value;
+  }
+  function findResults(ids: readonly string[]) {
+    return ids.length || hasQuery.value
+      ? withoutEmpty(searchAll(ids))
       : unfiltered.value;
   }
-  function countsFor(results: readonly CatalogResult[]) {
-    return results === unfiltered.value
-      ? baseline.value
-      : countCatalogTags(index(), results, true);
+  /**
+   * 筛选项上的数字按显示出来的歌算；被隐藏的歌都没有资源、都带「未收录」，
+   * 把它们加回「未收录」的数字里，选它时列出的就是这么多
+   */
+  function countsFor(shown: readonly CatalogResult[], hidden: number) {
+    const counts = countCatalogTags(index(), shown, shown !== unfiltered.value);
+    const songs = counts.songs as Map<string, number>;
+    if (hidden)
+      songs.set("unrecorded", (songs.get("unrecorded") ?? 0) + hidden);
+    return counts;
   }
+  const baseline = computed(() =>
+    countsFor(
+      unfiltered.value,
+      everything.value.length - unfiltered.value.length,
+    ),
+  );
 
-  const results = computed(() => findResults(selection.value));
+  const allMatches = computed(() => searchAll(selection.value));
+  const results = computed(() =>
+    selection.value.length || hasQuery.value
+      ? withoutEmpty(allMatches.value)
+      : unfiltered.value,
+  );
+  // 这次搜索 / 筛选里因为没有资源而没显示的歌
+  const hiddenEmpty = computed(() =>
+    hideEmpty.value ? allMatches.value.length - results.value.length : 0,
+  );
   const totals = computed(() => ({
     songs: results.value.length,
     resources: results.value.reduce(
@@ -92,8 +131,14 @@ export function useCatalogBrowse(
     countFilterOptions(
       index().tags,
       selection.value,
-      countsFor(results.value),
-      (ids) => countsFor(findResults(ids)),
+      results.value === unfiltered.value
+        ? baseline.value
+        : countsFor(results.value, hiddenEmpty.value),
+      (ids) => {
+        const shown = findResults(ids);
+        if (shown === unfiltered.value) return baseline.value;
+        return countsFor(shown, searchAll(ids).length - shown.length);
+      },
     ),
   );
   const currentGroups = computed(() =>
@@ -164,6 +209,11 @@ export function useCatalogBrowse(
       : selection.value.filter((value) => value !== id);
     page.value = 1;
   }
+  function setShowEmpty(value: boolean) {
+    showEmpty.value = value;
+    writePreference("nicokara-show-empty", value ? "1" : "0");
+    page.value = 1;
+  }
   function clearFilters() {
     selection.value = [];
     tagQuery.value = "";
@@ -213,6 +263,10 @@ export function useCatalogBrowse(
     expanded,
     allExpanded,
     results,
+    showEmpty,
+    hideEmpty,
+    hiddenEmpty,
+    setShowEmpty,
     chooseDimension,
     chooseTag,
     clearFilters,

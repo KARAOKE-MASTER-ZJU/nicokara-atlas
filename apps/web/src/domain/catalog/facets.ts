@@ -43,7 +43,7 @@ const dimensions = {
 
 /**
  * 标签在侧栏中的位置：范围由标签本身决定，分组为空时按类型取默认分组
- * 系列类标签共用一个筛选组（任选其一），其余按「范围:分组」各成一组
+ * 系列类标签在侧栏共用一个分区，其余按「范围:分组」各成一组
  */
 export function placeTag(tag: Tag) {
   const scope: SidebarScope = tag.scope === "video" ? "resource" : "song";
@@ -53,6 +53,16 @@ export function placeTag(tag: Tag) {
   return { scope, group, dimension, filterKey };
 }
 
+/**
+ * 把已选标签分成筛选组：组内任选其一（并集），组与组之间都要满足（交集）。
+ * 企划 / 系列例外，每个各成一组、全部都要满足：选「LoveLive!」和「偶像大师」
+ * 找的是两边都有的歌（如点歌合战）；分别看两个企划时各点一次就行
+ */
+export const selectionKey = (tag: Tag) => {
+  const placed = placeTag(tag);
+  return placed.dimension === "series" ? "series:" + tag.id : placed.filterKey;
+};
+
 export function groupFilterSelections(
   tags: ReadonlyMap<string, Tag>,
   selected: readonly string[],
@@ -61,7 +71,7 @@ export function groupFilterSelections(
   for (const id of selected) {
     const tag = tags.get(id);
     if (!tag) continue;
-    const { filterKey } = placeTag(tag);
+    const filterKey = selectionKey(tag);
     const members = groups.get(filterKey);
     if (members) members.push(tag);
     else groups.set(filterKey, [tag]);
@@ -147,9 +157,12 @@ export function makeFilterGroups(
       !matchesTerms([tag.name, ...(tag.aliases ?? [])].map(foldText), terms)
     )
       continue;
-    const count = countsForGroup(placement.filterKey);
+    // 已选的项按「去掉它自己所在的组」计数，所以取交集时也不会因为是 0 而消失
+    const count = countsForGroup(selectionKey(tag));
     const songs = count.songs.get(tag.id) ?? 0;
-    if (!editing && dimension !== "attributes" && !songs) continue;
+    // 没有结果的项不列出；已选的总是列出，方便取消
+    if (!editing && dimension !== "attributes" && !songs && !chosen.has(tag.id))
+      continue;
     groupFor(placement.scope, placement.group).labels.push({
       id: tag.id,
       name: tag.name,

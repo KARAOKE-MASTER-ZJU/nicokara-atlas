@@ -82,19 +82,21 @@ const catalog = indexCatalog({
   ],
 });
 
-test("同一筛选分区取并集，不同分区必须匹配同一首歌及其资源", () => {
+test("企划 / 系列取交集，其他筛选分区内取并集，不同分区必须匹配同一首歌及其资源", () => {
   const results = (...ids) => searchCatalog(catalog, "", ids);
   const songs = (...ids) => results(...ids).map(({ song }) => song.id);
   const videos = (...ids) =>
     results(...ids).flatMap(({ resources }) =>
       resources.map((resource) => resource.id),
     );
+  // 企划和系列都要满足：用来找同时属于几个企划的歌（如点歌合战）
+  assert.deepEqual(songs("project-a", "series-a"), ["sa", "sc"]);
+  assert.deepEqual(songs("project-a", "series-b"), []);
   assert.deepEqual(
-    songs("series-a", "series-b", "performer-a", "performer-b", "off"),
-    ["sa", "sb"],
+    songs("series-a", "performer-a", "performer-b", "off"),
+    ["sa"],
+    "歌手分区内仍是任选其一",
   );
-  assert.deepEqual(songs("project-a", "series-b"), ["sa", "sb", "sc"]);
-  assert.deepEqual(songs("project-a", "series-b", "performer-b"), ["sb"]);
   assert.deepEqual(videos("on", "off", "pending-review"), ["a3"]);
   assert.deepEqual(videos("uploader-1", "uploader-2", "off"), [
     "a1",
@@ -125,14 +127,15 @@ test("同区选项可继续加选，只有属性区保留零结果行", () => {
     ).flatMap((group) => group.labels);
   }
   const ids = (labels) => labels.map((label) => label.id);
+  // 企划 / 系列取交集：已选「企划 A」时，和它没有共同歌曲的「组合 B」不再列出
   assert.deepEqual(ids(options("series", ["project-a"])), [
     "project-a",
     "series-a",
-    "series-b",
   ]);
   assert.deepEqual(
     ids(options("series", ["project-a", "series-b", "performer-b"])),
-    ["series-b"],
+    ["project-a", "series-b"],
+    "交集为空时，已选的项仍然列出，可以取消",
   );
   assert.deepEqual(ids(options("performers", ["project-a"])), ["performer-a"]);
   assert.deepEqual(ids(options("uploaders", ["on"])), ["uploader-1"]);

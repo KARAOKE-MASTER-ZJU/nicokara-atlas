@@ -62,6 +62,10 @@ const {
   expanded,
   allExpanded,
   results,
+  showEmpty,
+  hideEmpty,
+  hiddenEmpty,
+  setShowEmpty,
   chooseDimension,
   chooseTag,
   clearFilters,
@@ -206,6 +210,17 @@ defineExpose({ resetAfterRestore });
           >
           <div class="library-view-tools">
             <button
+              v-if="!favoritePage && !edit.active"
+              type="button"
+              class="empty-toggle"
+              data-show-empty
+              :aria-pressed="showEmpty"
+              title="没有任何资源的歌默认不显示"
+              @click="setShowEmpty(!showEmpty)"
+            >
+              {{ showEmpty ? "隐藏无资源的歌" : "显示无资源的歌" }}
+            </button>
+            <button
               type="button"
               class="batch-mode-button"
               :class="{ active: batch }"
@@ -325,6 +340,16 @@ defineExpose({ resetAfterRestore });
           </SongCard>
         </TransitionGroup>
       </div>
+      <p
+        v-if="hideEmpty && hiddenEmpty && currentPage === pageCount"
+        class="hidden-empty"
+        data-hidden-empty
+      >
+        另有 {{ hiddenEmpty.toLocaleString("zh-CN") }} 首还没有资源的歌没有显示
+        <button type="button" class="text-button" @click="setShowEmpty(true)">
+          显示
+        </button>
+      </p>
       <AtlasPager
         :page="currentPage"
         :page-count="pageCount"
@@ -418,6 +443,22 @@ defineExpose({ resetAfterRestore });
     align-items: center;
     gap: 6px 9px;
     flex-wrap: wrap;
+  }
+  .hidden-empty {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px 8px;
+    margin: 0;
+    padding: 14px 0 4px;
+    color: var(--muted);
+    font-size: var(--text-small);
+  }
+  .empty-toggle[aria-pressed="true"] {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
   .results-toolbar {
     justify-content: space-between;

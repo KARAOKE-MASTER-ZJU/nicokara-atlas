@@ -77,6 +77,10 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     expanded,
     allExpanded,
     results,
+    showEmpty,
+    hideEmpty,
+    hiddenEmpty,
+    setShowEmpty,
     chooseDimension,
     chooseTag,
     clearFilters,
@@ -97,6 +101,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     () => edit.index,
     editing,
     () => editing() && !batch.value,
+    () => !favoritePage.value,
   );
   const selection = useCatalogSelection(results, batch, editing);
   const { picks, songs: selectedSongs, videos: selectedVideos } = selection;
@@ -395,6 +400,10 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     expanded,
     allExpanded,
     results,
+    showEmpty,
+    hideEmpty,
+    hiddenEmpty,
+    setShowEmpty,
     chooseDimension,
     chooseTag,
     clearFilters,
