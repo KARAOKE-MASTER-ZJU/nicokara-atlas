@@ -303,7 +303,7 @@ test("审核页每条资源只在一个分类里，未关联歌曲的资源给�
   });
 });
 
-test("规则预审：待审核里需要看的排在前面并写明原因，看起来没问题的在后；待确认写明为什么不像卡拉 OK", () => {
+test("规则预审：待审核按完整程度排序，缺得多的在前并写明原因；待确认写明为什么不像卡拉 OK", () => {
   const snapshot = {
     version: "1",
     tags: [],
@@ -339,10 +339,10 @@ test("规则预审：待审核里需要看的排在前面并写明原因，看�
   };
   const queue = (tab) =>
     reviewQueue(snapshot, [], tab).map((item) => [item.video.id, item.reasons]);
-  // 列表最新收录的在前；需要看的整体排在看起来没问题的前面
+  // 缺得多（未关联 + 人声）的排在只是时长异常的前面，什么都不缺的在最后
   assert.deepEqual(queue("unreviewed"), [
-    ["long", ["duration"]],
     ["loose", ["unlinked", "vocal"]],
+    ["long", ["duration"]],
     ["fine", []],
   ]);
   assert.deepEqual(queue("pending"), [

@@ -13,7 +13,7 @@ export type ReviewTab = "pending" | "unreviewed" | "reported" | "rejected";
  * 需要人看的原因（规则预审）：
  * - 待确认：为什么不像卡拉 OK（没有关键词、时长异常）
  * - 待审核：没关联到歌、人声没判断出来、时长异常、链接已失效；
- *   一个都没有的算「看起来没问题」，可以一起通过
+ *   列表按缺得多少排序（见 reviewQueue），不分组
  */
 export type ReviewReason = KaraokeDoubt | "unlinked" | "vocal" | "unavailable";
 export const reasonNames: Record<ReviewReason, string> = {
@@ -56,7 +56,8 @@ function reasonsOf(video: Resource, song: Song | null, tab: ReviewTab) {
 /**
  * 审核页的一个分类，最新收录的在前
  * - 待确认：收录时判断不太像卡拉 OK、还不显示的资源
- * - 待审核：未审核、且没有未处理报错的资源；需要看的排在前面，看起来没问题的在后
+ * - 待审核：未审核、且没有未处理报错的资源；按完整程度排序，缺得多的在前，
+ *   一样多的新收录的在前
  * - 被报错：有未处理报错的资源（不论审核状态）；处理完后，未审核的回到待审核
  * 一条资源只出现在一个分类里
  * - 已排除：被排除的资源，可以撤销排除
@@ -102,11 +103,20 @@ export function reviewQueue(
     };
   });
   if (tab !== "unreviewed") return queue;
-  return [
-    ...queue.filter((item) => item.reasons.length),
-    ...queue.filter((item) => !item.reasons.length),
-  ];
+  // sort 是稳定的：权重相同时保持最新收录在前
+  return queue.sort((a, b) => weightOf(b) - weightOf(a));
 }
+
+// 排序权重：缺的越要紧越靠前
+const reasonWeight: Record<ReviewReason, number> = {
+  unlinked: 3,
+  unavailable: 3,
+  "no-keyword": 2,
+  duration: 2,
+  vocal: 1,
+};
+const weightOf = (item: ReviewItem) =>
+  item.reasons.reduce((sum, reason) => sum + reasonWeight[reason], 0);
 
 /** 被排除的歌（「已排除」分类里与资源一起列出，可以撤销），后排除的在前 */
 export function excludedSongs(snapshot: CatalogSnapshot) {

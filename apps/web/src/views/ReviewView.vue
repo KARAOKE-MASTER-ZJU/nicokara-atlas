@@ -58,13 +58,6 @@ const items = computed(() =>
   reviewQueue(snapshot.value, reports.value, tab.value),
 );
 const visible = computed(() => items.value.slice(0, limit.value));
-// 待审核按规则预审分两组：需要看的在前，看起来没问题的在后，可以一起通过
-const fine = computed(() =>
-  tab.value === "unreviewed"
-    ? items.value.filter((item) => !item.reasons.length)
-    : [],
-);
-const needCount = computed(() => items.value.length - fine.value.length);
 // 「已排除」分类里另外列出被排除的歌
 const songsOut = computed(() =>
   tab.value === "rejected" ? excludedSongs(snapshot.value) : [],
@@ -381,7 +374,7 @@ const emptyText = {
         就通过（可以先改关联和人声），不是就排除，以后也不会再收录。
       </p>
       <p v-else-if="tab === 'unreviewed' && items.length" class="tab-hint">
-        未审核的资源已经能搜到。需要看的排在前面并写明原因；后面看起来没问题的，扫一眼就可以一起通过。
+        未审核的资源已经能搜到。按完整程度排序：缺得多的在前，越往下越完整。
       </p>
       <p v-else-if="tab === 'reported'" class="tab-hint">
         先在下方改正（例如更换关联歌曲），再标为已解决；报错不成立就忽略。处理报错不影响资源的审核状态。
@@ -425,357 +418,324 @@ const emptyText = {
       </template>
 
       <ul v-else class="review-list">
-        <template v-for="(item, index) in visible" :key="item.video.id">
-          <li
-            v-if="tab === 'unreviewed' && index === 0 && needCount"
-            class="group-head"
-            data-review-group="need"
-          >
-            需要看 {{ needCount }}
-          </li>
-          <li
-            v-if="tab === 'unreviewed' && index === needCount"
-            class="group-head"
-            data-review-group="fine"
-          >
-            看起来没问题 {{ fine.length }}
-            <button
-              type="button"
-              class="good"
-              data-approve-fine
-              :disabled="busy"
-              @click="review(fine, 'reviewed')"
+        <li
+          v-for="item in visible"
+          :key="item.video.id"
+          class="review-item"
+          :class="{ selected: selected.has(item.video.id) }"
+          :data-review-item="item.video.id"
+        >
+          <input
+            type="checkbox"
+            class="item-check"
+            :aria-label="'选择 ' + item.video.title"
+            :checked="selected.has(item.video.id)"
+            @change="
+              toggle(item.video.id, ($event.target as HTMLInputElement).checked)
+            "
+          />
+          <div class="item-main">
+            <a
+              class="item-title"
+              :href="videoLink(item)"
+              target="_blank"
+              rel="noreferrer"
+              :title="item.video.title"
+              ><span
+                >{{ item.video.title
+                }}<template v-if="item.video.partTitle">
+                  · {{ item.video.partTitle }}</template
+                ></span
+              ><AtlasIcon name="external"
+            /></a>
+            <div class="item-meta">
+              <span v-if="item.video.durationSec !== null">{{
+                duration(item.video.durationSec)
+              }}</span>
+              <span v-if="item.video.uploaderName"
+                >UP 主：{{ item.video.uploaderName }}</span
+              >
+              <span class="bvid"
+                >{{ item.video.bvid
+                }}<template v-if="item.video.page > 1">
+                  P{{ item.video.page }}</template
+                ></span
+              >
+              <select
+                class="vocal-select"
+                aria-label="人声"
+                :data-vocal="vocalOf(item)"
+                :data-vocal-video="item.video.id"
+                :value="vocalOf(item)"
+                :disabled="busy"
+                @change="
+                  setVocal(item, ($event.target as HTMLSelectElement).value)
+                "
+              >
+                <option v-for="(name, id) in vocalNames" :key="id" :value="id">
+                  {{ name }}
+                </option>
+              </select>
+              <span
+                v-if="tab === 'reported' && item.video.review === 'unreviewed'"
+                class="state"
+                >未审核，处理报错后回到待审核</span
+              >
+              <span
+                v-if="
+                  !item.video.available && !item.reasons.includes('unavailable')
+                "
+                class="dead"
+                >链接已失效</span
+              >
+            </div>
+            <div v-if="item.reasons.length" class="reasons">
+              <span
+                v-for="reason in item.reasons"
+                :key="reason"
+                class="reason"
+                :data-reason="reason"
+                >{{ reasonNames[reason] }}</span
+              >
+            </div>
+
+            <div
+              v-for="report in item.reports"
+              :key="report.id"
+              class="report-bar"
             >
-              <AtlasIcon name="check" />全部通过
-            </button>
-          </li>
-          <li
-            class="review-item"
-            :class="{ selected: selected.has(item.video.id) }"
-            :data-review-item="item.video.id"
-          >
-            <input
-              type="checkbox"
-              class="item-check"
-              :aria-label="'选择 ' + item.video.title"
-              :checked="selected.has(item.video.id)"
-              @change="
-                toggle(
-                  item.video.id,
-                  ($event.target as HTMLInputElement).checked,
-                )
-              "
-            />
-            <div class="item-main">
-              <a
-                class="item-title"
-                :href="videoLink(item)"
-                target="_blank"
-                rel="noreferrer"
-                :title="item.video.title"
-                ><span
-                  >{{ item.video.title
-                  }}<template v-if="item.video.partTitle">
-                    · {{ item.video.partTitle }}</template
-                  ></span
-                ><AtlasIcon name="external"
-              /></a>
-              <div class="item-meta">
-                <span v-if="item.video.durationSec !== null">{{
-                  duration(item.video.durationSec)
+              <AtlasIcon name="flag" /><span
+                ><b>{{
+                  reportKinds[report.kind as ReportKind] ?? report.kind
+                }}</b
+                >{{ report.note ? "：" + report.note : "" }}</span
+              >
+            </div>
+
+            <!-- 选择歌曲：搜索卡片接管关联槽 -->
+            <div
+              v-if="choosing === item.video.id"
+              class="slot search-card"
+              data-choose-song
+            >
+              <div class="search-head">
+                <AtlasIcon name="search" />
+                <input
+                  ref="searchInput"
+                  v-model="query"
+                  type="text"
+                  placeholder="输入歌名、别名或演唱者"
+                  aria-label="搜索歌曲"
+                  @keydown.esc="closeForms"
+                />
+                <button
+                  v-if="query"
+                  type="button"
+                  class="clear"
+                  aria-label="清空"
+                  @click="query = ''"
+                >
+                  <AtlasIcon name="close" />
+                </button>
+                <button type="button" class="ghost" @click="closeForms">
+                  取消
+                </button>
+              </div>
+              <ul v-if="matches.length" class="search-results">
+                <li v-for="song in matches" :key="song.id">
+                  <button
+                    type="button"
+                    :disabled="busy || song.id === item.song?.id"
+                    @click="attach(item, song.id, song.title)"
+                  >
+                    <span class="song-name">
+                      <b>{{ song.title }}</b>
+                      <small v-if="song.artist">{{ song.artist }}</small>
+                    </span>
+                    <span class="link-text">{{
+                      song.id === item.song?.id ? "当前" : "关联"
+                    }}</span>
+                  </button>
+                </li>
+              </ul>
+              <div class="search-foot">
+                <span>{{
+                  query.trim()
+                    ? matches.length
+                      ? "找到 " + matches.length + " 首歌曲"
+                      : "没有找到"
+                    : "输入关键词搜索曲库"
                 }}</span>
-                <span v-if="item.video.uploaderName"
-                  >UP 主：{{ item.video.uploaderName }}</span
-                >
-                <span class="bvid"
-                  >{{ item.video.bvid
-                  }}<template v-if="item.video.page > 1">
-                    P{{ item.video.page }}</template
-                  ></span
-                >
-                <select
-                  class="vocal-select"
-                  aria-label="人声"
-                  :data-vocal="vocalOf(item)"
-                  :data-vocal-video="item.video.id"
-                  :value="vocalOf(item)"
-                  :disabled="busy"
-                  @change="
-                    setVocal(item, ($event.target as HTMLSelectElement).value)
-                  "
-                >
-                  <option
-                    v-for="(name, id) in vocalNames"
-                    :key="id"
-                    :value="id"
-                  >
-                    {{ name }}
-                  </option>
-                </select>
-                <span
-                  v-if="
-                    tab === 'reported' && item.video.review === 'unreviewed'
-                  "
-                  class="state"
-                  >未审核，处理报错后回到待审核</span
-                >
-                <span
-                  v-if="
-                    !item.video.available &&
-                    !item.reasons.includes('unavailable')
-                  "
-                  class="dead"
-                  >链接已失效</span
-                >
-              </div>
-              <div v-if="item.reasons.length" class="reasons">
-                <span
-                  v-for="reason in item.reasons"
-                  :key="reason"
-                  class="reason"
-                  :data-reason="reason"
-                  >{{ reasonNames[reason] }}</span
-                >
-              </div>
-
-              <div
-                v-for="report in item.reports"
-                :key="report.id"
-                class="report-bar"
-              >
-                <AtlasIcon name="flag" /><span
-                  ><b>{{
-                    reportKinds[report.kind as ReportKind] ?? report.kind
-                  }}</b
-                  >{{ report.note ? "：" + report.note : "" }}</span
-                >
-              </div>
-
-              <!-- 选择歌曲：搜索卡片接管关联槽 -->
-              <div
-                v-if="choosing === item.video.id"
-                class="slot search-card"
-                data-choose-song
-              >
-                <div class="search-head">
-                  <AtlasIcon name="search" />
-                  <input
-                    ref="searchInput"
-                    v-model="query"
-                    type="text"
-                    placeholder="输入歌名、别名或演唱者"
-                    aria-label="搜索歌曲"
-                    @keydown.esc="closeForms"
-                  />
-                  <button
-                    v-if="query"
-                    type="button"
-                    class="clear"
-                    aria-label="清空"
-                    @click="query = ''"
-                  >
-                    <AtlasIcon name="close" />
-                  </button>
-                  <button type="button" class="ghost" @click="closeForms">
-                    取消
-                  </button>
-                </div>
-                <ul v-if="matches.length" class="search-results">
-                  <li v-for="song in matches" :key="song.id">
-                    <button
-                      type="button"
-                      :disabled="busy || song.id === item.song?.id"
-                      @click="attach(item, song.id, song.title)"
-                    >
-                      <span class="song-name">
-                        <b>{{ song.title }}</b>
-                        <small v-if="song.artist">{{ song.artist }}</small>
-                      </span>
-                      <span class="link-text">{{
-                        song.id === item.song?.id ? "当前" : "关联"
-                      }}</span>
-                    </button>
-                  </li>
-                </ul>
-                <div class="search-foot">
-                  <span>{{
-                    query.trim()
-                      ? matches.length
-                        ? "找到 " + matches.length + " 首歌曲"
-                        : "没有找到"
-                      : "输入关键词搜索曲库"
-                  }}</span>
-                  <button
-                    type="button"
-                    class="ghost accent"
-                    @click="startCreate(item)"
-                  >
-                    <AtlasIcon name="plus" />没有合适的？新建歌曲
-                  </button>
-                </div>
-              </div>
-
-              <!-- 新建歌曲 -->
-              <form
-                v-else-if="creating === item.video.id"
-                class="slot create-card"
-                @submit.prevent="create(item)"
-              >
-                <div class="create-head">新建歌曲并关联</div>
-                <div class="create-fields">
-                  <label
-                    >歌名<input
-                      ref="titleInput"
-                      v-model="newTitle"
-                      required
-                      name="songTitle"
-                      @keydown.esc="closeForms"
-                  /></label>
-                  <label
-                    >演唱者（多位以「、」分隔）<input
-                      v-model="newArtist"
-                      name="songArtist"
-                      @keydown.esc="closeForms"
-                  /></label>
-                </div>
-                <div class="create-foot">
-                  <button type="button" @click="closeForms">取消</button>
-                  <button
-                    type="submit"
-                    class="primary-button"
-                    :disabled="busy || !newTitle.trim()"
-                  >
-                    新建并关联
-                  </button>
-                </div>
-              </form>
-
-              <!-- 已关联 -->
-              <div v-else-if="item.song" class="slot linked">
-                <AtlasIcon name="music" />
-                <span class="song-name inline">
-                  <b>{{ item.song.title }}</b>
-                  <small v-if="item.song.artist">{{ item.song.artist }}</small>
-                </span>
                 <button
                   type="button"
-                  class="ghost"
+                  class="ghost accent"
+                  @click="startCreate(item)"
+                >
+                  <AtlasIcon name="plus" />没有合适的？新建歌曲
+                </button>
+              </div>
+            </div>
+
+            <!-- 新建歌曲 -->
+            <form
+              v-else-if="creating === item.video.id"
+              class="slot create-card"
+              @submit.prevent="create(item)"
+            >
+              <div class="create-head">新建歌曲并关联</div>
+              <div class="create-fields">
+                <label
+                  >歌名<input
+                    ref="titleInput"
+                    v-model="newTitle"
+                    required
+                    name="songTitle"
+                    @keydown.esc="closeForms"
+                /></label>
+                <label
+                  >演唱者（多位以「、」分隔）<input
+                    v-model="newArtist"
+                    name="songArtist"
+                    @keydown.esc="closeForms"
+                /></label>
+              </div>
+              <div class="create-foot">
+                <button type="button" @click="closeForms">取消</button>
+                <button
+                  type="submit"
+                  class="primary-button"
+                  :disabled="busy || !newTitle.trim()"
+                >
+                  新建并关联
+                </button>
+              </div>
+            </form>
+
+            <!-- 已关联 -->
+            <div v-else-if="item.song" class="slot linked">
+              <AtlasIcon name="music" />
+              <span class="song-name inline">
+                <b>{{ item.song.title }}</b>
+                <small v-if="item.song.artist">{{ item.song.artist }}</small>
+              </span>
+              <button
+                type="button"
+                class="ghost"
+                :disabled="busy"
+                @click="startChoose(item)"
+              >
+                更换
+              </button>
+              <button
+                type="button"
+                class="ghost"
+                :disabled="busy"
+                @click="detach(item)"
+              >
+                解除
+              </button>
+            </div>
+
+            <!-- 未关联 -->
+            <div v-else class="slot unlinked">
+              <div class="unlinked-head">
+                <span class="muted"
+                  ><AtlasIcon name="unlinked" />未关联歌曲</span
+                >
+                <button
+                  type="button"
+                  class="small"
                   :disabled="busy"
                   @click="startChoose(item)"
                 >
-                  更换
+                  <AtlasIcon name="search" />选择歌曲
                 </button>
                 <button
                   type="button"
-                  class="ghost"
+                  class="small"
+                  data-create-song
                   :disabled="busy"
-                  @click="detach(item)"
+                  @click="startCreate(item)"
                 >
-                  解除
+                  <AtlasIcon name="plus" />新建歌曲
                 </button>
               </div>
-
-              <!-- 未关联 -->
-              <div v-else class="slot unlinked">
-                <div class="unlinked-head">
-                  <span class="muted"
-                    ><AtlasIcon name="unlinked" />未关联歌曲</span
-                  >
-                  <button
-                    type="button"
-                    class="small"
-                    :disabled="busy"
-                    @click="startChoose(item)"
-                  >
-                    <AtlasIcon name="search" />选择歌曲
-                  </button>
-                  <button
-                    type="button"
-                    class="small"
-                    data-create-song
-                    :disabled="busy"
-                    @click="startCreate(item)"
-                  >
-                    <AtlasIcon name="plus" />新建歌曲
-                  </button>
-                </div>
-                <div
-                  v-for="song in item.candidates"
-                  :key="song.id"
-                  class="candidate"
-                >
-                  <span class="candidate-tag">同名候选</span>
-                  <span class="song-name inline">
-                    <b>{{ song.title }}</b>
-                    <small v-if="song.artist">{{ song.artist }}</small>
-                  </span>
-                  <button
-                    type="button"
-                    class="attach"
-                    :data-attach-to="song.id"
-                    :disabled="busy"
-                    @click="attach(item, song.id, song.title)"
-                  >
-                    关联
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div class="item-actions">
-              <template v-if="tab === 'unreviewed' || tab === 'pending'">
-                <button
-                  type="button"
-                  class="good"
-                  :data-approve-video="item.video.id"
-                  :disabled="busy"
-                  @click="review([item], 'reviewed')"
-                >
-                  <AtlasIcon name="check" />通过
-                </button>
-                <button
-                  type="button"
-                  class="neutral-danger"
-                  :data-reject-video="item.video.id"
-                  :disabled="busy"
-                  @click="review([item], 'rejected')"
-                >
-                  排除
-                </button>
-              </template>
-              <template v-else-if="tab === 'reported'">
-                <button
-                  type="button"
-                  class="good"
-                  :data-resolve-video="item.video.id"
-                  :disabled="busy"
-                  title="已经改正，关闭报错"
-                  @click="resolve([item], 'resolved')"
-                >
-                  <AtlasIcon name="check" />已解决
-                </button>
-                <button
-                  type="button"
-                  :data-ignore-video="item.video.id"
-                  :disabled="busy"
-                  title="报错不成立，关闭报错"
-                  @click="resolve([item], 'ignored')"
-                >
-                  忽略
-                </button>
-              </template>
-              <button
-                v-else
-                type="button"
-                :data-restore-video="item.video.id"
-                :disabled="busy"
-                @click="review([item], 'unreviewed')"
+              <div
+                v-for="song in item.candidates"
+                :key="song.id"
+                class="candidate"
               >
-                撤销排除
-              </button>
+                <span class="candidate-tag">同名候选</span>
+                <span class="song-name inline">
+                  <b>{{ song.title }}</b>
+                  <small v-if="song.artist">{{ song.artist }}</small>
+                </span>
+                <button
+                  type="button"
+                  class="attach"
+                  :data-attach-to="song.id"
+                  :disabled="busy"
+                  @click="attach(item, song.id, song.title)"
+                >
+                  关联
+                </button>
+              </div>
             </div>
-          </li>
-        </template>
+          </div>
+
+          <div class="item-actions">
+            <template v-if="tab === 'unreviewed' || tab === 'pending'">
+              <button
+                type="button"
+                class="good"
+                :data-approve-video="item.video.id"
+                :disabled="busy"
+                @click="review([item], 'reviewed')"
+              >
+                <AtlasIcon name="check" />通过
+              </button>
+              <button
+                type="button"
+                class="neutral-danger"
+                :data-reject-video="item.video.id"
+                :disabled="busy"
+                @click="review([item], 'rejected')"
+              >
+                排除
+              </button>
+            </template>
+            <template v-else-if="tab === 'reported'">
+              <button
+                type="button"
+                class="good"
+                :data-resolve-video="item.video.id"
+                :disabled="busy"
+                title="已经改正，关闭报错"
+                @click="resolve([item], 'resolved')"
+              >
+                <AtlasIcon name="check" />已解决
+              </button>
+              <button
+                type="button"
+                :data-ignore-video="item.video.id"
+                :disabled="busy"
+                title="报错不成立，关闭报错"
+                @click="resolve([item], 'ignored')"
+              >
+                忽略
+              </button>
+            </template>
+            <button
+              v-else
+              type="button"
+              :data-restore-video="item.video.id"
+              :disabled="busy"
+              @click="review([item], 'unreviewed')"
+            >
+              撤销排除
+            </button>
+          </div>
+        </li>
       </ul>
       <button
         v-if="items.length > limit"
@@ -1229,18 +1189,6 @@ const emptyText = {
     display: flex;
     flex: none;
     gap: 8px;
-  }
-  .group-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 10px 20px;
-    border-block-end: 1px solid var(--line);
-    background: var(--subtle);
-    color: var(--muted);
-    font-size: var(--text-small);
-    font-weight: 500;
   }
   .reasons {
     display: flex;
