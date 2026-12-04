@@ -130,7 +130,7 @@ alter table task_runs drop constraint if exists task_runs_kind_check;
 alter table task_runs add constraint task_runs_kind_check
   check (kind in ('subscription', 'availability', 'submission', 'job'));
 
--- API Key：给外部工作程序（企划导入等）用，权限等同管理员；只存哈希，明文只在生成时显示一次
+-- API Key：一个 Key 就是一个外部工作程序（企划导入等），权限等同管理员；只存哈希，明文只在生成时显示一次
 create table if not exists api_keys (
   id text primary key,
   name text not null,
@@ -141,14 +141,11 @@ create table if not exists api_keys (
   revoked_at timestamptz
 );
 
--- 外部工作程序：按名字登记，心跳记在线时间与能做的任务种类
-create table if not exists workers (
-  name text primary key,
-  version text not null default '',
-  capabilities text[] not null default '{}',
-  key_id text,
-  last_seen_at timestamptz not null default now()
-);
+-- 外部工作程序就是 API Key：心跳记在 Key 上（一个 Key 对应一个导入程序，见 api_keys）
+drop table if exists workers;
+alter table api_keys add column if not exists version text not null default '';
+alter table api_keys add column if not exists capabilities text[] not null default '{}';
+alter table api_keys add column if not exists last_seen_at timestamptz;
 
 -- 交给外部工作程序的任务（docs/importer.md §4.2）：本站建任务，工作程序来领、报进度、报结束
 create table if not exists worker_jobs (
@@ -158,6 +155,7 @@ create table if not exists worker_jobs (
   params jsonb not null default '{}',
   status text not null default 'queued' check (status in ('queued', 'running', 'done', 'failed')),
   requested_by text not null,
+  -- 领走它的工作程序（API Key 编号）
   worker text,
   attempts integer not null default 0,
   run_id bigint,

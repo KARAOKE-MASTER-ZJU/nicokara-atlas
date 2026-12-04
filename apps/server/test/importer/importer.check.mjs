@@ -256,12 +256,9 @@ test("启用的企划到期后自动建采集任务，导入程序能领到", as
     assert.equal(await requestDueCollections(db), 1);
     assert.equal(await requestDueCollections(db), 0, "刚建过，没到期");
     await importer("POST", "/workers/heartbeat", {
-      name: "importer-1",
       capabilities: ["import:bandori"],
     });
-    const job = await importer("POST", "/workers/jobs/claim", {
-      name: "importer-1",
-    });
+    const job = await importer("POST", "/workers/jobs/claim", {});
     assert.equal(job.body.kind, "import:bandori");
     assert.equal(job.body.label, "采集 BanG Dream!");
     assert.deepEqual(job.body.params, { source: "bandori" });

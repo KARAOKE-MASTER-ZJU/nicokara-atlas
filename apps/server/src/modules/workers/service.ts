@@ -11,6 +11,7 @@ import { finishRun, startRun, updateRun } from "@/modules/status/runs.js";
 
 /**
  * 外部工作程序协议（docs/importer.md §4.2）：工作程序主动连本站，本站从不连它。
+ * 一个 API Key 就是一个工作程序：心跳、领任务、报进度都按 Key 认人，别的 Key 冒充不了。
  * 本站建任务 → 工作程序长轮询领走 → 报进度 → 报结束。进度与结果写进状态页的运行记录。
  * 不只给企划导入用，以后别的独立进程也用同一套。
  */
@@ -25,7 +26,6 @@ const MAX_ATTEMPTS = 3;
 export const MAX_WAIT_SECONDS = 25;
 // 任务种类：小写字母、数字、冒号、短横线，如 import:bandori
 const kindPattern = /^[a-z0-9][a-z0-9:-]{0,40}$/;
-const namePattern = /^[\w.-]{1,40}$/;
 
 export interface WorkerJob {
   id: string;
@@ -54,30 +54,26 @@ const jobColumns = `id::text,kind,label,params,status,requested_by AS "requested
 const signals = new EventEmitter();
 signals.setMaxListeners(0);
 
-function requireWorker(actor: Actor) {
+function requireAdmin(actor: Actor) {
   if (!canReview(actor))
-    throw fail(
-      403,
-      "只有管理员或 API Key 可以使用工作程序接口",
-      "REVIEW_FORBIDDEN",
-    );
+    throw fail(403, "只有管理员可以查看工作程序与任务", "REVIEW_FORBIDDEN");
 }
 
-function workerName(value: unknown) {
-  if (typeof value !== "string" || !namePattern.test(value))
-    throw fail(400, "工作程序名称为 1 到 40 个字母、数字、点、下划线或短横线");
-  return value;
+/** 工作程序接口只能用 API Key 调：Key 就是工作程序的身份 */
+function requireWorker(actor: Actor) {
+  if (actor.kind !== "key")
+    throw fail(403, "请用 API Key 调用工作程序接口", "KEY_REQUIRED");
+  return actor.id;
 }
 
-/** 心跳：登记工作程序在线、版本与能做的任务种类 */
+/** 心跳：登记版本与能做的任务种类 */
 export async function heartbeat(
   db: DatabaseQuery,
   input: unknown,
   actor: Actor,
 ) {
-  requireWorker(actor);
+  const key = requireWorker(actor);
   if (!isRecord(input)) throw fail(400, "心跳格式不正确");
-  const name = workerName(input.name);
   const version =
     typeof input.version === "string" ? input.version.slice(0, 40) : "";
   const capabilities = Array.isArray(input.capabilities)
@@ -87,28 +83,29 @@ export async function heartbeat(
       )
     : [];
   await db.query(
-    `INSERT INTO workers(name,version,capabilities,key_id) VALUES($1,$2,$3,$4)
-      ON CONFLICT(name) DO UPDATE SET version=EXCLUDED.version,
-        capabilities=EXCLUDED.capabilities,key_id=EXCLUDED.key_id,last_seen_at=now()`,
-    [name, version, capabilities, actor.kind === "key" ? actor.id : null],
+    "UPDATE api_keys SET version=$2,capabilities=$3,last_seen_at=now() WHERE id=$1",
+    [key, version, capabilities],
   );
   return { ok: true };
 }
 
-/** 工作程序列表与是否在线（管理员看） */
+/** 已登记的工作程序（有效的 API Key）与是否在线（管理员看） */
 export async function listWorkers(db: DatabaseQuery, actor: Actor) {
-  requireWorker(actor);
+  requireAdmin(actor);
   return (
     await db.query<{
+      id: string;
       name: string;
       version: string;
       capabilities: string[];
-      lastSeenAt: string;
+      createdAt: string;
+      lastSeenAt: string | null;
       online: boolean;
     }>(
-      `SELECT name,version,capabilities,to_json(last_seen_at)#>>'{}' AS "lastSeenAt",
-        last_seen_at > now()-$1::int*interval '1 second' AS online
-        FROM workers ORDER BY last_seen_at DESC`,
+      `SELECT id,name,version,capabilities,to_json(created_at)#>>'{}' AS "createdAt",
+        to_json(last_seen_at)#>>'{}' AS "lastSeenAt",
+        coalesce(last_seen_at > now()-$1::int*interval '1 second',false) AS online
+        FROM api_keys WHERE revoked_at IS NULL ORDER BY created_at`,
       [OFFLINE_AFTER_SECONDS],
     )
   ).rows;
@@ -152,7 +149,7 @@ export async function requestJob(
   input: unknown,
   actor: Actor,
 ) {
-  requireWorker(actor);
+  requireAdmin(actor);
   if (!isRecord(input) || typeof input.kind !== "string")
     throw fail(400, "请指定任务种类");
   return createJob(
@@ -171,7 +168,7 @@ export async function requestJob(
 
 /** 最近的任务（管理员看），新的在前 */
 export async function listJobs(db: DatabaseQuery, actor: Actor, limit = 50) {
-  requireWorker(actor);
+  requireAdmin(actor);
   return (
     await db.query<WorkerJob>(
       `SELECT ${jobColumns} FROM worker_jobs ORDER BY created_at DESC LIMIT $1`,
@@ -228,7 +225,7 @@ async function claimOne(db: DatabaseQuery, name: string, kinds: string[]) {
 
 /**
  * 领一个任务：只领心跳里报过的种类；没有就最多等 wait 秒（长轮询），仍没有返回 null
- * @param input { name, wait? }
+ * @param input { wait? }
  */
 export async function claimJob(
   db: DatabaseQuery,
@@ -236,16 +233,16 @@ export async function claimJob(
   actor: Actor,
   signal?: AbortSignal,
 ) {
-  requireWorker(actor);
+  const name = requireWorker(actor);
   if (!isRecord(input)) throw fail(400, "格式不正确");
-  const name = workerName(input.name);
   const wait = Math.min(
     Math.max(typeof input.wait === "number" ? input.wait : 0, 0),
     MAX_WAIT_SECONDS,
   );
   const worker = (
     await db.query<{ capabilities: string[] }>(
-      "UPDATE workers SET last_seen_at=now() WHERE name=$1 RETURNING capabilities",
+      `UPDATE api_keys SET last_seen_at=now() WHERE id=$1 AND last_seen_at IS NOT NULL
+        RETURNING capabilities`,
       [name],
     )
   ).rows[0];
@@ -285,7 +282,7 @@ const numbers = (value: unknown) =>
 
 /**
  * 报进度或结束：只有领走它的工作程序能报
- * @param input { name, progress?: {数字}, status?: "done" | "failed", error?, result? }
+ * @param input { progress?: {数字}, status?: "done" | "failed", error?, result? }
  */
 export async function reportJob(
   db: DatabaseQuery,
@@ -293,9 +290,8 @@ export async function reportJob(
   input: unknown,
   actor: Actor,
 ) {
-  requireWorker(actor);
+  const name = requireWorker(actor);
   if (!isRecord(input)) throw fail(400, "格式不正确");
-  const name = workerName(input.name);
   if (!/^\d{1,18}$/.test(id)) throw fail(404, "没有这个任务");
   const job = (
     await db.query<WorkerJob>(
@@ -329,7 +325,7 @@ export async function reportJob(
     );
     if (job.runId) await updateRun(db, job.runId, progress);
   }
-  await db.query("UPDATE workers SET last_seen_at=now() WHERE name=$1", [name]);
+  await db.query("UPDATE api_keys SET last_seen_at=now() WHERE id=$1", [name]);
   return (
     await db.query<WorkerJob>(
       `SELECT ${jobColumns} FROM worker_jobs WHERE id=$1::bigint`,

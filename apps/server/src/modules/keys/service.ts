@@ -34,8 +34,8 @@ function requireAdmin(actor: Actor) {
 }
 
 /**
- * 用 API Key 认证：Key 本身就是一个操作者（日志里记为 key:<id>），权限等同管理员。
- * 外部工作程序（企划导入等）用它调接口
+ * 用 API Key 认证：一个 Key 就是一个外部工作程序（企划导入等），也是一个操作者
+ *（日志里记为 key:<id>），权限等同管理员。已登记的工作程序见 workers/service.ts 的 listWorkers
  * @returns 有效时返回操作者；不是 API Key 的令牌返回 null
  */
 export async function keyActor(
@@ -53,17 +53,8 @@ export async function keyActor(
   return { id: row.id, username: row.name, kind: "key", role: "admin" };
 }
 
-export async function listKeys(db: DatabaseQuery, actor: Actor) {
-  requireAdmin(actor);
-  return (
-    await db.query<ApiKey>(
-      `SELECT ${columns} FROM api_keys ORDER BY created_at DESC`,
-    )
-  ).rows;
-}
-
 /**
- * 生成一个 API Key；明文只在这里返回一次，库里只存哈希
+ * 添加一个工作程序（生成它的 API Key）；明文只在这里返回一次，库里只存哈希
  * @param input { name }
  */
 export async function createKey(
@@ -86,7 +77,7 @@ export async function createKey(
   return { ...key, token };
 }
 
-/** 吊销：立即失效，不能恢复 */
+/** 吊销：这个工作程序立即无法连接，从列表里消失，不能恢复 */
 export async function revokeKey(db: DatabaseQuery, id: unknown, actor: Actor) {
   requireAdmin(actor);
   const result = await db.query<ApiKey>(

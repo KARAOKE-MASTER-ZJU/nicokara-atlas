@@ -104,7 +104,7 @@ interface ImportSong {
 
 ```sh
 # 常驻（服务器上一个 systemd 服务）
-ATLAS_URL=https://… ATLAS_API_KEY=atk_… IMPORTER_NAME=importer-1 pnpm importer worker
+ATLAS_URL=https://… ATLAS_API_KEY=atk_… pnpm importer worker
 # 手动跑一次：只打印，不交给本站；--out 把目录写成 JSON
 pnpm importer run lovelive --dry-run --out lovelive.json
 ```
@@ -117,22 +117,25 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 
 ## 4. 本站要加的东西
 
-### 4.1 API Key（已完成）
+### 4.1 导入程序与 API Key（已完成）
 
-- 表 `api_keys`：`id`、`name`、`key_hash`、`created_by`、`created_at`、`last_used_at`、`revoked_at`。明文形如 `atk_…`，只在生成时返回一次，库里只存哈希。
-- 请求头 `Authorization: Bearer atk_…`。Key 本身就是一个操作者（操作日志里记为 `key:<id>`），权限等同管理员；不另外绑定账户，省掉「导入专用账户」。
-- 接口（管理员）：`GET /api/keys`、`POST /api/keys {name}`、`DELETE /api/keys/:id`（吊销，立即失效）。网页管理放在「导入」页（§4.5）。
+**一个 API Key 就是一个导入程序**：生成 Key 就是登记一个导入程序，Key 的名字就是它的名字；吊销 Key 就是去掉这个导入程序。
+
+- 表 `api_keys`：`id`、`name`、`key_hash`、`created_by`、`created_at`、`last_used_at`、`revoked_at`，以及心跳记下的 `version`、`capabilities`、`last_seen_at`。明文形如 `atk_…`，只在生成时返回一次，库里只存哈希。
+- 请求头 `Authorization: Bearer atk_…`。Key 是一个操作者（操作日志里记为 `key:<id>`），权限等同管理员。
+- 工作程序接口（心跳、领任务、报进度）只能用 Key 调，本站按 Key 认人：领任务、报进度都核对是不是同一个 Key，别的 Key 或管理员登录都冒充不了。导入程序不再自己报名字（去掉 `IMPORTER_NAME`）。
+- 接口（管理员）：`POST /api/keys {name}`（添加导入程序）、`DELETE /api/keys/:id`（吊销，立即失效并从列表消失）、`GET /api/workers`（已登记的导入程序：未连接 / 在线 / 离线，3 分钟内有心跳算在线）。
 
 ### 4.2 导入程序接口（通用的「外部工作程序」协议，已完成）
 
 这组接口不只给企划导入用，以后 karalive / bilikara 收录等独立进程也用同一套。
 
-| 方法  | 路径                      | 说明                                                                    |
-| ----- | ------------------------- | ----------------------------------------------------------------------- |
-| POST  | `/api/workers/heartbeat`  | `{ name, version, capabilities: ["import:lovelive", …] }`，记下在线时间 |
-| POST  | `/api/workers/jobs/claim` | 长轮询领一个本程序能做的任务；没有就 204                                |
-| PATCH | `/api/workers/jobs/:id`   | 报进度 `{ progress }`，或结束 `{ status: "done" \| "failed", error? }`  |
-| POST  | `/api/import/catalogs`    | 交一次采集的目录 `{ jobId, source, songs, reviews, failures }`          |
+| 方法  | 路径                      | 说明                                                                   |
+| ----- | ------------------------- | ---------------------------------------------------------------------- |
+| POST  | `/api/workers/heartbeat`  | `{ version, capabilities: ["import:lovelive", …] }`，记下在线时间      |
+| POST  | `/api/workers/jobs/claim` | 长轮询领一个本程序能做的任务；没有就 204                               |
+| PATCH | `/api/workers/jobs/:id`   | 报进度 `{ progress }`，或结束 `{ status: "done" \| "failed", error? }` |
+| POST  | `/api/import/catalogs`    | 交一次采集的目录 `{ jobId, source, songs, reviews, failures }`         |
 
 - 任务存在表 `worker_jobs`：`id`、`kind`（如 `import:bandori`）、`label`、`params`、`status`（queued / running / done / failed）、`requested_by`、`worker`、`attempts`、`run_id`、`result`、`error`。同种类已有排队或进行中的任务时不重复建。
 - 工作程序只领心跳里报过的种类；长轮询最多等 25 秒，新任务建好时立即叫醒（同一进程内），否则每 5 秒再查一次。只有领走任务的工作程序能报进度与结束。
@@ -170,13 +173,11 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 
 页头「导入」（`views/ImportView.vue`），有采集在跑时 4 秒刷新一次，否则 15 秒，页面不可见时不刷新。
 
-- **导入程序**：每个工作程序一行，在线 / 离线（3 分钟内有心跳）、版本、最近心跳；还没连接过时提示怎么运行。
-- **API Key**：有效的 Key 列表（生成时间、最近使用），可吊销；输入名称生成新 Key，明文只在生成后显示一次，带复制按钮。
-- **企划**（LoveLive!、BanG Dream!、偶像大师）每个一行：
-  - 定时采集开关、「立即采集」（排队中 / 采集中时不能再点；没有在线的导入程序也能点，任务排队等它上线）；
-  - 采集中显示进度条与已处理数；否则显示上次采集的目录数、新歌数、需要人看、失败与处理结果（待确认 / 已导入 N 首 / 已放弃 / 已被新目录取代），上次任务失败时显示原因；
-  - 自动导入开关、采集间隔（每天 / 3 天 / 每周 / 2 周 / 每月）；
-  - 有待确认的目录时：「查看预览」「放弃」「导入这 N 首」。预览分新歌（可搜索曲名、演唱者、别名、编号，显示前 200 首，曲名链接到来源页面）、需要人看、失败三栏。
+- **导入程序**：每行一个导入程序（名称、未连接 / 在线 / 离线、版本、最近心跳、吊销）。「添加导入程序」弹窗：填名称 → 生成 API Key，弹窗原地显示一次性的明文和复制按钮。
+- **企划曲库同步**（LoveLive!、BanG Dream!、偶像大师）每个一行：
+  - 名称旁显示「排队中 / 采集中」或「待确认 N 首」；右侧「定时采集」开关与「立即采集」（没有在线的导入程序也能点，任务排队等它上线）；
+  - 采集中显示进度槽（已处理 / 总数、百分比）；否则显示上次采集的目录数、新歌数、需人工核对、失败与处理结果，上次任务失败时显示原因；右侧自动导入、采集间隔；
+  - 有待确认的目录时，一个容器里放「预览 / 收起预览」、本次可导入数、「放弃」「导入这 N 首」；展开后分新歌（可搜索，显示前 200 首，曲名链接到来源页）、需人工核对、失败三栏。
 
 ### 4.6 歌曲排除
 

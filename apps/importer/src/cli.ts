@@ -6,7 +6,7 @@ import { runWorker } from "./worker.ts";
 
 const usage = `用法：
   node apps/importer/src/cli.ts worker
-      常驻运行：心跳、领任务、采集、交目录（环境变量 ATLAS_URL、ATLAS_API_KEY、IMPORTER_NAME、IMPORTER_CACHE）
+      常驻运行：心跳、领任务、采集、交目录（环境变量 ATLAS_URL、ATLAS_API_KEY、IMPORTER_CACHE）
   node apps/importer/src/cli.ts run <企划> [--dry-run] [--full] [--out 文件]
       手动采集一次。设置了 ATLAS_URL 时只读本站还没有的新歌，--full 全部重读；
       --dry-run 只打印结果、不交给本站；--out 把目录写成 JSON 文件
@@ -25,11 +25,7 @@ function atlasFromEnv() {
   const url = process.env.ATLAS_URL;
   const key = process.env.ATLAS_API_KEY;
   if (!url || !key) throw new Error("请设置 ATLAS_URL 与 ATLAS_API_KEY");
-  return createAtlas({
-    url,
-    key,
-    name: process.env.IMPORTER_NAME || "importer",
-  });
+  return createAtlas({ url, key });
 }
 
 async function main(args: string[]) {

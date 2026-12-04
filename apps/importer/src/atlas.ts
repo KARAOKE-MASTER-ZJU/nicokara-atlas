@@ -9,17 +9,16 @@ export interface Job {
 }
 
 /**
- * 调本站接口：Authorization: Bearer <API Key>。导入程序主动连本站，本站从不连它
+ * 调本站接口：Authorization: Bearer <API Key>。一个 Key 就是一个导入程序，本站按 Key 认人；
+ * 导入程序主动连本站，本站从不连它
  */
 export function createAtlas({
   url,
   key,
-  name,
   fetcher = fetch,
 }: {
   url: string;
   key: string;
-  name: string;
   fetcher?: typeof fetch;
 }) {
   const base = url.replace(/\/+$/, "") + "/api";
@@ -54,24 +53,24 @@ export function createAtlas({
   }
   return {
     heartbeat: (version: string, capabilities: string[]) =>
-      call("POST", "/workers/heartbeat", { name, version, capabilities }),
+      call("POST", "/workers/heartbeat", { version, capabilities }),
     /** 长轮询领任务；没有任务返回 null */
     claim: (wait: number, signal?: AbortSignal) =>
       call<Job>(
         "POST",
         "/workers/jobs/claim",
-        { name, wait },
+        { wait },
         (wait + 15) * 1000,
         signal,
       ),
     progress: (id: string, progress: Progress) =>
-      call("PATCH", "/workers/jobs/" + id, { name, progress }),
+      call("PATCH", "/workers/jobs/" + id, { progress }),
     finish: (
       id: string,
       outcome:
         | { status: "done"; progress?: Progress; result?: unknown }
         | { status: "failed"; error: string; progress?: Progress },
-    ) => call("PATCH", "/workers/jobs/" + id, { name, ...outcome }),
+    ) => call("PATCH", "/workers/jobs/" + id, outcome),
     known: async (prefix: string) =>
       new Set(
         (

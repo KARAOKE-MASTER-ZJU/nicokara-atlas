@@ -1,19 +1,13 @@
 import { apiRequest } from "./http.ts";
 
-export interface ApiKey {
-  readonly id: string;
-  readonly name: string;
-  readonly createdBy: string;
-  readonly createdAt: string;
-  readonly lastUsedAt: string | null;
-  readonly revokedAt: string | null;
-}
-
+/** 一个导入程序（就是一个 API Key） */
 export interface Worker {
+  readonly id: string;
   readonly name: string;
   readonly version: string;
   readonly capabilities: readonly string[];
-  readonly lastSeenAt: string;
+  readonly createdAt: string;
+  readonly lastSeenAt: string | null;
   readonly online: boolean;
 }
 
@@ -78,16 +72,16 @@ export interface CatalogPreview extends Omit<
   }[];
 }
 
-export const listKeys = async () => (await apiRequest("/keys")) as ApiKey[];
-export const createKey = async (name: string) =>
-  (await apiRequest("/keys", { body: { name } })) as ApiKey & {
+/** 添加导入程序：生成它的 API Key，明文只返回这一次 */
+export const createWorker = async (name: string) =>
+  (await apiRequest("/keys", { body: { name } })) as {
+    id: string;
+    name: string;
     token: string;
   };
-export const revokeKey = async (id: string) =>
-  (await apiRequest("/keys/" + encodeURIComponent(id), {
-    method: "DELETE",
-    body: {},
-  })) as ApiKey;
+/** 吊销导入程序（它的 API Key 立即失效） */
+export const revokeWorker = async (id: string) =>
+  apiRequest("/keys/" + encodeURIComponent(id), { method: "DELETE", body: {} });
 
 export const listWorkers = async () =>
   (await apiRequest("/workers")) as Worker[];

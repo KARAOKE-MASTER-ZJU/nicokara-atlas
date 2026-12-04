@@ -81,7 +81,7 @@ test("导入程序领到「立即采集」的任务，交目录并报结束；�
       },
     };
     const running = runWorker({
-      atlas: createAtlas({ url: s.url, key: s.token, name: "importer-test" }),
+      atlas: createAtlas({ url: s.url, key: s.token }),
       collectors: [collector],
       http: {},
       signal: stop.signal,
@@ -89,7 +89,7 @@ test("导入程序领到「立即采集」的任务，交目录并报结束；�
     });
     const [worker] = await until(async () => {
       const list = await s.admin("GET", "/workers");
-      return list.length && list;
+      return list[0]?.online && list;
     });
     assert.deepEqual(worker.capabilities, ["import:lovelive"]);
     assert.equal(worker.online, true);
@@ -130,13 +130,13 @@ test("采集出错时任务报失败，导入程序继续等下一个任务", as
       },
     };
     const running = runWorker({
-      atlas: createAtlas({ url: s.url, key: s.token, name: "importer-test" }),
+      atlas: createAtlas({ url: s.url, key: s.token }),
       collectors: [collector],
       http: {},
       signal: stop.signal,
       log: () => {},
     });
-    await until(async () => (await s.admin("GET", "/workers")).length);
+    await until(async () => (await s.admin("GET", "/workers"))[0]?.online);
     await s.admin("POST", "/import/sources/lovelive/run", {});
     const [job] = await until(async () => {
       const jobs = await s.admin("GET", "/workers/jobs");

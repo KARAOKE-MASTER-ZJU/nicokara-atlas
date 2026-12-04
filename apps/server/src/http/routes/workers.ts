@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
-import { createKey, listKeys, revokeKey } from "@/modules/keys/service.js";
+import { createKey, revokeKey } from "@/modules/keys/service.js";
 import {
   claimJob,
   heartbeat,
@@ -20,10 +20,7 @@ export const workerRoutes: FastifyPluginAsync<ApiOptions> = async (
   app,
   { pool },
 ) => {
-  // API Key（管理员）
-  app.get("/api/keys", async (request) =>
-    listKeys(pool, await account(pool, request)),
-  );
+  // 添加 / 吊销工作程序（一个 API Key 一个工作程序，管理员）
   app.post<JsonRoute>("/api/keys", async (request, reply) => {
     reply.code(201);
     return createKey(pool, request.body, await account(pool, request));
@@ -32,7 +29,7 @@ export const workerRoutes: FastifyPluginAsync<ApiOptions> = async (
     revokeKey(pool, request.params.id, await account(pool, request)),
   );
 
-  // 工作程序：心跳、领任务、报进度 / 结束
+  // 工作程序（用自己的 API Key）：心跳、领任务、报进度 / 结束
   app.post<JsonRoute>("/api/workers/heartbeat", async (request) =>
     heartbeat(pool, request.body, await account(pool, request)),
   );
@@ -55,7 +52,7 @@ export const workerRoutes: FastifyPluginAsync<ApiOptions> = async (
     ),
   );
 
-  // 管理员查看与手动建任务
+  // 管理员：已登记的工作程序、任务与手动建任务
   app.get("/api/workers", async (request) =>
     listWorkers(pool, await account(pool, request)),
   );
