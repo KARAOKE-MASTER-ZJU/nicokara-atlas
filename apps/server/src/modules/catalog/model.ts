@@ -145,7 +145,10 @@ export const parseSongFields = (value: unknown) =>
     aliases: (v) => texts(v, "别名"),
     groupId: (v) => nullableId(v, "同曲组"),
     note: (v) => text(v, "备注", 2000),
-    review,
+    review: (v) => {
+      if (v === "pending") throw fail(400, "歌曲没有待确认状态");
+      return review(v);
+    },
     tagIds: (v) => ids(v, "标签"),
     // 只能在新建时给（企划导入），之后不能改
     externalRef: (v) => {
@@ -160,7 +163,14 @@ export const parseSongFields = (value: unknown) =>
   });
 
 export const parseVideoFields = (value: unknown) =>
-  pick<VideoFields & { bvid?: string; page?: number; source?: string }>(value, {
+  pick<
+    VideoFields & {
+      bvid?: string;
+      page?: number;
+      source?: string;
+      sourceTags?: string[];
+    }
+  >(value, {
     bvid: (v) => {
       if (typeof v !== "string" || !bvidPattern.test(v))
         throw fail(400, "BV 号格式不正确");
@@ -186,6 +196,8 @@ export const parseVideoFields = (value: unknown) =>
     note: (v) => text(v, "备注", 2000),
     tagIds: (v) => ids(v, "标签"),
     source: (v) => text(v, "来源", 50, true),
+    // 只在收录时写入
+    sourceTags: (v) => texts(v, "B 站标签"),
   });
 
 export const parseTagFields = (value: unknown) =>

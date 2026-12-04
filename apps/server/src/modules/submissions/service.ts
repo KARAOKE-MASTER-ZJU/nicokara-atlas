@@ -10,6 +10,7 @@ import {
   isRecord,
   requireEditor,
 } from "@/modules/catalog/model.js";
+import { karaokeDoubts } from "@atlas/shared/rules/karaoke";
 import { autoTags, matchSong, partText, titleCandidates } from "./match.js";
 import type { SongIdentity } from "./match.js";
 import { parseSubmission } from "./links.js";
@@ -115,7 +116,8 @@ export async function submitLinks(
 
 /**
  * 收录流水线本体：读详情 → 逐个分 P 去重、匹配、标注 → 写入
- * 网页提交和订阅扫描共用
+ * 网页提交和订阅扫描共用。机器收录（review 为 unreviewed）时，
+ * 不太像卡拉 OK 的分 P 写成待确认（pending），确认前不显示
  * @param targets 视频（id 为 BV 或 av 号；page 为空表示全部分 P）
  */
 export async function collectVideos(
@@ -207,6 +209,8 @@ export async function collectVideos(
           ? forced
           : matchSong(songs, title);
       const id = "v_" + video.bvid + "_" + page;
+      const sourceTags = (video.tags ?? []).slice(0, 50);
+      const durationSec = Number(part.duration) || null;
       changes.push({
         type: "video.create",
         id,
@@ -217,9 +221,19 @@ export async function collectVideos(
           partTitle: video.parts.length > 1 ? partTitle : "",
           uploaderName: video.author ?? "",
           uploaderMid: Number(video.uploaderId) || null,
-          durationSec: Number(part.duration) || null,
+          durationSec,
           priority: Number(video.videoWeight) || 0,
-          review,
+          // 机器收录时，不像卡拉 OK 的先待确认、不显示（docs/redesign.md §4）
+          review:
+            review === "unreviewed" &&
+            karaokeDoubts({
+              title: video.title,
+              partTitle,
+              sourceTags,
+              durationSec,
+            }).length
+              ? "pending"
+              : review,
           songId: song?.id ?? null,
           tagIds: autoTags(
             video.title,
@@ -227,6 +241,7 @@ export async function collectVideos(
             song ? [song.title, ...song.aliases] : [],
           ),
           source,
+          sourceTags,
         },
       });
       created.push({

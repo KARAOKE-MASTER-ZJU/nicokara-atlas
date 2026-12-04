@@ -11,6 +11,7 @@ export interface CatalogIndex {
   readonly songTitles: ReadonlyMap<string, string>;
   // 曲名、演唱者、别名合在一起，供关键词匹配
   readonly songText: ReadonlyMap<string, string>;
+  // 资源标题、分 P 标题与 B 站视频标签，供关键词匹配
   readonly resourceTitles: ReadonlyMap<string, string>;
 }
 
@@ -47,7 +48,9 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
     resourceTitles: new Map(
       snapshot.videos.map((video) => [
         video.id,
-        foldText(video.title + " " + video.partTitle),
+        foldText(
+          [video.title, video.partTitle, ...(video.sourceTags ?? [])].join(" "),
+        ),
       ]),
     ),
   };

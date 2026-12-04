@@ -18,7 +18,7 @@ import type {
   TaskRun,
 } from "@/services/api/status-client.ts";
 
-type ReviewTab = "unreviewed" | "reported" | "rejected";
+type ReviewTab = "pending" | "unreviewed" | "reported" | "rejected";
 const emit = defineEmits<{ review: [tab: ReviewTab] }>();
 const account = useAccountStore();
 
@@ -147,6 +147,10 @@ const stats = computed(() => {
     item("近 7 天新增", c.recent, { signed: true }),
     item("待复查", c.dueForCheck, {
       hint: "超过复查间隔、等待失效检查的视频",
+    }),
+    item("待确认", c.pending, {
+      tab: "pending",
+      hint: "不太像卡拉 OK 的资源，确认前不在曲库里显示",
     }),
     item("待审核", c.unreviewed, { tab: "unreviewed" }),
     item("被报错", c.reported, { tab: "reported" }),
@@ -468,7 +472,12 @@ const songText = (video: RunVideo) =>
                     /></a>
                     <span class="video-right">
                       <span class="video-song">{{ songText(video) }}</span>
-                      <span v-if="video.review === 'unreviewed'" class="tag"
+                      <span v-if="video.review === 'pending'" class="tag"
+                        >待确认</span
+                      >
+                      <span
+                        v-else-if="video.review === 'unreviewed'"
+                        class="tag"
                         >未审核</span
                       >
                       <span v-else-if="video.review === 'rejected'" class="tag"
@@ -628,13 +637,13 @@ const songText = (video: RunVideo) =>
     background: var(--field-line);
   }
 
-  /* 曲库：一条浅灰托盘，八项用细竖线隔开 */
+  /* 曲库：一条浅灰托盘，九项用细竖线隔开 */
   .stat-wrap {
     padding: 14px 22px 18px;
   }
   .stat-board {
     display: grid;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-columns: repeat(9, minmax(0, 1fr));
     margin: 0;
     padding: 4px;
     border: 1px solid var(--line);

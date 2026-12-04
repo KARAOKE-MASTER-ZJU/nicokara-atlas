@@ -427,3 +427,21 @@ test("被排除过的分 P 再提交时不会重新收录，并标明此前已�
     await db.end();
   }
 });
+
+test("人手动添加的不看卡拉 OK 关键词，直接显示；B 站视频标签存下来", async () => {
+  const { db, call } = await setup();
+  try {
+    videos.BV1cc411c7mC.tags = ["MyGO!!!!!", "歌回"];
+    await call("POST", "/submissions", {
+      links: ["https://www.bilibili.com/video/BV1cc411c7mC/?p=3"],
+    });
+    const shown = (await call("GET", "/library", undefined, null)).body.videos;
+    assert.deepEqual(
+      shown.map((v) => [v.bvid, v.page, v.review, v.sourceTags]),
+      [["BV1cc411c7mC", 3, "reviewed", ["MyGO!!!!!", "歌回"]]],
+    );
+  } finally {
+    delete videos.BV1cc411c7mC.tags;
+    await db.end();
+  }
+});

@@ -527,3 +527,77 @@ test("视频分 P 订阅每次扫描都按完整分 P 列表更新可用性：�
     await db.end();
   }
 });
+
+test("机器收录时不像卡拉 OK 的先待确认、不显示：要标题、分 P 标题或 B 站标签里有关键词且时长正常；关联到歌不算数", async () => {
+  const { db, call, library, bilibili } = await setup();
+  try {
+    await call("POST", "/changes", {
+      changes: [
+        {
+          type: "song.create",
+          id: "s_haru",
+          data: { title: "春日影", artist: "MyGO!!!!!" },
+        },
+      ],
+    });
+    const upload = (bvid, title, { tags = [], duration = 200 } = {}) => {
+      bilibili.upload(bvid, title);
+      Object.assign(bilibili.videos.get(bvid), { tags });
+      bilibili.videos.get(bvid).parts[0].duration = duration;
+    };
+    upload("BV1aa411c7mA", "春日影 MyGO!!!!! 卡拉OK");
+    upload("BV1bb411c7mB", "【AMV】春日影 MyGO!!!!!");
+    upload("BV1cc411c7mC", "春日影 MyGO!!!!! 伴奏字幕", {
+      tags: ["MyGO!!!!!", "カラオケ"],
+    });
+    upload("BV1dd411c7mD", "春日影 ニコカラ 试看", { duration: 15 });
+    upload("BV1ee411c7mE", "ニコカラ 合集 三小时", { duration: 3 * 3600 });
+    const { body: sub } = await call("POST", "/subscriptions", {
+      link: "https://space.bilibili.com/101",
+      keywordFilter: false,
+    });
+    assert.equal(sub.keywordFilter, false);
+    await runDueSubscription(db, bilibili.readers);
+
+    const all = (await library()).videos;
+    const of = (bvid) => all.find((v) => v.bvid === bvid);
+    assert.deepEqual(all.map((v) => [v.bvid, v.review]).sort(), [
+      ["BV1aa411c7mA", "unreviewed"],
+      ["BV1bb411c7mB", "pending"],
+      ["BV1cc411c7mC", "unreviewed"],
+      ["BV1dd411c7mD", "pending"],
+      ["BV1ee411c7mE", "pending"],
+    ]);
+    assert.equal(of("BV1bb411c7mB").songId, "s_haru", "照常关联，只是不显示");
+    assert.deepEqual(of("BV1cc411c7mC").sourceTags, ["MyGO!!!!!", "カラオケ"]);
+
+    const visible = async () =>
+      (await call("GET", "/library", undefined, null)).body.videos
+        .map((v) => v.bvid)
+        .sort();
+    assert.deepEqual(await visible(), ["BV1aa411c7mA", "BV1cc411c7mC"]);
+
+    const pending = of("BV1bb411c7mB");
+    assert.equal(
+      (
+        await call(
+          "PATCH",
+          "/videos/" + pending.id,
+          { review: "reviewed" },
+          "member-token",
+        )
+      ).status,
+      403,
+      "只有管理员能确认",
+    );
+    await call("PATCH", "/videos/" + pending.id, { review: "reviewed" });
+    assert.ok((await visible()).includes("BV1bb411c7mB"), "确认后显示");
+    assert.equal(
+      (await call("PATCH", "/songs/s_haru", { review: "pending" })).status,
+      400,
+      "歌曲没有待确认状态",
+    );
+  } finally {
+    await db.end();
+  }
+});

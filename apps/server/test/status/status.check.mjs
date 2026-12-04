@@ -106,9 +106,11 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
     bilibili.upload("BV1aa411c7mA", "春日影 卡拉OK");
     bilibili.upload("BV1bb411c7mB", "迷星叫 卡拉OK", 2);
     bilibili.upload("BV1cc411c7mC", "碧天伴走 卡拉OK");
+    bilibili.upload("BV1dd411c7mD", "今天的 vlog");
     await call("POST", "/submissions", {
       links: ["BV1aa411c7mA", "BV1bb411c7mB", "BV1cc411c7mC"],
     });
+    await call("POST", "/submissions", { links: ["BV1dd411c7mD"] });
     const { videos } = (await call("GET", "/library?all=1")).body;
     const id = (bvid, page = 1) =>
       videos.find((v) => v.bvid === bvid && v.page === page).id;
@@ -118,6 +120,10 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
     // 模拟订阅收录（机器判断）的资源：等人确认
     await db.query(
       "UPDATE videos SET review='unreviewed' WHERE bvid='BV1bb411c7mB'",
+    );
+    // 模拟订阅收录时判断不像卡拉 OK 的资源：待确认，不算进曲库的资源数
+    await db.query(
+      "UPDATE videos SET review='pending' WHERE bvid='BV1dd411c7mD'",
     );
     await call(
       "POST",
@@ -134,6 +140,7 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
       songs: 0,
       videos: 3,
       recent: 3,
+      pending: 1,
       unreviewed: 2,
       reported: 1,
       unavailable: 1,

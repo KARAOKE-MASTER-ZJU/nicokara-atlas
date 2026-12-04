@@ -39,6 +39,8 @@ export interface SiteStatus {
     songs: number;
     videos: number;
     recent: number;
+    // 待确认：不太像卡拉 OK，确认前不显示
+    pending: number;
     unreviewed: number;
     reported: number;
     unavailable: number;
@@ -88,12 +90,13 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
   const counts = await db.query<SiteStatus["catalog"]>(
     `SELECT
       (SELECT count(*)::int FROM songs WHERE review<>'rejected') AS songs,
-      count(*) FILTER (WHERE review<>'rejected')::int AS videos,
-      count(*) FILTER (WHERE review<>'rejected' AND created_at > now()-interval '7 days')::int AS recent,
+      count(*) FILTER (WHERE review NOT IN ('rejected','pending'))::int AS videos,
+      count(*) FILTER (WHERE review NOT IN ('rejected','pending') AND created_at > now()-interval '7 days')::int AS recent,
+      count(*) FILTER (WHERE review='pending')::int AS pending,
       count(*) FILTER (WHERE review='unreviewed')::int AS unreviewed,
       (SELECT count(DISTINCT r.video_id)::int FROM reports r JOIN videos v ON v.id=r.video_id
         WHERE r.resolved_at IS NULL AND v.review<>'rejected') AS reported,
-      count(*) FILTER (WHERE review<>'rejected' AND NOT available)::int AS unavailable,
+      count(*) FILTER (WHERE review NOT IN ('rejected','pending') AND NOT available)::int AS unavailable,
       count(*) FILTER (WHERE review='rejected')::int AS excluded,
       count(DISTINCT bvid) FILTER (WHERE review<>'rejected'
         AND (checked_at IS NULL OR checked_at < now()-$1::int*interval '1 hour'))::int AS "dueForCheck"
@@ -200,7 +203,7 @@ export async function readSiteStatus(
   };
 }
 
-/** 测试用：清掉缓存 */
+/** 清掉缓存：曲库有写入后（http/api.ts），以及测试里 */
 export function forgetSiteStatus() {
   cached = null;
 }

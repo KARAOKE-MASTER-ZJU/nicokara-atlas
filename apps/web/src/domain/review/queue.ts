@@ -1,3 +1,5 @@
+import { karaokeDoubts } from "@atlas/shared/rules/karaoke";
+import type { KaraokeDoubt } from "@atlas/shared/rules/karaoke";
 import { matchesSongTitle } from "@atlas/shared/rules/search-rules";
 import type {
   CatalogSnapshot,
@@ -5,7 +7,22 @@ import type {
   Song,
 } from "@/domain/catalog/model.ts";
 
-export type ReviewTab = "unreviewed" | "reported" | "rejected";
+export type ReviewTab = "pending" | "unreviewed" | "reported" | "rejected";
+
+/**
+ * 需要人看的原因（规则预审）：
+ * - 待确认：为什么不像卡拉 OK（没有关键词、时长异常）
+ * - 待审核：没关联到歌、人声没判断出来、时长异常、链接已失效；
+ *   一个都没有的算「看起来没问题」，可以一起通过
+ */
+export type ReviewReason = KaraokeDoubt | "unlinked" | "vocal" | "unavailable";
+export const reasonNames: Record<ReviewReason, string> = {
+  "no-keyword": "标题和 B 站标签里没有卡拉 OK 关键词",
+  duration: "时长异常",
+  unlinked: "未关联歌曲",
+  vocal: "人声未判断",
+  unavailable: "链接已失效",
+};
 
 export interface ReviewReport {
   readonly id: string;
@@ -20,11 +37,26 @@ export interface ReviewItem {
   readonly reports: readonly ReviewReport[];
   // 未关联歌曲时，曲库中同名的歌（只看曲名与别名）
   readonly candidates: readonly Song[];
+  readonly reasons: readonly ReviewReason[];
+}
+
+function reasonsOf(video: Resource, song: Song | null, tab: ReviewTab) {
+  const doubts = karaokeDoubts(video);
+  if (tab === "pending") return doubts;
+  if (tab !== "unreviewed") return [];
+  const reasons: ReviewReason[] = [];
+  if (!song) reasons.push("unlinked");
+  if (!video.tagIds.some((tag) => tag === "on" || tag === "off"))
+    reasons.push("vocal");
+  if (doubts.includes("duration")) reasons.push("duration");
+  if (!video.available) reasons.push("unavailable");
+  return reasons;
 }
 
 /**
  * 审核页的一个分类，最新收录的在前
- * - 待审核：未审核、且没有未处理报错的资源
+ * - 待确认：收录时判断不太像卡拉 OK、还不显示的资源
+ * - 待审核：未审核、且没有未处理报错的资源；需要看的排在前面，看起来没问题的在后
  * - 被报错：有未处理报错的资源（不论审核状态）；处理完后，未审核的回到待审核
  * 一条资源只出现在一个分类里
  * - 已排除：被排除的资源，可以撤销排除
@@ -45,18 +77,19 @@ export function reviewQueue(
   const picked = snapshot.videos.filter((video) =>
     tab === "reported"
       ? byVideo.has(video.id)
-      : tab === "rejected"
-        ? video.review === "rejected"
+      : tab === "rejected" || tab === "pending"
+        ? video.review === tab
         : video.review === "unreviewed" && !byVideo.has(video.id),
   );
   const choosable = snapshot.songs.filter((song) => song.review !== "rejected");
-  return picked.reverse().map((video) => {
+  const queue = picked.reverse().map((video) => {
     const song = video.songId ? (songs.get(video.songId) ?? null) : null;
     const text = video.partTitle || video.title;
     return {
       video,
       song,
       reports: byVideo.get(video.id) ?? [],
+      reasons: reasonsOf(video, song, tab),
       candidates: song
         ? []
         : choosable
@@ -68,6 +101,11 @@ export function reviewQueue(
             .slice(0, 5),
     };
   });
+  if (tab !== "unreviewed") return queue;
+  return [
+    ...queue.filter((item) => item.reasons.length),
+    ...queue.filter((item) => !item.reasons.length),
+  ];
 }
 
 /** 被排除的歌（「已排除」分类里与资源一起列出，可以撤销），后排除的在前 */
@@ -82,6 +120,8 @@ export function reviewCounts(
 ) {
   const reported = new Set(reports.map((report) => report.videoId));
   return {
+    pending: snapshot.videos.filter((video) => video.review === "pending")
+      .length,
     unreviewed: snapshot.videos.filter(
       (video) => video.review === "unreviewed" && !reported.has(video.id),
     ).length,

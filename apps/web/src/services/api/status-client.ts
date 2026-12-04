@@ -34,6 +34,7 @@ export interface SiteStatus {
     readonly songs: number;
     readonly videos: number;
     readonly recent: number;
+    readonly pending: number;
     readonly unreviewed: number;
     readonly reported: number;
     readonly unavailable: number;
@@ -58,7 +59,7 @@ export interface RunVideo {
   readonly page: number;
   readonly title: string;
   readonly partTitle: string;
-  readonly review: "unreviewed" | "reviewed" | "rejected";
+  readonly review: "pending" | "unreviewed" | "reviewed" | "rejected";
   readonly available: boolean;
   readonly songTitle: string | null;
   readonly songArtist: string | null;

@@ -1,6 +1,12 @@
 // 曲库的数据结构与写入操作，服务端与网页共用（见 docs/redesign.md §3、§8）
 
-export const reviewStates = ["unreviewed", "reviewed", "rejected"] as const;
+// pending 只用于资源：收录时判断不太像卡拉 OK，确认前不显示（docs/redesign.md §4）
+export const reviewStates = [
+  "pending",
+  "unreviewed",
+  "reviewed",
+  "rejected",
+] as const;
 export type ReviewState = (typeof reviewStates)[number];
 
 export const tagScopes = ["song", "video"] as const;
@@ -58,6 +64,8 @@ export interface CatalogVideo {
   readonly review: ReviewState;
   readonly available: boolean;
   readonly source: string;
+  // 收录时读到的 B 站视频标签（原样，不是站内标签），参与搜索
+  readonly sourceTags: readonly string[];
   readonly note: string;
   readonly tagIds: readonly string[];
   readonly updatedAt: string;
@@ -125,6 +133,7 @@ export type CatalogChange =
         bvid: string;
         page?: number;
         source?: string;
+        sourceTags?: readonly string[];
       };
     }
   | {

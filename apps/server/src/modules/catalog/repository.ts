@@ -12,7 +12,7 @@ const stamp = "to_json(updated_at)#>>'{}' AS updated_at";
 const songColumns = `id,title,artist,aliases,group_id,note,review,${stamp},
   coalesce((SELECT array_agg(tag_id ORDER BY tag_id) FROM song_tags WHERE song_id=songs.id),'{}') AS tag_ids`;
 const videoColumns = `id,bvid,page,song_id,title,part_title,uploader_name,uploader_mid,duration_sec,
-  priority,review,available,source,note,${stamp},
+  priority,review,available,source,source_tags,note,${stamp},
   coalesce((SELECT array_agg(tag_id ORDER BY tag_id) FROM video_tags WHERE video_id=videos.id),'{}') AS tag_ids`;
 const tagColumns = `id,name,scope,kind,sidebar_group,sort_order,aliases,uploader_mid,${stamp}`;
 
@@ -45,6 +45,7 @@ export const toVideo = (row: Row): CatalogVideo => ({
   review: row.review as CatalogVideo["review"],
   available: row.available as boolean,
   source: row.source as string,
+  sourceTags: row.source_tags as string[],
   note: row.note as string,
   tagIds: row.tag_ids as string[],
   updatedAt: row.updated_at as string,
@@ -65,10 +66,13 @@ export const toTag = (row: Row): CatalogTag => ({
 /**
  * 读取全部歌曲、资源与标签
  * @param db 数据库查询对象（应处于只读快照事务中，保证三张表一致）
- * @param includeRejected 是否包含已排除的歌曲与资源
+ * @param includeRejected 是否包含已排除与待确认的记录（管理视图）
  */
 export async function readAll(db: DatabaseQuery, includeRejected: boolean) {
-  const visible = includeRejected ? "" : " WHERE review<>'rejected'";
+  // 待确认（pending）与已排除的不对外显示
+  const visible = includeRejected
+    ? ""
+    : " WHERE review NOT IN ('rejected','pending')";
   const [songs, videos, tags, version] = await Promise.all([
     db.query(
       `SELECT ${songColumns} FROM songs${visible} ORDER BY created_at,id`,
@@ -216,6 +220,7 @@ const videoWritable = {
   review: "review",
   available: "available",
   source: "source",
+  sourceTags: "source_tags",
   note: "note",
 } as const;
 const tagWritable = {

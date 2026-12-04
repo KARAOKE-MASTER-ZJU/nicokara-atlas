@@ -49,6 +49,8 @@ export function parseCatalog(value: unknown): CatalogSnapshot {
 
 export const withUrl = (video: CatalogVideo): Resource => ({
   ...video,
+  // 本地示例曲库与旧数据没有 B 站标签
+  sourceTags: video.sourceTags ?? [],
   url: videoUrl(video.bvid, video.page),
 });
 
@@ -80,7 +82,8 @@ const reviewTag = (id: string, name: string, order: number): Tag => ({
 export const reviewTags = {
   reviewed: reviewTag("review-reviewed", "已审核", 0),
   unreviewed: reviewTag("review-unreviewed", "未审核", 1),
-  rejected: reviewTag("review-rejected", "已排除", 2),
+  pending: reviewTag("review-pending", "待确认", 2),
+  rejected: reviewTag("review-rejected", "已排除", 3),
 };
 export const isDerivedTag = (id: string) =>
   id === "unrecorded" || id.startsWith("review-");

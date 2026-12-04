@@ -13,6 +13,7 @@ import { statusRoutes } from "./routes/status.js";
 import { workerRoutes } from "./routes/workers.js";
 import { importerRoutes } from "./routes/importer.js";
 import { subscriptionRoutes } from "./routes/subscriptions.js";
+import { forgetSiteStatus } from "@/modules/status/service.js";
 
 /**
  * 注册全部业务 API 路由，并统一挂载跨域、写请求来源校验、限流与只读拦截钩子
@@ -78,6 +79,16 @@ export function registerApi(
         throw Object.assign(Error("正在迁移数据，请稍后再保存"), {
           status: 503,
         });
+    });
+    // 写请求成功后丢掉状态页缓存，刚审核、收录完打开状态页就能看到新的数量
+    api.addHook("onSend", async (request, reply, payload) => {
+      if (
+        request.method !== "GET" &&
+        request.method !== "HEAD" &&
+        reply.statusCode < 400
+      )
+        forgetSiteStatus();
+      return payload;
     });
     // 依次注册各业务模块路由插件
     for (const register of [

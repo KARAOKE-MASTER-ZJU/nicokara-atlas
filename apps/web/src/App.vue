@@ -15,6 +15,7 @@ import AddResourcesDialog from "./features/submissions/AddResourcesDialog.vue";
 import ReportDialog from "./features/submissions/ReportDialog.vue";
 import { useSubmissionStore } from "./features/submissions/submission-store.ts";
 import { readReports } from "./services/api/submissions-client.ts";
+import { readSiteStatus } from "./services/api/status-client.ts";
 import { useAccountStore } from "./features/account/account-store.ts";
 import { useCatalogStore } from "./features/catalog/catalog-store.ts";
 import { useKtvStore } from "./features/ktv/ktv-store.ts";
@@ -43,16 +44,26 @@ type View =
   "library" | "favorites" | "status" | "review" | "subscriptions" | "import";
 const view = ref<View>("library");
 // 从状态页点数字进审核页时，直接打开对应分类
-const reviewTab = ref<"unreviewed" | "reported" | "rejected">("unreviewed");
-// 审核页角标：待审核与被报错的资源数（去重）；非管理员不显示审核入口
+const reviewTab = ref<"pending" | "unreviewed" | "reported" | "rejected">(
+  "unreviewed",
+);
+// 审核页角标：待确认、待审核与被报错的资源数（去重）；非管理员不显示审核入口
 const reportedVideos = ref<readonly string[]>([]);
+// 待确认的资源不在公开曲库里，数量从状态页接口读
+const pendingCount = ref(0);
 watch(
   () => [account.isAdmin, catalog.online, catalog.saved] as const,
   ([admin, online]) => {
     if (!admin || !online) {
       reportedVideos.value = [];
+      pendingCount.value = 0;
       return;
     }
+    readSiteStatus()
+      .then((status) => {
+        pendingCount.value = status.catalog.pending;
+      })
+      .catch(() => {});
     readReports()
       .then((list) => {
         reportedVideos.value = list.map((report) => report.videoId);
@@ -68,7 +79,7 @@ const reviewCount = computed(() =>
           .filter((video) => video.review === "unreviewed")
           .map((video) => video.id),
         ...reportedVideos.value,
-      ]).size
+      ]).size + pendingCount.value
     : null,
 );
 const skin = ref<"pink" | "blue">(
@@ -87,7 +98,7 @@ function leaveEditing(next: () => void) {
 }
 function navigate(
   next: View,
-  tab: "unreviewed" | "reported" | "rejected" = "unreviewed",
+  tab: "pending" | "unreviewed" | "reported" | "rejected" = "unreviewed",
 ) {
   leaveEditing(() => {
     // 曲库和状态页不用登录
@@ -101,7 +112,7 @@ function navigate(
     view.value = next;
   });
 }
-function openReview(tab: "unreviewed" | "reported" | "rejected") {
+function openReview(tab: "pending" | "unreviewed" | "reported" | "rejected") {
   navigate("review", tab);
 }
 function toggleEditing() {

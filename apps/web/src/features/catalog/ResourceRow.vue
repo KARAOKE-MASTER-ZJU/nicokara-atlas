@@ -81,9 +81,12 @@ const catalog = useCatalogStore(),
   submissions = useSubmissionStore();
 const review = computed(
   () =>
-    ({ unreviewed: "未审核", rejected: "已排除", reviewed: "" })[
-      props.resource.review
-    ],
+    ({
+      pending: "待确认",
+      unreviewed: "未审核",
+      rejected: "已排除",
+      reviewed: "",
+    })[props.resource.review],
 );
 const pick = computed(() => "video:" + props.resource.id);
 const drop = useTagDrop("video", () => props.resource.id);

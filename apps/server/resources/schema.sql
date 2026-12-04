@@ -51,11 +51,14 @@ create table if not exists videos (
   uploader_mid bigint,
   duration_sec integer,
   priority real not null default 0,
-  review text not null default 'unreviewed' check (review in ('unreviewed', 'reviewed', 'rejected')),
+  -- pending：不太像卡拉 OK，等人确认，确认前不显示（docs/redesign.md §4）
+  review text not null default 'unreviewed' check (review in ('pending', 'unreviewed', 'reviewed', 'rejected')),
   available boolean not null default true,
   checked_at timestamptz,
   unavailable_reason text,
   source text not null,
+  -- 收录时读到的 B 站视频标签，原样保存，参与搜索
+  source_tags text[] not null default '{}',
   note text not null default '',
   created_by text,
   reviewed_by text,

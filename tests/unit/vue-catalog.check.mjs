@@ -296,8 +296,58 @@ test("审核页每条资源只在一个分类里，未关联歌曲的资源给�
     ["s1"],
   );
   assert.deepEqual(reviewCounts(snapshot, reports), {
+    pending: 0,
     unreviewed: 1,
     reported: 1,
     rejected: 2,
   });
+});
+
+test("规则预审：待审核里需要看的排在前面并写明原因，看起来没问题的在后；待确认写明为什么不像卡拉 OK", () => {
+  const snapshot = {
+    version: "1",
+    tags: [],
+    songs: [song("s1", "星图", "歌手 A", [])],
+    videos: [
+      {
+        ...video("fine", "s1", "星图 KTV", ["off"]),
+        review: "unreviewed",
+        durationSec: 240,
+      },
+      {
+        ...video("loose", null, "星图 KTV", ["vocal-unmarked"]),
+        review: "unreviewed",
+        durationSec: 240,
+      },
+      {
+        ...video("long", "s1", "星图 KTV", ["on"]),
+        review: "unreviewed",
+        durationSec: 3600,
+      },
+      {
+        ...video("amv", "s1", "【AMV】星图", ["on"]),
+        review: "pending",
+        durationSec: 240,
+      },
+      {
+        ...video("tagged", "s1", "星图", ["on"]),
+        review: "pending",
+        sourceTags: ["卡拉OK"],
+        durationSec: 5,
+      },
+    ],
+  };
+  const queue = (tab) =>
+    reviewQueue(snapshot, [], tab).map((item) => [item.video.id, item.reasons]);
+  // 列表最新收录的在前；需要看的整体排在看起来没问题的前面
+  assert.deepEqual(queue("unreviewed"), [
+    ["long", ["duration"]],
+    ["loose", ["unlinked", "vocal"]],
+    ["fine", []],
+  ]);
+  assert.deepEqual(queue("pending"), [
+    ["tagged", ["duration"]],
+    ["amv", ["no-keyword"]],
+  ]);
+  assert.equal(reviewCounts(snapshot, []).pending, 2);
 });
