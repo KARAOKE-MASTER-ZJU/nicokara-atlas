@@ -15,7 +15,8 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
+MODEL_NAME = "panns-mobilenetv2"  # 与 analyze.MODEL_NAME 一致；不 import analyze，免得测试要装 onnxruntime
 KIND = "vocal"
 HEARTBEAT_SECONDS = 60
 CLAIM_WAIT_SECONDS = 25
@@ -76,6 +77,10 @@ def process(atlas, job, fetch, score, stop):
     videos = job["params"].get("videos", [])
     policy = job["params"]["policy"]
     path = "/api/workers/jobs/" + job["id"]
+    if policy.get("model") != MODEL_NAME:
+        # 本站的阈值是按别的模型定的：不能用这里的分数，报失败等更新
+        check(*atlas.call("PATCH", path, {"status": "failed", "error": f"模型不一致：本站要 {policy.get('model')}，这里是 {MODEL_NAME}，请更新工作程序"}), "报结束")
+        return
     done = 0
     with ThreadPoolExecutor(1) as downloads:
         pending = downloads.submit(fetch, videos[0]["url"]) if videos else None
@@ -143,12 +148,7 @@ def main():
     from analyze import Analyzer
     from download import download_audio
 
-    cache = os.environ.get("VOCAL_CACHE", os.path.join(os.path.dirname(__file__), ".cache"))
-    analyzer = Analyzer(
-        cache,
-        threads=int(os.environ.get("VOCAL_THREADS", "2")),
-        device=os.environ.get("VOCAL_DEVICE", "cpu"),
-    )
+    analyzer = Analyzer(threads=int(os.environ.get("VOCAL_THREADS", "2")))
     # 两次下载开始之间至少隔几秒，别给 B 站太大压力
     interval = float(os.environ.get("VOCAL_INTERVAL_SECONDS", "2"))
     last = [0.0]

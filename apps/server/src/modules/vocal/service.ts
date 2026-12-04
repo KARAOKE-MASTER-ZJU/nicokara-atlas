@@ -8,7 +8,7 @@ import { OFFLINE_AFTER_SECONDS, createJob } from "@/modules/workers/service.js";
 
 /**
  * 人声检测（docs/redesign.md「人声检测」）：本站挑出「未标注Vocal」的资源建成任务，
- * 有人声权限的工作程序（API Key 的 scopes 含 vocal）领走、下载音频跑 PANNs、交回分数，
+ * 有人声权限的工作程序（API Key 的 scopes 含 vocal）领走、下载音频打分（PANNs MobileNetV2）、交回分数，
  * 本站按 packages/shared/src/rules/vocal.ts 的规则判定。
  * 只把「未标注Vocal」换成 On / Off：人或标题已经定了的不动；拿不准的留给人
  */
@@ -71,12 +71,13 @@ export async function requestVocalJob(db: DatabaseQuery) {
             "/" +
             (video.page > 1 ? "?p=" + video.page : ""),
         })),
-        // 工作程序按这几项计算分数，判定在本站
+        // 工作程序按这几项计算分数，判定在本站；model 不一致的工作程序会拒绝执行
         policy: {
+          model: vocalPolicy.model,
           sampleRate: vocalPolicy.sampleRate,
-          chunkSeconds: vocalPolicy.chunkSeconds,
+          windowSeconds: vocalPolicy.windowSeconds,
           activeRmsDb: vocalPolicy.activeRmsDb,
-          secondSingingThreshold: vocalPolicy.secondSingingThreshold,
+          singingThreshold: vocalPolicy.singingThreshold,
         },
       },
     },
@@ -135,12 +136,20 @@ export async function receiveVocalResults(
       coverage = finite(item.coverage);
     const label = error
       ? "failed"
-      : classifyVocal(mean, coverage, finite(item.durationSec));
+      : classifyVocal(mean, finite(item.durationSec));
     await pool.query(
-      `INSERT INTO vocal_checks(video_id,result,mean,coverage,error,worker) VALUES($1,$2,$3,$4,$5,$6)
-        ON CONFLICT (video_id) DO UPDATE SET result=$2,mean=$3,coverage=$4,error=$5,worker=$6,
+      `INSERT INTO vocal_checks(video_id,result,mean,coverage,error,worker,model) VALUES($1,$2,$3,$4,$5,$6,$7)
+        ON CONFLICT (video_id) DO UPDATE SET result=$2,mean=$3,coverage=$4,error=$5,worker=$6,model=$7,
           attempts=vocal_checks.attempts+1,checked_at=now()`,
-      [videoId, label, mean, coverage, error, actorKey(actor)],
+      [
+        videoId,
+        label,
+        mean,
+        coverage,
+        error,
+        actorKey(actor),
+        vocalPolicy.model,
+      ],
     );
     outcomes.push({
       videoId,

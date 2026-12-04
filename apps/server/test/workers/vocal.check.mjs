@@ -5,8 +5,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { tokenHash } from "../../dist/modules/accounts/credentials.js";
 import { requestVocalJob } from "../../dist/modules/vocal/service.js";
+import { vocalPolicy } from "@atlas/shared/rules/vocal";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
+
+// 分数按阈值取：明确有人声、明确没有、两者之间；调阈值不用改这里
+const ON = (vocalPolicy.onThreshold + 1) / 2;
+const OFF = vocalPolicy.offThreshold / 2;
+const UNSURE = (vocalPolicy.offThreshold + vocalPolicy.onThreshold) / 2;
 
 async function setup() {
   const db = await openTestDatabase();
@@ -160,9 +166,9 @@ test("交回分数后本站判定：把「未标注Vocal」换成 On / Off；人
     const posted = await vocal("POST", "/vocal/results", {
       jobId: job.id,
       results: [
-        { videoId: "v_a1", mean: 0.05, coverage: 0.9, durationSec: 240 },
-        { videoId: "v_a3", mean: 0.05, coverage: 0.9, durationSec: 240 },
-        { videoId: "v_a5", mean: 0.001, coverage: 0 },
+        { videoId: "v_a1", mean: ON, coverage: 0.9, durationSec: 240 },
+        { videoId: "v_a3", mean: ON, coverage: 0.9, durationSec: 240 },
+        { videoId: "v_a5", mean: OFF, coverage: 0 },
       ],
     });
     assert.equal(posted.status, 200, JSON.stringify(posted.body));
@@ -201,7 +207,7 @@ test("交回分数后本站判定：把「未标注Vocal」换成 On / Off；人
     assert.equal(claimed.id, next.id);
     const gray = await vocal("POST", "/vocal/results", {
       jobId: claimed.id,
-      results: [{ videoId: "v_b1", mean: 0.02, coverage: 0.5 }],
+      results: [{ videoId: "v_b1", mean: UNSURE, coverage: 0.5 }],
     });
     assert.deepEqual(gray.body.outcomes, [
       { videoId: "v_b1", outcome: "review" },
@@ -209,6 +215,51 @@ test("交回分数后本站判定：把「未标注Vocal」换成 On / Off；人
     assert.deepEqual(await tags("v_b1"), ["vocal-unmarked"]);
     await vocal("PATCH", "/workers/jobs/" + claimed.id, { status: "done" });
     assert.equal(await requestVocalJob(db), null);
+  } finally {
+    await db.end();
+  }
+});
+
+test("下载或推理失败的不改标签，过一天再排进任务；实际音频时长异常的，分数再高也不自动打标签", async () => {
+  const { db, worker, tags } = await setup();
+  try {
+    const vocal = await worker(["vocal"], ["vocal"]);
+    await requestVocalJob(db);
+    const job = (await vocal("POST", "/workers/jobs/claim", {})).body;
+    const posted = await vocal("POST", "/vocal/results", {
+      jobId: job.id,
+      results: [
+        { videoId: "v_a1", error: "下载失败" },
+        // 收录时记的时长正常，下下来才发现是几十分钟的合集
+        {
+          videoId: "v_a3",
+          mean: ON,
+          coverage: 0.9,
+          durationSec: vocalPolicy.maxDuration + 600,
+        },
+      ],
+    });
+    assert.deepEqual(
+      posted.body.outcomes.map((o) => [o.videoId, o.outcome]),
+      [
+        ["v_a1", "failed"],
+        ["v_a3", "review"],
+      ],
+    );
+    assert.deepEqual(await tags("v_a1"), ["vocal-unmarked"], "失败不当成 Off");
+    assert.deepEqual(await tags("v_a3"), ["vocal-unmarked"]);
+    await vocal("PATCH", "/workers/jobs/" + job.id, { status: "done" });
+    assert.equal(await requestVocalJob(db), null, "刚失败的不马上重试");
+
+    await db.query(
+      "UPDATE vocal_checks SET checked_at=now()-interval '25 hours'",
+    );
+    const retry = await requestVocalJob(db);
+    assert.deepEqual(
+      retry.params.videos.map((v) => v.id),
+      ["v_a1"],
+      "失败的过一天再试；时长异常的留给人，不再排",
+    );
   } finally {
     await db.end();
   }

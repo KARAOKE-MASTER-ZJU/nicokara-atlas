@@ -1,7 +1,4 @@
-# torch 用 CPU 版即可：pip install torch --index-url https://download.pytorch.org/whl/cpu
-torch>=2.5
-panns-inference==0.1.1
-torchlibrosa==0.1.0
+onnxruntime
 numpy
 yt-dlp
-imageio-ffmpeg
+# 机器上没有 ffmpeg 时再装：imageio-ffmpeg

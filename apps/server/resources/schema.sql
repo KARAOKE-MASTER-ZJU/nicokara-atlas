@@ -209,6 +209,8 @@ create table if not exists vocal_checks (
   error text,
   attempts integer not null default 1,
   worker text not null,
+  -- 打分用的模型（vocalPolicy.model）；换模型后阈值不同，旧结果可以据此重查
+  model text not null,
   checked_at timestamptz not null default now()
 );
 

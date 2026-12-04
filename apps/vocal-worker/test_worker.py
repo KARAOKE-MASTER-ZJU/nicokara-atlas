@@ -5,24 +5,24 @@ import unittest
 from scoring import summarize
 from worker import process, run, JobLost
 
-POLICY = {"sampleRate": 32000, "chunkSeconds": 10, "activeRmsDb": -50, "secondSingingThreshold": 0.005}
+POLICY = {"model": "panns-mobilenetv2", "sampleRate": 32000, "windowSeconds": 10, "activeRmsDb": -50, "singingThreshold": 0.1}
 
 
 class Summarize(unittest.TestCase):
-    def test_静音的秒不算_尾秒按实际长度计(self):
+    def test_静音的窗口不算_最后一段按实际长度计(self):
         windows = [
-            {"seconds": 0, "rmsDb": -80, "singing": 0.9},  # 静音：不算
-            {"seconds": 1, "rmsDb": -20, "singing": 0.04},
-            {"seconds": 2, "rmsDb": -20, "singing": 0.001},
-            {"seconds": 3, "rmsDb": -20, "singing": 0.02},  # 尾秒只有 0.5 秒
+            {"length": 10, "rmsDb": -80, "singing": 0.9},  # 静音：不算
+            {"length": 10, "rmsDb": -20, "singing": 0.4},
+            {"length": 10, "rmsDb": -20, "singing": 0.01},
+            {"length": 5, "rmsDb": -20, "singing": 0.2},  # 最后一段只有 5 秒
         ]
-        result = summarize(windows, 3.5, POLICY)
-        self.assertAlmostEqual(result["mean"], (0.04 + 0.001 + 0.02) / 3)
-        self.assertAlmostEqual(result["coverage"], 1.5 / 2.5)
-        self.assertEqual(result["durationSec"], 3.5)
+        result = summarize(windows, 35, POLICY)
+        self.assertAlmostEqual(result["mean"], (0.4 + 0.01 + 0.2) / 3)
+        self.assertAlmostEqual(result["coverage"], 15 / 25)
+        self.assertEqual(result["durationSec"], 35)
 
     def test_全是静音时没有均值(self):
-        result = summarize([{"seconds": 0, "rmsDb": -90, "singing": 0.5}], 1, POLICY)
+        result = summarize([{"length": 1, "rmsDb": -90, "singing": 0.5}], 1, POLICY)
         self.assertIsNone(result["mean"])
 
 
@@ -51,6 +51,13 @@ JOB = {
 
 
 class Process(unittest.TestCase):
+    def test_本站要的模型和这里不一致就报失败_不打分(self):
+        atlas = FakeAtlas([])
+        job = {**JOB, "params": {**JOB["params"], "policy": {**POLICY, "model": "别的模型"}}}
+        process(atlas, job, lambda url: self.fail("不该下载"), lambda p, policy: self.fail("不该打分"), threading.Event())
+        self.assertEqual(atlas.calls[-1][2]["status"], "failed")
+        self.assertIn("模型不一致", atlas.calls[-1][2]["error"])
+
     def test_推理当前这个时已经在下载下一个(self):
         atlas = FakeAtlas([])
         fetching = threading.Event()
