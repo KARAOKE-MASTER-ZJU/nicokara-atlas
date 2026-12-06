@@ -68,22 +68,12 @@ export function titleCandidates(songs: readonly SongIdentity[], text: string) {
     .slice(0, 5);
 }
 
-const livePattern = /(?:^|[^a-z])live(?:$|[^a-z])|ライブ|现场|現場/;
-
 /**
- * 按标题标注人声与 LIVE；判断不了人声时标「未标注Vocal」
+ * 按标题标注人声；判断不了时标「未标注Vocal」，交给人声检测
  * @param videoTitle 视频标题
- * @param partTitle 分 P 标题
- * @param songNames 已匹配歌曲的名字，避免歌名里的词被当成人声标记
+ * @param partTitle 分 P 标题（单 P 视频传空）
  */
-export function autoTags(
-  videoTitle: string,
-  partTitle: string,
-  songNames: readonly string[] = [],
-) {
-  const vocal = inferVideoTags(videoTitle, partTitle, "", songNames);
-  const tags = vocal.length ? [...vocal] : ["vocal-unmarked"];
-  const text = (partTitle || videoTitle).normalize("NFKC").toLowerCase();
-  if (livePattern.test(text)) tags.push("live");
-  return tags;
+export function autoTags(videoTitle: string, partTitle: string) {
+  const vocal = inferVideoTags(videoTitle, partTitle);
+  return vocal.length ? [...vocal] : ["vocal-unmarked"];
 }

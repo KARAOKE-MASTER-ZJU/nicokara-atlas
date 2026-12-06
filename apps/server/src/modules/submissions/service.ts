@@ -264,10 +264,10 @@ export async function collectVideos(
               ? "pending"
               : review,
           songId: song?.id ?? null,
+          // 人声：多 P 看分 P 标题，单 P 看视频标题（单 P 的分 P 名常是文件名）
           tagIds: autoTags(
             video.title,
-            partTitle,
-            song ? [song.title, ...song.aliases] : [],
+            video.parts.length > 1 ? partTitle : "",
           ),
           source,
           sourceTags,

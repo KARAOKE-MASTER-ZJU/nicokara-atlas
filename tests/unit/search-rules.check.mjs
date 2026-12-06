@@ -233,15 +233,10 @@ test("each part supplies its own vocal type", () => {
   assert.deepEqual(inferVideoTags(title, "off vocal"), ["off"]);
   assert.deepEqual(inferVideoTags("Song off vocal", "原唱"), ["on"]);
   assert.deepEqual(inferVideoTags("Song on vocal", "伴奏"), ["off"]);
-  assert.deepEqual(inferVideoTags("Song off vocal", "仅封面"), ["off"]);
-  assert.deepEqual(inferVideoTags(title, "Song (On)"), ["on"]);
   assert.deepEqual(inferVideoTags(title, "vocal off"), ["off"]);
   assert.deepEqual(inferVideoTags("Song_on vocal"), ["on"]);
-  assert.deepEqual(inferVideoTags("Song on vocal", "假名注音"), ["on"]);
-  assert.deepEqual(inferVideoTags(title, "和声"), ["off"]);
   assert.deepEqual(inferVideoTags("Song on vocal", "on/off"), []);
   assert.deepEqual(inferVideoTags("Keep on Riddim"), []);
-  assert.deepEqual(inferVideoTags("Song CD/伴奏音源", "CD音源"), ["on"]);
   assert.deepEqual(inferVideoTags("Song CD/伴奏音源", "伴奏音源"), ["off"]);
   assert.deepEqual(inferVideoTags("Song on+off vocal"), []);
   assert.deepEqual(inferVideoTags("Song off vocal"), ["off"]);

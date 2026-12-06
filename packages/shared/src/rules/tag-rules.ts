@@ -21,114 +21,35 @@ const removeAmbiguousVocalPhrases = (value: string) =>
     .replace(/\boff\s*(?:\/|&|and|\+)\s*on\s*[-_ ]?vocal\b/gi, " ")
     .replace(/オン\s*[／/&＆]\s*オフ(?:ボーカル|ボ)?/g, " ");
 
+// 人声只认这几种写法（2026-12-06 与 StarFreedomX 商定，按旧曲库真实标题统计后精简）：
+// Off：off vocal（含 offvocal、off_vocal）、vocal off、伴奏；On：on vocal、vocal on、原唱。
+// 其他写法不猜，标「未标注Vocal」交给人声检测，免得误判
 const OFF_PATTERNS = [
-  /(?:^|[^a-z0-9])off[\s_-]*vocal\b/,
-  /\bvocal[\s_-]*off\b/,
-  /\boff[\s_-]*v\b/,
-  /^\s*off\s*$/,
-  /[[({【]\s*off\s*[\])}】]/,
-  /消音|消人声|消人聲|无主唱|無主唱/,
-  /(?:^|[^a-z])(?:inst|instrumental)(?=$|[^a-z])/,
-  /(?:^|[\s[({【])(?:和声|和聲|ハモリ|chorus)(?:$|[\s\])}】])/,
-  /\boff\s*[-_ ]?vocal\b/,
-  /\boffvocal\b/,
-  /\boff\s*ver(?:sion)?\b/,
-  /オフボ(?:ーカル)?/,
-  /ボーカルなし/,
-  /歌なし/,
-  /声なし/,
-  /无人声|無人声|无原唱|無原唱|去人声|去人聲/,
-  /(?:纯|純)?伴奏/,
-  /和声伴奏|和聲伴奏/,
-  /无和声|無和聲/,
-  /\binstrumental\b/,
-  /\binst(?:\.|\s|$)/,
-  /カラオケ音源/,
-  /(?:dam|wzy)\s*音源/,
+  /(?<![a-z])off[\s_-]*vocal(?![a-z])/,
+  /(?<![a-z])vocal[\s_-]*off(?![a-z])/,
+  /伴奏/,
 ];
 const ON_PATTERNS = [
-  /(?:^|[^a-z0-9])on[\s_-]*vocal\b/,
-  /\bvocal[\s_-]*on\b/,
-  /\bon[\s_-]*v\b/,
-  /^\s*on\s*$/,
-  /[[({【]\s*on\s*[\])}】]/,
-  /人声版|人聲版|带原唱|帶原唱/,
-  /\bon\s*[-_ ]?vocal\b/,
-  /\bonvocal\b/,
-  /\bon\s*ver(?:sion)?\b/,
-  /オンボ(?:ーカル)?/,
-  /ボーカルあり/,
-  /歌あり/,
-  /有人声|有人聲|带人声|帶人聲|原唱|原声|原聲|原曲/,
+  /(?<![a-z])on[\s_-]*vocal(?![a-z])/,
+  /(?<![a-z])vocal[\s_-]*on(?![a-z])/,
+  /原唱/,
 ];
 
 const matchesAny = (text: string, patterns: readonly RegExp[]) =>
   patterns.some((pattern) => pattern.test(text));
+/** 只有一边命中才下判断；两边都命中（如「原唱/伴奏」）或都没命中就不判 */
 const vocalEvidence = (text: string): string[] => {
   const off = matchesAny(text, OFF_PATTERNS);
-  const on = matchesAny(
-    text.replace(/无原唱|無原唱|无人声|無人声|無人聲|无和声|無和聲/g, " "),
-    ON_PATTERNS,
-  );
+  // 「无原唱」是 Off 的说法，不能当成原唱
+  const on = matchesAny(text.replace(/[无無]原唱/g, " "), ON_PATTERNS);
   return off === on ? [] : [off ? "off" : "on"];
 };
-const withoutSongNames = (text: string, names: readonly string[]) => {
-  for (const normalized of [
-    ...new Set(names.filter(Boolean).map((name) => normalize(name).trim())),
-  ].sort((a, b) => b.length - a.length)) {
-    if (normalized) text = text.replace(normalized, " ");
-  }
-  return text;
-};
-const sourceEvidence = (text: string): string[] => {
-  // Chorus here describes an audio variant, with song names removed by the caller.
-  if (/(?:^|[^a-z0-9])chorus(?=$|[^a-z0-9])|保留和[声聲]/.test(text))
-    return ["off"];
-  const explicit = vocalEvidence(text);
-  if (explicit.length) return explicit;
-  if (/(?:^|[^a-z0-9])(?:cd|live)\s*(?:音[频頻]|音源)/.test(text))
-    return ["on"];
-  return [];
-};
-
-export function inferVideoTags(
-  title: unknown,
-  partTitle = "",
-  _url = "",
-  songNames: readonly string[] = [],
-) {
-  const full = withoutSongNames(normalize(title), songNames);
-  const part = withoutSongNames(normalize(partTitle), songNames);
-  if (/\b(?:on|off)\s*(?:\/|&|and|\+)\s*(?:on|off)\b/.test(part)) return [];
-  const partEvidence = sourceEvidence(removeAmbiguousVocalPhrases(part));
-  if (partEvidence.length) return partEvidence;
-  // A list of distinct audio sources in an overall title is not a page label.
-  const listedTypes = new Set(
-    [
-      ...full.matchAll(
-        /\b(?:cd|live|chorus)\b|\b(?:on|off)[\s_-]*vocal\b|伴奏/g,
-      ),
-    ].map((match) => match[0]),
-  );
-  const mixedFull =
-    (listedTypes.size > 1 && /[/&、+]/.test(full)) ||
-    /\b(?:on|off)\s*(?:\/|&|and|\+)\s*(?:on|off)\b/.test(full);
-  const fullEvidence = mixedFull
-    ? []
-    : sourceEvidence(removeAmbiguousVocalPhrases(full));
-  if (fullEvidence.length) return fullEvidence;
-  return [];
-}
-
-export function inferVideoTagsV1(title: unknown, partTitle = "") {
+export function inferVideoTags(title: unknown, partTitle = "", _url = "") {
   const full = normalize(title);
   const part = normalize(partTitle);
-  const vocalSource = removeAmbiguousVocalPhrases(part || full);
-  const tags = [];
-  const off = matchesAny(vocalSource, OFF_PATTERNS);
-  const on = matchesAny(vocalSource, ON_PATTERNS);
-  if (off !== on) tags.push(off ? "off" : "on");
-  return tags;
+  if (/\b(?:on|off)\s*(?:\/|&|and|\+)\s*(?:on|off)\b/.test(part)) return [];
+  // 多 P 视频只看分 P 标题（总标题常把各分 P 的版本都列出来，回退去看会判错），单 P 看视频标题
+  return vocalEvidence(removeAmbiguousVocalPhrases(partTitle ? part : full));
 }
 
 export function inferSiblingVocalTags(videos: readonly ScreenableVideo[]) {

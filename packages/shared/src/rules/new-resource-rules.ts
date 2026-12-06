@@ -96,7 +96,6 @@ export function prepareNewResourceParts(
 export function tagNewResources(
   added: TaggableVideo[],
   existing: readonly TaggableVideo[] = [],
-  songNames: readonly string[] = [],
 ) {
   // Never mutate existing records, including sibling pages and their tag arrays.
   for (const video of added)
@@ -104,7 +103,6 @@ export function tagNewResources(
       video.sourceTitle ?? video.title,
       video.sourcePartTitle || "",
       video.url,
-      songNames,
     );
   const context = [...existing, ...added].map((video) => ({
     ...video,

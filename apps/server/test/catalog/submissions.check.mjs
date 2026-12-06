@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { tokenHash } from "../../dist/modules/accounts/credentials.js";
-import { matchSong, autoTags } from "../../dist/modules/submissions/match.js";
+import { matchSong } from "../../dist/modules/submissions/match.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
 
@@ -153,12 +153,6 @@ test("自动挂歌只在曲名和演唱者都对上、且只对上一首时发�
   );
 });
 
-test("人声按标题判断，判断不了标未标注，LIVE 单独标出", () => {
-  assert.deepEqual(autoTags("春日影 Off Vocal", ""), ["off"]);
-  assert.deepEqual(autoTags("春日影 卡拉OK", ""), ["vocal-unmarked"]);
-  assert.ok(autoTags("合集", "迷星叫 LIVE").includes("live"));
-});
-
 test("收录一个视频：读详情、挂歌、标注；人手动添加的直接算已审核", async () => {
   const { db, call, video } = await setup();
   try {
@@ -220,7 +214,7 @@ test("多 P 视频按各分 P 的标题分别匹配；带 ?p= 只收那一 P", a
       ]),
       [
         [1, "s_haru", ["on"]],
-        [2, "s_mei", ["live"]],
+        [2, "s_mei", []],
         [3, null, ["off"]], // 分 P 标题里没有演唱者
       ],
     );
