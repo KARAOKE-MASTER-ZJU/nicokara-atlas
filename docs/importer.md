@@ -103,7 +103,7 @@ interface ImportSong {
 ### 3.2 运行方式（已完成）
 
 ```sh
-# 常驻（服务器上一个 systemd 服务）
+# 常驻（服务器上一个 systemd 服务，见 ops/workers/）
 ATLAS_URL=https://… ATLAS_API_KEY=atk_… pnpm importer worker
 # 手动跑一次：只打印，不交给本站；--out 把目录写成 JSON
 pnpm importer run lovelive --dry-run --out lovelive.json

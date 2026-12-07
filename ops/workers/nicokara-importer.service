@@ -1,0 +1,32 @@
+# 企划导入工作程序（apps/importer）。只主动连本站，不开端口，放在哪台机器都行。
+# 安装与升级见同目录 README.md
+[Unit]
+Description=Nicokara project importer (worker)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=nicokara
+Group=nicokara
+# 仓库检出目录；导入程序直接用 Node 24 跑 TS 源码，不需要 pnpm install
+WorkingDirectory=/opt/nicokara-workers
+# ATLAS_URL、ATLAS_API_KEY（导入页添加工作程序时勾「企划导入」得到的 Key）
+EnvironmentFile=/etc/nicokara-atlas/importer.env
+# 外部页面缓存（LL-Fans、fujiwarahaji 的详情页，平时只读新歌）
+StateDirectory=nicokara-importer
+Environment=IMPORTER_CACHE=/var/lib/nicokara-importer/cache
+ExecStart=/opt/node-v24.19.0-linux-x64/bin/node apps/importer/src/cli.ts worker
+Restart=on-failure
+RestartSec=30
+# 收到 SIGTERM 立即停止等待并退出；正在采集的任务会被本站收回、重新排队
+TimeoutStopSec=30
+Nice=10
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

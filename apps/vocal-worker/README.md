@@ -32,6 +32,8 @@ ATLAS_URL=https://… ATLAS_API_KEY=atk_… .venv/bin/python worker.py
 | `BILIBILI_COOKIES`       | 无     | Netscape 格式的 Cookie 文件，B 站要求登录时用 |
 | `FFMPEG`                 | 自动找 | FFmpeg 路径                                   |
 
+常驻运行用 systemd 服务，安装步骤见 [ops/workers](../../ops/workers/README.md)。
+
 **要放在国内的机器上（或者走回国代理）。** B 站音频 CDN 拒绝境外 IP（HTTP 567）。
 
 ## 流程
