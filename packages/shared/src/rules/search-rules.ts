@@ -1,25 +1,4 @@
-interface PublishedBaseline {
-  versions: readonly { id: string; trackId: string }[];
-  videos: readonly { songVersionId: string; url: string }[];
-  tracks?: readonly { id: string; title: string }[];
-}
-interface ResourceAssociation {
-  title?: string;
-  partTitle?: string;
-  songName?: string;
-  trackId?: string;
-  url?: string;
-  aliases?: readonly string[];
-}
-interface SearchRow {
-  标题?: string;
-  分P标题?: string;
-  歌曲名?: string;
-  标签?: string;
-  URL?: string;
-}
-
-export const KARAOKE_KEYWORDS = [
+const KARAOKE_KEYWORDS = [
   "ニコカラ",
   "纯k",
   "KTV",
@@ -35,7 +14,6 @@ const normalize = (value: unknown) =>
 const compact = (value: unknown) =>
   normalize(value).replace(/[\p{P}\p{S}\s_]+/gu, "");
 
-export const RESOURCE_BOUNDARY_THRESHOLD = 20;
 const boundaryText = (value: unknown) =>
   normalize(value)
     .replace(/[‐‑‒–—―−－]/gu, "-")
@@ -52,61 +30,6 @@ const escapePattern = (value: string) =>
 const BRACKET_CHARACTERS = "()[]{}【】「」『』《》〈〉〔〕〖〗〘〙〚〛";
 const isBracket = (character: string | undefined) =>
   Boolean(character) && BRACKET_CHARACTERS.includes(character!);
-export function resourceIdentity(url: string | URL | undefined) {
-  try {
-    const u = new URL(url!);
-    return `${u.pathname.match(/BV[a-zA-Z0-9]+/u)?.[0] || u.pathname}#${u.searchParams.get("p") || 1}`;
-  } catch {
-    return String(url || "");
-  }
-}
-export function createPublishedBaseline(data: PublishedBaseline) {
-  const versions = new Map(data.versions.map((v) => [v.id, v.trackId]));
-  return new Set(
-    data.videos.map(
-      (v) => `${versions.get(v.songVersionId)}|${resourceIdentity(v.url)}`,
-    ),
-  );
-}
-export function classifyResource(
-  resource: ResourceAssociation,
-  baseline = new Set<string>(),
-) {
-  const {
-    title,
-    partTitle = "",
-    songName,
-    trackId,
-    url,
-    aliases = [],
-  } = resource;
-  const protectedResource = baseline.has(`${trackId}|${resourceIdentity(url)}`);
-  const matched = [songName, ...aliases]
-    .filter(Boolean)
-    .some(
-      (name) =>
-        matchesSongTitle(title, name, true) ||
-        matchesSongTitle(partTitle, name, true),
-    );
-  if (matched)
-    return {
-      status: "accepted",
-      reason: "title-or-part-boundary",
-      protectedResource,
-    };
-  if (protectedResource)
-    return {
-      status: "accepted",
-      reason: "published-association-preserved",
-      protectedResource: true,
-    };
-  if (
-    compact(title).includes(compact(songName)) ||
-    compact(partTitle).includes(compact(songName))
-  )
-    return { status: "review", reason: "ambiguous-name-or-boundary" };
-  return { status: "excluded", reason: "no-song-name" };
-}
 function completeNameBoundary(
   title: unknown,
   songName: unknown,
@@ -313,45 +236,6 @@ export function searchCandidateGate(
   )
     ? "collection"
     : null;
-}
-
-export function acceptsSearchRow(row: SearchRow, forceBoundary = false) {
-  return (
-    (matchesSongTitle(row["标题"], row["歌曲名"], forceBoundary === true) ||
-      matchesSongTitle(row["分P标题"], row["歌曲名"], true)) &&
-    matchedKaraokeKeywords(row["标题"], row["分P标题"], row["标签"]).length > 0
-  );
-}
-
-export function filterSearchRows<T extends SearchRow>(
-  rows: readonly T[],
-  { publishedLibrary }: { publishedLibrary?: PublishedBaseline } = {},
-) {
-  const baseline = publishedLibrary
-    ? createPublishedBaseline(publishedLibrary)
-    : new Set<string>();
-  const canonical = new Map(
-    (publishedLibrary?.tracks || []).map((t) => [normalize(t.title).trim(), t]),
-  );
-  return rows.filter((row) => {
-    if (
-      !matchedKaraokeKeywords(row["标题"], row["分P标题"], row["标签"]).length
-    )
-      return false;
-    const track = canonical.get(normalize(row["歌曲名"]).trim());
-    return (
-      classifyResource(
-        {
-          title: row["标题"],
-          partTitle: row["分P标题"],
-          songName: row["歌曲名"],
-          trackId: track?.id,
-          url: row.URL,
-        },
-        baseline,
-      ).status === "accepted"
-    );
-  });
 }
 
 export function songSearchVariants(songName: unknown) {

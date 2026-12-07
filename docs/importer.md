@@ -1,6 +1,6 @@
 # 第 6 步：企划导入
 
-> 状态：设计稿，待确认。总体设计见 [redesign.md](redesign.md)。
+> 状态：已实施（2026-12-04）。总体设计见 [redesign.md](redesign.md)；常驻运行的 systemd 服务见 [ops/workers](../ops/workers/README.md)。
 
 ## 1. 目标与边界
 
@@ -123,6 +123,7 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 
 - 表 `api_keys`：`id`、`name`、`key_hash`、`created_by`、`created_at`、`last_used_at`、`revoked_at`，以及心跳记下的 `version`、`capabilities`、`last_seen_at`。明文形如 `atk_…`，只在生成时返回一次，库里只存哈希。
 - 请求头 `Authorization: Bearer atk_…`。Key 是一个操作者（操作日志里记为 `key:<id>`），**只能调用导入程序接口**：心跳、领任务、报进度、交目录、查已有编号。其他接口（确认导入、改曲库、收录、订阅、管理 Key 等）一律 403 `KEY_NOT_ALLOWED`，泄露了也改不了曲库。
+- Key 按用途给权限（`api_keys.scopes`：`import` 企划导入、`vocal` 人声检测，添加时勾选）：心跳里只登记允许的任务种类，也只能交对应的结果；导入页「导入程序」后来改称「工作程序」。人声检测见 redesign.md「第四批」。
 - 工作程序接口（心跳、领任务、报进度）只能用 Key 调，本站按 Key 认人：领任务、报进度都核对是不是同一个 Key，别的 Key 或管理员登录都冒充不了。导入程序不再自己报名字（去掉 `IMPORTER_NAME`）。
 - 接口（管理员）：`POST /api/keys {name}`（添加导入程序）、`DELETE /api/keys/:id`（吊销，立即失效并从列表消失）、`GET /api/workers`（已登记的导入程序：未连接 / 在线 / 离线，3 分钟内有心跳算在线）。
 
@@ -202,8 +203,8 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 
 ## 6. 实施顺序
 
-1. 本站：放宽审核规则（§4.7）；歌曲排除（§4.6）；API Key；`worker_jobs` 与工作程序接口；`import_sources`、`import_previews` 与目录接口。
-2. 导入程序骨架：心跳、领任务、上报，`--dry-run`。
+1. 本站：放宽审核规则（§4.7）；歌曲排除（§4.6）；API Key；`worker_jobs` 与工作程序接口；`import_sources`、`import_catalogs` 与目录接口。（已完成）
+2. 导入程序骨架：心跳、领任务、上报，`--dry-run`。（已完成）
 3. 先接 LoveLive!（llfans），把整条链路跑通；再接 BanG Dream!（Bestdori + Moenotes 与合并）和 IDOL M@STER（fujiwarahaji）。（已完成）
 4. 网页「导入」页。（已完成）
 

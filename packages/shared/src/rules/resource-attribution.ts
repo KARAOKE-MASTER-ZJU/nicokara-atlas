@@ -8,7 +8,7 @@ export interface VersionIdentity {
   readonly trackId: string;
   readonly displayName: string;
 }
-export interface ResourcePart {
+interface ResourcePart {
   page: number;
   part?: string;
   duration?: number | string;
@@ -95,7 +95,7 @@ function catalogFor(
   return { byTrack, names, artists, artistNames };
 }
 
-export function cleanResourceCaption(value: unknown) {
+function cleanResourceCaption(value: unknown) {
   return canonical(value)
     .replace(/(?:_\d+)?_(?:\d*nicokaraoutput|yurika出力)[\w_]*$/iu, "")
     .replace(
@@ -107,7 +107,7 @@ export function cleanResourceCaption(value: unknown) {
     .trim();
 }
 
-export function resourceFormatLabel(value: unknown) {
+function resourceFormatLabel(value: unknown) {
   if (/^(?:one\s*p|[a-z]+\s+mix)\.?\s*ver\.?$/iu.test(canonical(value)))
     return true;
   const label = canonical(value)
@@ -397,30 +397,6 @@ function songField(value: unknown, catalog: Catalog): SongField {
     };
   }
   return result(text, false, "plain-title", !!text);
-}
-
-// Also used by automatic suggestions, so they cannot search the discarded
-// artist/quality text after the attribution parser has isolated a song.
-export function extractResourceSongTitle(
-  value: unknown,
-  tracks: readonly TrackIdentity[] = [],
-  versions: readonly VersionIdentity[] = [],
-) {
-  const parsed = songField(value, catalogFor(tracks, versions));
-  const { field, rule, extracted, matches, ambiguous } = parsed;
-  return {
-    field,
-    title: matches.length === 1 ? matches[0].title : extracted ? field : null,
-    rule: rule || "ambiguous-credit",
-    status: ambiguous
-      ? "ambiguous"
-      : extracted
-        ? "extracted"
-        : field
-          ? "unparsed"
-          : "format",
-    candidateIds: matches.map((t) => t.id),
-  };
 }
 
 function performerMention(context: string, displayName: string) {

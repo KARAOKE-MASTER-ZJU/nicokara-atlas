@@ -123,7 +123,7 @@ async function prepareKey(options) {
 }
 
 const sameRows = {
-  library_state: [{ id: "main", version: "v1" }],
+  songs: [{ id: "s_1", title: "春日影" }],
   profiles: [{ id: "p1" }],
 };
 

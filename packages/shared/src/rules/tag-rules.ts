@@ -1,12 +1,3 @@
-interface ScreenableVideo {
-  url?: string;
-  title?: string;
-  tagIds?: string[];
-  sourcePartTitle?: string;
-  duration?: unknown;
-  durationScreened?: boolean;
-}
-
 const normalize = (value: unknown) =>
   String(value || "")
     .normalize("NFKC")
@@ -52,52 +43,6 @@ export function inferVideoTags(title: unknown, partTitle = "", _url = "") {
   return vocalEvidence(removeAmbiguousVocalPhrases(partTitle ? part : full));
 }
 
-export function inferSiblingVocalTags(videos: readonly ScreenableVideo[]) {
-  const groups = new Map<string, Map<number, ScreenableVideo[]>>();
-  for (const video of videos) {
-    const bvid = String(video.url || "").match(/BV[a-z0-9]+/i)?.[0];
-    if (!bvid) continue;
-    const page = Number(String(video.url).match(/[?&]p=(\d+)/)?.[1] || 1);
-    if (!groups.has(bvid)) groups.set(bvid, new Map());
-    const pages = groups.get(bvid)!;
-    if (!pages.has(page)) pages.set(page, []);
-    pages.get(page)!.push(video);
-  }
-  let changed = 0;
-  for (const pages of groups.values()) {
-    if (pages.size < 2) continue;
-    const offPages = [...pages.values()].filter((entries) =>
-      entries.some((video) => (video.tagIds || []).includes("off")),
-    );
-    if (offPages.length === 0) continue;
-    for (const entries of pages.values()) {
-      // The same BV+P can be assigned to multiple songs; do not infer On on
-      // an existing Off page simply because another copy has no tag.
-      if (entries.some((video) => (video.tagIds || []).includes("off")))
-        continue;
-      for (const video of entries) {
-        if ((video.tagIds || []).some((tag) => tag === "on" || tag === "off"))
-          continue;
-        const part = normalize(
-          video.sourcePartTitle ??
-            String(video.title || "")
-              .split(" / ")
-              .at(-1),
-        );
-        if (
-          !/^(?:假名|罗马音|羅馬音|字幕|仅封面|封面|修正版|补全漏音)(?:$|[\s（(【[])/.test(
-            part,
-          )
-        )
-          continue;
-        video.tagIds = [...(video.tagIds || []), "on"];
-        changed++;
-      }
-    }
-  }
-  return changed;
-}
-
 export function addExclusiveVideoTag(
   tagIds: readonly string[] = [],
   id: string,
@@ -116,35 +61,4 @@ export function addExclusiveVideoTag(
       id,
     ]),
   ];
-}
-
-export function durationSeconds(value: unknown) {
-  if (typeof value === "number")
-    return Number.isFinite(value) && value >= 0 ? value : null;
-  const text = String(value ?? "")
-    .normalize("NFKC")
-    .trim();
-  if (/^\d+(?:\.\d+)?$/.test(text)) return Number(text);
-  if (!/^\d+:\d{1,2}(?::\d{1,2})?$/.test(text)) return null;
-  const parts = text.split(":").map(Number);
-  if (parts.slice(1).some((part) => part >= 60)) return null;
-  return parts.reduce((seconds, part) => seconds * 60 + part, 0);
-}
-
-export function screenVideoDurations(videos: readonly ScreenableVideo[]) {
-  let added = 0;
-  for (const video of videos) {
-    if (video.durationScreened) continue;
-    const seconds = durationSeconds(video.duration);
-    if (seconds === null) continue;
-    if (
-      (seconds < 20 || seconds > 600) &&
-      !(video.tagIds || []).includes("custom-time-anomaly")
-    ) {
-      video.tagIds = [...(video.tagIds || []), "custom-time-anomaly"];
-      added++;
-    }
-    video.durationScreened = true;
-  }
-  return added;
 }

@@ -1,13 +1,13 @@
 # ECS 后端与运维
 
-本机开发入口见[开发说明](../../DEVELOP.md#本机后端与配置)。修改 API 看 [Fastify 路由](src/http/routes/)，维护曲库写入看[曲库模块](src/modules/library/)，修改数据库连接或 B 站限速看[基础设施](src/infra/)。表结构只在 [schema.sql](resources/schema.sql) 中维护，服务启动时整份执行。直接用 Node 运行仓库中的服务端命令前执行 `pnpm run build:server`。仓库编译输出为 `apps/server/dist/`。ECS 保留下面的包内入口路径，发布包已编译，可直接启动。
+本机开发入口见[开发说明](../../DEVELOP.md#本机后端与配置)。修改 API 看 [Fastify 路由](src/http/routes/)，维护曲库写入看[曲库模块](src/modules/catalog/)，修改数据库连接或 B 站限速看[基础设施](src/infra/)。表结构只在 [schema.sql](resources/schema.sql) 中维护，服务启动时整份执行。直接用 Node 运行仓库中的服务端命令前执行 `pnpm run build:server`。仓库编译输出为 `apps/server/dist/`。ECS 保留下面的包内入口路径，发布包已编译，可直接启动。
 
 | 运行项                            | ECS 包内入口                                    | 源码                                     |
 | --------------------------------- | ----------------------------------------------- | ---------------------------------------- |
 | 主 API，Nginx 转发至回环端口 8788 | `server/index.mjs`，服务 `nicokara-ecs`         | [main.ts](src/main.ts)                   |
 | PostgreSQL 加密备份与恢复验证     | `server/backup.mjs`、`server/restore-check.mjs` | [备份与恢复命令](src/operations/backup/) |
 
-定时调度、人声检测和企划元数据采集已从本项目移除（见[重构设计](../../docs/redesign.md)）。发布时部署脚本会停用旧的 `nicokara-scheduler`、`nicokara-vocal` 和 `nicokara-bandori/llfans/fuji` 定时器。
+订阅扫描、失效检查和给工作程序建任务都在主进程的后台循环里跑（`READ_ONLY=true` 时不跑）。企划导入与人声检测是独立的工作程序（[apps/importer](../importer/)、[apps/vocal-worker](../vocal-worker/README.md)），不在发布包里，systemd 服务见 [ops/workers](../../ops/workers/README.md)。发布时部署脚本会停用旧的 `nicokara-scheduler`、`nicokara-vocal` 和 `nicokara-bandori/llfans/fuji` 定时器。
 
 ## 发布与回滚
 

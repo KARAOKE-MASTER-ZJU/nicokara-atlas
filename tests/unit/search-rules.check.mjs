@@ -1,17 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  matchesSongTitle,
-  acceptsSearchRow,
-  classifyResource,
-  createPublishedBaseline,
-  filterSearchRows,
-} from "@atlas/shared/rules/search-rules";
+import { matchesSongTitle } from "@atlas/shared/rules/search-rules";
 import {
   inferVideoTags,
-  inferSiblingVocalTags,
   addExclusiveVideoTag,
-  screenVideoDurations,
 } from "@atlas/shared/rules/tag-rules";
 
 test("short names occupy a complete song-name segment without performer matching", () => {
@@ -141,92 +133,6 @@ test("complete names protect internal punctuation and reject partial names", () 
     assert.equal(matchesSongTitle(title, song, true), expected, title);
 });
 
-test("uploader and singing words do not exclude keyword matches", () => {
-  assert.equal(
-    acceptsSearchRow({
-      歌曲名: "約束",
-      标题: "【ビリカラ】約束 / cover",
-      UP主: "KannaTokiba",
-    }),
-    true,
-  );
-});
-
-test("formatting, metadata and per-page names do not require an artist match", () => {
-  for (const [title, song] of [
-    ["【纯K投屏】Yes! BanG Dream!", "Yes! BanG_Dream!"],
-    ["【ニコカラ】Firebird - Another Artist", "FIRE BIRD"],
-    ["「ニコカラ」KiLLKiSS", "KiLLKiSS"],
-    ["【ニコカラ】FIRE BIRD『作品说明』", "FIRE BIRD"],
-    ["【カラオケ】碧天伴走 ⧸ Whatever", "碧天伴走"],
-    ["【卡拉OK字幕】Returns Full.ver", "Returns"],
-    ["【純K】栞-MYGO!!!!!", "栞"],
-    ["【純K】R-OtherArtist", "R"],
-  ])
-    assert.equal(matchesSongTitle(title, song, true), true, title);
-  assert.equal(
-    acceptsSearchRow(
-      {
-        标题: "【ニコカラ】合集说明",
-        分P标题: "春日影 (MyGO!!!!! ver.) - MV ver",
-        歌曲名: "春日影 (MyGO!!!!! ver.)",
-      },
-      true,
-    ),
-    true,
-  );
-});
-
-test("published protection applies only to the exact song/BV/page, with no special medley exclusion", () => {
-  const data = {
-    tracks: [{ id: "a", title: "音一会" }],
-    versions: [{ id: "v", trackId: "a" }],
-    videos: [
-      { songVersionId: "v", url: "https://www.bilibili.com/video/BVabc/?p=2" },
-    ],
-  };
-  const baseline = createPublishedBaseline(data);
-  const resource = {
-    title: "未知标题",
-    songName: "音一会",
-    trackId: "a",
-    url: "https://www.bilibili.com/video/BVabc/?p=2",
-  };
-  assert.equal(
-    classifyResource(resource, baseline).reason,
-    "published-association-preserved",
-  );
-  assert.equal(
-    classifyResource({ ...resource, trackId: "b" }, baseline).status,
-    "excluded",
-  );
-  assert.equal(
-    classifyResource(
-      { ...resource, url: "https://www.bilibili.com/video/BVabc/?p=1" },
-      baseline,
-    ).status,
-    "excluded",
-  );
-  assert.equal(
-    classifyResource({ ...resource, title: "音一会+焚音打" }, baseline).status,
-    "accepted",
-  );
-  assert.equal(
-    matchesSongTitle("【ニコカラ】Song（串烧 / medley）", "Song", true),
-    true,
-  );
-  assert.equal(
-    filterSearchRows([
-      {
-        歌曲名: "ONENESS",
-        标题: "【ニコカラ】ONENESS HARMONY",
-        URL: "https://example.com",
-      },
-    ]).length,
-    0,
-  );
-});
-
 test("each part supplies its own vocal type", () => {
   const title = "【ニコカラ】Song (on/off vocal)";
   assert.deepEqual(inferVideoTags(title, "on vocal"), ["on"]);
@@ -240,29 +146,6 @@ test("each part supplies its own vocal type", () => {
   assert.deepEqual(inferVideoTags("Song CD/伴奏音源", "伴奏音源"), ["off"]);
   assert.deepEqual(inferVideoTags("Song on+off vocal"), []);
   assert.deepEqual(inferVideoTags("Song off vocal"), ["off"]);
-});
-
-test("one or more Off pages supply On only to untagged siblings of the same BV", () => {
-  const make = (bv, page, tags = []) => ({
-    url: `https://www.bilibili.com/video/${bv}/?p=${page}`,
-    sourcePartTitle: "假名",
-    tagIds: tags,
-  });
-  const videos = [
-    make("BVabc", 1, ["off"]),
-    make("BVabc", 2, ["live"]),
-    make("BVabc", 3, ["on"]),
-    make("BVother", 1),
-    make("BVsingle", 1, ["off"]),
-    make("BVmulti", 1, ["off"]),
-    make("BVmulti", 2, ["off"]),
-    make("BVmulti", 3),
-  ];
-  assert.equal(inferSiblingVocalTags(videos), 2);
-  assert.deepEqual(videos[1].tagIds, ["live", "on"]);
-  assert.deepEqual(videos[3].tagIds, []);
-  assert.deepEqual(videos[7].tagIds, ["on"]);
-  assert.equal(inferSiblingVocalTags(videos), 0);
 });
 
 test("On and Off are exclusive; the newly added tag wins", () => {
@@ -287,19 +170,6 @@ test("Live wording never creates a Live tag", () => {
     assert.deepEqual(inferVideoTags(title, "on vocal"), ["on"]);
     assert.deepEqual(inferVideoTags(title, "off vocal"), ["off"]);
   }
-});
-
-test("duration screening is strict at 20 seconds and 10 minutes, once per video", () => {
-  const videos = ["0:19", "0:20", "10:00", "10:01", "1:00:00", "", "bad"].map(
-    (duration) => ({ duration, tagIds: ["on"] }),
-  );
-  assert.equal(screenVideoDurations(videos), 3);
-  assert.deepEqual(videos[0].tagIds, ["on", "custom-time-anomaly"]);
-  assert.deepEqual(videos[1].tagIds, ["on"]);
-  assert.deepEqual(videos[2].tagIds, ["on"]);
-  assert.equal(videos[5].durationScreened, undefined);
-  videos[0].tagIds = ["on"];
-  assert.equal(screenVideoDurations(videos), 0);
 });
 
 test("long names permit exactly one kana substitution with complete boundaries", () => {

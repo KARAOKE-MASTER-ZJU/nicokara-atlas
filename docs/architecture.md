@@ -5,29 +5,33 @@
 ```text
 apps/
   web/        Vue、Vite 和静态资源
-  server/     Fastify、PostgreSQL
+  server/     Fastify、PostgreSQL；订阅、失效检查的后台循环
+  importer/   企划导入工作程序（Node）
+  vocal-worker/ 人声检测工作程序（Python + ONNX）
   worker/     Cloudflare 入口和旧站跳转
 packages/
   shared/     跨端规则与 Node 请求包体工具，编译后分出口
   bilibili/   Node 和 Worker 共用的 B 站能力
 ops/
-  ecs/        发布映射、Nginx 和 systemd
+  ecs/        发布映射、Nginx
+  workers/    工作程序的 systemd 服务
   supabase/   历史建库、冻结与回退 SQL
 scripts/      本机启动、构建、部署及专项工具
 tests/        跨应用契约、夹具与共用工具
 docs/         开发、运维与历史记录
 ```
 
-| 要改什么                       | 去哪里                                                                                                                       |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| 页面、组件与业务交互           | [前端](../apps/web/src/)                                                                                                     |
-| 浏览器 API 与本机偏好存储      | [前端 services](../apps/web/src/services/)                                                                                   |
-| 本地预览示例曲库（合成数据）   | [sample-library.json](../apps/web/data/sample-library.json)                                                                  |
-| Fastify 路由、业务与数据访问   | [HTTP 路由](../apps/server/src/http/routes/)、[业务模块](../apps/server/src/modules/)、[基础设施](../apps/server/src/infra/) |
-| 备份与 PostgreSQL 表结构       | [备份与恢复](../apps/server/src/operations/backup/)、[schema.sql](../apps/server/resources/schema.sql)（唯一的表结构来源）   |
-| B 站搜索、来源、视频与访问策略 | [B 站包](../packages/bilibili/src/)                                                                                          |
-| 通用业务规则和 Node 请求体处理 | [共享包](../packages/shared/README.md)                                                                                       |
-| 云端入口、部署与运维           | [Worker](../apps/worker/README.md)、[ECS](../apps/server/README.md)、[备份说明](ecs-backups.md)                              |
+| 要改什么                       | 去哪里                                                                                                                                             |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 页面、组件与业务交互           | [前端](../apps/web/src/)                                                                                                                           |
+| 浏览器 API 与本机偏好存储      | [前端 services](../apps/web/src/services/)                                                                                                         |
+| 本地预览示例曲库（合成数据）   | [sample-library.json](../apps/web/data/sample-library.json)                                                                                        |
+| Fastify 路由、业务与数据访问   | [HTTP 路由](../apps/server/src/http/routes/)、[业务模块](../apps/server/src/modules/)、[基础设施](../apps/server/src/infra/)                       |
+| 备份与 PostgreSQL 表结构       | [备份与恢复](../apps/server/src/operations/backup/)、[schema.sql](../apps/server/resources/schema.sql)（唯一的表结构来源）                         |
+| B 站搜索、来源、视频与访问策略 | [B 站包](../packages/bilibili/src/)                                                                                                                |
+| 通用业务规则和 Node 请求体处理 | [共享包](../packages/shared/README.md)                                                                                                             |
+| 云端入口、部署与运维           | [Worker](../apps/worker/README.md)、[ECS](../apps/server/README.md)、[备份说明](ecs-backups.md)                                                    |
+| 企划导入与人声检测（工作程序） | [importer](../apps/importer/)、[importer.md](importer.md)、[vocal-worker](../apps/vocal-worker/README.md)、[ops/workers](../ops/workers/README.md) |
 
 ## 构建和发布
 

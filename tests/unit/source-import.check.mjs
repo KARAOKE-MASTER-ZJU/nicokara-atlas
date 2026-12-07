@@ -6,10 +6,7 @@ import {
   parseImportSource,
   signSourceQuery,
 } from "@atlas/bilibili";
-import {
-  planSourceImport,
-  sourceCandidateQuery,
-} from "@atlas/shared/rules/new-resource-rules";
+import { planSourceImport } from "@atlas/shared/rules/new-resource-rules";
 const { readCollection, readSourcePage } = createBilibiliClient();
 
 const bvid = "BV1fpv6BaEHD";
@@ -304,28 +301,6 @@ test("bulk video reading retrieves source tags and preserves page metadata", asy
   assert.equal(calls.length, 2);
 });
 
-test("vocal-only page titles use the main video title and Bandori resources match the existing song", () => {
-  const item = {
-    bvid: "BV1Yeam6TEFT",
-    title:
-      "【 カラオケ 】【Poppin'Party】前へススメ！ BanG_Dream! （On Vocal & Off Vocal)",
-    parts: [
-      { page: 1, part: "On Vocal" },
-      { page: 2, part: "Off Vocal" },
-    ],
-  };
-  assert.equal(sourceCandidateQuery(item, item.parts[0]), item.title);
-  const plan = planSourceImport(
-    [{ id: "a", title: "前へススメ！", aliases: [] }],
-    item,
-    [{ trackId: "a", displayName: "Poppin'Party" }],
-  );
-  assert.deepEqual(
-    plan.map((p) => p.trackId),
-    ["a", "a"],
-  );
-});
-
 test("blocked UP listing uses public playback pagination and survives a new reader", async () => {
   const calls = [];
   const fetcher = async (url, options) => {
@@ -533,4 +508,25 @@ test("UP empty end is explicit; missing lists and verification failures remain e
   const body = response.body;
   assert.equal(body.total, 0);
   assert.equal(body.finished, true);
+});
+
+test("合集里只写了 On / Off 的分 P 按视频总标题认歌（单曲重新检索用）", () => {
+  const item = {
+    bvid: "BV1Yeam6TEFT",
+    title:
+      "【 カラオケ 】【Poppin'Party】前へススメ！ BanG_Dream! （On Vocal & Off Vocal)",
+    parts: [
+      { page: 1, part: "On Vocal" },
+      { page: 2, part: "Off Vocal" },
+    ],
+  };
+  const plan = planSourceImport(
+    [{ id: "a", title: "前へススメ！", aliases: [] }],
+    item,
+    [{ trackId: "a", displayName: "Poppin'Party" }],
+  );
+  assert.deepEqual(
+    plan.map((p) => p.trackId),
+    ["a", "a"],
+  );
 });

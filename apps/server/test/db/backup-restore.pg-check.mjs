@@ -1,5 +1,5 @@
 import "../../../../tests/helpers/test-database-env.mjs";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
@@ -23,15 +23,21 @@ const targetUrl = new URL(sourceUrl);
 targetUrl.pathname = "/" + target;
 const source = createPool(sourceUrl),
   restored = createPool(targetUrl.toString());
-const execute = promisify(execFile),
-  tables = [
-    "library_state",
-    "profiles",
-    "user_favorites",
-    "admins",
-    "library_history",
-    "migration_runs",
-  ];
+const execute = promisify(execFile);
+// 表结构只取自 schema.sql；恢复检查逐表比较的那几张表各放一行合成数据
+const schema = await readFile(
+  new URL("../../resources/schema.sql", import.meta.url),
+  "utf8",
+);
+const synthetic = [
+  "INSERT INTO songs(id,title,artist) VALUES('s_restore','恢复演练','合成')",
+  "INSERT INTO videos(id,bvid,page,song_id,title,source) VALUES('v_restore','BV1aa411c7mA',1,'s_restore','恢复演练 卡拉OK','manual')",
+  "INSERT INTO video_tags VALUES('v_restore','off')",
+  "INSERT INTO audit_log(actor,action,entity,entity_id,after) VALUES('system:test','create','song','s_restore','{}')",
+  "INSERT INTO profiles(id,username) VALUES('00000000-0000-4000-8000-000000000001','restore')",
+  "INSERT INTO user_favorites VALUES('00000000-0000-4000-8000-000000000001','s_restore')",
+  "INSERT INTO admins(id,email,password_hash) VALUES('00000000-0000-4000-8000-000000000002','restore@test.local','x')",
+];
 const root = path.resolve(tmpdir()),
   directory = await mkdtemp(path.join(root, "atlas-pg-restore-"));
 if (!path.resolve(directory).startsWith(root + path.sep))
@@ -48,15 +54,8 @@ try {
       );
   }
   prepared = true;
-  for (const table of tables) {
-    await source.query(
-      `CREATE TABLE ${table} (id text PRIMARY KEY, value text NOT NULL)`,
-    );
-    await source.query(`INSERT INTO ${table} VALUES ($1,$2)`, [
-      "synthetic",
-      "restore regression " + table,
-    ]);
-  }
+  await source.query(schema);
+  for (const sql of synthetic) await source.query(sql);
   const dump = path.join(directory, "source.dump"),
     encrypted = path.join(directory, "atlas-pg-test.dump.enc"),
     key = randomBytes(32),
@@ -105,8 +104,12 @@ try {
   try {
     if (prepared)
       for (const pool of [source, restored])
-        for (const table of tables)
-          await pool.query(`DROP TABLE IF EXISTS ${table} CASCADE`);
+        for (const { tablename } of (
+          await pool.query(
+            "SELECT tablename FROM pg_tables WHERE schemaname='public'",
+          )
+        ).rows)
+          await pool.query(`DROP TABLE IF EXISTS "${tablename}" CASCADE`);
   } finally {
     await Promise.all([source.end(), restored.end()]);
     await rm(directory, { recursive: true, force: true });

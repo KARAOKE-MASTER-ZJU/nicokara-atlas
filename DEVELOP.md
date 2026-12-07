@@ -7,13 +7,16 @@
 ```text
 apps/
 ├── web/                  # Vue 3 + TypeScript + Vite 前端（源码在 src/，内置曲库在 data/）
-├── server/               # Node.js 24 + Fastify 5 + TypeScript 主后端
+├── server/               # Node.js 24 + Fastify 5 + TypeScript 主后端（含订阅、失效检查的后台循环）
+├── importer/             # 企划导入工作程序（Node 直接跑 TS，不依赖 npm 包）
+├── vocal-worker/         # 人声检测工作程序（Python + ONNX Runtime）
 └── worker/               # Cloudflare Edge Worker（TypeScript 入口）
 packages/
 ├── shared/               # 跨端纯业务规则（@atlas/shared/rules/*）与 Node 工具（@atlas/shared/node/*）
 └── bilibili/             # 运行时无关的 B 站上游查询、分页、限速与缓存库
 ops/
-├── ecs/                  # ECS 发布文件映射、Nginx、systemd 与部署配置示例
+├── ecs/                  # ECS 发布文件映射、Nginx 与部署配置示例
+├── workers/              # 两个工作程序的 systemd 服务与安装说明
 └── supabase/             # 历史建库、冻结与回退 SQL
 scripts/                  # 构建、打包、本地开发与部署脚本
 tests/                    # 跨应用集成测试、共用夹具与测试工具
@@ -74,7 +77,7 @@ pnpm dev:backend
 ```
 
 3. 复制 `.env.local.example` 为 `.env.local`，设置 `NICOKARA_API_UPSTREAM=http://127.0.0.1:8788`，重启 `pnpm dev` 或 `pnpm start`。
-4. 在网页上注册账号。审核（通过、拒绝、收录时直接标为已审核）只有管理员能做，把自己的账号设为管理员：
+4. 在网页上注册账号。登录用户都能编辑和审核；订阅、导入、API Key 与停用账号要管理员，把自己的账号设为管理员：
 
 ```bash
 docker exec atlas-pg psql -U atlas_dev -c "UPDATE profiles SET role='admin' WHERE username='你的用户名'"
@@ -97,26 +100,27 @@ docker exec atlas-pg psql -U atlas_dev -c "UPDATE profiles SET role='admin' WHER
 
 ## 常用命令
 
-| 命令                                 | 用途                                                                    |
-| ------------------------------------ | ----------------------------------------------------------------------- |
-| `pnpm dev`                           | 启动前端 Vite 热更新预览与本地代理（`127.0.0.1:8787`，无需预编译后端）  |
-| `pnpm start`                         | 构建前端并启动本地静态与代理服务（`127.0.0.1:8787`）                    |
-| `pnpm start:server`                  | 跳过构建，直接启动已有 `dist/` 的本地服务                               |
-| `pnpm dev:backend`                   | 编译并启动本地 Fastify 5 后端（`127.0.0.1:8788`）                       |
-| `pnpm build`                         | 按依赖顺序构建共享包、前端（根 `dist/`）与服务端（`apps/server/dist/`） |
-| `pnpm build:server`                  | 仅构建共享包与服务端 TypeScript                                         |
-| `pnpm --filter=@atlas/web run build` | 仅构建前端静态产物                                                      |
-| `pnpm lint`                          | 运行全仓 ESLint 检查                                                    |
-| `pnpm typecheck`                     | 运行服务端、共享包、工具脚本、Worker 与前端 `vue-tsc` 类型检查          |
-| `pnpm test`                          | 运行离线契约测试（`pnpm test:list` 查看清单）                           |
-| `pnpm test:local`                    | 运行本地启动、隔离代理与发布包集成检查                                  |
-| `pnpm test:browser`                  | 运行 Chromium 根页与公共弹窗浏览器契约检查                              |
-| `pnpm check:repository`              | 检查工作区与暂存区的仓库安全与隐私规范                                  |
-| `pnpm check:push`                    | 推送前检查 `origin/main..HEAD` 提交范围                                 |
-| `pnpm deploy:check`                  | Windows 下本地构建并验证 ECS 发布包（不上传）                           |
-| `pnpm deploy`                        | Windows 下上传并原子切换 ECS 发布（健康检查失败自动回滚）               |
-| `pnpm server:backup`                 | 编译并执行加密数据库备份命令                                            |
-| `pnpm server:restore-check`          | 编译并执行独立空库备份恢复校验                                          |
+| 命令                                 | 用途                                                                       |
+| ------------------------------------ | -------------------------------------------------------------------------- |
+| `pnpm dev`                           | 启动前端 Vite 热更新预览与本地代理（`127.0.0.1:8787`，无需预编译后端）     |
+| `pnpm start`                         | 构建前端并启动本地静态与代理服务（`127.0.0.1:8787`）                       |
+| `pnpm start:server`                  | 跳过构建，直接启动已有 `dist/` 的本地服务                                  |
+| `pnpm dev:backend`                   | 编译并启动本地 Fastify 5 后端（`127.0.0.1:8788`）                          |
+| `pnpm build`                         | 按依赖顺序构建共享包、前端（根 `dist/`）与服务端（`apps/server/dist/`）    |
+| `pnpm build:server`                  | 仅构建共享包与服务端 TypeScript                                            |
+| `pnpm --filter=@atlas/web run build` | 仅构建前端静态产物                                                         |
+| `pnpm lint`                          | 运行全仓 ESLint 检查                                                       |
+| `pnpm typecheck`                     | 运行服务端、共享包、工具脚本、Worker 与前端 `vue-tsc` 类型检查             |
+| `pnpm test`                          | 运行离线契约测试（`pnpm test:list` 查看清单）                              |
+| `pnpm test:local`                    | 运行本地启动、隔离代理与发布包集成检查                                     |
+| `pnpm test:browser`                  | 运行 Chromium 根页与公共弹窗浏览器契约检查                                 |
+| `pnpm check:repository`              | 检查工作区与暂存区的仓库安全与隐私规范                                     |
+| `pnpm check:push`                    | 推送前检查 `origin/main..HEAD` 提交范围                                    |
+| `pnpm deploy:check`                  | Windows 下本地构建并验证 ECS 发布包（不上传）                              |
+| `pnpm deploy`                        | Windows 下上传并原子切换 ECS 发布（健康检查失败自动回滚）                  |
+| `pnpm server:backup`                 | 编译并执行加密数据库备份命令                                               |
+| `pnpm server:restore-check`          | 编译并执行独立空库备份恢复校验                                             |
+| `pnpm importer worker`               | 本机跑企划导入程序（要 `ATLAS_URL`、`ATLAS_API_KEY`，见 docs/importer.md） |
 
 > 已安装 pnpm 依赖后，原有的 `npm start` / `npm run ...` 入口也可继续调用。直接运行编译后的服务端脚本或独立数据库检查前，请先执行 `pnpm build:server`。
 
@@ -175,12 +179,15 @@ git switch --no-track -c refactor/my-task upstream/main
 
 ## 相关文档
 
-| 文档                                  | 内容                                          |
-| ------------------------------------- | --------------------------------------------- |
-| [架构导航](docs/architecture.md)      | 全仓模块分工、依赖关系与入口定位              |
-| [重构设计](docs/redesign.md)          | 数据模型、审核、收录流水线与实施步骤          |
-| [ECS 运维说明](apps/server/README.md) | 线上进程、日志、发布前后检查与回滚            |
-| [备份与恢复](docs/ecs-backups.md)     | 加密分片备份、定时任务与独立空库恢复演练      |
-| [Worker 说明](apps/worker/README.md)  | Cloudflare Edge 入口、Wrangler 配置与本地验证 |
-| [KTV 点歌](apps/server/KTV.md)        | 点歌流程、批次状态机与测试说明                |
-| [测试说明](tests/README.md)           | 离线、浏览器与独立 PostgreSQL 检查入口        |
+| 文档                                    | 内容                                          |
+| --------------------------------------- | --------------------------------------------- |
+| [架构导航](docs/architecture.md)        | 全仓模块分工、依赖关系与入口定位              |
+| [重构设计](docs/redesign.md)            | 数据模型、审核、收录流水线与实施步骤          |
+| [ECS 运维说明](apps/server/README.md)   | 线上进程、日志、发布前后检查与回滚            |
+| [备份与恢复](docs/ecs-backups.md)       | 加密分片备份、定时任务与独立空库恢复演练      |
+| [Worker 说明](apps/worker/README.md)    | Cloudflare Edge 入口、Wrangler 配置与本地验证 |
+| [KTV 点歌](apps/server/KTV.md)          | 点歌平台接口、单首与分批点歌、测试说明        |
+| [企划导入](docs/importer.md)            | 导入程序、工作程序协议、目录与导入            |
+| [人声检测](apps/vocal-worker/README.md) | 人声检测工作程序、模型与运行                  |
+| [工作程序服务](ops/workers/README.md)   | 两个工作程序的 systemd 安装与升级             |
+| [测试说明](tests/README.md)             | 离线、浏览器与独立 PostgreSQL 检查入口        |
