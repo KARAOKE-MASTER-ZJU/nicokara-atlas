@@ -82,7 +82,7 @@ export function createSongFromVideo(
     note: "",
     // 人新建的直接算已审核（docs/redesign.md §4）
     status: "active" as const,
-    tagIds: [],
+    categoryIds: [],
     updatedAt: "",
   };
   data.songs.push(song);

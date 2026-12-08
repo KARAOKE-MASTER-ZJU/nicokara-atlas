@@ -2,7 +2,10 @@
 import { ref } from "vue";
 import AppDialog from "@/components/ui/AppDialog.vue";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
-import { batchTags, removeTags } from "@/domain/library/edit-tags.ts";
+import {
+  batchCategories,
+  removeCategories,
+} from "@/domain/library/edit-categories.ts";
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import { useEditingStore } from "./editing-store.ts";
@@ -14,18 +17,18 @@ const edit = useEditingStore(),
   notify = useNotice();
 const open = ref(true),
   ids = ref<string[]>([]);
-const options = edit.draft ? batchTags(edit.draft.data, props.picks) : [];
+const options = edit.draft ? batchCategories(edit.draft.data, props.picks) : [];
 
 function submit() {
   try {
     const changed = edit.change((next) =>
-      removeTags(next.data, props.picks, ids.value),
+      removeCategories(next.data, props.picks, ids.value),
     );
     ui.close();
     notify(
       changed
-        ? "已从 " + changed + " 个条目移除标签，保存后生效"
-        : "没有需要移除的标签",
+        ? "已从 " + changed + " 首歌移除分类，保存后生效"
+        : "没有需要移除的分类",
     );
   } catch (error) {
     notify(errorMessage(error), "error");
@@ -36,32 +39,32 @@ function submit() {
 <template>
   <AppDialog
     v-model="open"
-    title="批量删除标签"
+    title="批量移除分类"
     focus="actions"
     protect
     @dismiss="ui.close"
   >
-    <p>从所选歌曲及其资源，或单独选中的资源中移除标签。保存后生效。</p>
+    <p>从所选歌曲移除分类（只移除勾选的，上级和下级不受影响）。保存后生效。</p>
     <fieldset class="dialog-check-list">
-      <legend>选择标签</legend>
-      <label v-for="tag in options" :key="tag.id"
-        ><input v-model="ids" type="checkbox" :value="tag.id" />{{
-          tag.name
+      <legend>选择分类</legend>
+      <label v-for="option in options" :key="option.id"
+        ><input v-model="ids" type="checkbox" :value="option.id" />{{
+          option.path
         }}</label
       >
     </fieldset>
     <template #actions="{ dismiss }">
-      <button type="button" data-tag-cancel autofocus @click="dismiss">
+      <button type="button" data-category-cancel autofocus @click="dismiss">
         取消
       </button>
       <button
         type="button"
         class="primary-button"
-        data-tag-remove
+        data-category-remove
         :disabled="!ids.length"
         @click="submit"
       >
-        移除所选标签
+        移除所选分类
       </button>
     </template>
   </AppDialog>

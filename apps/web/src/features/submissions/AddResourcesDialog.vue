@@ -18,6 +18,7 @@ import type {
 import { useAccountStore } from "@/features/account/account-store.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import { useSubmissionStore } from "./submission-store.ts";
+import { withAncestors } from "@/domain/catalog/categories.ts";
 import { localId } from "@/domain/library/document.ts";
 import { saveChanges } from "@/services/api/catalog-client.ts";
 
@@ -31,13 +32,16 @@ const song = submissions.adding?.song;
 // 「添加」弹窗两栏：添加资源，或单独新建一首歌（还没有资源也可以先建好）
 const mode = ref<"resources" | "song">("resources");
 const newSong = ref({ title: "", artist: "", aliases: "" });
-const seriesIds = ref<string[]>([]);
+const categoryIds = ref<string[]>([]);
 // 分类，新建时可以直接勾上
-const seriesTags = computed(() =>
-  catalog.saved.tags
-    .filter((tag) => tag.scope === "song" && tag.kind === "series")
-    .sort((a, b) => a.name.localeCompare(b.name, "zh-CN")),
-);
+const categoryNodes = computed(() => catalog.index.tree);
+/** 勾选分类时连同上级一起勾上；取消只取消这一个 */
+function chooseCategory(event: Event, id: string) {
+  if (!(event.currentTarget instanceof HTMLInputElement)) return;
+  categoryIds.value = event.currentTarget.checked
+    ? withAncestors(categoryIds.value, id, catalog.index.categories)
+    : categoryIds.value.filter((item) => item !== id);
+}
 const fold = (value: string) => value.normalize("NFKC").trim().toLowerCase();
 // 曲名与演唱者都相同的歌已经有了，就不再建
 const duplicate = computed(() => {
@@ -58,7 +62,7 @@ const songDirty = computed(() =>
     newSong.value.title ||
     newSong.value.artist ||
     newSong.value.aliases ||
-    seriesIds.value.length,
+    categoryIds.value.length,
   ),
 );
 
@@ -86,7 +90,7 @@ async function createSong() {
             .split(/[\n、]/)
             .map((alias) => alias.trim())
             .filter(Boolean),
-          categoryIds: seriesIds.value,
+          categoryIds: categoryIds.value,
         },
       },
     ]);
@@ -379,16 +383,20 @@ function dismiss() {
           autocomplete="off"
           placeholder="其他语言的曲名、常见写法"
       /></label>
-      <fieldset v-if="seriesTags.length" class="series-field">
-        <legend>企划 / 系列（可选）</legend>
+      <fieldset v-if="categoryNodes.length" class="category-field">
+        <legend>分类（可选，勾选时连同上级一起勾上）</legend>
         <label
-          v-for="tag in seriesTags"
-          :key="tag.id"
-          class="series-chip"
-          :data-checked="seriesIds.includes(tag.id) || undefined"
-          ><input v-model="seriesIds" type="checkbox" :value="tag.id" />{{
-            tag.name
-          }}</label
+          v-for="node in categoryNodes"
+          :key="node.category.id"
+          class="category-chip"
+          :style="{ marginInlineStart: node.depth * 16 + 'px' }"
+          :data-checked="categoryIds.includes(node.category.id) || undefined"
+          ><input
+            type="checkbox"
+            :data-new-song-category="node.category.id"
+            :checked="categoryIds.includes(node.category.id)"
+            @change="chooseCategory($event, node.category.id)"
+          />{{ node.category.name }}</label
         >
       </fieldset>
       <p v-if="duplicate" class="dialog-hint bad" data-duplicate-song>
@@ -613,21 +621,24 @@ function dismiss() {
     grid-template-columns: 1fr 1fr;
     gap: 12px;
   }
-  .series-field {
+  .category-field {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: flex-start;
     gap: 6px;
+    max-block-size: 240px;
+    overflow: auto;
     margin: 0;
     padding: 0;
     border: 0;
   }
-  .series-field legend {
+  .category-field legend {
     margin-block-end: 6px;
     padding: 0;
     color: var(--secondary);
     font-size: var(--text-small);
   }
-  .series-chip {
+  .category-chip {
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -638,17 +649,17 @@ function dismiss() {
     font-size: var(--text-small);
     cursor: pointer;
   }
-  .series-chip input {
+  .category-chip input {
     position: absolute;
     opacity: 0;
     pointer-events: none;
   }
-  .series-chip[data-checked] {
+  .category-chip[data-checked] {
     border-color: var(--accent-border);
     background: var(--accent-soft);
     color: var(--accent);
   }
-  .series-chip:focus-within {
+  .category-chip:focus-within {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
   }

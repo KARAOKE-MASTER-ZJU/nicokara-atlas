@@ -3,7 +3,7 @@ import { computed, onMounted, ref, useTemplateRef } from "vue";
 import FormField from "@/components/ui/FormField.vue";
 import StatusMessage from "@/components/ui/StatusMessage.vue";
 import { errorMessage } from "@/services/api/http.ts";
-import { relatedTagIds } from "@/domain/library/edit-tags.ts";
+import { categoryChoices } from "@/domain/library/edit-categories.ts";
 import { useEditingStore } from "./editing-store.ts";
 
 const props = defineProps<{ id: string }>();
@@ -14,19 +14,14 @@ const state = computed(() =>
 );
 const error = ref("");
 const form = useTemplateRef("form");
+// 还没挂上的分类，按完整路径列出；选中后连同上级一起加上
 const options = computed(() => {
   const data = edit.draft?.data;
   if (!data) return [];
   const assigned = new Set(
-    relatedTagIds(
-      data.songs.find((item) => item.id === props.id),
-      edit.index.tags,
-    ),
+    data.songs.find((item) => item.id === props.id)?.categoryIds,
   );
-  // 新建还没用过的标签（范围未定）也可以挂到歌曲上
-  return data.tags
-    .filter((tag) => tag.scope !== "video" && !assigned.has(tag.id))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  return categoryChoices(data).filter((item) => !assigned.has(item.id));
 });
 function close() {
   edit.closeInline();
@@ -98,11 +93,15 @@ onMounted(() =>
         placeholder="LIVE、整活、和声版等，以「、」分隔，只用于搜索"
       />
     </div>
-    <label v-else class="tag-option"
-      >添加标签<select v-model="state.values.tagId" name="tagId" required>
-        <option value="">选择标签</option>
-        <option v-for="tag in options" :key="tag.id" :value="tag.id">
-          {{ tag.name }}
+    <label v-else class="category-option"
+      >添加分类<select
+        v-model="state.values.categoryId"
+        name="categoryId"
+        required
+      >
+        <option value="">选择分类</option>
+        <option v-for="option in options" :key="option.id" :value="option.id">
+          {{ option.path }}
         </option>
       </select></label
     >
@@ -128,13 +127,13 @@ onMounted(() =>
     gap: 9px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .tag-option {
+  .category-option {
     display: grid;
     gap: 6px;
     font-size: var(--text-small);
     font-weight: 600;
   }
-  .tag-option > select {
+  .category-option > select {
     font-size: var(--text-body);
     font-weight: 400;
   }
@@ -157,7 +156,7 @@ onMounted(() =>
     }
   }
   @media (pointer: coarse) {
-    .tag-option > select {
+    .category-option > select {
       font-size: 1rem;
     }
   }

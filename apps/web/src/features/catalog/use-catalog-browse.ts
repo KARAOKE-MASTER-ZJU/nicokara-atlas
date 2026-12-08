@@ -1,12 +1,13 @@
 import { computed, ref, watch, watchEffect } from "vue";
 import {
   countFilterOptions,
+  dimensionOf,
   filterDimensions,
   makeFilterGroups,
-  placeTag,
+  unrecordedFacet,
 } from "@/domain/catalog/facets.ts";
 import type { FilterDimension } from "@/domain/catalog/facets.ts";
-import { countCatalogTags, searchCatalog } from "@/domain/catalog/search.ts";
+import { countFacets, searchCatalog } from "@/domain/catalog/search.ts";
 import type { CatalogResult } from "@/domain/catalog/search.ts";
 import { resourceUnavailable } from "@/domain/catalog/resources.ts";
 import {
@@ -21,15 +22,15 @@ export function useCatalogBrowse(
   project: (results: CatalogResult[]) => CatalogResult[],
   index: () => CatalogIndex,
   editing: () => boolean,
-  manualOrder: () => boolean,
   // 收藏页按收藏显示，不隐藏没有资源的歌
   mayHideEmpty: () => boolean = () => true,
 ) {
   const query = ref("");
-  const tagQuery = ref("");
+  // 侧栏筛选项的搜索词；已选项只在页面里（不写进网址），换曲库后不认识的会去掉
+  const filterQuery = ref("");
   const selection = ref<string[]>([]);
   const selected = computed(() => new Set(selection.value));
-  const dimension = ref<FilterDimension>("series");
+  const dimension = ref<FilterDimension>("categories");
   let dimensionChosen = false;
   const page = ref(1);
   const storedSize = Number(readPreference("nicokara-page-size"));
@@ -44,7 +45,7 @@ export function useCatalogBrowse(
       !showEmpty.value &&
       !editing() &&
       mayHideEmpty() &&
-      !selection.value.includes("unrecorded"),
+      !selection.value.includes(unrecordedFacet),
   );
   const withoutEmpty = (list: CatalogResult[]) =>
     hideEmpty.value ? list.filter((item) => item.resources.length) : list;
@@ -68,10 +69,10 @@ export function useCatalogBrowse(
    * 把它们加回「未收录」的数字里，选它时列出的就是这么多
    */
   function countsFor(shown: readonly CatalogResult[], hidden: number) {
-    const counts = countCatalogTags(index(), shown, shown !== unfiltered.value);
+    const counts = countFacets(index(), shown);
     const songs = counts.songs as Map<string, number>;
     if (hidden)
-      songs.set("unrecorded", (songs.get("unrecorded") ?? 0) + hidden);
+      songs.set(unrecordedFacet, (songs.get(unrecordedFacet) ?? 0) + hidden);
     return counts;
   }
   const baseline = computed(() =>
@@ -120,16 +121,16 @@ export function useCatalogBrowse(
   const dimensionCounts = computed(() => {
     const counts = new Map<FilterDimension, number>();
     for (const id of selection.value) {
-      const tag = index().tags.get(id);
-      if (!tag) continue;
-      const key = placeTag(tag).dimension;
+      const facet = index().facets.get(id);
+      if (!facet) continue;
+      const key = dimensionOf(facet);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return counts;
   });
   const countsForGroup = computed(() =>
     countFilterOptions(
-      index().tags,
+      index().facets,
       selection.value,
       results.value === unfiltered.value
         ? baseline.value
@@ -143,23 +144,20 @@ export function useCatalogBrowse(
   );
   const currentGroups = computed(() =>
     makeFilterGroups(
-      index().tags,
+      index().facets,
+      index().tree,
       selected.value,
-      tagQuery.value,
+      filterQuery.value,
       dimension.value,
       baseline.value,
-      {
-        countsForGroup: countsForGroup.value,
-        editing: editing(),
-        manualOrder: manualOrder(),
-      },
+      { countsForGroup: countsForGroup.value, editing: editing() },
     ),
   );
   const chips = computed(() =>
-    selection.value.map((id) => ({
-      id,
-      name: index().tags.get(id)?.name ?? id,
-    })),
+    selection.value.flatMap((id) => {
+      const facet = index().facets.get(id);
+      return facet ? [{ id, name: facet.name }] : [];
+    }),
   );
 
   watchEffect(() => {
@@ -167,7 +165,7 @@ export function useCatalogBrowse(
       editing() ||
       dimensionChosen ||
       selection.value.length ||
-      tagQuery.value.trim() ||
+      filterQuery.value.trim() ||
       hasQuery.value ||
       currentGroups.value.length
     )
@@ -176,9 +174,10 @@ export function useCatalogBrowse(
       (item) =>
         item.id !== dimension.value &&
         makeFilterGroups(
-          index().tags,
+          index().facets,
+          index().tree,
           selected.value,
-          tagQuery.value,
+          filterQuery.value,
           item.id,
           baseline.value,
         ).length,
@@ -191,11 +190,12 @@ export function useCatalogBrowse(
   watch(pageCount, (value) => {
     page.value = Math.min(page.value, value);
   });
+  // 曲库变了（保存、删除或合并分类）后，不认识的已选项去掉
   watch(
-    () => index().tags,
-    (tags) => {
-      if (selection.value.some((id) => !tags.has(id)))
-        selection.value = selection.value.filter((id) => tags.has(id));
+    () => index().facets,
+    (facets) => {
+      if (selection.value.some((id) => !facets.has(id)))
+        selection.value = selection.value.filter((id) => facets.has(id));
     },
   );
 
@@ -203,7 +203,7 @@ export function useCatalogBrowse(
     dimensionChosen = true;
     dimension.value = next;
   }
-  function chooseTag(id: string, checked: boolean) {
+  function chooseFilter(id: string, checked: boolean) {
     selection.value = checked
       ? [...new Set([...selection.value, id])]
       : selection.value.filter((value) => value !== id);
@@ -216,10 +216,11 @@ export function useCatalogBrowse(
   }
   function clearFilters() {
     selection.value = [];
-    tagQuery.value = "";
+    filterQuery.value = "";
     page.value = 1;
   }
-  function replaceTag(source: string, target: string) {
+  /** 分类合并后，选着的被合并分类换成合并进去的那个 */
+  function replaceFilter(source: string, target: string) {
     if (selection.value.includes(source))
       selection.value = [
         ...new Set(selection.value.map((id) => (id === source ? target : id))),
@@ -249,7 +250,7 @@ export function useCatalogBrowse(
 
   return {
     query,
-    tagQuery,
+    filterQuery,
     selected,
     dimension,
     currentGroups,
@@ -268,9 +269,9 @@ export function useCatalogBrowse(
     hiddenEmpty,
     setShowEmpty,
     chooseDimension,
-    chooseTag,
+    chooseFilter,
     clearFilters,
-    replaceTag,
+    replaceFilter,
     resizePage,
     navigate,
     toggle,

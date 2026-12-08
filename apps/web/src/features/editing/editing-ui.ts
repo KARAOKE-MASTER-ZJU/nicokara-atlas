@@ -1,17 +1,19 @@
 import { inject, provide, ref, shallowRef } from "vue";
 import type { InjectionKey } from "vue";
-import type { SidebarScope } from "@/domain/catalog/model.ts";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
 
 export type EditPrompt =
-  | { kind: "tag" | "resource"; id: string }
-  | { kind: "group"; scope: SidebarScope; name: string }
-  | { kind: "batch-tags"; picks: readonly CatalogPick[] };
+  | { kind: "category" | "resource"; id: string }
+  | { kind: "batch-categories"; picks: readonly CatalogPick[] };
 
 function controller() {
   const prompt = shallowRef<EditPrompt | null>(null);
-  const draggedTag = ref("");
-  const mergedTag = shallowRef<{ source: string; target: string } | null>(null);
+  // 正在从侧栏拖的筛选项（分类或人声）
+  const dragged = ref("");
+  // 刚合并的分类，侧栏已选的被合并分类要换成合并进去的那个
+  const mergedCategory = shallowRef<{ source: string; target: string } | null>(
+    null,
+  );
   const selection = shallowRef<readonly CatalogPick[]>([]);
   function show(value: EditPrompt) {
     prompt.value = value;
@@ -19,7 +21,7 @@ function controller() {
   function close() {
     prompt.value = null;
   }
-  return { prompt, draggedTag, mergedTag, selection, show, close };
+  return { prompt, dragged, mergedCategory, selection, show, close };
 }
 
 const key: InjectionKey<ReturnType<typeof controller>> =

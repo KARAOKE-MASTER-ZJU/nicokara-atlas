@@ -1,26 +1,25 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { relatedTagIds } from "@/domain/library/edit-tags.ts";
+import { songCategories } from "@/domain/library/edit-categories.ts";
 import type { Song } from "@/domain/catalog/model.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
 
+// 歌曲上的分类：加分类时会连同上级一起加上，这里每个都可以单独去掉
 const props = defineProps<{ song: Song }>();
 const emit = defineEmits<{ toggle: [] }>();
 const edit = useEditingStore(),
   notify = useNotice();
-const tags = computed(() =>
-  relatedTagIds(props.song, edit.index.tags).flatMap((id) => {
-    const tag = edit.index.tags.get(id);
-    return tag ? [tag] : [];
-  }),
+const categories = computed(() =>
+  edit.draft ? songCategories(edit.draft.data, props.song.categoryIds) : [],
 );
 function remove(id: string) {
   try {
     edit.change(({ data }) => {
       const song = data.songs.find((item) => item.id === props.song.id);
-      if (song) song.tagIds = song.tagIds.filter((tag) => tag !== id);
+      if (song)
+        song.categoryIds = song.categoryIds.filter((item) => item !== id);
     });
   } catch (error) {
     notify(errorMessage(error), "error");
@@ -29,15 +28,19 @@ function remove(id: string) {
 </script>
 
 <template>
-  <div class="song-edit-tags">
-    <span v-for="tag in tags" :key="tag.id" class="song-edit-tag"
-      >{{ tag.name }}
+  <div class="song-edit-categories">
+    <span
+      v-for="category in categories"
+      :key="category.id"
+      class="song-edit-category"
+      :title="category.path"
+      >{{ category.name }}
       <button
         type="button"
-        :data-remove-song-tag="tag.id"
-        :aria-label="'移除标签：' + tag.name"
+        :data-remove-song-category="category.id"
+        :aria-label="'移除分类：' + category.path"
         :disabled="edit.busy"
-        @click="remove(tag.id)"
+        @click="remove(category.id)"
       >
         ×
       </button>
@@ -45,26 +48,28 @@ function remove(id: string) {
     <button
       type="button"
       class="text-button"
-      :data-inline-tag="song.id"
+      :data-inline-category="song.id"
       :disabled="edit.busy"
-      :aria-expanded="edit.inline?.id === song.id && edit.inline.mode === 'tag'"
+      :aria-expanded="
+        edit.inline?.id === song.id && edit.inline.mode === 'category'
+      "
       @click="emit('toggle')"
     >
-      ＋ 标签
+      ＋ 分类
     </button>
   </div>
 </template>
 
 <style scoped>
 @layer components {
-  .song-edit-tags {
+  .song-edit-categories {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
     margin-block-start: 6px;
   }
-  .song-edit-tag {
+  .song-edit-category {
     display: inline-flex;
     align-items: center;
     gap: 3px;
@@ -78,14 +83,14 @@ function remove(id: string) {
     border: 1px solid var(--line);
     background: var(--hover);
   }
-  .song-edit-tag button {
+  .song-edit-category button {
     min-block-size: 24px;
     padding: 0 5px;
     border-color: transparent;
     background: transparent;
     flex: none;
   }
-  [data-inline-tag] {
+  [data-inline-category] {
     min-block-size: 28px;
     padding: 2px 8px;
     border: 1px dashed var(--accent-border);

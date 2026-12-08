@@ -29,10 +29,12 @@ function rankTitle(
   ];
 }
 
+const none: ReadonlySet<string> = new Set();
+
 /**
- * 按关键词与标签筛选歌曲及其资源
- * - 同一筛选分组内的标签任选其一，不同分组之间都要满足
- * - 歌曲层面的标签看歌曲，资源层面的标签看资源
+ * 按关键词与筛选项筛选歌曲及其资源
+ * - 同一筛选组内任选其一，不同组之间都要满足（见 facets.ts 的 selectionKey）
+ * - 分类和「未收录」看歌曲，人声、审核状态、UP 主看资源；不认识的筛选项忽略
  * - 关键词命中歌曲（曲名、演唱者、别名）时列出全部资源，否则只列出标题命中的资源
  */
 export function searchCatalog(
@@ -41,7 +43,7 @@ export function searchCatalog(
   selected: readonly string[],
 ): CatalogResult[] {
   const terms = searchTerms(query);
-  const required = [...groupFilterSelections(index.tags, selected).values()];
+  const required = [...groupFilterSelections(index.facets, selected).values()];
   const results: CatalogResult[] = [];
 
   for (const song of index.snapshot.songs) {
@@ -49,11 +51,10 @@ export function searchCatalog(
       [index.songText.get(song.id) ?? foldText(song.title)],
       terms,
     );
+    const own = index.songFacets.get(song.id) ?? none;
     const missing = required.filter(
       (group) =>
-        !group.some(
-          ({ id, scope }) => scope === "song" && song.tagIds.includes(id),
-        ),
+        !group.some(({ id, scope }) => scope === "song" && own.has(id)),
     );
     const all = index.resourcesBySong.get(song.id) ?? [];
     const resources =
@@ -64,7 +65,8 @@ export function searchCatalog(
               missing.every((group) =>
                 group.some(
                   ({ id, scope }) =>
-                    scope === "video" && resource.tagIds.includes(id),
+                    scope === "resource" &&
+                    !!index.resourceFacets.get(resource.id)?.has(id),
                 ),
               ) &&
               (songMatches ||
@@ -102,36 +104,29 @@ export function searchCatalog(
     .map((entry) => entry.result);
 }
 
-export function countCatalogTags(
+/**
+ * 每个筛选项在结果里的数字：曲目数（歌曲本身或它列出的任一资源带这一项）
+ * 与可用资源数（资源本身带这一项，或所在歌曲带）
+ */
+export function countFacets(
   index: CatalogIndex,
   results: readonly CatalogResult[],
-  scoped: boolean,
 ): FilterCounts {
   const songs = new Map<string, number>(),
     resources = new Map<string, number>();
-  function add(
-    target: Set<string>,
-    labels: readonly string[],
-    scope: "song" | "video",
-  ) {
-    for (const id of labels)
-      if (!scoped || index.tags.get(id)?.scope === scope) target.add(id);
-  }
   function increment(target: Map<string, number>, ids: ReadonlySet<string>) {
     for (const id of ids) target.set(id, (target.get(id) ?? 0) + 1);
   }
   for (const { song, resources: rows } of results) {
-    const songTags = new Set<string>();
-    add(songTags, song.tagIds, "song");
-    const inherited = new Set(songTags);
+    const inherited = index.songFacets.get(song.id) ?? none;
+    const songIds = new Set(inherited);
     for (const resource of rows) {
-      add(songTags, resource.tagIds, "video");
+      const own = index.resourceFacets.get(resource.id) ?? none;
+      for (const id of own) songIds.add(id);
       if (resourceUnavailable(resource)) continue;
-      const resourceTags = new Set(inherited);
-      add(resourceTags, resource.tagIds, "video");
-      increment(resources, resourceTags);
+      increment(resources, new Set([...inherited, ...own]));
     }
-    increment(songs, songTags);
+    increment(songs, songIds);
   }
   return { songs, resources };
 }

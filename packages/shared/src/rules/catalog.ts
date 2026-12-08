@@ -195,6 +195,3 @@ export function videoUrl(bvid: string, page: number) {
     (page > 1 ? "?p=" + page : "")
   );
 }
-
-/** 网页派生的 UP 主筛选项的固定 id，按 B 站用户编号生成 */
-export const uploaderTagId = (mid: number) => "uploader-" + mid;

@@ -21,6 +21,7 @@ import {
   projectFavorites,
 } from "@/domain/favorites/order.ts";
 import { searchCatalog } from "@/domain/catalog/search.ts";
+import { categoryFacet } from "@/domain/catalog/facets.ts";
 import { sortedResources } from "@/domain/catalog/resources.ts";
 import { pickKey } from "@/domain/catalog/selection.ts";
 import { buildKtvChoices } from "@/domain/ktv/requests.ts";
@@ -63,7 +64,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
   const batch = ref(false);
   const {
     query,
-    tagQuery,
+    filterQuery,
     selected,
     dimension,
     currentGroups,
@@ -82,9 +83,9 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     hiddenEmpty,
     setShowEmpty,
     chooseDimension,
-    chooseTag,
+    chooseFilter,
     clearFilters,
-    replaceTag,
+    replaceFilter,
     resizePage,
     navigate,
     toggle,
@@ -100,7 +101,6 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
         : results,
     () => edit.index,
     editing,
-    () => editing() && !batch.value,
     () => !favoritePage.value,
   );
   const selection = useCatalogSelection(results, batch, editing);
@@ -184,13 +184,14 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
   });
   watch(editing, () => {
     selection.leave();
-    ui.draggedTag.value = "";
+    ui.dragged.value = "";
     ui.close();
   });
   watch(
-    ui.mergedTag,
+    ui.mergedCategory,
     (value) => {
-      if (value) replaceTag(value.source, value.target);
+      if (value)
+        replaceFilter(categoryFacet(value.source), categoryFacet(value.target));
     },
     { flush: "sync" },
   );
@@ -386,7 +387,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     dropTarget,
     ktvContext,
     query,
-    tagQuery,
+    filterQuery,
     selected,
     dimension,
     currentGroups,
@@ -405,7 +406,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     hiddenEmpty,
     setShowEmpty,
     chooseDimension,
-    chooseTag,
+    chooseFilter,
     clearFilters,
     toggle,
     toggleAll,

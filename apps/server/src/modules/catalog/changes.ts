@@ -25,8 +25,12 @@ import { useQuota } from "./quota.js";
 import { checkKeyChanges } from "@/modules/keys/permissions.js";
 
 type Snapshot = CatalogSong | CatalogVideo | CatalogCategory;
-// 分类删除时一并记下挂在哪些歌上、有哪些下级，撤回时恢复
-type CategoryUsage = { songIds: string[]; childIds?: string[] };
+// 删除分类会连同整棵子树一起删：操作日志里记下挂在哪些歌上，以及每个下级和它挂的歌，
+// 撤回这一条就恢复整棵子树（下级不单独记日志，也不需要单独撤回）
+type CategoryUsage = {
+  songIds: string[];
+  descendants?: repository.SubtreeCategory[];
+};
 type CategorySnapshot = CatalogCategory & { usage?: CategoryUsage };
 type Fields = Record<string, unknown>;
 
@@ -251,14 +255,22 @@ async function remove(
     if ((await repository.videosOfSong(client, current.id)).length)
       throw fail(409, "歌曲下还有资源，请先移走或删除", "SONG_HAS_VIDEOS");
   } else if (entity === "category") {
+    const [root, ...descendants] = await repository.categorySubtree(
+      client,
+      current.id,
+    );
     before = {
       ...current,
-      usage: await repository.categoryUsage(client, current.id),
+      usage: { songIds: root?.songIds ?? [], descendants },
     };
-    // 下级变成顶层（外键也会这样做，这里顺带刷新它们的 updatedAt）
-    await repository.detachChildren(client, current.id);
+    // 下级一并删除，歌曲上的挂载随外键删除
+    await repository.deleteCategories(client, [
+      current.id,
+      ...descendants.map((item) => item.id),
+    ]);
   }
-  await repository.deleteOne(client, entity, current.id);
+  if (entity !== "category")
+    await repository.deleteOne(client, entity, current.id);
   await repository.writeAudit(client, {
     actor,
     action,

@@ -3,7 +3,7 @@ import { computed, ref, shallowRef } from "vue";
 import { draftFrom, draftSnapshot } from "@/domain/library/document.ts";
 import type { LibraryDraft } from "@/domain/library/document.ts";
 import { draftChanges } from "@/domain/library/changes.ts";
-import { assignTag, prepareTags } from "@/domain/library/edit-tags.ts";
+import { addCategory } from "@/domain/library/edit-categories.ts";
 import {
   editableKeywords,
   editableNames,
@@ -25,7 +25,11 @@ interface Draft {
 
 type InlineTarget =
   | { readonly id: string; readonly mode: "name"; values: SongNames }
-  | { readonly id: string; readonly mode: "tag"; values: { tagId: string } }
+  | {
+      readonly id: string;
+      readonly mode: "category";
+      values: { categoryId: string };
+    }
   // 资源的关键词（id 是资源 id）
   | {
       readonly id: string;
@@ -86,7 +90,7 @@ export const useEditingStore = defineStore("editing", () => {
         ? { id, mode, values: editableNames(data, id) }
         : mode === "keywords"
           ? { id, mode, values: editableKeywords(data, id) }
-          : { id, mode, values: { tagId: "" } };
+          : { id, mode, values: { categoryId: "" } };
     initialInline = JSON.stringify(form.values);
     inline.value = form;
   }
@@ -103,10 +107,13 @@ export const useEditingStore = defineStore("editing", () => {
       else if (form.mode === "keywords")
         setVideoKeywords(next.data, form.id, form.values);
       else if (
-        !form.values.tagId ||
-        !assignTag(next.data, { id: form.id, kind: "track" }, form.values.tagId)
+        !addCategory(
+          next.data,
+          [{ id: form.id, kind: "track" }],
+          form.values.categoryId,
+        )
       ) {
-        throw new Error("请选择可添加的标签");
+        throw new Error("请选择可添加的分类");
       }
     });
     closeInline();
@@ -191,9 +198,7 @@ export const useEditingStore = defineStore("editing", () => {
     ) {
       throw new Error("请重新登录当前账号再保存");
     }
-    const next = draftFrom(value.data);
-    prepareTags(next);
-    const changes = draftChanges(original.value!.data, next);
+    const changes = draftChanges(original.value!.data, value.data);
     if (!changes.length) {
       discard();
       return true;

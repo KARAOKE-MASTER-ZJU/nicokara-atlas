@@ -2,7 +2,6 @@
 import { computed, nextTick, useTemplateRef } from "vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import { songCredits } from "@/domain/catalog/credits.ts";
-import type { Tag } from "@/domain/catalog/model.ts";
 import type { CatalogResult } from "@/domain/catalog/search.ts";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import {
@@ -16,9 +15,9 @@ import { openResource } from "@/services/browser/resource-actions.ts";
 import BatchPickBox from "./BatchPickBox.vue";
 import ResourceRow from "./ResourceRow.vue";
 import SongInlineEditor from "@/features/editing/SongInlineEditor.vue";
-import TrackEditTags from "@/features/editing/TrackEditTags.vue";
+import TrackEditCategories from "@/features/editing/TrackEditCategories.vue";
 import { useEditingStore } from "@/features/editing/editing-store.ts";
-import { useTagDrop } from "@/features/editing/use-tag-drop.ts";
+import { useFilterDrop } from "@/features/editing/use-filter-drop.ts";
 import {
   createSongFromVideo,
   deletionFor,
@@ -33,7 +32,6 @@ import { errorMessage } from "@/services/api/http.ts";
 
 const props = defineProps<{
   entry: CatalogResult;
-  tags: ReadonlyMap<string, Tag>;
   expanded: boolean;
   favorite: boolean;
   preferredId?: string;
@@ -81,7 +79,7 @@ function makeSong() {
   }
 }
 const article = useTemplateRef("article");
-const drop = useTagDrop("track", () => song.value.id);
+const drop = useFilterDrop("track", () => song.value.id);
 const { highlighted } = drop;
 // 资源关键词的行内编辑显示在资源行下面；未关联歌曲的资源卡片 id 与资源相同，这里要排除
 const inline = computed(() =>
@@ -111,17 +109,7 @@ const preferredUrl = computed(() =>
 );
 const canQueue = computed(() => ktvEligible(preferred.value));
 const trackPick = computed(() => "track:" + song.value.id);
-const credits = computed(() => songCredits(song.value, props.tags));
-const badges = computed(() =>
-  [
-    ...new Set([
-      ...song.value.tagIds.filter((id) => id === "on" || id === "off"),
-    ]),
-  ].flatMap((id) => {
-    const tag = props.tags.get(id);
-    return tag ? [tag] : [];
-  }),
-);
+const credits = computed(() => songCredits(song.value, edit.index.categories));
 const favoriteLabel = computed(() =>
   props.favoritePage
     ? "管理收藏合集"
@@ -156,8 +144,8 @@ function deleteSong() {
     notify(errorMessage(error), "error");
   }
 }
-let lastInline: "name" | "tag" = "name";
-function toggleEditor(mode: "name" | "tag") {
+let lastInline: "name" | "category" = "name";
+function toggleEditor(mode: "name" | "category") {
   try {
     lastInline = mode;
     edit.toggleInline(song.value.id, mode);
@@ -174,7 +162,7 @@ function focusKeywordsTrigger(id: string) {
 }
 function focusEditorTrigger() {
   const selector =
-    lastInline === "name" ? "[data-edit-song-name]" : "[data-inline-tag]";
+    lastInline === "name" ? "[data-edit-song-name]" : "[data-inline-category]";
   void nextTick(() =>
     article.value
       ?.querySelector<HTMLElement>(selector)
@@ -228,16 +216,11 @@ function focusEditorTrigger() {
         <span v-if="song.unattached" class="mini-tag unattached-tag"
           >未关联歌曲</span
         >
-        <TrackEditTags
+        <TrackEditCategories
           v-if="editing && !song.unattached"
           :song="song"
-          @toggle="toggleEditor('tag')"
+          @toggle="toggleEditor('category')"
         />
-        <div v-else-if="badges.length" class="song-selected-tags">
-          <span v-for="tag in badges" :key="tag.id" class="mini-tag">{{
-            tag.name
-          }}</span>
-        </div>
       </div>
       <div class="track-actions">
         <div class="track-stats">
@@ -380,7 +363,6 @@ function focusEditorTrigger() {
       <template v-for="resource in resources" :key="resource.id">
         <ResourceRow
           :resource="resource"
-          :tags="tags"
           :preferred="preferredId === resource.id"
           :preferable="!song.unattached"
           :track-id="song.id"
@@ -541,13 +523,6 @@ function focusEditorTrigger() {
   }
   .batch-selectable .video-list {
     padding-inline: 0;
-  }
-  .song-selected-tags {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-block-start: 6px;
   }
 
   @media (max-width: 960px) {

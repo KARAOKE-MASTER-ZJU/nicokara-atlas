@@ -19,11 +19,15 @@ import {
 } from "../../apps/web/src/domain/library/edit-songs.ts";
 import { moveResource } from "../../apps/web/src/domain/library/move-resource.ts";
 import {
-  assignTag,
-  editTag,
-  makeTag,
-  prepareTags,
-} from "../../apps/web/src/domain/library/edit-tags.ts";
+  addCategory,
+  categoryUsage,
+  deleteCategory,
+  editCategory,
+  makeCategory,
+  mergeCategory,
+  moveCategory,
+  parentChoices,
+} from "../../apps/web/src/domain/library/edit-categories.ts";
 
 async function server() {
   const db = await openTestDatabase();
@@ -56,7 +60,6 @@ async function server() {
     const original = draftFrom(await read());
     const draft = draftFrom(original);
     operation(draft);
-    prepareTags(draft);
     const changes = draftChanges(original, draft);
     const saved = await submit(changes);
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
@@ -158,37 +161,54 @@ test("删除整首歌时连同它的资源一起删除，另一首歌不受影�
   }
 });
 
-test("新建的分类用上才会保存，没用上的直接丢弃", async () => {
+const parentOf = (library, id) =>
+  library.categories.find((item) => item.id === id)?.parentId;
+const categoriesOf = (library, id) =>
+  library.songs.find((song) => song.id === id).categoryIds;
+const target = [{ kind: "track", id: "s_target" }];
+
+test("加下级分类时连同上级一起挂上，之后可以单独去掉；新建的上级先建", async () => {
   const { db, submit, editAndSave } = await server();
   try {
     await submit(seed);
-    const { library } = await editAndSave((draft) => {
-      makeTag(draft, "用上的分类", "c_used");
-      makeTag(draft, "没用上的分类", "c_unused");
-      assignTag(draft, { kind: "track", id: "s_target" }, "c_used");
+    const { changes, library } = await editAndSave((draft) => {
+      // 先建下级再建上级，然后把下级挪进去：草稿里下级排在上级前面
+      makeCategory(draft, "下级", "c_child");
+      makeCategory(draft, "上级", "c_root");
+      moveCategory(draft, "c_child", "c_root");
+      makeCategory(draft, "没用上的分类", "c_unused");
+      assert.equal(addCategory(draft, target, "c_child"), 1);
+      assert.deepEqual(
+        draft.songs.find((song) => song.id === "s_target").categoryIds,
+        ["c_root", "c_child"],
+      );
+      assert.equal(addCategory(draft, target, "c_child"), 0);
+      const song = draft.songs.find((item) => item.id === "s_target");
+      song.categoryIds = song.categoryIds.filter((id) => id !== "c_root");
     });
-    const names = library.tags.map((tag) => tag.name);
-    assert.ok(names.includes("用上的分类"));
-    assert.ok(!names.includes("没用上的分类"));
     assert.deepEqual(
-      library.songs.find((song) => song.id === "s_target").tagIds,
-      ["c_used"],
+      changes
+        .filter((change) => change.type === "category.create")
+        .map((change) => change.id),
+      ["c_root", "c_unused", "c_child"],
+    );
+    assert.deepEqual(categoriesOf(library, "s_target"), ["c_child"]);
+    assert.equal(parentOf(library, "c_child"), "c_root");
+    assert.ok(
+      library.categories.some((item) => item.id === "c_unused"),
+      "新建的分类没挂到歌上也保存",
     );
   } finally {
     await db.end();
   }
 });
 
-test("把分类改成已有分类的名字会合并：原来挂的地方改挂到已有分类，旧名留作别名", async () => {
+test("合并分类：歌曲改挂到目标，旧名留作别名，然后删掉旧分类", async () => {
   const { db, submit, editAndSave } = await server();
   try {
     await submit([
       ...seed,
-      {
-        type: "category.create",
-        id: "c_dup",
-        data: { name: "旧称" },
-      },
+      { type: "category.create", id: "c_dup", data: { name: "旧称" } },
       {
         type: "song.update",
         id: "s_target",
@@ -196,23 +216,136 @@ test("把分类改成已有分类的名字会合并：原来挂的地方改挂�
       },
     ]);
     const { changes, library } = await editAndSave((draft) =>
-      editTag(draft, "c_dup", "乐队", "企划", []),
+      mergeCategory(draft, "c_dup", "c_band"),
     );
     assert.deepEqual(
       changes.map((change) => change.type),
       ["category.update", "song.update", "category.delete"],
     );
     assert.equal(
-      library.tags.find((tag) => tag.id === "c_dup"),
+      library.categories.find((item) => item.id === "c_dup"),
       undefined,
     );
+    assert.deepEqual(categoriesOf(library, "s_target"), ["c_band"]);
     assert.deepEqual(
-      library.songs.find((song) => song.id === "s_target").tagIds,
+      library.categories.find((item) => item.id === "c_band").aliases,
+      ["旧称"],
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+const tree = [
+  { type: "category.create", id: "c_a", data: { name: "甲" } },
+  {
+    type: "category.create",
+    id: "c_b",
+    data: { name: "乙", parentId: "c_a" },
+  },
+  {
+    type: "category.create",
+    id: "c_c",
+    data: { name: "丙", parentId: "c_b" },
+  },
+  {
+    type: "song.update",
+    id: "s_target",
+    data: { categoryIds: ["c_a", "c_b", "c_c"] },
+  },
+];
+
+test("改上级：选项去掉自己和下级；上下级互换时按不成环的顺序提交", async () => {
+  const { db, submit, read, editAndSave } = await server();
+  try {
+    await submit([...seed, ...tree]);
+    const draft = draftFrom(await read());
+    assert.deepEqual(
+      parentChoices(draft, "c_a").map((item) => item.id),
       ["c_band"],
     );
-    assert.deepEqual(library.tags.find((tag) => tag.id === "c_band").aliases, [
-      "旧称",
+    assert.throws(
+      () =>
+        editCategory(draft, "c_a", {
+          name: "甲",
+          aliases: [],
+          parentId: "c_c",
+        }),
+      /自己的下级/,
+    );
+    const { changes, library } = await editAndSave((next) => {
+      editCategory(next, "c_b", { name: "乙", aliases: [], parentId: null });
+      editCategory(next, "c_a", {
+        name: "甲",
+        aliases: [" 别名 ", ""],
+        parentId: "c_b",
+      });
+    });
+    assert.deepEqual(
+      changes.map((change) => change.id),
+      ["c_b", "c_a"],
+    );
+    assert.equal(parentOf(library, "c_a"), "c_b");
+    assert.equal(parentOf(library, "c_b"), null);
+    assert.deepEqual(
+      library.categories.find((item) => item.id === "c_a").aliases,
+      ["别名"],
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("删除分类连同下级一起删，歌上去掉这些分类；同一次删上下级只提交最上面的", async () => {
+  const { db, submit, read, editAndSave } = await server();
+  try {
+    await submit([...seed, ...tree]);
+    assert.deepEqual(categoryUsage(draftFrom(await read()), "c_b"), {
+      categories: 2,
+      songs: 1,
+    });
+    const { changes, library } = await editAndSave((draft) => {
+      deleteCategory(draft, "c_c");
+      deleteCategory(draft, "c_a");
+    });
+    assert.deepEqual(
+      changes
+        .filter((change) => change.type === "category.delete")
+        .map((change) => change.id),
+      ["c_a"],
+    );
+    assert.deepEqual(
+      library.categories.map((item) => item.id),
+      ["c_band"],
+    );
+    assert.deepEqual(categoriesOf(library, "s_target"), []);
+  } finally {
+    await db.end();
+  }
+});
+
+test("删除前挪出去的下级不跟着删", async () => {
+  const { db, submit, editAndSave } = await server();
+  try {
+    await submit([...seed, ...tree]);
+    const { changes, library } = await editAndSave((draft) => {
+      editCategory(draft, "c_c", { name: "丙", aliases: [], parentId: null });
+      deleteCategory(draft, "c_a");
+    });
+    assert.deepEqual(
+      changes.map((change) => [change.type, change.id]),
+      [
+        ["category.update", "c_c"],
+        ["song.update", "s_target"],
+        ["category.delete", "c_a"],
+      ],
+    );
+    assert.deepEqual(library.categories.map((item) => item.id).sort(), [
+      "c_band",
+      "c_c",
     ]);
+    assert.equal(parentOf(library, "c_c"), null);
+    assert.deepEqual(categoriesOf(library, "s_target"), ["c_c"]);
   } finally {
     await db.end();
   }

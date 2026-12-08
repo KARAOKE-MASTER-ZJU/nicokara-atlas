@@ -170,30 +170,41 @@ export async function categoryChain(client: PoolClient, id: string) {
   return result.rows.map((row) => row.id);
 }
 
-/** 分类当前挂在哪些歌曲上、有哪些直接下级 */
-export async function categoryUsage(client: PoolClient, id: string) {
-  const [songs, children] = await Promise.all([
-    client.query<{ id: string }>(
-      "SELECT song_id AS id FROM song_categories WHERE category_id=$1 ORDER BY song_id",
-      [id],
-    ),
-    client.query<{ id: string }>(
-      "SELECT id FROM categories WHERE parent_id=$1 ORDER BY id",
-      [id],
-    ),
-  ]);
-  return {
-    songIds: songs.rows.map((row) => row.id),
-    childIds: children.rows.map((row) => row.id),
-  };
-}
+/** 删除时记下的分类：分类本身和挂着它的歌 */
+export type SubtreeCategory = CatalogCategory & { songIds: string[] };
 
-/** 删除分类前把它的下级变成顶层（刷新 updated_at，别人手里的旧版本会被拒绝） */
-export async function detachChildren(client: PoolClient, id: string) {
-  await client.query(
-    "UPDATE categories SET parent_id=NULL,updated_at=clock_timestamp() WHERE parent_id=$1",
+/**
+ * 分类和它的全部下级，上级在前（按层级再按 id），各自带上挂着它的歌曲
+ * @param id 子树的根
+ */
+export async function categorySubtree(
+  client: PoolClient,
+  id: string,
+): Promise<SubtreeCategory[]> {
+  const result = await client.query(
+    `WITH RECURSIVE down(id,depth) AS (
+        SELECT id,0 FROM categories WHERE id=$1
+        UNION ALL
+        SELECT c.id,down.depth+1 FROM categories c JOIN down ON c.parent_id=down.id
+        WHERE down.depth<1000)
+      SELECT ${categoryColumns},
+        coalesce((SELECT array_agg(song_id ORDER BY song_id) FROM song_categories
+          WHERE category_id=categories.id),'{}') AS song_ids
+      FROM down JOIN categories USING (id) ORDER BY down.depth,id`,
     [id],
   );
+  return result.rows.map((row) => ({
+    ...toCategory(row),
+    songIds: row.song_ids as string[],
+  }));
+}
+
+/** 一次删掉一批分类（整棵子树）；歌曲上的挂载随外键删除 */
+export async function deleteCategories(
+  client: PoolClient,
+  ids: readonly string[],
+) {
+  await client.query("DELETE FROM categories WHERE id=ANY($1)", [ids]);
 }
 
 /** 歌曲下仍挂着的资源 */
@@ -220,25 +231,44 @@ export async function replaceCategories(
 }
 
 /**
- * 撤回删除分类时恢复原来的挂载关系与下级（只恢复仍存在的歌曲，和之后仍是顶层的下级）
+ * 撤回删除分类时恢复整棵子树：根的挂载关系，以及每个下级（名字、别名、上级、排序）和它的挂载关系。
+ * 已经不存在的歌曲不再挂；id 已被占用的下级跳过，它下面的改挂到顶层
+ * @param id 已重新建好的根分类
+ * @param usage 删除时记在操作日志里的内容
  */
 export async function restoreCategoryUsage(
   client: PoolClient,
   id: string,
-  usage: { songIds: readonly string[]; childIds?: readonly string[] },
+  usage: {
+    songIds: readonly string[];
+    descendants?: readonly SubtreeCategory[];
+  },
 ) {
-  await client.query(
-    `INSERT INTO song_categories(song_id,category_id) SELECT s.id,$1 FROM songs s
-      WHERE s.id=ANY($2) ON CONFLICT DO NOTHING`,
-    [id, usage.songIds],
-  );
-  if (usage.childIds?.length)
-    // 期间若某个下级成了它的上级，就不再挂回去，免得成环
-    await client.query(
-      `UPDATE categories SET parent_id=$1,updated_at=clock_timestamp()
-        WHERE id=ANY($2) AND parent_id IS NULL AND id<>ALL($3)`,
-      [id, usage.childIds, await categoryChain(client, id)],
+  const link = (category: string, songIds: readonly string[]) =>
+    client.query(
+      `INSERT INTO song_categories(song_id,category_id) SELECT s.id,$1 FROM songs s
+        WHERE s.id=ANY($2) ON CONFLICT DO NOTHING`,
+      [category, songIds],
     );
+  await link(id, usage.songIds);
+  const restored = new Set([id]);
+  // 上级在前，挂回去时上级已经建好
+  for (const item of usage.descendants ?? []) {
+    const inserted = await client.query(
+      `INSERT INTO categories(id,name,aliases,parent_id,sort_order) VALUES($1,$2,$3,$4,$5)
+        ON CONFLICT (id) DO NOTHING RETURNING id`,
+      [
+        item.id,
+        item.name,
+        item.aliases,
+        item.parentId && restored.has(item.parentId) ? item.parentId : null,
+        item.order,
+      ],
+    );
+    if (!inserted.rows.length) continue;
+    restored.add(item.id);
+    await link(item.id, item.songIds);
+  }
 }
 
 const songWritable = {

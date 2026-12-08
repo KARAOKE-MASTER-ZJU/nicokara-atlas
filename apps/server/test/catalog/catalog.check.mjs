@@ -256,7 +256,7 @@ test("any change can be reverted from its history, unless the record changed sin
   }
 });
 
-test("deleting a category unlinks its songs and leaves its children top-level; reverting puts both back", async () => {
+test("deleting a category deletes its whole subtree and their song links; reverting that one delete restores all of it", async () => {
   const { db, call, save, library } = await setup();
   try {
     await save([
@@ -264,35 +264,71 @@ test("deleting a category unlinks its songs and leaves its children top-level; r
       {
         type: "category.create",
         id: "c_y1",
-        data: { name: "Y1", parentId: "c_y" },
+        data: { name: "Y1", parentId: "c_y", aliases: ["y-one"], order: 3 },
       },
+      {
+        type: "category.create",
+        id: "c_y2",
+        data: { name: "Y2", parentId: "c_y1" },
+      },
+      { type: "category.create", id: "c_z", data: { name: "Z" } },
       {
         type: "song.create",
         id: "s_d",
-        data: { title: "D", categoryIds: ["c_y", "c_y1"] },
+        data: { title: "D", categoryIds: ["c_y", "c_y1", "c_y2", "c_z"] },
+      },
+      {
+        type: "song.create",
+        id: "s_e",
+        data: { title: "E", categoryIds: ["c_y2"] },
       },
     ]);
     const removed = await call("DELETE", "/categories/c_y", {});
     assert.equal(removed.status, 200, JSON.stringify(removed.body));
     let doc = await library();
-    assert.deepEqual(songOf(doc, "s_d").categoryIds, ["c_y1"]);
-    assert.equal(
-      doc.categories.find((c) => c.id === "c_y1").parentId,
-      null,
-      "child becomes top-level",
+    assert.deepEqual(
+      doc.categories.map((c) => c.id),
+      ["c_z"],
+      "descendants are deleted with it",
     );
+    assert.deepEqual(songOf(doc, "s_d").categoryIds, ["c_z"]);
+    assert.deepEqual(songOf(doc, "s_e").categoryIds, []);
+    assert.deepEqual(
+      (await call("GET", "/audit?entity=category&id=c_y1")).body.map(
+        (item) => item.action,
+      ),
+      ["create"],
+      "only the deleted category gets an audit entry",
+    );
+    // 期间删掉的歌不再挂回去
+    assert.equal((await call("DELETE", "/songs/s_e", {})).status, 200);
     const [entry] = (await call("GET", "/audit?entity=category&id=c_y")).body;
     assert.equal(entry.action, "delete");
-    assert.equal(
-      (await call("POST", `/audit/${entry.id}/revert`, {})).status,
-      200,
-    );
+    const reverted = await call("POST", `/audit/${entry.id}/revert`, {});
+    assert.equal(reverted.status, 200, JSON.stringify(reverted.body));
     doc = await library();
-    assert.deepEqual([...songOf(doc, "s_d").categoryIds].sort(), [
+    const restored = (id) => {
+      const { updatedAt: _, ...rest } = doc.categories.find((c) => c.id === id);
+      return rest;
+    };
+    assert.deepEqual(restored("c_y1"), {
+      id: "c_y1",
+      name: "Y1",
+      aliases: ["y-one"],
+      parentId: "c_y",
+      order: 3,
+    });
+    assert.equal(restored("c_y2").parentId, "c_y1");
+    assert.deepEqual(songOf(doc, "s_d").categoryIds, [
       "c_y",
       "c_y1",
+      "c_y2",
+      "c_z",
     ]);
-    assert.equal(doc.categories.find((c) => c.id === "c_y1").parentId, "c_y");
+    assert.equal(
+      doc.songs.find((song) => song.id === "s_e"),
+      undefined,
+    );
   } finally {
     await db.end();
   }

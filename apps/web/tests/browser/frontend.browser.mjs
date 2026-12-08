@@ -43,13 +43,13 @@ try {
   const drawer = page.getByRole("dialog", { name: "曲库筛选" });
   const sidebar = page.getByRole("complementary", { name: "曲库筛选" });
   await drawer.waitFor();
-  await sidebar.getByRole("tab", { name: /歌手/ }).click();
+  await sidebar.getByRole("tab", { name: /分类/ }).click();
   const first = sidebar.getByRole("checkbox").first();
-  const label = await first.getAttribute("data-tag");
+  const label = await first.getAttribute("data-filter");
   await first.check();
   await page.setViewportSize({ width: 961, height: 844 });
   await drawer.waitFor({ state: "hidden" });
-  const check = sidebar.locator("[data-tag=" + JSON.stringify(label) + "]");
+  const check = sidebar.locator("[data-filter=" + JSON.stringify(label) + "]");
   assert((await check.isVisible()) && (await check.isChecked()));
   await page.setViewportSize({ width: 960, height: 844 });
   await trigger.click();

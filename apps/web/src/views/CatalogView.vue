@@ -11,8 +11,8 @@ import FavoriteCollectionsBar from "@/features/favorites/FavoriteCollectionsBar.
 import FavoriteDialogs from "@/features/favorites/FavoriteDialogs.vue";
 import FavoriteOrderControls from "@/features/favorites/FavoriteOrderControls.vue";
 import EditBatchToolbar from "@/features/editing/EditBatchToolbar.vue";
-import TagCreator from "@/features/editing/TagCreator.vue";
-import { useSidebarTagEditor } from "@/features/editing/use-sidebar-tag-editor.ts";
+import CategoryCreator from "@/features/editing/CategoryCreator.vue";
+import { useSidebarCategoryEditor } from "@/features/editing/use-sidebar-category-editor.ts";
 import { useCatalogPage } from "@/features/catalog/use-catalog-page.ts";
 import { pageSizes } from "@/features/catalog/use-catalog-browse.ts";
 
@@ -48,7 +48,7 @@ const {
   dropTarget,
   ktvContext,
   query,
-  tagQuery,
+  filterQuery,
   selected,
   dimension,
   currentGroups,
@@ -67,7 +67,7 @@ const {
   hiddenEmpty,
   setShowEmpty,
   chooseDimension,
-  chooseTag,
+  chooseFilter,
   clearFilters,
   toggle,
   toggleAll,
@@ -98,12 +98,12 @@ const {
   queueSelection,
   drag,
 } = useCatalogPage(props, emit);
-const filterEditor = useSidebarTagEditor();
+const filterEditor = useSidebarCategoryEditor();
 const inlineFilters = computed(() => narrow.value && edit.active);
-const showTags = ref(false);
+const showFilters = ref(false);
 const editPanelHost = useTemplateRef("editPanelHost");
 watch(inlineFilters, () => {
-  showTags.value = false;
+  showFilters.value = false;
 });
 defineExpose({ resetAfterRestore });
 </script>
@@ -121,7 +121,7 @@ defineExpose({ resetAfterRestore });
         :disabled="!narrow"
       >
         <FilterPanel
-          v-model="tagQuery"
+          v-model="filterQuery"
           :dimension="dimension"
           :counts="dimensionCounts"
           :groups="currentGroups"
@@ -129,11 +129,11 @@ defineExpose({ resetAfterRestore });
           :in-drawer="narrow && !inlineFilters"
           :editor="filterEditor"
           @dimension="chooseDimension"
-          @toggle="chooseTag"
+          @toggle="chooseFilter"
           @clear="clearFilters"
         >
           <template #creator="{ created }"
-            ><TagCreator @created="created"
+            ><CategoryCreator @created="created"
           /></template>
         </FilterPanel>
       </Teleport>
@@ -168,11 +168,13 @@ defineExpose({ resetAfterRestore });
             class="filter-trigger"
             data-open-filters="catalog"
             :aria-controls="inlineFilters ? 'filter-panel' : 'filter-drawer'"
-            :aria-expanded="inlineFilters ? showTags : drawerOpen"
-            @click="inlineFilters ? (showTags = !showTags) : openDrawer($event)"
+            :aria-expanded="inlineFilters ? showFilters : drawerOpen"
+            @click="
+              inlineFilters ? (showFilters = !showFilters) : openDrawer($event)
+            "
           >
             <AtlasIcon name="filter" />{{
-              inlineFilters ? (showTags ? "收起标签" : "展开标签") : "筛选"
+              inlineFilters ? (showFilters ? "收起筛选" : "展开筛选") : "筛选"
             }}{{ selected.size ? " · " + selected.size : "" }}
           </button>
           <SearchField
@@ -182,7 +184,7 @@ defineExpose({ resetAfterRestore });
             variant="catalog"
           />
         </div>
-        <div v-show="inlineFilters && showTags" ref="editPanelHost"></div>
+        <div v-show="inlineFilters && showFilters" ref="editPanelHost"></div>
         <div v-if="chips.length" class="selected-box" aria-label="已选筛选条件">
           <button
             v-for="chip in chips"
@@ -190,7 +192,7 @@ defineExpose({ resetAfterRestore });
             type="button"
             class="filter-chip"
             :aria-label="'移除筛选：' + chip.name"
-            @click="chooseTag(chip.id, false)"
+            @click="chooseFilter(chip.id, false)"
           >
             {{ chip.name }} <span aria-hidden="true">×</span>
           </button>
@@ -296,7 +298,6 @@ defineExpose({ resetAfterRestore });
             v-for="entry in entries"
             :key="entry.song.id"
             :entry="entry"
-            :tags="edit.index.tags"
             :editing="edit.active"
             :now="time"
             :expanded="expanded.has(entry.song.id)"

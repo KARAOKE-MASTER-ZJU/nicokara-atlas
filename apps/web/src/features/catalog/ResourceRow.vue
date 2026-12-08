@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
-import type { Resource, Tag } from "@/domain/catalog/model.ts";
+import type { Resource } from "@/domain/catalog/model.ts";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import { ktvEligible } from "@/domain/ktv/requests.ts";
 import {
@@ -12,15 +12,14 @@ import {
 import { openResource } from "@/services/browser/resource-actions.ts";
 import BatchPickBox from "./BatchPickBox.vue";
 import ResourceEditControls from "@/features/editing/ResourceEditControls.vue";
-import { useTagDrop } from "@/features/editing/use-tag-drop.ts";
+import { useFilterDrop } from "@/features/editing/use-filter-drop.ts";
+import { useEditingStore } from "@/features/editing/editing-store.ts";
 import { useCatalogStore } from "./catalog-store.ts";
 import { useSubmissionStore } from "@/features/submissions/submission-store.ts";
-import { vocalTags } from "@/domain/catalog/snapshot.ts";
-import { uploaderTagId } from "@atlas/shared/rules/catalog";
+import { uploaderFacet, vocalNames } from "@/domain/catalog/facets.ts";
 
 const props = defineProps<{
   resource: Resource;
-  tags: ReadonlyMap<string, Tag>;
   preferred: boolean;
   // 未关联歌曲的资源自成一张卡片，只有它自己，偏好没有意义
   preferable?: boolean;
@@ -50,10 +49,11 @@ const duration = computed(() => {
   if (seconds === null) return "";
   return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 });
-// UP 主名字取派生的 UP 主标签（来自 UP 主表）
+const edit = useEditingStore();
+// UP 主名字取侧栏的 UP 主筛选项（来自 UP 主表，没有记录时是「UID 编号」）
 const uploader = computed(() =>
   props.resource.uploaderMid
-    ? props.tags.get(uploaderTagId(props.resource.uploaderMid))?.name
+    ? edit.index.facets.get(uploaderFacet(props.resource.uploaderMid))?.name
     : undefined,
 );
 const metadata = computed(() =>
@@ -65,7 +65,7 @@ const metadata = computed(() =>
 const vocal = computed(() =>
   unavailable.value || props.resource.vocal === "unknown"
     ? []
-    : [vocalTags[props.resource.vocal]],
+    : [{ id: props.resource.vocal, name: vocalNames[props.resource.vocal] }],
 );
 const catalog = useCatalogStore(),
   submissions = useSubmissionStore();
@@ -79,7 +79,7 @@ const review = computed(
     })[props.resource.status],
 );
 const pick = computed(() => "video:" + props.resource.id);
-const drop = useTagDrop("video", () => props.resource.id);
+const drop = useFilterDrop("video", () => props.resource.id);
 const { highlighted } = drop;
 function copy() {
   if (url.value)

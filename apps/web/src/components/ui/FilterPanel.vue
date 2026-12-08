@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, useTemplateRef } from "vue";
+import { computed, nextTick, ref, useTemplateRef } from "vue";
+import AtlasIcon from "./AtlasIcon.vue";
 import SearchField from "./SearchField.vue";
 import { filterDimensions } from "@/domain/catalog/facets.ts";
 import type {
   FilterDimension,
+  FilterOption,
   FilterOptionGroup,
 } from "@/domain/catalog/facets.ts";
-import type { SidebarScope } from "@/domain/catalog/model.ts";
 import type { FilterPanelEditor } from "./filter-panel-editor.ts";
 
 const props = defineProps<{
@@ -15,7 +16,6 @@ const props = defineProps<{
   groups: readonly FilterOptionGroup[];
   selected: ReadonlySet<string>;
   inDrawer: boolean;
-  context?: "catalog" | "tasks";
   editor?: FilterPanelEditor;
 }>();
 const emit = defineEmits<{
@@ -23,17 +23,66 @@ const emit = defineEmits<{
   toggle: [id: string, checked: boolean];
   clear: [];
 }>();
-const tagQuery = defineModel<string>({ required: true });
+const filterQuery = defineModel<string>({ required: true });
 const options = useTemplateRef("options");
 const tabs = useTemplateRef("tabs");
 const optionCount = computed(() =>
   props.groups.reduce((total, group) => total + group.labels.length, 0),
 );
 const editing = computed(() => !!props.editor);
-const tasks = computed(() => props.context === "tasks");
-const panelId = computed(() =>
-  tasks.value ? "resource-filter-panel" : "filter-panel",
-);
+
+// 分类树的折叠状态只在面板里，默认全部展开；搜索时总是展开，免得搜到的项被藏起来
+const collapsed = ref(new Set<string>());
+const searching = computed(() => !!filterQuery.value.trim());
+function toggleBranch(id: string) {
+  const next = new Set(collapsed.value);
+  if (!next.delete(id)) next.add(id);
+  collapsed.value = next;
+}
+const isOpen = (label: FilterOption) =>
+  searching.value || !collapsed.value.has(label.id);
+/** 列出的选项去掉折叠起来的上级下面的那些（选项按先序排列） */
+function shown(labels: readonly FilterOption[]) {
+  if (searching.value) return labels;
+  let hiddenBelow: number | null = null;
+  return labels.filter((label) => {
+    if (hiddenBelow !== null && label.depth > hiddenBelow) return false;
+    hiddenBelow =
+      label.hasChildren && collapsed.value.has(label.id) ? label.depth : null;
+    return true;
+  });
+}
+
+/** 折叠起来的上级里有没有已选的下级（有就在名字旁点一个小圆点，免得已选项被藏起来找不到） */
+function hiddenSelected(labels: readonly FilterOption[]) {
+  const marked = new Set<string>();
+  if (searching.value) return marked;
+  labels.forEach((label, index) => {
+    if (!label.hasChildren || !collapsed.value.has(label.id)) return;
+    for (const below of labels.slice(index + 1)) {
+      if (below.depth <= label.depth) break;
+      if (props.selected.has(below.id)) {
+        marked.add(label.id);
+        break;
+      }
+    }
+  });
+  return marked;
+}
+/** 这一组里有没有带下级的项：都没有时省掉左侧箭头那一列 */
+const branched = (labels: readonly FilterOption[]) =>
+  labels.some((label) => label.hasChildren);
+/** 搜索时把名字里命中的部分标出来（只标第一处，忽略大小写） */
+function nameParts(name: string) {
+  const query = filterQuery.value.trim();
+  const at = query ? name.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  if (at < 0) return [{ text: name, hit: false }];
+  return [
+    { text: name.slice(0, at), hit: false },
+    { text: name.slice(at, at + query.length), hit: true },
+    { text: name.slice(at + query.length), hit: false },
+  ].filter((part) => part.text);
+}
 
 function changeDimension(dimension: FilterDimension) {
   emit("dimension", dimension);
@@ -68,37 +117,26 @@ function choose(event: Event, id: string) {
   if (event.currentTarget instanceof HTMLInputElement)
     emit("toggle", id, event.currentTarget.checked);
 }
-function tagCreated(id: string) {
-  changeDimension("attributes");
-  tagQuery.value = "";
+/** 新建分类后切到分类页并聚焦它的编辑按钮 */
+function categoryCreated(id: string) {
+  changeDimension("categories");
+  filterQuery.value = "";
   void nextTick(() =>
     options.value
       ?.querySelector<HTMLButtonElement>(
-        '[data-edit-tag="' + CSS.escape(id) + '"]',
+        '[data-edit-category="' + CSS.escape(id) + '"]',
       )
       ?.focus(),
   );
-}
-function movedTo(dimension?: FilterDimension) {
-  if (dimension && props.dimension !== dimension) {
-    changeDimension(dimension);
-    tagQuery.value = "";
-  }
-}
-function drop(event: DragEvent, scope: SidebarScope, name: string) {
-  movedTo(props.editor?.drop(event, scope, name));
-}
-function dropOnTab(event: DragEvent, dimension: FilterDimension) {
-  movedTo(props.editor?.dropOnTab(event, dimension));
 }
 </script>
 
 <template>
   <aside
-    :id="panelId"
+    id="filter-panel"
     class="filter-panel"
-    :class="{ 'in-drawer': inDrawer, 'task-panel': tasks }"
-    :aria-label="tasks ? '任务筛选' : '曲库筛选'"
+    :class="{ 'in-drawer': inDrawer }"
+    aria-label="曲库筛选"
   >
     <div
       ref="tabs"
@@ -109,38 +147,34 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
     >
       <button
         v-for="tab in filterDimensions"
-        :id="panelId + '-' + tab.id"
+        :id="'filter-panel-' + tab.id"
         :key="tab.id"
         type="button"
         role="tab"
-        :aria-controls="panelId + '-options'"
+        aria-controls="filter-panel-options"
         :data-filter-dimension="tab.id"
         :aria-selected="dimension === tab.id"
         :tabindex="dimension === tab.id ? 0 : -1"
-        :class="{ 'tag-group-drop': editor?.highlighted(tab.id) }"
         @click="changeDimension(tab.id)"
-        @dragover="editor?.over($event, tab.id)"
-        @dragleave="editor?.leave($event, tab.id)"
-        @drop="dropOnTab($event, tab.id)"
       >
         {{ tab.title
         }}{{ counts.has(tab.id) ? " · " + counts.get(tab.id) : "" }}
       </button>
     </div>
     <div
-      :id="panelId + '-options'"
+      id="filter-panel-options"
       class="filter-body"
       role="tabpanel"
-      :aria-labelledby="panelId + '-' + dimension"
+      :aria-labelledby="'filter-panel-' + dimension"
     >
       <div class="filter-search-row">
         <SearchField
-          v-model="tagQuery"
-          label="搜索标签"
-          :input-id="tasks ? 'resource-tag-query' : 'tagQuery'"
+          v-model="filterQuery"
+          label="搜索筛选项"
+          input-id="filterQuery"
           variant="filter"
         />
-        <slot v-if="editor" name="creator" :created="tagCreated" />
+        <slot v-if="editor" name="creator" :created="categoryCreated" />
         <div class="filter-legend">
           <span>{{ optionCount }} 项</span><span>曲目 / 资源</span>
         </div>
@@ -150,37 +184,58 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
           v-for="group in groups"
           :key="group.key"
           class="filter-group"
-          :class="{ 'tag-group-drop': editor?.highlighted(group.key) }"
-          :data-sidebar-group="group.name"
+          :class="{ 'filter-drop': editor?.highlighted(group.key) }"
+          :data-filter-group="group.key"
           @dragover="editor?.over($event, group.key)"
           @dragleave="editor?.leave($event, group.key)"
-          @drop="drop($event, group.scope, group.name)"
+          @drop="editor?.drop($event, null)"
         >
-          <h3>
-            {{ group.name
-            }}<button
-              v-if="editing"
-              type="button"
-              class="icon-button"
-              :data-delete-tag-group="group.name"
-              :data-delete-group-scope="group.scope"
-              :aria-label="'删除分组：' + group.name"
-              @click="editor?.deleteGroup(group)"
-            >
-              ×
-            </button>
-          </h3>
+          <h3>{{ group.name }}</h3>
           <div
-            v-for="label in group.labels"
+            v-for="label in shown(group.labels)"
             :key="label.id"
             class="filter-row"
-            :data-sidebar-tag="label.id"
+            :class="{
+              'filter-drop': editor?.highlighted(label.id),
+              'tree-row': group.key === 'category',
+            }"
+            :style="{ '--depth': label.depth }"
+            :data-filter-option="label.id"
+            @dragover="editor?.over($event, label.id)"
+            @dragleave="editor?.leave($event, label.id)"
+            @drop="editor?.drop($event, label.id)"
           >
+            <span
+              v-for="level in label.depth"
+              :key="level"
+              class="tree-guide"
+              :style="{ '--level': level - 1 }"
+              aria-hidden="true"
+            ></span>
+            <button
+              v-if="label.hasChildren"
+              type="button"
+              class="branch-toggle"
+              :aria-expanded="isOpen(label)"
+              :aria-label="(isOpen(label) ? '收起：' : '展开：') + label.name"
+              :disabled="searching"
+              :data-filter-branch="label.id"
+              @click="toggleBranch(label.id)"
+            >
+              <AtlasIcon name="chevron" />
+            </button>
+            <span
+              v-else-if="group.key === 'category' && branched(group.labels)"
+              class="branch-spacer"
+              aria-hidden="true"
+            ></span>
             <label
               class="filter-option"
               :title="label.name"
-              :draggable="editing || undefined"
-              :data-drag-tag="editing ? label.id : undefined"
+              :draggable="editor?.draggable(label.id) || undefined"
+              :data-drag-filter="
+                editor?.draggable(label.id) ? label.id : undefined
+              "
               @dragstart="editor?.start($event, label.id)"
               @dragend="editor?.finish()"
             >
@@ -194,31 +249,46 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
                   label.resources +
                   ' 个资源'
                 "
-                :data-tag="tasks ? undefined : label.id"
-                :data-resource-filter="tasks ? label.id : undefined"
+                :data-filter="label.id"
                 :checked="selected.has(label.id)"
                 :disabled="!label.songs && !selected.has(label.id)"
                 @change="choose($event, label.id)"
               />
-              <span class="filter-name">{{ label.name }}</span>
+              <span class="filter-name"
+                ><template
+                  v-for="(part, index) in nameParts(label.name)"
+                  :key="index"
+                  ><mark v-if="part.hit">{{ part.text }}</mark
+                  ><template v-else>{{ part.text }}</template></template
+                ></span
+              >
+              <span
+                v-if="hiddenSelected(group.labels).has(label.id)"
+                class="collapsed-dot"
+                title="收起的下级里有已选项"
+              ></span>
               <small aria-hidden="true"
-                >{{ label.songs }} / {{ label.resources }}</small
+                >{{ label.songs }}<span class="count-sep">/</span
+                >{{ label.resources }}</small
               >
             </label>
             <button
-              v-if="editor?.canEdit(label.id)"
+              v-if="editor?.editable(label.id)"
               type="button"
-              class="icon-button"
-              :data-edit-tag="label.id"
-              :aria-label="'编辑标签：' + label.name"
-              @click="editor?.editTag(label.id)"
+              class="row-edit"
+              :data-edit-category="label.id"
+              :aria-label="'编辑分类：' + label.name"
+              :title="'编辑分类：' + label.name"
+              @click="editor?.edit(label.id)"
             >
-              ✎
+              <AtlasIcon name="edit" />
             </button>
           </div>
-          <p v-if="!group.labels.length" class="filter-empty">拖动标签到这里</p>
+          <p v-if="!group.labels.length" class="filter-empty">
+            还没有分类，在上面新建
+          </p>
         </section>
-        <p v-if="!groups.length" class="empty-state">没有匹配的标签</p>
+        <p v-if="!groups.length" class="empty-state">没有匹配的筛选项</p>
       </div>
     </div>
     <footer v-if="!inDrawer" class="filter-footer">
@@ -227,7 +297,7 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
         type="button"
         class="text-button"
         data-clear-filters
-        :disabled="!selected.size && !tagQuery"
+        :disabled="!selected.size && !filterQuery"
         @click="emit('clear')"
       >
         清空
@@ -252,7 +322,7 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
   }
   .filter-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
     padding: 12px 12px 10px;
     border-block-end: 1px solid var(--line);
@@ -331,55 +401,123 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
   .filter-group:only-child h3 {
     display: none;
   }
-  .editing .filter-group:only-child h3 {
-    display: flex;
-  }
   .filter-empty {
     padding: 16px;
     color: var(--muted);
   }
+  /* 一行就是一个整体：箭头、复选框、名字、计数、编辑按钮都在同一个热区和高亮里 */
   .filter-row {
+    --guide-x: 15px;
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 4px;
+    min-block-size: 34px;
+    padding: 4px 8px;
+    border-radius: var(--control-radius);
+    font-size: var(--text-small);
+  }
+  .filter-row.tree-row {
+    padding-inline-start: calc(6px + var(--depth, 0) * 16px);
   }
   .filter-row + .filter-row {
-    margin-block-start: 2px;
+    margin-block-start: 1px;
+  }
+  .filter-row:hover:not(:has(input:disabled, input:checked)) {
+    background: var(--hover);
+  }
+  .filter-row:has(input:checked) {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .filter-row:has(input:disabled) {
+    color: color-mix(in srgb, var(--muted) 70%, var(--surface));
+  }
+  .filter-row:has(.filter-option:focus-visible, input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  /* 层级引导线：画在每一层上级箭头的中线上 */
+  .tree-guide {
+    position: absolute;
+    inset-block: -1px;
+    inset-inline-start: calc(var(--guide-x) + var(--level) * 16px);
+    inline-size: 1px;
+    background: var(--line);
+    pointer-events: none;
   }
   .filter-option {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    display: flex;
     align-items: center;
     gap: 8px;
     flex: 1;
     min-inline-size: 0;
-    padding: 8px 10px;
-    border-radius: var(--control-radius);
-    font-size: var(--text-small);
+    align-self: stretch;
     cursor: pointer;
   }
-  .filter-option:hover:not(:has(:disabled)) {
-    background: var(--hover);
-  }
-  .filter-option:has(:disabled) {
-    color: color-mix(in srgb, var(--muted) 78%, var(--surface));
+  .filter-row:has(input:disabled) .filter-option {
     cursor: not-allowed;
   }
   .filter-option input:disabled {
-    opacity: 0.48;
+    opacity: 0.45;
   }
   .filter-option[draggable="true"] {
     cursor: grab;
   }
-  .tag-group-drop {
+  .branch-toggle,
+  .branch-spacer {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 18px;
+    block-size: 22px;
+    min-block-size: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+  }
+  .branch-toggle:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    color: var(--ink);
+  }
+  .branch-toggle:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .filter-row:has(input:checked) .branch-toggle {
+    color: var(--accent);
+  }
+  .branch-toggle svg {
+    inline-size: 14px;
+    block-size: 14px;
+    transition: transform 160ms var(--ease-out);
+  }
+  .branch-toggle[aria-expanded="false"] svg {
+    transform: rotate(-90deg);
+  }
+  .collapsed-dot {
+    flex: none;
+    inline-size: 6px;
+    block-size: 6px;
+    margin-inline-start: -4px;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  .filter-drop {
     outline: 2px dashed var(--accent);
     outline-offset: -2px;
     background: var(--accent-soft);
   }
   .filter-option input[type="checkbox"] {
     appearance: none;
+    flex: none;
     inline-size: 15px;
     block-size: 15px;
+    margin: 0;
     border: 1.5px solid var(--field-line);
     border-radius: 4px;
     background: var(--surface);
@@ -391,32 +529,72 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8 3 3 6-6'/%3E%3C/svg%3E")
       center / 11px no-repeat;
   }
-  .filter-option:has(:checked) {
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: 600;
-  }
-  .filter-option:has(:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+  .filter-option input:focus-visible {
+    outline: none;
   }
   .filter-option small {
-    min-inline-size: 4ch;
-    text-align: end;
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: 8px;
+    font-size: 11.5px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
     color: var(--muted);
     white-space: nowrap;
   }
-  .filter-option:has(:checked, :disabled) small {
+  .count-sep {
+    margin-inline: 1px;
+    color: color-mix(in srgb, var(--muted) 60%, var(--surface));
+  }
+  .filter-row:has(input:checked) .filter-option small,
+  .filter-row:has(input:checked) .count-sep {
+    color: var(--accent);
+    opacity: 0.85;
+  }
+  .filter-row:has(input:disabled) .filter-option small {
     color: inherit;
   }
   .filter-name {
+    min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .task-panel:not(.in-drawer) {
-    block-size: auto;
-    max-block-size: min(560px, max(225px, calc(100svh - 96px)));
+  .filter-name mark {
+    padding-inline: 1px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: inherit;
+  }
+  /* 编辑按钮：平时淡化，悬停这一行或聚焦时浮起 */
+  .row-edit {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 22px;
+    block-size: 22px;
+    min-block-size: 0;
+    margin-inline: 2px -3px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: color-mix(in srgb, var(--muted) 60%, var(--surface));
+  }
+  .row-edit svg {
+    inline-size: 13px;
+    block-size: 13px;
+  }
+  .filter-row:hover .row-edit,
+  .row-edit:focus-visible {
+    background: var(--surface);
+    color: var(--secondary);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.08);
+  }
+  .filter-row:has(input:checked) .row-edit {
+    color: var(--accent);
+    opacity: 0.75;
   }
   .filter-panel.in-drawer {
     block-size: 100%;
@@ -424,12 +602,12 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
     border-radius: 0;
     grid-template-rows: auto minmax(0, 1fr);
   }
-  .in-drawer .filter-option {
+  .in-drawer .filter-row {
     min-block-size: 40px;
   }
 
   @media (max-width: 960px) {
-    .filter-panel:not(.in-drawer, .task-panel) {
+    .filter-panel:not(.in-drawer) {
       block-size: clamp(290px, 40svh, 360px);
     }
   }
@@ -449,7 +627,7 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
     }
   }
   @media (prefers-reduced-motion: no-preference) {
-    .filter-option {
+    .filter-row {
       transition:
         background-color 150ms var(--ease-out),
         color 150ms var(--ease-out);

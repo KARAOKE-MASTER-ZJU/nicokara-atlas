@@ -5,7 +5,7 @@ import {
   deleteCatalogItems,
   excludeSongs,
 } from "@/domain/library/edit-songs.ts";
-import { batchTags } from "@/domain/library/edit-tags.ts";
+import { batchCategories } from "@/domain/library/edit-categories.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import { useNotice } from "@/composables/notice.ts";
 import { useEditingStore } from "./editing-store.ts";
@@ -69,12 +69,12 @@ function exclude() {
   }
 }
 
-function openTags() {
-  if (!edit.draft || !batchTags(edit.draft.data, props.picks).length) {
-    notify("所选条目没有可删除的标签");
+function openCategories() {
+  if (!edit.draft || !batchCategories(edit.draft.data, props.picks).length) {
+    notify("所选歌曲没有分类");
     return;
   }
-  ui.show({ kind: "batch-tags", picks: props.picks });
+  ui.show({ kind: "batch-categories", picks: props.picks });
 }
 </script>
 
@@ -114,11 +114,11 @@ function openTags() {
     </button>
     <button
       type="button"
-      data-batch-delete-tags
+      data-batch-remove-categories
       :disabled="edit.busy || !picks.length"
-      @click="openTags"
+      @click="openCategories"
     >
-      删除标签
+      移除分类
     </button>
     <button
       type="button"

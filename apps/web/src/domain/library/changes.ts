@@ -1,8 +1,9 @@
 import type { CatalogChange } from "@atlas/shared/rules/catalog";
+import { ancestorsOf } from "@/domain/catalog/categories.ts";
 import type {
+  EditingCategory,
   EditingResource,
   EditingSong,
-  EditingTag,
   LibraryDraft,
 } from "./document.ts";
 
@@ -14,7 +15,7 @@ const songFields = [
   "groupId",
   "note",
   "status",
-  "tagIds",
+  "categoryIds",
 ] as const;
 const videoFields = [
   "songId",
@@ -24,8 +25,7 @@ const videoFields = [
   "available",
   "keywords",
 ] as const;
-// 草稿里的标签就是服务器的分类（网页派生的筛选项不进草稿）
-const tagFields = ["name", "aliases", "order", "parentId"] as const;
+const categoryFields = ["name", "aliases", "order", "parentId"] as const;
 
 function changedFields<T extends object, K extends keyof T>(
   before: T,
@@ -45,61 +45,26 @@ const byId = <T extends { id: string }>(items: readonly T[]) =>
 /**
  * 比较编辑前后的曲库，得到提交给服务器的修改列表
  *
- * 草稿沿用网页的标签模型：标签写成服务器的分类（category.*），歌曲的 tagIds 写成 categoryIds。
- * 顺序保证每一步在服务器上都成立：先建分类和歌曲，再改资源（移动、删除），
- * 然后改歌曲，最后删歌曲（此时它的资源已经移走或删掉）和删分类。
+ * 顺序保证每一步在服务器上都成立：先建分类（上级在前）、改分类（换上级时不出现临时的环），
+ * 再建歌曲、改资源（移动、删除），然后改歌曲，最后删歌曲（此时它的资源已经移走或删掉）
+ * 和删分类（服务器连同整棵子树一起删，所以只删最上面的那个）。
  * 修改与删除都带上读取时的 updatedAt，别人先改过同一条时整批拒绝。
  */
 export function draftChanges(
   original: LibraryDraft,
   draft: LibraryDraft,
 ): CatalogChange[] {
-  const tagsBefore = byId(original.tags),
+  const categoriesBefore = byId(original.categories),
     songsBefore = byId(original.songs),
     videosBefore = byId(original.videos);
-  const tagsAfter = byId(draft.tags),
+  const categoriesAfter = byId(draft.categories),
     songsAfter = byId(draft.songs),
     videosAfter = byId(draft.videos);
-  const createTags: CatalogChange[] = [],
-    updateTags: CatalogChange[] = [],
-    deleteTags: CatalogChange[] = [],
-    createSongs: CatalogChange[] = [],
+  const createSongs: CatalogChange[] = [],
     updateSongs: CatalogChange[] = [],
     deleteSongs: CatalogChange[] = [],
     updateVideos: CatalogChange[] = [],
     deleteVideos: CatalogChange[] = [];
-
-  for (const tag of draft.tags) {
-    const before = tagsBefore.get(tag.id);
-    if (!before) {
-      if (!tag.scope) continue;
-      createTags.push({
-        type: "category.create",
-        id: tag.id,
-        data: categoryData(tag),
-      });
-      continue;
-    }
-    const data = changedFields<EditingTag, (typeof tagFields)[number]>(
-      before,
-      tag,
-      tagFields,
-    );
-    if (data)
-      updateTags.push({
-        type: "category.update",
-        id: tag.id,
-        expected: before.updatedAt,
-        data: categoryData(data),
-      });
-  }
-  for (const tag of original.tags)
-    if (!tagsAfter.has(tag.id))
-      deleteTags.push({
-        type: "category.delete",
-        id: tag.id,
-        expected: tag.updatedAt,
-      });
 
   for (const song of draft.songs) {
     const before = songsBefore.get(song.id);
@@ -108,12 +73,10 @@ export function draftChanges(
       createSongs.push({
         type: "song.create",
         id: song.id,
-        data: songData(
-          Object.fromEntries(
-            songFields
-              .filter((field) => field !== "status")
-              .map((field) => [field, song[field]]),
-          ),
+        data: Object.fromEntries(
+          songFields
+            .filter((field) => field !== "status")
+            .map((field) => [field, song[field]]),
         ),
       });
       continue;
@@ -128,7 +91,7 @@ export function draftChanges(
         type: "song.update",
         id: song.id,
         expected: before.updatedAt,
-        data: songData(data),
+        data,
       });
   }
   for (const song of original.songs)
@@ -163,27 +126,116 @@ export function draftChanges(
         expected: video.updatedAt,
       });
 
-  // 资源挂到新歌时，那首歌要先建好；标签改动先于使用它的记录
+  // 资源挂到新歌时，那首歌要先建好；分类改动先于使用它的歌曲
+  const categories = categoryChanges(
+    original.categories,
+    draft.categories,
+    categoriesBefore,
+    categoriesAfter,
+  );
   return [
-    ...createTags,
-    ...updateTags,
+    ...categories.create,
+    ...categories.update,
     ...createSongs,
     ...deleteVideos,
     ...updateVideos,
     ...updateSongs,
     ...deleteSongs,
-    ...deleteTags,
+    ...categories.remove,
   ];
 }
 
-function categoryData(tag: Partial<EditingTag>) {
-  const data: Record<string, unknown> = {};
-  for (const field of tagFields)
-    if (tag[field] !== undefined) data[field] = tag[field];
-  return data;
+type CategoryMap = ReadonlyMap<string, EditingCategory>;
+
+/** 分类的新建、修改、删除，按服务器能逐条接受的顺序排好 */
+function categoryChanges(
+  before: readonly EditingCategory[],
+  after: readonly EditingCategory[],
+  byIdBefore: CategoryMap,
+  byIdAfter: CategoryMap,
+) {
+  const depth = (id: string, map: CategoryMap) => ancestorsOf(id, map).length;
+  // 上级在前：新分类的上级也是新的时，要先建上级
+  const create: CatalogChange[] = after
+    .filter((item) => !byIdBefore.has(item.id))
+    .sort((a, b) => depth(a.id, byIdAfter) - depth(b.id, byIdAfter))
+    .map((item) => ({
+      type: "category.create",
+      id: item.id,
+      data: categoryData(item),
+    }));
+
+  // 当前（服务器上）的上级：先是原来的，新建的按建好时的上级
+  const parents = new Map(before.map((item) => [item.id, item.parentId]));
+  for (const item of after)
+    if (!byIdBefore.has(item.id)) parents.set(item.id, item.parentId);
+  const pending = after.flatMap((item) => {
+    const prior = byIdBefore.get(item.id);
+    const data =
+      prior &&
+      changedFields<EditingCategory, (typeof categoryFields)[number]>(
+        prior,
+        item,
+        categoryFields,
+      );
+    return prior && data ? [{ item, prior, data }] : [];
+  });
+  // 一次换上级要是会在服务器上临时成环（如两个分类互换上下级），先做别的
+  const cycles = (id: string, parent: string | null | undefined) => {
+    const seen = new Set<string>();
+    for (let at = parent; at && !seen.has(at); at = parents.get(at)) {
+      if (at === id) return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  const update: CatalogChange[] = [];
+  while (pending.length) {
+    const next = Math.max(
+      0,
+      pending.findIndex(
+        ({ item, data }) =>
+          data.parentId === undefined || !cycles(item.id, data.parentId),
+      ),
+    );
+    const [{ item, prior, data }] = pending.splice(next, 1) as [
+      (typeof pending)[number],
+    ];
+    if (data.parentId !== undefined) parents.set(item.id, data.parentId);
+    update.push({
+      type: "category.update",
+      id: item.id,
+      expected: prior.updatedAt,
+      data: categoryData(data),
+    });
+  }
+
+  // 服务器删分类时连同整棵子树一起删：上级也在删除之列的不再单独删（否则会是不存在）。
+  // 按改完上级之后的树判断：删除前被挪出去的下级仍要单独删
+  const deleted = new Set(
+    before.filter((item) => !byIdAfter.has(item.id)).map((item) => item.id),
+  );
+  const coveredByAncestor = (id: string) => {
+    const seen = new Set([id]);
+    for (let at = parents.get(id); at && !seen.has(at); at = parents.get(at)) {
+      if (deleted.has(at)) return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  const remove: CatalogChange[] = before
+    .filter((item) => deleted.has(item.id) && !coveredByAncestor(item.id))
+    .map((item) => ({
+      type: "category.delete",
+      id: item.id,
+      expected: item.updatedAt,
+    }));
+  return { create, update, remove };
 }
 
-function songData(song: Partial<EditingSong>) {
-  const { tagIds, ...rest } = song;
-  return tagIds === undefined ? rest : { ...rest, categoryIds: tagIds };
+function categoryData(category: Partial<EditingCategory>) {
+  const data: Record<string, unknown> = {};
+  for (const field of categoryFields)
+    if (category[field] !== undefined) data[field] = category[field];
+  return data;
 }

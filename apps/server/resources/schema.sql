@@ -10,8 +10,8 @@ create table if not exists categories (
   id text primary key,
   name text not null,
   aliases text[] not null default '{}',
-  -- 上级分类，最多一个（整体是一棵树，写入时检查不能成环）；上级被删除时变成顶层
-  parent_id text references categories(id) on delete set null,
+  -- 上级分类，最多一个（整体是一棵树，写入时检查不能成环）；删除分类时连同整棵子树一起删（撤回见 modules/catalog/changes.ts）
+  parent_id text references categories(id) on delete cascade,
   -- 同一个上级下的手动排序，越小越靠前；为空排在最后
   sort_order integer,
   updated_at timestamptz not null default now()

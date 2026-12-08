@@ -1,12 +1,10 @@
-import { uploaderTagId, videoUrl } from "@atlas/shared/rules/catalog";
+import { videoUrl } from "@atlas/shared/rules/catalog";
 import type {
-  CatalogCategory,
   CatalogDocument,
   CatalogUploader,
   CatalogVideo,
-  Vocal,
 } from "@atlas/shared/rules/catalog";
-import type { CatalogSnapshot, Resource, Song, Tag } from "./model.ts";
+import type { CatalogSnapshot, Category, Resource, Song } from "./model.ts";
 
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -20,23 +18,23 @@ const named = (item: Record<string, unknown>) =>
   typeof item.id === "string" && typeof item.name === "string";
 
 /**
- * 服务器的分类 → 网页侧栏用的标签（过渡做法，6b 换成分类树）
- * @param category 曲库里的一个分类
+ * 分类按接口的格式补齐：本地示例曲库或旧数据可能缺少上级、排序、别名
+ * @param item 已确认有 id 和 name 的分类
  */
-export const categoryTag = (category: CatalogCategory): Tag => ({
-  id: category.id,
-  name: category.name,
-  scope: "song",
-  kind: "series",
-  group: null,
-  order: category.order ?? null,
-  aliases: category.aliases ?? [],
-  parentId: category.parentId ?? null,
-  updatedAt: category.updatedAt ?? "",
+const readCategory = (item: Record<string, unknown>): Category => ({
+  id: item.id as string,
+  name: item.name as string,
+  aliases: strings(item.aliases) ? (item.aliases as string[]) : [],
+  parentId:
+    typeof item.parentId === "string" && item.parentId !== item.id
+      ? item.parentId
+      : null,
+  order: typeof item.order === "number" ? item.order : null,
+  updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : "",
 });
 
 /**
- * 校验接口返回的曲库并补上视频链接；分类转成网页用的标签，歌曲的 categoryIds 转成 tagIds
+ * 校验接口返回的曲库并补上视频链接
  * @param value GET /api/library 的响应
  */
 export function parseCatalog(value: unknown): CatalogSnapshot {
@@ -72,12 +70,13 @@ export function parseCatalog(value: unknown): CatalogSnapshot {
     throw new Error("曲库数据格式不正确");
   return {
     version: value.version,
-    tags: categories.map(categoryTag),
-    songs: songs.map(({ categoryIds, ...song }) => ({
+    categories: (categories as unknown as Record<string, unknown>[]).map(
+      readCategory,
+    ),
+    songs: songs.map((song) => ({
       ...song,
       // 本地示例曲库可能没有关键词
       keywords: song.keywords ?? [],
-      tagIds: categoryIds,
     })),
     videos: videos.map(withUrl),
     uploaders,
@@ -90,112 +89,15 @@ export const withUrl = (video: CatalogVideo): Resource => ({
   sourceTags: video.sourceTags ?? [],
   keywords: video.keywords ?? [],
   url: videoUrl(video.bvid, video.page),
-  tagIds: [],
 });
-
-// 只用于展示和筛选的标签，不写回服务器
-export const unrecordedTag: Tag = {
-  id: "unrecorded",
-  name: "未收录",
-  scope: "song",
-  kind: "attribute",
-  group: "收录状态",
-  order: null,
-  aliases: [],
-  updatedAt: "",
-};
-
-const reviewTag = (id: string, name: string, order: number): Tag => ({
-  id,
-  name,
-  scope: "video",
-  kind: "attribute",
-  group: "审核状态",
-  order,
-  aliases: [],
-  updatedAt: "",
-});
-// 资源的审核状态，用来筛选「只看已审核」或找出待审核的资源
-export const reviewTags = {
-  reviewed: reviewTag("review-reviewed", "已审核", 0),
-  unreviewed: reviewTag("review-unreviewed", "未审核", 1),
-  pending: reviewTag("review-pending", "待入库", 2),
-  rejected: reviewTag("review-rejected", "已排除", 3),
-};
-const vocalTag = (id: string, name: string, order: number): Tag => ({
-  id,
-  name,
-  scope: "video",
-  kind: "attribute",
-  group: "人声",
-  order,
-  aliases: [],
-  updatedAt: "",
-});
-// 资源的人声（vocal 字段）在侧栏和卡片上仍按标签显示与筛选；改人声要改字段，不是挂标签
-export const vocalTags = {
-  on: vocalTag("on", "On Vocal", 0),
-  off: vocalTag("off", "Off Vocal", 1),
-  unknown: vocalTag("vocal-unmarked", "未标注Vocal", 2),
-} satisfies Record<Vocal, Tag>;
-/** 人声派生标签 id → 人声；不是人声标签时为 undefined */
-export const vocalOfTag = (id: string) =>
-  (Object.keys(vocalTags) as Vocal[]).find(
-    (vocal) => vocalTags[vocal].id === id,
-  );
-
-export const isDerivedTag = (id: string) =>
-  id === "unrecorded" ||
-  id.startsWith("review-") ||
-  vocalOfTag(id) !== undefined;
 
 /**
- * 补上展示用的派生标签，不修改原快照：
- * - 没有可用资源的歌曲带「未收录」，方便打轴的人找还没做的歌
- * - 每条资源带审核状态标签和人声标签（按 vocal 字段）
- * - 有 UP 主编号的资源带 UP 主标签，名字取 UP 主表，没有记录时显示「UID 编号」
- * - 没挂到歌曲的资源各自生成一张卡片
+ * 补上展示用的卡片，不修改原快照：没挂到歌曲的资源各自生成一张卡片
+ * （侧栏的人声、UP 主、审核状态、未收录都按字段现算，见 facets.ts）
  */
 export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
-  const tags = new Map(snapshot.tags.map((tag) => [tag.id, tag]));
-  tags.set(unrecordedTag.id, unrecordedTag);
-  for (const tag of Object.values(reviewTags)) tags.set(tag.id, tag);
-  for (const tag of Object.values(vocalTags)) tags.set(tag.id, tag);
-  const names = uploaderNames(snapshot);
-  const recorded = new Set<string>();
-  const videos = snapshot.videos.map((source) => {
-    if (source.songId && source.available) recorded.add(source.songId);
-    const video = {
-      ...source,
-      tagIds: [
-        ...source.tagIds,
-        reviewTags[source.status].id,
-        vocalTags[source.vocal].id,
-      ],
-    };
-    if (!video.uploaderMid) return video;
-    const id = uploaderTagId(video.uploaderMid);
-    if (!tags.has(id))
-      tags.set(id, {
-        id,
-        name: uploaderName(names, video.uploaderMid),
-        scope: "video",
-        kind: "uploader",
-        group: null,
-        order: null,
-        aliases: [],
-        updatedAt: "",
-      });
-    return video.tagIds.includes(id)
-      ? video
-      : { ...video, tagIds: [...video.tagIds, id] };
-  });
-  const songs: Song[] = snapshot.songs.map((song) =>
-    recorded.has(song.id)
-      ? song
-      : { ...song, tagIds: [...song.tagIds, "unrecorded"] },
-  );
-  for (const video of videos)
+  const songs: Song[] = [...snapshot.songs];
+  for (const video of snapshot.videos)
     if (!video.songId)
       songs.push({
         id: video.id,
@@ -206,17 +108,11 @@ export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
         groupId: null,
         note: "",
         status: video.status === "rejected" ? "excluded" : "active",
-        tagIds: [],
+        categoryIds: [],
         updatedAt: video.updatedAt,
         unattached: true,
       });
-  return {
-    version: snapshot.version,
-    tags: [...tags.values()],
-    songs,
-    videos,
-    uploaders: snapshot.uploaders,
-  };
+  return { ...snapshot, songs };
 }
 
 /** UP 主编号 → 显示名 */

@@ -1,166 +1,230 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { indexCatalog } from "../../apps/web/src/domain/catalog/index.ts";
-import { catalogForReading } from "../../apps/web/src/domain/catalog/snapshot.ts";
+import {
+  catalogForReading,
+  parseCatalog,
+} from "../../apps/web/src/domain/catalog/snapshot.ts";
 import {
   excludedSongs,
   reviewCounts,
   reviewQueue,
 } from "../../apps/web/src/domain/review/queue.ts";
 import {
-  countCatalogTags,
+  countFacets,
   searchCatalog,
 } from "../../apps/web/src/domain/catalog/search.ts";
 import {
   countFilterOptions,
   makeFilterGroups,
 } from "../../apps/web/src/domain/catalog/facets.ts";
+import {
+  ancestorsOf,
+  categoryTree,
+  withAncestors,
+} from "../../apps/web/src/domain/catalog/categories.ts";
+import { songCredits } from "../../apps/web/src/domain/catalog/credits.ts";
 import { parseRuntimeConfig } from "../../apps/web/src/services/api/runtime-config.ts";
 import { bilibiliPlaybackTarget } from "../../apps/web/src/domain/catalog/playback.ts";
 
-const tag = (id, name, scope, kind, group = null) => ({
+const category = (id, name, parentId = null, order = null, aliases = []) => ({
   id,
   name,
-  scope,
-  kind,
-  group,
-  order: null,
-  aliases: [],
+  parentId,
+  order,
+  aliases,
   updatedAt: "",
 });
-const song = (id, title, artist, tagIds) => ({
+const song = (id, title, artist, categoryIds) => ({
   id,
   title,
   artist,
-  tagIds,
+  categoryIds,
   aliases: [],
+  keywords: [],
   groupId: null,
   note: "",
   status: "active",
   updatedAt: "",
 });
-const video = (id, songId, title, tagIds, available = true) => ({
+const video = (id, songId, title, fields = {}) => ({
   id,
   songId,
   title,
   partTitle: "",
-  tagIds,
   vocal: "unknown",
-  available,
+  uploaderMid: null,
+  available: true,
   status: "reviewed",
   priority: 0,
+  sourceTags: [],
+  keywords: [],
   url: "",
+  ...fields,
 });
+const c = (id) => "category:" + id;
+// 企划 A › 组合 A；组合 B 在顶层。sd 只挂了下级（上级被手动去掉了）
 const catalog = indexCatalog({
   version: "1",
-  tags: [
-    tag("project-a", "企划 A", "song", "series", "企划"),
-    tag("series-a", "组合 A", "song", "series", "系列与组合"),
-    tag("series-b", "组合 B", "song", "series", "系列与组合"),
-    {
-      ...tag("performer-a", "歌手 A", "song", "performer"),
-      aliases: ["Alias A"],
-    },
-    tag("performer-b", "歌手 B", "song", "performer"),
-    tag("uploader-1", "上传者一", "video", "uploader"),
-    tag("uploader-2", "上传者二", "video", "uploader"),
-    tag("off", "Off Vocal", "video", "attribute", "人声"),
-    tag("on", "On Vocal", "video", "attribute", "人声"),
-    tag("pending-review", "待审核", "video", "attribute", "审核状态"),
+  categories: [
+    category("series-b", "组合 B"),
+    category("series-a", "组合 A", "project-a", null, ["Alias A"]),
+    category("project-a", "企划 A", null, 0),
   ],
   songs: [
-    song("sa", "星图", "歌手 A", ["project-a", "series-a", "performer-a"]),
-    song("sb", "星图续曲", "歌手 B", ["series-b", "performer-b"]),
-    song("sc", "练习曲", "歌手 A", ["project-a", "series-a", "performer-a"]),
+    song("sa", "星图", "歌手 A", ["project-a", "series-a"]),
+    song("sb", "星图续曲", "歌手 B", ["series-b"]),
+    song("sc", "练习曲", "歌手 A", ["project-a", "series-a"]),
+    song("sd", "间奏曲", "歌手 B", ["series-a"]),
   ],
   videos: [
-    video("a1", "sa", "星图伴奏 Off Vocal", ["off", "uploader-1"]),
-    video("a2", "sa", "星图备用资源", ["off", "uploader-2"], false),
-    video("a3", "sa", "星图人声版", ["on", "uploader-1", "pending-review"]),
-    video("b1", "sb", "星图续曲伴奏", ["off", "uploader-1"]),
-    video("c1", "sc", "练习曲示范", ["on", "uploader-1"]),
+    video("a1", "sa", "星图伴奏 Off Vocal", { vocal: "off", uploaderMid: 1 }),
+    video("a2", "sa", "星图备用资源", {
+      vocal: "off",
+      uploaderMid: 2,
+      available: false,
+    }),
+    video("a3", "sa", "星图人声版", {
+      vocal: "on",
+      uploaderMid: 1,
+      status: "unreviewed",
+    }),
+    video("b1", "sb", "星图续曲伴奏", { vocal: "off", uploaderMid: 1 }),
+    video("c1", "sc", "练习曲示范", { vocal: "on", uploaderMid: 1 }),
+    video("d1", "sd", "间奏曲伴奏", { vocal: "off", uploaderMid: 1 }),
+  ],
+  uploaders: [
+    { mid: 1, name: "上传者一", updatedAt: "" },
+    { mid: 2, name: "上传者二", updatedAt: "" },
   ],
 });
-
-test("企划 / 系列取交集，其他筛选分区内取并集，不同分区必须匹配同一首歌及其资源", () => {
-  const results = (...ids) => searchCatalog(catalog, "", ids);
-  const songs = (...ids) => results(...ids).map(({ song }) => song.id);
-  const videos = (...ids) =>
-    results(...ids).flatMap(({ resources }) =>
-      resources.map((resource) => resource.id),
-    );
-  // 企划和系列都要满足：用来找同时属于几个企划的歌（如点歌合战）
-  assert.deepEqual(songs("project-a", "series-a"), ["sa", "sc"]);
-  assert.deepEqual(songs("project-a", "series-b"), []);
-  assert.deepEqual(
-    songs("series-a", "performer-a", "performer-b", "off"),
-    ["sa"],
-    "歌手分区内仍是任选其一",
+const results = (...ids) => searchCatalog(catalog, "", ids);
+const songs = (...ids) => results(...ids).map(({ song }) => song.id);
+const videos = (...ids) =>
+  results(...ids).flatMap(({ resources }) =>
+    resources.map((resource) => resource.id),
   );
-  assert.deepEqual(videos("on", "off", "pending-review"), ["a3"]);
-  assert.deepEqual(videos("uploader-1", "uploader-2", "off"), [
+
+test("分类取交集；人声、审核状态、UP 主组内取并集、组间取交集，资源按资源层面的组筛", () => {
+  // 每个分类各成一组：用来找同时属于几个企划的歌（如点歌合战）
+  assert.deepEqual(songs(c("project-a"), c("series-a")), ["sa", "sc"]);
+  assert.deepEqual(songs(c("project-a"), c("series-b")), []);
+  assert.deepEqual(
+    songs(c("project-a")),
+    ["sa", "sc"],
+    "选上级不展开到下级：只挂了下级的 sd 不出现",
+  );
+  assert.deepEqual(videos("vocal:on", "vocal:off", "status:unreviewed"), [
+    "a3",
+  ]);
+  assert.deepEqual(videos("uploader:1", "uploader:2", "vocal:off"), [
     "a1",
     "a2",
     "b1",
+    "d1",
   ]);
-  assert.deepEqual(videos("uploader-2", "on"), []);
+  assert.deepEqual(videos("uploader:2", "vocal:on"), []);
+  assert.deepEqual(
+    songs(c("series-a"), "vocal:on"),
+    ["sa", "sc"],
+    "分类看歌曲，人声看资源",
+  );
 });
 
-test("同区选项可继续加选，只有属性区保留零结果行", () => {
-  const count = (ids, query = "") =>
-    countCatalogTags(catalog, searchCatalog(catalog, query, ids), true);
-  const baseline = count([]);
-  function options(dimension, ids, query = "") {
-    const countsForGroup = countFilterOptions(
-      catalog.tags,
-      ids,
-      count(ids, query),
-      (next) => count(next, query),
-    );
-    return makeFilterGroups(
-      catalog.tags,
-      new Set(ids),
-      "",
-      dimension,
-      baseline,
-      { countsForGroup },
-    ).flatMap((group) => group.labels);
-  }
-  const ids = (labels) => labels.map((label) => label.id);
-  // 企划 / 系列取交集：已选「企划 A」时，和它没有共同歌曲的「组合 B」不再列出
-  assert.deepEqual(ids(options("series", ["project-a"])), [
-    "project-a",
-    "series-a",
+test("不认识的筛选项（旧版本留下的标签 id、已删除的分类）直接忽略", () => {
+  const all = songs();
+  assert.deepEqual(songs("off", "uploader-1", "review-reviewed"), all);
+  assert.deepEqual(songs(c("deleted"), "vocal:maybe"), all);
+  assert.deepEqual(songs("series-a", c("series-b")), ["sb"]);
+});
+
+const count = (ids, query = "") =>
+  countFacets(catalog, searchCatalog(catalog, query, ids));
+const baseline = count([]);
+function options(dimension, ids, { query = "", filter = "" } = {}) {
+  const countsForGroup = countFilterOptions(
+    catalog.facets,
+    ids,
+    count(ids, query),
+    (next) => count(next, query),
+  );
+  return makeFilterGroups(
+    catalog.facets,
+    catalog.tree,
+    new Set(ids),
+    filter,
+    dimension,
+    baseline,
+    { countsForGroup },
+  ).flatMap((group) => group.labels);
+}
+const ids = (labels) => labels.map((label) => label.id);
+const numbers = (labels) =>
+  labels.map(({ id, songs, resources }) => [id, songs, resources]);
+
+test("分类按树列出：下级缩进在上级下，同级按排序再按名字，上级总随下级列出", () => {
+  assert.deepEqual(
+    options("categories", []).map(({ id, depth, parent, hasChildren }) => [
+      id,
+      depth,
+      parent,
+      hasChildren,
+    ]),
+    [
+      [c("project-a"), 0, null, true],
+      [c("series-a"), 1, c("project-a"), false],
+      [c("series-b"), 0, null, false],
+    ],
+  );
+  assert.deepEqual(
+    numbers(options("categories", [c("project-a")])).map(([id, songs]) => [
+      id,
+      songs,
+    ]),
+    [
+      [c("project-a"), 2],
+      [c("series-a"), 2],
+      [c("series-b"), 0],
+    ],
+    "已选「企划 A」时，和它没有共同歌曲的「组合 B」留在原位显示 0，列表不跳动",
+  );
+  assert.deepEqual(
+    ids(options("categories", [c("project-a"), c("series-b")])),
+    [c("project-a"), c("series-a"), c("series-b")],
+    "交集为空时，已选的项和其他项都仍然列出，可以取消",
+  );
+  assert.deepEqual(
+    ids(options("categories", [], { filter: "组合 A" })),
+    [c("project-a"), c("series-a")],
+    "搜到下级时带出上级",
+  );
+});
+
+test("每项的数字去掉它自己所在的组来算；零结果行保留", () => {
+  assert.deepEqual(
+    numbers(options("uploaders", ["vocal:on"])).map(([id, songs]) => [
+      id,
+      songs,
+    ]),
+    [
+      ["uploader:1", 2],
+      ["uploader:2", 0],
+    ],
+    "其他维度也保留零结果行",
+  );
+  assert.deepEqual(
+    numbers(options("attributes", ["vocal:on"], { query: "练习曲" })),
+    [
+      ["vocal:on", 1, 1],
+      ["vocal:off", 0, 0],
+      ["status:reviewed", 1, 1],
+      ["status:unreviewed", 0, 0],
+    ],
+  );
+  assert.deepEqual(numbers(options("uploaders", ["uploader:1", "vocal:off"])), [
+    ["uploader:1", 3, 3],
+    ["uploader:2", 1, 0],
   ]);
-  assert.deepEqual(
-    ids(options("series", ["project-a", "series-b", "performer-b"])),
-    ["project-a", "series-b"],
-    "交集为空时，已选的项仍然列出，可以取消",
-  );
-  assert.deepEqual(ids(options("performers", ["project-a"])), ["performer-a"]);
-  assert.deepEqual(ids(options("uploaders", ["on"])), ["uploader-1"]);
-  const onVocal = options("attributes", ["on"], "练习曲");
-  assert.deepEqual(
-    onVocal.map((option) => option.id),
-    options("attributes", []).map((option) => option.id),
-  );
-  assert.deepEqual(
-    onVocal.map(({ id, songs, resources }) => [id, songs, resources]),
-    [
-      ["off", 0, 0],
-      ["on", 1, 1],
-      ["pending-review", 0, 0],
-    ],
-  );
-  assert.deepEqual(
-    options("uploaders", ["uploader-1", "off"]).map(
-      ({ id, songs, resources }) => [id, songs, resources],
-    ),
-    [
-      ["uploader-1", 2, 2],
-      ["uploader-2", 1, 0],
-    ],
-  );
 });
 
 test("搜索匹配歌曲及资源标题，键入全角词仍能找到同一资源", () => {
@@ -181,15 +245,15 @@ test("搜索匹配歌曲及资源标题，键入全角词仍能找到同一资�
 test("关键词参与搜索：歌曲关键词找到整首歌，资源关键词只找到那条资源", () => {
   const keyed = indexCatalog({
     version: "1",
-    tags: [],
+    categories: [],
     songs: [
       { ...song("s1", "星图", "歌手 A", []), keywords: ["某部 gal"] },
       song("s2", "练习曲", "歌手 B", []),
     ],
     videos: [
-      video("v1", "s1", "星图 伴奏", []),
-      { ...video("v2", "s2", "练习曲 伴奏", []), keywords: ["LIVE"] },
-      video("v3", "s2", "练习曲 另一版", []),
+      video("v1", "s1", "星图 伴奏"),
+      { ...video("v2", "s2", "练习曲 伴奏"), keywords: ["LIVE"] },
+      video("v3", "s2", "练习曲 另一版"),
     ],
     uploaders: [],
   });
@@ -206,27 +270,121 @@ test("关键词参与搜索：歌曲关键词找到整首歌，资源关键词�
   assert.deepEqual(rest, []);
 });
 
-test("筛选计数让资源继承歌曲标签，不把不可用资源计入可用资源数，并支持标签别名", () => {
-  const results = searchCatalog(catalog, "", ["off"]);
-  const counts = countCatalogTags(catalog, results, true);
+test("筛选计数让资源继承歌曲的分类，不可用资源不计入资源数，分类别名可搜", () => {
+  const counts = countFacets(catalog, results("vocal:off"));
   assert.deepEqual(
-    [counts.songs.get("off"), counts.resources.get("off")],
-    [2, 2],
+    [counts.songs.get("vocal:off"), counts.resources.get("vocal:off")],
+    [3, 3],
   );
   assert.deepEqual(
-    [counts.songs.get("uploader-2"), counts.resources.get("uploader-2")],
+    [counts.songs.get("uploader:2"), counts.resources.get("uploader:2")],
     [1, undefined],
   );
   assert.deepEqual(
+    [counts.songs.get(c("series-a")), counts.resources.get(c("series-a"))],
+    [2, 2],
+  );
+  assert.deepEqual(
     makeFilterGroups(
-      catalog.tags,
+      catalog.facets,
+      catalog.tree,
       new Set(),
       "ＡＬＩＡＳ　Ａ",
-      "performers",
+      "categories",
       counts,
     ).flatMap((group) => group.labels),
-    [{ id: "performer-a", name: "歌手 A", songs: 1, resources: 1 }],
+    [
+      {
+        id: c("project-a"),
+        name: "企划 A",
+        songs: 1,
+        resources: 1,
+        depth: 0,
+        parent: null,
+        hasChildren: true,
+      },
+      {
+        id: c("series-a"),
+        name: "组合 A",
+        songs: 2,
+        resources: 2,
+        depth: 1,
+        parent: c("project-a"),
+        hasChildren: false,
+      },
+    ],
   );
+});
+
+test("分类树：同级按 order 再按名字，缺失的上级和成环的分类当作顶层", () => {
+  const tree = categoryTree([
+    category("z", "Z 子", "a"),
+    category("b", "乙", null, null),
+    category("a", "甲", null, 1),
+    category("first", "最前", null, 0),
+    category("y", "Y 子", "a", 0),
+    category("lost", "孤儿", "missing"),
+    category("loop1", "环一", "loop2"),
+    category("loop2", "环二", "loop1"),
+    category("under", "环下", "loop1"),
+  ]);
+  const ids = tree.map((node) => [node.category.id, node.depth]);
+  assert.deepEqual(ids.slice(0, 4), [
+    ["first", 0],
+    ["a", 0],
+    ["y", 1],
+    ["z", 1],
+  ]);
+  assert.equal(tree.length, 9, "每个分类恰好出现一次");
+  const depth = new Map(ids);
+  assert.equal(depth.get("lost"), 0);
+  assert.equal(depth.get("loop1"), 0);
+  assert.equal(depth.get("loop2"), 0);
+  assert.equal(depth.get("under"), 1);
+  const map = new Map(
+    [
+      category("p", "上"),
+      category("q", "中", "p"),
+      category("r", "下", "q"),
+    ].map((item) => [item.id, item]),
+  );
+  assert.deepEqual(ancestorsOf("r", map), ["q", "p"]);
+  assert.deepEqual(withAncestors(["x"], "r", map), ["x", "p", "q", "r"]);
+  assert.deepEqual(withAncestors(["q"], "r", map), ["q", "p", "r"]);
+  assert.deepEqual(withAncestors(["x"], "missing", map), ["x"]);
+});
+
+test("歌曲副标题只列最下层的分类", () => {
+  assert.equal(
+    songCredits(catalog.songs.get("sa"), catalog.categories).short,
+    "歌手 A · 组合 A",
+  );
+});
+
+test("读曲库时补齐分类缺的字段，没有可用资源的歌是「未收录」，未挂歌的资源卡片不算", () => {
+  const snapshot = parseCatalog({
+    version: "1",
+    categories: [{ id: "c1", name: "旧分类" }],
+    songs: [song("s1", "星图", "歌手 A", ["c1", "gone"])],
+    videos: [
+      {
+        ...video("v1", "s1", "星图", { available: false }),
+        bvid: "BV1",
+        page: 1,
+      },
+      { ...video("v2", null, "无名曲"), bvid: "BV2", page: 1 },
+    ],
+  });
+  assert.deepEqual(snapshot.categories, [category("c1", "旧分类")]);
+  const index = indexCatalog(catalogForReading(snapshot));
+  assert.deepEqual(
+    searchCatalog(index, "", ["unrecorded"]).map(({ song }) => song.id),
+    ["s1"],
+  );
+  assert.deepEqual([...index.songFacets.get("s1")].sort(), [
+    c("c1"),
+    "unrecorded",
+  ]);
 });
 
 test("站点公开配置只允许隔离模式或同源 ECS API", () => {
@@ -264,23 +422,23 @@ test("移动端点开 B 站分 P 保持分 P 编号与浏览器回退", () => {
 });
 
 test("UP 主筛选项按资源的 UP 主编号生成，名字取 UP 主表，没有记录时显示编号", () => {
-  const reading = catalogForReading({
+  const index = indexCatalog({
     version: "1",
-    tags: [],
+    categories: [],
     uploaders: [{ mid: 7, name: "字幕组", updatedAt: "" }],
     songs: [song("s", "星图", "歌手 A", [])],
     videos: [
-      { ...video("a", "s", "星图 KTV", []), uploaderMid: 7 },
-      { ...video("b", "s", "星图 伴奏", []), uploaderMid: 8 },
+      video("a", "s", "星图 KTV", { uploaderMid: 7 }),
+      video("b", "s", "星图 伴奏", { uploaderMid: 8 }),
     ],
   });
-  const tags = new Map(reading.tags.map((tag) => [tag.id, tag]));
-  assert.equal(tags.get("uploader-7")?.name, "字幕组");
-  assert.equal(tags.get("uploader-8")?.name, "UID 8");
-  assert.ok(
-    reading.videos.every((item) =>
-      item.tagIds.includes("uploader-" + item.uploaderMid),
+  assert.equal(index.facets.get("uploader:7")?.name, "字幕组");
+  assert.equal(index.facets.get("uploader:8")?.name, "UID 8");
+  assert.deepEqual(
+    searchCatalog(index, "", ["uploader:8"]).flatMap(({ resources }) =>
+      resources.map((item) => item.id),
     ),
+    ["b"],
   );
 });
 
@@ -288,13 +446,13 @@ test("按审核状态筛选：只看已审核时未审核的资源不出现，�
   const index = indexCatalog(
     catalogForReading({
       version: "1",
-      tags: [],
+      categories: [],
       uploaders: [],
       songs: [song("s", "星图", "歌手 A", [])],
       videos: [
-        video("ok", "s", "星图 KTV", []),
-        { ...video("new", "s", "星图 新收录", []), status: "unreviewed" },
-        { ...video("loose", null, "无名曲 卡拉OK", []), status: "unreviewed" },
+        video("ok", "s", "星图 KTV"),
+        video("new", "s", "星图 新收录", { status: "unreviewed" }),
+        video("loose", null, "无名曲 卡拉OK", { status: "unreviewed" }),
       ],
     }),
   );
@@ -302,8 +460,8 @@ test("按审核状态筛选：只看已审核时未审核的资源不出现，�
     searchCatalog(index, query, selected).flatMap(({ resources }) =>
       resources.map((resource) => resource.id),
     );
-  assert.deepEqual(ids("", ["review-reviewed"]), ["ok"]);
-  assert.deepEqual(ids("", ["review-unreviewed"]), ["new", "loose"]);
+  assert.deepEqual(ids("", ["status:reviewed"]), ["ok"]);
+  assert.deepEqual(ids("", ["status:unreviewed"]), ["new", "loose"]);
   assert.deepEqual(
     searchCatalog(index, "无名曲", []).map(({ song }) => [
       song.id,
@@ -317,13 +475,13 @@ test("人声按 vocal 字段生成筛选项：选 On Vocal 只剩人声是 on �
   const index = indexCatalog(
     catalogForReading({
       version: "1",
-      tags: [],
+      categories: [],
       uploaders: [],
       songs: [song("s", "星图", "歌手 A", [])],
       videos: [
-        { ...video("on", "s", "星图 原唱", []), vocal: "on" },
-        { ...video("off", "s", "星图 伴奏", []), vocal: "off" },
-        video("unknown", "s", "星图 KTV", []),
+        video("on", "s", "星图 原唱", { vocal: "on" }),
+        video("off", "s", "星图 伴奏", { vocal: "off" }),
+        video("unknown", "s", "星图 KTV"),
       ],
     }),
   );
@@ -331,28 +489,28 @@ test("人声按 vocal 字段生成筛选项：选 On Vocal 只剩人声是 on �
     searchCatalog(index, "", selected).flatMap(({ resources }) =>
       resources.map((resource) => resource.id),
     );
-  assert.deepEqual(ids(["on"]), ["on"]);
-  assert.deepEqual(ids(["vocal-unmarked"]), ["unknown"]);
-  assert.deepEqual(ids(["on", "off"]).sort(), ["off", "on"]);
+  assert.deepEqual(ids(["vocal:on"]), ["on"]);
+  assert.deepEqual(ids(["vocal:unknown"]), ["unknown"]);
+  assert.deepEqual(ids(["vocal:on", "vocal:off"]).sort(), ["off", "on"]);
 });
 
 test("审核页每条资源只在一个分类里，未关联歌曲的资源给出同名歌曲作为候选，被排除的歌不当候选", () => {
   const snapshot = {
     version: "1",
-    tags: [],
+    categories: [],
     songs: [
       song("s1", "Palette", "島村卯月", []),
       song("s2", "星图", "歌手 A", []),
       { ...song("s3", "Palette", "重复导入", []), status: "excluded" },
     ],
     videos: [
-      { ...video("a", "s2", "星图 KTV", []), status: "reviewed" },
+      { ...video("a", "s2", "星图 KTV"), status: "reviewed" },
       {
-        ...video("b", null, "【ニコカラ】Palette – CINDERELLA GIRLS", []),
+        ...video("b", null, "【ニコカラ】Palette – CINDERELLA GIRLS"),
         status: "unreviewed",
       },
-      { ...video("c", "s2", "星图 报错的", []), status: "unreviewed" },
-      { ...video("d", null, "广告", []), status: "rejected" },
+      { ...video("c", "s2", "星图 报错的"), status: "unreviewed" },
+      { ...video("d", null, "广告"), status: "rejected" },
     ],
   };
   const reports = [{ id: "1", videoId: "c", kind: "wrong_vocal", note: "" }];
@@ -382,35 +540,35 @@ test("审核页每条资源只在一个分类里，未关联歌曲的资源给�
 test("规则预审：待审核按完整程度排序，缺得多的在前并写明原因；待确认写明为什么不像卡拉 OK", () => {
   const snapshot = {
     version: "1",
-    tags: [],
+    categories: [],
     songs: [song("s1", "星图", "歌手 A", [])],
     videos: [
       {
-        ...video("fine", "s1", "星图 KTV", []),
+        ...video("fine", "s1", "星图 KTV"),
         vocal: "off",
         status: "unreviewed",
         durationSec: 240,
       },
       {
-        ...video("loose", null, "星图 KTV", []),
+        ...video("loose", null, "星图 KTV"),
         vocal: "unknown",
         status: "unreviewed",
         durationSec: 240,
       },
       {
-        ...video("long", "s1", "星图 KTV", []),
+        ...video("long", "s1", "星图 KTV"),
         vocal: "on",
         status: "unreviewed",
         durationSec: 3600,
       },
       {
-        ...video("amv", "s1", "【AMV】星图", []),
+        ...video("amv", "s1", "【AMV】星图"),
         vocal: "on",
         status: "pending",
         durationSec: 240,
       },
       {
-        ...video("tagged", "s1", "星图", []),
+        ...video("tagged", "s1", "星图"),
         vocal: "on",
         status: "pending",
         sourceTags: ["卡拉OK"],
