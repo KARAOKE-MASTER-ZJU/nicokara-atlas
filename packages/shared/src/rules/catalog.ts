@@ -18,24 +18,16 @@ export type SongStatus = (typeof songStatuses)[number];
 export const vocals = ["on", "off", "unknown"] as const;
 export type Vocal = (typeof vocals)[number];
 
-export const tagScopes = ["song", "video"] as const;
-export type TagScope = (typeof tagScopes)[number];
-
-// series 系列/企划，performer 歌手，attribute LIVE 等资源属性（人声是资源的 vocal 字段）。
-// UP 主不是标签，在 uploaders 里（网页按资源的 uploaderMid 派生筛选项）
-export const tagKinds = ["series", "performer", "attribute", "custom"] as const;
-export type TagKind = (typeof tagKinds)[number];
-
-export interface CatalogTag {
+// 分类：给歌曲用的挑歌维度（企划等），可以有上下级（一棵树）。资源没有标签：
+// 人声是资源的 vocal 字段，UP 主在 uploaders 里，LIVE 之类写进资源的 keywords
+export interface CatalogCategory {
   readonly id: string;
   readonly name: string;
-  readonly scope: TagScope;
-  readonly kind: TagKind;
-  // 侧栏分组名；为空时按 kind 使用默认分组
-  readonly group: string | null;
-  // 同组内的手动排序，越小越靠前；为空排在最后
-  readonly order: number | null;
   readonly aliases: readonly string[];
+  // 上级分类；为空是顶层
+  readonly parentId: string | null;
+  // 同一个上级下的手动排序，越小越靠前；为空排在最后
+  readonly order: number | null;
   readonly updatedAt: string;
 }
 
@@ -58,7 +50,7 @@ export interface CatalogSong {
   readonly groupId: string | null;
   readonly note: string;
   readonly status: SongStatus;
-  readonly tagIds: readonly string[];
+  readonly categoryIds: readonly string[];
   readonly updatedAt: string;
 }
 
@@ -83,7 +75,6 @@ export interface CatalogVideo {
   // 关键词（LIVE、整活、和声版等）：只用于搜索
   readonly keywords: readonly string[];
   readonly note: string;
-  readonly tagIds: readonly string[];
   readonly updatedAt: string;
 }
 
@@ -92,7 +83,7 @@ export interface CatalogDocument {
   readonly version: string;
   readonly songs: readonly CatalogSong[];
   readonly videos: readonly CatalogVideo[];
-  readonly tags: readonly CatalogTag[];
+  readonly categories: readonly CatalogCategory[];
   readonly uploaders: readonly CatalogUploader[];
 }
 
@@ -106,7 +97,7 @@ export type SongFields = Partial<
     | "groupId"
     | "note"
     | "status"
-    | "tagIds"
+    | "categoryIds"
   >
 >;
 export type VideoFields = Partial<
@@ -123,11 +114,10 @@ export type VideoFields = Partial<
     | "available"
     | "keywords"
     | "note"
-    | "tagIds"
   >
 >;
-export type TagFields = Partial<
-  Pick<CatalogTag, "name" | "scope" | "kind" | "group" | "order" | "aliases">
+export type CategoryFields = Partial<
+  Pick<CatalogCategory, "name" | "aliases" | "parentId" | "order">
 >;
 
 // expected 为读取时的 updatedAt；与当前不一致说明别人先改过，整批拒绝
@@ -170,18 +160,18 @@ export type CatalogChange =
       readonly expected?: string;
     }
   | {
-      readonly type: "tag.create";
+      readonly type: "category.create";
       readonly id?: string;
-      readonly data: TagFields;
+      readonly data: CategoryFields;
     }
   | {
-      readonly type: "tag.update";
+      readonly type: "category.update";
       readonly id: string;
       readonly expected?: string;
-      readonly data: TagFields;
+      readonly data: CategoryFields;
     }
   | {
-      readonly type: "tag.delete";
+      readonly type: "category.delete";
       readonly id: string;
       readonly expected?: string;
     };
@@ -206,19 +196,5 @@ export function videoUrl(bvid: string, page: number) {
   );
 }
 
-// 内置标签（id 固定）。人声不是标签，是资源的 vocal 字段
-export const builtinTags = [
-  {
-    id: "live",
-    name: "LIVE",
-    scope: "video",
-    kind: "attribute",
-    group: "视频类型",
-  },
-] as const satisfies readonly Pick<
-  CatalogTag,
-  "id" | "name" | "scope" | "kind" | "group"
->[];
-
-/** UP 主标签的固定 id，按 B 站用户编号生成 */
+/** 网页派生的 UP 主筛选项的固定 id，按 B 站用户编号生成 */
 export const uploaderTagId = (mid: number) => "uploader-" + mid;

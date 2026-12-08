@@ -31,7 +31,7 @@ export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
   for (const [entity, path] of [
     ["song", "/api/songs"],
     ["video", "/api/videos"],
-    ["tag", "/api/tags"],
+    ["category", "/api/categories"],
   ] as const) {
     app.post<JsonRoute>(path, async (request, reply) => {
       const { id, ...data } = request.body;

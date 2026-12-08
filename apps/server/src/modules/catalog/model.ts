@@ -4,20 +4,18 @@ import {
   songStatuses,
   videoStatuses,
   vocals,
-  tagKinds,
-  tagScopes,
 } from "@atlas/shared/rules/catalog";
 import type {
   SongStatus,
   VideoStatus,
   Vocal,
   SongFields,
-  TagFields,
+  CategoryFields,
   VideoFields,
 } from "@atlas/shared/rules/catalog";
 import type { Actor } from "@/modules/accounts/model.js";
 
-export type Entity = "song" | "video" | "tag";
+export type Entity = "song" | "video" | "category";
 
 /**
  * 构造带状态码与错误码的异常
@@ -60,9 +58,9 @@ export const canReview = (actor: Actor) =>
 
 /**
  * 生成记录 id：前缀加 16 位随机小写字母数字
- * @param prefix s（歌曲）、v（资源）、t（标签）、u（订阅）或 k（API Key）
+ * @param prefix s（歌曲）、v（资源）、c（分类）、u（订阅）或 k（API Key）
  */
-export function newId(prefix: "s" | "v" | "t" | "u" | "k") {
+export function newId(prefix: "s" | "v" | "c" | "u" | "k") {
   const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
   return (
     prefix +
@@ -154,6 +152,11 @@ function pick<T>(
   return result as T;
 }
 
+// 资源的来源，与 schema.sql 的约束一致：manual 网页手动新建、submission 网页提交链接、
+// subscription:<订阅编号> 订阅扫描、legacy 旧库回灌
+export const videoSourcePattern =
+  /^(?:manual|submission|legacy|subscription:[a-z0-9][a-z0-9_-]{0,63})$/i;
+
 // 外部数据库里的编号：来源:类型:编号，如 llfans:version:123（docs/importer.md §2）
 export const externalRefPattern = /^[a-z0-9]+(:[\w.-]+)+$/;
 
@@ -166,7 +169,7 @@ export const parseSongFields = (value: unknown) =>
     groupId: (v) => nullableId(v, "同曲组"),
     note: (v) => text(v, "备注", 2000),
     status: songStatus,
-    tagIds: (v) => ids(v, "标签"),
+    categoryIds: (v) => ids(v, "分类"),
     // 只能在新建时给（企划导入），之后不能改
     externalRef: (v) => {
       if (
@@ -216,26 +219,21 @@ export const parseVideoFields = (value: unknown) =>
     },
     keywords: (v) => texts(v, "关键词"),
     note: (v) => text(v, "备注", 2000),
-    tagIds: (v) => ids(v, "标签"),
-    source: (v) => text(v, "来源", 50, true),
+    source: (v) => {
+      const value = text(v, "来源", 50, true);
+      if (!videoSourcePattern.test(value)) throw fail(400, "来源不正确");
+      return value;
+    },
     // 只在收录时写入
     sourceTags: (v) => texts(v, "B 站标签"),
   });
 
-export const parseTagFields = (value: unknown) =>
-  pick<TagFields>(value, {
-    name: (v) => text(v, "标签名", 100, true),
-    scope: (v) => {
-      if (!tagScopes.includes(v as never)) throw fail(400, "标签范围不正确");
-      return v as TagFields["scope"];
-    },
-    kind: (v) => {
-      if (!tagKinds.includes(v as never)) throw fail(400, "标签类型不正确");
-      return v as TagFields["kind"];
-    },
-    group: (v) => (v === null ? null : text(v, "分组", 50) || null),
-    order: (v) => nullableInteger(v, "排序", 0, 1_000_000),
+export const parseCategoryFields = (value: unknown) =>
+  pick<CategoryFields>(value, {
+    name: (v) => text(v, "分类名", 100, true),
     aliases: (v) => texts(v, "别名"),
+    parentId: (v) => nullableId(v, "上级分类"),
+    order: (v) => nullableInteger(v, "排序", 0, 1_000_000),
   });
 
 export { record as isRecord };

@@ -66,11 +66,11 @@ async function server() {
 }
 
 const seed = [
-  { type: "tag.create", id: "t_band", data: { name: "乐队", scope: "song" } },
+  { type: "category.create", id: "c_band", data: { name: "乐队" } },
   {
     type: "song.create",
     id: "s_source",
-    data: { title: "源曲", artist: "歌手", tagIds: ["t_band"] },
+    data: { title: "源曲", artist: "歌手", categoryIds: ["c_band"] },
   },
   { type: "song.create", id: "s_target", data: { title: "目标曲" } },
   {
@@ -83,7 +83,7 @@ const seed = [
       songId: "s_source",
       note: "保留备注",
       vocal: "on",
-      tagIds: ["live"],
+      keywords: ["LIVE"],
     },
   },
   {
@@ -93,7 +93,7 @@ const seed = [
   },
 ];
 
-test("移动资源后它的链接、标签和备注不变，只换了所属歌曲", async () => {
+test("移动资源后它的链接、关键词、人声和备注不变，只换了所属歌曲", async () => {
   const { db, submit, editAndSave } = await server();
   try {
     await submit(seed);
@@ -103,7 +103,7 @@ test("移动资源后它的链接、标签和备注不变，只换了所属歌�
     const moved = library.videos.find((video) => video.id === "v_one");
     assert.equal(moved.songId, "s_target");
     assert.equal(moved.url, "https://www.bilibili.com/video/BV1111111111/");
-    assert.deepEqual(moved.tagIds, ["live"]);
+    assert.deepEqual(moved.keywords, ["LIVE"]);
     assert.equal(moved.vocal, "on");
     assert.equal(moved.note, "保留备注");
   } finally {
@@ -158,51 +158,59 @@ test("删除整首歌时连同它的资源一起删除，另一首歌不受影�
   }
 });
 
-test("新建的标签用上才会保存，没用上的直接丢弃", async () => {
+test("新建的分类用上才会保存，没用上的直接丢弃", async () => {
   const { db, submit, editAndSave } = await server();
   try {
     await submit(seed);
     const { library } = await editAndSave((draft) => {
-      makeTag(draft, "用上的标签", "t_used");
-      makeTag(draft, "没用上的标签", "t_unused");
-      assignTag(draft, { kind: "track", id: "s_target" }, "t_used");
+      makeTag(draft, "用上的分类", "c_used");
+      makeTag(draft, "没用上的分类", "c_unused");
+      assignTag(draft, { kind: "track", id: "s_target" }, "c_used");
     });
     const names = library.tags.map((tag) => tag.name);
-    assert.ok(names.includes("用上的标签"));
-    assert.ok(!names.includes("没用上的标签"));
+    assert.ok(names.includes("用上的分类"));
+    assert.ok(!names.includes("没用上的分类"));
     assert.deepEqual(
       library.songs.find((song) => song.id === "s_target").tagIds,
-      ["t_used"],
+      ["c_used"],
     );
   } finally {
     await db.end();
   }
 });
 
-test("把标签改成已有标签的名字会合并：原来挂的地方改挂到已有标签，旧名留作别名", async () => {
+test("把分类改成已有分类的名字会合并：原来挂的地方改挂到已有分类，旧名留作别名", async () => {
   const { db, submit, editAndSave } = await server();
   try {
     await submit([
       ...seed,
       {
-        type: "tag.create",
-        id: "t_dup",
-        data: { name: "旧称", scope: "song" },
+        type: "category.create",
+        id: "c_dup",
+        data: { name: "旧称" },
       },
-      { type: "song.update", id: "s_target", data: { tagIds: ["t_dup"] } },
+      {
+        type: "song.update",
+        id: "s_target",
+        data: { categoryIds: ["c_dup"] },
+      },
     ]);
-    const { library } = await editAndSave((draft) =>
-      editTag(draft, "t_dup", "乐队", "企划", []),
+    const { changes, library } = await editAndSave((draft) =>
+      editTag(draft, "c_dup", "乐队", "企划", []),
+    );
+    assert.deepEqual(
+      changes.map((change) => change.type),
+      ["category.update", "song.update", "category.delete"],
     );
     assert.equal(
-      library.tags.find((tag) => tag.id === "t_dup"),
+      library.tags.find((tag) => tag.id === "c_dup"),
       undefined,
     );
     assert.deepEqual(
       library.songs.find((song) => song.id === "s_target").tagIds,
-      ["t_band"],
+      ["c_band"],
     );
-    assert.deepEqual(library.tags.find((tag) => tag.id === "t_band").aliases, [
+    assert.deepEqual(library.tags.find((tag) => tag.id === "c_band").aliases, [
       "旧称",
     ]);
   } finally {

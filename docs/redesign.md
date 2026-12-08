@@ -77,7 +77,7 @@ create table videos (
   available      boolean not null default true,
   checked_at     timestamptz,
   unavailable_reason text,
-  source         text not null,            -- manual | submission | subscription:<id> | external:<name>
+  source         text not null,            -- manual | submission | subscription:<id> | legacy（check 约束）
   source_tags    text[] not null default '{}', -- 收录时读到的 B 站视频标签，参与搜索
   keywords       text[] not null default '{}', -- 关键词：LIVE、整活、和声版等，只用于搜索
   note           text not null default '',
@@ -93,24 +93,28 @@ create index on videos (status);
 
 `url` 不入库，由 `bvid + page` 生成。
 
-### 3.3 标签
+### 3.3 分类
+
+2026-12-08 起标签改成分类（重构第 6 步的 6a）：分类只给歌曲用，是「挑歌」的维度（企划、企划下的系列等），可以有上下级。
 
 ```sql
-create table tags (
-  id          text primary key,
+create table categories (
+  id          text primary key,          -- c_ 前缀 + 随机串
   name        text not null,
-  scope       text not null,          -- song | video
-  kind        text not null,          -- series | performer | attribute | custom
-  sidebar_group text,                 -- 侧栏分组（企划、歌手/乐队、人声……）
-  aliases     text[] not null default '{}'
+  aliases     text[] not null default '{}',
+  parent_id   text references categories(id) on delete set null, -- 上级；为空是顶层
+  sort_order  integer,                   -- 同一个上级下的手动排序，越小越靠前；为空排在最后
+  updated_at  timestamptz not null default now()
 );
-create table song_tags  (song_id  text references songs(id)  on delete cascade, tag_id text references tags(id) on delete cascade, primary key (song_id, tag_id));
-create table video_tags (video_id text references videos(id) on delete cascade, tag_id text references tags(id) on delete cascade, primary key (video_id, tag_id));
+create table song_categories (song_id text references songs(id) on delete cascade, category_id text references categories(id) on delete cascade, primary key (song_id, category_id));
 ```
 
-筛选维度不变：系列（series）、歌手（performer）、属性（attribute：On/Off Vocal、LIVE 等）、UP 主（uploader）。`artist` 是署名原文，`performer` 标签供筛选；一首多人合唱可挂多个 performer 标签。
-
-标签只是可多选的描述，**不构成歌曲的归属层级**：anisong、gal、日音、二偶三偶、某个企划都只是标签，一首歌可以同时有多个，也可以一个都没有。
+- **一棵树**：每个分类最多一个上级。设上级时沿上级链往上查，上级不存在（`CATEGORY_MISSING`）、是自己或自己的下级（`CATEGORY_CYCLE`）都返回 400。
+- **歌挂到路径上的每一层**：如「偶像大师 › シンデレラガールズ」下的歌同时挂这两个分类，选上级就能看到全部下级的歌，不用在读的时候展开树。网页编辑时加下级会自动带上上级（用户可以再去掉），放在 6b。
+- **删除分类**：从所有歌上摘掉，它的下级变成顶层（外键 `on delete set null`，同时刷新下级的 `updated_at`）。操作日志记下原来挂在哪些歌上、有哪些下级，撤回时一并恢复（期间被挪走或会成环的下级不再挂回去）。
+- **没有内置分类**，也没有分区（scope / kind / 侧栏分组都去掉了）。演唱者只是歌曲的 `artist` 文字，不再有歌手标签；资源没有分类：人声是 `vocal` 字段，UP 主在 `uploaders` 表，LIVE 之类写进资源的 `keywords`。
+- 分类不构成歌曲的唯一归属：一首歌可以挂多个分类（跨企划），也可以一个都没有。
+- 网页过渡（6a）：侧栏仍是平铺的标签筛选，分类全部显示在「企划」里，可以新建、改名、改别名、合并、删除、排序、挂到歌上；6b 把侧栏换成分类树，并支持在网页上改上级。网页派生的筛选项（人声、UP 主、审核状态、未收录）不变。
 
 ### 3.4 UP 主
 
@@ -122,7 +126,7 @@ create table uploaders (
 );
 ```
 
-UP 主不是标签（2026-12-08 改）：资源只存 `uploader_mid`，名字统一放这张表，不建外键，没有记录时网页显示「UID 编号」。收录读到视频详情时登记：没有就新建，已有且读到的名字非空、和现在不同时更新（UP 主改名后发下一个视频就跟着变），不写操作日志。名字只来自 B 站，不能手动修改，也不能手动新建或删除。`GET /api/library` 一并返回 `uploaders`。网页侧栏的 UP 主筛选项仍按资源的 `uploaderMid` 派生（id `uploader-<编号>`），名字取这张表；侧栏按维度重做放在「标签改成分类」那一步。
+UP 主不是标签（2026-12-08 改）：资源只存 `uploader_mid`，名字统一放这张表，不建外键，没有记录时网页显示「UID 编号」。收录读到视频详情时登记：没有就新建，已有且读到的名字非空、和现在不同时更新（UP 主改名后发下一个视频就跟着变），不写操作日志。名字只来自 B 站，不能手动修改，也不能手动新建或删除。`GET /api/library` 一并返回 `uploaders`。网页侧栏的 UP 主筛选项仍按资源的 `uploaderMid` 派生（id `uploader-<编号>`），名字取这张表；侧栏按维度重做放在「标签改成分类」的 6b。
 
 ### 3.4 订阅、日志、举报、API Key
 
@@ -146,7 +150,7 @@ create table audit_log (
   at         timestamptz not null default now(),
   actor      text not null,
   action     text not null,            -- create | update | delete | review | revert
-  entity     text not null,            -- song | video | tag | subscription
+  entity     text not null,            -- song | video | category
   entity_id  text not null,
   before     jsonb,
   after      jsonb
@@ -205,8 +209,8 @@ create table api_keys (
 `available = false` 的资源照常返回，由网页标为「资源不可用」且不计入可用资源数、不参与点歌。
 
 - **未挂歌的资源**（`song_id` 为空）不做特殊分组，和歌曲一样参与搜索与筛选，显示为一张以视频标题为名的卡片。
-- 筛选：选了歌曲层面的标签（系列、歌手等），没有这些标签的歌和未挂歌的资源自然不出现；选资源层面的标签（UP 主、人声），未挂歌的资源照常参与。
-- 搜索：关键词可以同时命中文字（曲名、演唱者、别名、歌曲与资源的关键词、视频标题）和**标签名 / 标签别名**，例如「Palette 偶像大师」里的「偶像大师」按标签理解。具体的搜索排序与意图解析不在本次重构范围，但数据和接口要保证搜索能拿到每条歌曲、资源的完整标签（`/api/library` 已包含）。
+- 筛选：选了分类，没有这些分类的歌和未挂歌的资源自然不出现；选资源层面的筛选项（UP 主、人声），未挂歌的资源照常参与。
+- 搜索：关键词可以同时命中文字（曲名、演唱者、别名、歌曲与资源的关键词、视频标题）和**分类名 / 分类别名**，例如「Palette 偶像大师」里的「偶像大师」按分类理解。具体的搜索排序与意图解析不在本次重构范围，但数据和接口要保证搜索能拿到每首歌的完整分类（`/api/library` 已包含）。
 - 前台筛选增加「审核状态」，默认全部，可切「只看已审核」。
 - 每个资源有「报错」按钮：写入 `reports`，不改变审核状态；管理员处理后标为已解决或忽略（见第 3 步之后的调整）。
 - 审核页（登录用户）：待入库、待审核（基本就是订阅收录的资源）、被报错、已排除四个分类。歌曲不设审核队列，只能排除；被排除的歌也列在「已排除」里，可以撤销。
@@ -254,21 +258,21 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 ### 读
 
-| 方法 | 路径           | 说明                                                                                                                                                     |
-| ---- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET  | `/api/library` | 一次返回 `{version, songs, videos, tags, uploaders}`，前端本地筛选；`version` 取 `audit_log` 最大 id。不含 `rejected` 的记录，登录后加 `?all=1` 全部返回 |
+| 方法 | 路径           | 说明                                                                                                                                                           |
+| ---- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET  | `/api/library` | 一次返回 `{version, songs, videos, categories, uploaders}`，前端本地筛选；`version` 取 `audit_log` 最大 id。不含 `rejected` 的记录，登录后加 `?all=1` 全部返回 |
 
 ### 曲库写（管理员；受信任用户以后）
 
-| 方法                  | 路径                           | 说明                                                    |
-| --------------------- | ------------------------------ | ------------------------------------------------------- |
-| POST / PATCH / DELETE | `/api/songs`、`/api/songs/:id` | 逐条增改删                                              |
-| PUT                   | ~~`/api/songs/by-ref/:ref`~~   | 没有做：企划导入改为交目录、本站新建（importer.md）     |
-| PATCH / DELETE        | `/api/videos/:id`              | 改歌、改标签、改审核状态、改可用性                      |
-| POST / PATCH / DELETE | `/api/tags`、`/api/tags/:id`   |                                                         |
-| POST                  | ~~`/api/review`~~              | 没有做：审核状态随 `/api/changes` 一起改（§12 第 3 步） |
-| GET                   | `/api/audit?entity=&id=`       | 查看某条的历史                                          |
-| POST                  | `/api/audit/:id/revert`        | 回退                                                    |
+| 方法                  | 路径                                     | 说明                                                    |
+| --------------------- | ---------------------------------------- | ------------------------------------------------------- |
+| POST / PATCH / DELETE | `/api/songs`、`/api/songs/:id`           | 逐条增改删                                              |
+| PUT                   | ~~`/api/songs/by-ref/:ref`~~             | 没有做：企划导入改为交目录、本站新建（importer.md）     |
+| PATCH / DELETE        | `/api/videos/:id`                        | 改歌、改人声、改审核状态、改可用性、改关键词            |
+| POST / PATCH / DELETE | `/api/categories`、`/api/categories/:id` | 分类：名字、别名、上级、排序                            |
+| POST                  | ~~`/api/review`~~                        | 没有做：审核状态随 `/api/changes` 一起改（§12 第 3 步） |
+| GET                   | `/api/audit?entity=&id=`                 | 查看某条的历史                                          |
+| POST                  | `/api/audit/:id/revert`                  | 回退                                                    |
 
 ### 收录
 
@@ -339,8 +343,8 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 与上文的差异和补充：
 
 - **歌曲下还有资源时不能删除歌曲**（409 `SONG_HAS_VIDEOS`）。必须先把资源移走或删除，这样每条资源的历史都是完整的。网页删除整首歌时，会在同一批修改里先删资源、再删歌。
-- **删除标签会从所有记录上摘掉它**，操作日志记下原来挂在哪些记录上，撤回时一并恢复。
-- **批量写入**：`POST /api/changes` 接收 `{changes: CatalogChange[]}`（类型见 `packages/shared/src/rules/catalog.ts`），在一个事务中执行，任何一条失败则整批不生效，错误带 `index`。按条的 `/api/songs`、`/api/videos`、`/api/tags` 是它的单条形式；`DELETE` 也带 JSON 请求体 `{expected}`。
+- **删除分类会从所有歌上摘掉它，下级变成顶层**，操作日志记下原来挂在哪些歌上、有哪些下级，撤回时一并恢复（§3.3）。
+- **批量写入**：`POST /api/changes` 接收 `{changes: CatalogChange[]}`（类型见 `packages/shared/src/rules/catalog.ts`），在一个事务中执行，任何一条失败则整批不生效，错误带 `index`。按条的 `/api/songs`、`/api/videos`、`/api/categories` 是它的单条形式；`DELETE` 也带 JSON 请求体 `{expected}`。
 - **乐观锁**：修改与删除可带 `expected`（读取时的 `updatedAt`），不一致返回 409 `STALE`。
 - **编辑模式**：仍是在草稿上修改、可撤销、退出时保存；保存时比较草稿与原件，生成一批修改提交。本机版本历史、同步与逐字段冲突合并已删除；别人先改过同一条时整批不生效，提示刷新后重做。
 - **操作历史**：`GET /api/audit?entity=&id=`、`POST /api/audit/:id/revert`。网页上还没有历史与撤回的界面。
@@ -352,7 +356,7 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 - **收录**：`POST /api/submissions` 每次最多 5 个视频（`{links, songId?}`），当场读详情、匹配、标注、写入，返回每个分 P 的结果（`created` / `exists` / `failed`），一个视频失败不影响其他。合集、收藏夹、UP 主链接先用 `POST /api/submissions/expand` 按页展开成 BV 号，由网页分批提交并显示进度，服务端不需要任务队列。
 - **匹配规则**：多 P 视频只看分 P 标题（总标题通常是合集名），单 P 看视频标题加分 P 标题；曲名（或别名）按标题边界规则出现、且演唱者中任一位出现，并且只对上一首歌时才挂上。没填演唱者的歌不参与自动匹配。指定 `songId`（「为这首歌找资源」）时，单 P 视频和指定了分 P 的链接直接挂到这首歌，多 P 视频仍按规则匹配。
-- **自动标注**：人声沿用现有标题规则，写进资源的 `vocal` 字段，判断不了是 `unknown`（2026-12-08 起人声是字段不是标签，网页侧栏仍按它派生出 On Vocal / Off Vocal / 未标注Vocal 三个筛选项）。原来还按标题自动标 LIVE，2026-12-06 去掉：用处不大，「ラブライブ」也会误中；LIVE 标签仍可手动用）。UP 主标签不写库，网页按 `uploaderMid` 派生，名字取 `uploaders` 表（§3.4）。
+- **自动标注**：人声沿用现有标题规则，写进资源的 `vocal` 字段，判断不了是 `unknown`（2026-12-08 起人声是字段不是标签，网页侧栏仍按它派生出 On Vocal / Off Vocal / 未标注Vocal 三个筛选项）。原来还按标题自动标 LIVE，2026-12-06 去掉：用处不大，「ラブライブ」也会误中；LIVE 现在写进资源的关键词）。UP 主标签不写库，网页按 `uploaderMid` 派生，名字取 `uploaders` 表（§3.4）。
 - **资源 id** 固定为 `v_<BV号>_<分P>`，同一分 P 不会重复收录。
 - **审核**：网页把审核状态做成派生标签（审核状态：已审核 / 未审核 / 已排除），筛选「只看已审核」或找待审核资源都用现有筛选。通过、排除在编辑模式里操作（单条或批量），随编辑一起保存；没有另做 `/api/review`。
 - **报错**：`POST /api/reports`（未登录也可以）记一条报错并把资源退回未审核；`GET /api/reports` 给编辑者看未处理的报错，编辑模式下显示在对应资源上；资源被通过或排除时报错自动关闭。
@@ -411,9 +415,9 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 ### 第二批：浏览与新建歌曲
 
-- **企划 / 系列取交集**：每个企划、系列标签各成一组，选了几个就要都满足（找点歌合战这类跨企划的歌）；其他分区（歌手、属性、UP 主……）仍是组内任选其一，分区之间都要满足。已选的项即使交集为空也留在侧栏，方便取消。
+- **企划 / 系列取交集**：每个分类各成一组，选了几个就要都满足（找点歌合战这类跨企划的歌）；其他分区（属性、UP 主……）仍是组内任选其一，分区之间都要满足。已选的项即使交集为空也留在侧栏，方便取消。
 - **默认不显示没有资源的歌**（`use-catalog-browse.ts`）：曲库里一首资源都没有的歌默认隐藏，工具栏「显示无资源的歌」切换（记在本机偏好），列表末尾提示「另有 N 首还没有资源的歌没有显示」。编辑模式、收藏页、筛「未收录」时总是显示；侧栏数字按显示出来的歌算，「未收录」把隐藏的加回去。
-- **单独新建歌曲**：页头「添加」弹窗分「添加资源 / 新建歌曲」两栏。新建填曲名、演唱者、别名，可勾企划 / 系列标签，写成已审核；曲名与演唱者都相同的歌已存在时不让建。
+- **单独新建歌曲**：页头「添加」弹窗分「添加资源 / 新建歌曲」两栏。新建填曲名、演唱者、别名，可勾分类，写成已审核；曲名与演唱者都相同的歌已存在时不让建。
 
 ### 审核放开与防捣乱（2026-12-04 商定）
 

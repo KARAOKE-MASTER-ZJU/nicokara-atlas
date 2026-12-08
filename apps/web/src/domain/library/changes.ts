@@ -23,16 +23,9 @@ const videoFields = [
   "vocal",
   "available",
   "keywords",
-  "tagIds",
 ] as const;
-const tagFields = [
-  "name",
-  "scope",
-  "kind",
-  "group",
-  "order",
-  "aliases",
-] as const;
+// 草稿里的标签就是服务器的分类（网页派生的筛选项不进草稿）
+const tagFields = ["name", "aliases", "order", "parentId"] as const;
 
 function changedFields<T extends object, K extends keyof T>(
   before: T,
@@ -52,8 +45,9 @@ const byId = <T extends { id: string }>(items: readonly T[]) =>
 /**
  * 比较编辑前后的曲库，得到提交给服务器的修改列表
  *
- * 顺序保证每一步在服务器上都成立：先建标签和歌曲，再改资源（移动、删除），
- * 然后改歌曲，最后删歌曲（此时它的资源已经移走或删掉）和删标签。
+ * 草稿沿用网页的标签模型：标签写成服务器的分类（category.*），歌曲的 tagIds 写成 categoryIds。
+ * 顺序保证每一步在服务器上都成立：先建分类和歌曲，再改资源（移动、删除），
+ * 然后改歌曲，最后删歌曲（此时它的资源已经移走或删掉）和删分类。
  * 修改与删除都带上读取时的 updatedAt，别人先改过同一条时整批拒绝。
  */
 export function draftChanges(
@@ -80,11 +74,9 @@ export function draftChanges(
     if (!before) {
       if (!tag.scope) continue;
       createTags.push({
-        type: "tag.create",
+        type: "category.create",
         id: tag.id,
-        data: tagData(
-          Object.fromEntries(tagFields.map((field) => [field, tag[field]])),
-        ),
+        data: categoryData(tag),
       });
       continue;
     }
@@ -95,16 +87,16 @@ export function draftChanges(
     );
     if (data)
       updateTags.push({
-        type: "tag.update",
+        type: "category.update",
         id: tag.id,
         expected: before.updatedAt,
-        data: tagData(data),
+        data: categoryData(data),
       });
   }
   for (const tag of original.tags)
     if (!tagsAfter.has(tag.id))
       deleteTags.push({
-        type: "tag.delete",
+        type: "category.delete",
         id: tag.id,
         expected: tag.updatedAt,
       });
@@ -116,10 +108,12 @@ export function draftChanges(
       createSongs.push({
         type: "song.create",
         id: song.id,
-        data: Object.fromEntries(
-          songFields
-            .filter((field) => field !== "status")
-            .map((field) => [field, song[field]]),
+        data: songData(
+          Object.fromEntries(
+            songFields
+              .filter((field) => field !== "status")
+              .map((field) => [field, song[field]]),
+          ),
         ),
       });
       continue;
@@ -134,7 +128,7 @@ export function draftChanges(
         type: "song.update",
         id: song.id,
         expected: before.updatedAt,
-        data,
+        data: songData(data),
       });
   }
   for (const song of original.songs)
@@ -182,7 +176,14 @@ export function draftChanges(
   ];
 }
 
-function tagData(tag: Partial<EditingTag>) {
-  const { scope, ...rest } = tag;
-  return { ...rest, ...(scope ? { scope } : {}) };
+function categoryData(tag: Partial<EditingTag>) {
+  const data: Record<string, unknown> = {};
+  for (const field of tagFields)
+    if (tag[field] !== undefined) data[field] = tag[field];
+  return data;
+}
+
+function songData(song: Partial<EditingSong>) {
+  const { tagIds, ...rest } = song;
+  return tagIds === undefined ? rest : { ...rest, categoryIds: tagIds };
 }

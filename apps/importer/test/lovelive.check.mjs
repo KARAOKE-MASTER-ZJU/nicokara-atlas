@@ -51,10 +51,7 @@ test("只收原唱：个人 Mix、TV size、纯伴奏都不另算", () => {
       ],
     ],
   );
-  assert.deepEqual(out[0].tags, [
-    { name: "LoveLive!", kind: "series" },
-    { name: "ラブライブ！", kind: "series" },
-  ]);
+  assert.deepEqual(out[0].categories, [["LoveLive!", "ラブライブ！"]]);
   assert.equal(out[0].note, "https://ll-fans.jp/data/song/1");
   assert.deepEqual(reviews, []);
 });

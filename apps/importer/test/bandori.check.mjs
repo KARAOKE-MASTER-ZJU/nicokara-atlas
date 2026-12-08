@@ -129,9 +129,10 @@ test("合并：标题与演唱者都相同才算同一首，编号用 Bestdori �
     ["bestdori:music:87", "moenotes:music:100041"],
     "不同乐队的翻唱各算一首",
   );
-  assert.deepEqual(songs.find((s) => s.ref === "bestdori:music:87").tags, [
-    { name: "邦多利翻唱", kind: "series" },
-  ]);
+  assert.deepEqual(
+    songs.find((s) => s.ref === "bestdori:music:87").categories,
+    [["BanG Dream!", "BanG Dream!翻唱曲"]],
+  );
   assert.deepEqual(
     reviews.map((r) => [r.kind, r.ref]),
     [["type_conflict", "bestdori:music:460"]],

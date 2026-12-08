@@ -1,19 +1,22 @@
 import type { SidebarScope, Tag } from "./model.ts";
 import { foldText, matchesTerms, searchTerms } from "./text.ts";
 
-export const filterDimensions = [
-  { id: "series", title: "系列" },
-  { id: "performers", title: "歌手" },
+// performers 维度暂时没有数据（歌手只是演唱者文字），不显示成标签页；6b 侧栏换成分类树
+export type FilterDimension =
+  "series" | "performers" | "attributes" | "uploaders";
+export const filterDimensions: readonly {
+  readonly id: FilterDimension;
+  readonly title: string;
+}[] = [
+  { id: "series", title: "企划" },
   { id: "attributes", title: "属性" },
   { id: "uploaders", title: "UP主" },
-] as const;
+];
 
-export type FilterDimension = (typeof filterDimensions)[number]["id"];
-
-// 侧栏默认分组，编辑模式下即使为空也会显示
+// 侧栏默认分组，编辑模式下即使为空也会显示：分类都在「企划」，其余是网页按数据派生的
 export const sidebarGroups = {
-  song: ["企划", "系列与组合", "歌手/乐队", "收录状态", "歌曲自定义"],
-  resource: ["UP主", "人声", "视频类型", "审核状态", "个性化标签"],
+  song: ["企划", "收录状态"],
+  resource: ["UP主", "人声", "审核状态"],
 } satisfies Record<SidebarScope, string[]>;
 
 const defaultGroups = {

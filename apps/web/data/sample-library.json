@@ -9,7 +9,7 @@
       "groupId": "g_sample_01",
       "note": "",
       "status": "active",
-      "tagIds": ["t_sample_series_a", "t_sample_band_a"],
+      "categoryIds": ["c_sample_a", "c_sample_a_band"],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -20,7 +20,7 @@
       "groupId": "g_sample_01",
       "note": "",
       "status": "active",
-      "tagIds": ["t_sample_series_b"],
+      "categoryIds": ["c_sample_b"],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -31,7 +31,7 @@
       "groupId": null,
       "note": "",
       "status": "active",
-      "tagIds": ["t_sample_series_a", "t_sample_band_a"],
+      "categoryIds": ["c_sample_a", "c_sample_a_band"],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -42,7 +42,7 @@
       "groupId": null,
       "note": "",
       "status": "active",
-      "tagIds": ["t_sample_anisong"],
+      "categoryIds": ["c_sample_anisong"],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -53,7 +53,7 @@
       "groupId": null,
       "note": "",
       "status": "active",
-      "tagIds": ["t_sample_series_a", "t_sample_band_a"],
+      "categoryIds": ["c_sample_a", "c_sample_a_band"],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     }
   ],
@@ -71,9 +71,8 @@
       "status": "reviewed",
       "vocal": "on",
       "available": true,
-      "source": "sample",
+      "source": "manual",
       "note": "",
-      "tagIds": [],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -89,9 +88,8 @@
       "status": "reviewed",
       "vocal": "off",
       "available": true,
-      "source": "sample",
+      "source": "manual",
       "note": "",
-      "tagIds": [],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -107,9 +105,8 @@
       "status": "unreviewed",
       "vocal": "on",
       "available": true,
-      "source": "sample",
+      "source": "manual",
       "note": "",
-      "tagIds": [],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -125,9 +122,8 @@
       "status": "reviewed",
       "vocal": "unknown",
       "available": true,
-      "source": "sample",
+      "source": "manual",
       "note": "",
-      "tagIds": [],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -143,9 +139,8 @@
       "status": "reviewed",
       "vocal": "off",
       "available": false,
-      "source": "sample",
+      "source": "manual",
       "note": "",
-      "tagIds": [],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -161,61 +156,42 @@
       "status": "unreviewed",
       "vocal": "unknown",
       "available": true,
-      "source": "sample",
+      "source": "manual",
       "note": "",
-      "tagIds": [],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     }
   ],
-  "tags": [
+  "categories": [
     {
-      "id": "live",
-      "name": "LIVE",
-      "scope": "video",
-      "kind": "attribute",
-      "group": "视频类型",
-      "order": null,
-      "aliases": [],
-      "updatedAt": "2026-12-03T00:00:00+00:00"
-    },
-    {
-      "id": "t_sample_series_a",
+      "id": "c_sample_a",
       "name": "示例企划 A",
-      "scope": "song",
-      "kind": "series",
-      "group": null,
-      "order": null,
       "aliases": [],
+      "parentId": null,
+      "order": 0,
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
-      "id": "t_sample_series_b",
-      "name": "示例企划 B",
-      "scope": "song",
-      "kind": "series",
-      "group": null,
-      "order": null,
-      "aliases": [],
-      "updatedAt": "2026-12-03T00:00:00+00:00"
-    },
-    {
-      "id": "t_sample_band_a",
+      "id": "c_sample_a_band",
       "name": "示例乐队",
-      "scope": "song",
-      "kind": "performer",
-      "group": null,
-      "order": null,
       "aliases": [],
+      "parentId": "c_sample_a",
+      "order": null,
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
-      "id": "t_sample_anisong",
-      "name": "动画歌曲",
-      "scope": "song",
-      "kind": "custom",
-      "group": null,
-      "order": null,
+      "id": "c_sample_b",
+      "name": "示例企划 B",
       "aliases": [],
+      "parentId": null,
+      "order": 1,
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "c_sample_anisong",
+      "name": "动画歌曲",
+      "aliases": [],
+      "parentId": null,
+      "order": 2,
       "updatedAt": "2026-12-03T00:00:00+00:00"
     }
   ],

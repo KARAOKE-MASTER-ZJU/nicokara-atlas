@@ -10,7 +10,7 @@
 
 1. 在源库所在的 PostgreSQL 实例预建一个与源库不同的空库，将 `RESTORE_DATABASE` 指向 `atlas_restore_...`。需要做逐表一致性校验时，备份和恢复验证期间停止对源库写入。
 2. 在 ECS 解包目录运行 `node server/restore-check.mjs`，在源码仓库根目录运行 `pnpm run server:restore-check`。可通过 `PG_RESTORE` 指定兼容的 PostgreSQL 客户端。
-3. 检查结果的 `identical:true`。命令逐表比较曲库（歌曲、资源、标签及其挂载、操作日志）与账户、收藏、管理员共九张表，只写入恢复目标，不切换应用连接。完成验证后按运维流程处理测试库。
+3. 检查结果的 `identical:true`。命令逐表比较曲库（歌曲、资源、分类及其挂载、UP 主、操作日志）与账户、收藏、管理员共九张表，只写入恢复目标，不切换应用连接。完成验证后按运维流程处理测试库。
 
 本机演练另建两个空的回环库，分别配置 `ATLAS_TEST_DATABASE_URL`（`atlas_test_...`）和 `RESTORE_DATABASE`（`atlas_restore_test_...`）。需要时指定 `PG_DUMP`、`PG_RESTORE`。
 

@@ -42,10 +42,7 @@ test("一首歌：演唱者是关联偶像，标签为偶像大师与品牌；�
     title: "メッセージ",
     artist: "島村卯月、渋谷凛",
     aliases: [],
-    tags: [
-      { name: "偶像大师", kind: "series" },
-      { name: "シンデレラガールズ", kind: "series" },
-    ],
+    categories: [["偶像大师", "シンデレラガールズ"]],
     note: "https://fujiwarahaji.me/music/cg/194",
   });
   assert.equal(

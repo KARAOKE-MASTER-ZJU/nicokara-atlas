@@ -15,7 +15,7 @@ import ResourceEditControls from "@/features/editing/ResourceEditControls.vue";
 import { useTagDrop } from "@/features/editing/use-tag-drop.ts";
 import { useCatalogStore } from "./catalog-store.ts";
 import { useSubmissionStore } from "@/features/submissions/submission-store.ts";
-import { isDerivedTag, vocalTags } from "@/domain/catalog/snapshot.ts";
+import { vocalTags } from "@/domain/catalog/snapshot.ts";
 import { uploaderTagId } from "@atlas/shared/rules/catalog";
 
 const props = defineProps<{
@@ -61,19 +61,6 @@ const metadata = computed(() =>
     .filter(Boolean)
     .join(" · "),
 );
-const labels = computed(() =>
-  [...new Set(props.resource.tagIds)]
-    .flatMap((id) => {
-      const tag = props.tags.get(id);
-      return tag ? [tag] : [];
-    })
-    .sort(
-      (a, b) =>
-        Number(["on", "off"].includes(a.id)) -
-          Number(["on", "off"].includes(b.id)) ||
-        a.name.localeCompare(b.name, "en", { sensitivity: "base" }),
-    ),
-);
 // 人声按 vocal 字段显示，未判断的不显示
 const vocal = computed(() =>
   unavailable.value || props.resource.vocal === "unknown"
@@ -94,14 +81,6 @@ const review = computed(
 const pick = computed(() => "video:" + props.resource.id);
 const drop = useTagDrop("video", () => props.resource.id);
 const { highlighted } = drop;
-const editableTags = computed(() =>
-  labels.value.filter(
-    (tag) =>
-      !tag.id.startsWith("uploader-") &&
-      !isDerivedTag(tag.id) &&
-      tag.id !== "resource-unavailable",
-  ),
-);
 function copy() {
   if (url.value)
     emit("copy", videoShareText(props.resource.title, url.value), true);
@@ -158,12 +137,6 @@ function chooseResource(event: MouseEvent) {
       <div class="video-meta">
         <span v-if="metadata" class="resource-meta-text">{{ metadata }}</span>
         <span class="video-tags">
-          <ResourceEditControls
-            v-if="editing"
-            :resource="resource"
-            :labels="editableTags"
-            variant="tags"
-          />
           <span
             v-if="review"
             class="mini-tag review-badge"
@@ -176,12 +149,7 @@ function chooseResource(event: MouseEvent) {
         </span>
       </div>
     </div>
-    <ResourceEditControls
-      v-if="editing"
-      :resource="resource"
-      :labels="editableTags"
-      variant="actions"
-    />
+    <ResourceEditControls v-if="editing" :resource="resource" />
     <div v-else class="video-resource-actions">
       <span v-if="vocal.length" class="video-vocal-tags">
         <template v-for="(tag, index) in vocal" :key="tag.id"

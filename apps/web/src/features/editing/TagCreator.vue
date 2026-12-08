@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { localId } from "@/domain/library/document.ts";
 import { makeTag } from "@/domain/library/edit-tags.ts";
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
@@ -12,7 +13,7 @@ const name = ref("");
 function create() {
   try {
     const tag = edit.change((next) =>
-      makeTag(next.data, name.value, "custom-" + crypto.randomUUID()),
+      makeTag(next.data, name.value, localId("c")),
     );
     name.value = "";
     emit("created", tag.id);
@@ -27,8 +28,8 @@ function create() {
     <input
       v-model="name"
       data-new-custom-tag
-      placeholder="新标签名称"
-      aria-label="新标签名称"
+      placeholder="新分类名称"
+      aria-label="新分类名称"
       maxlength="120"
       required
     />

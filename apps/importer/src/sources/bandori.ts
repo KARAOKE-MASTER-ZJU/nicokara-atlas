@@ -10,7 +10,7 @@ import type { Catalog, Collector, Http, ImportSong, Review } from "../model.ts";
  * 「[FULL] …」「[超高難易度 SPECIAL] …」是同一首歌的另一张谱面：同一乐队已有这首歌就不另收。
  * 合并：先放 Bestdori，再放 Moenotes。Moenotes 的一首，标题或别名与已有某首完全一致（只做 NFC 与去首尾空格），
  * 且演唱者相同，就算同一首：别名并入，编号沿用 Bestdori 的；否则单独成一首。
- * 原创加标签「BanG Dream!」，翻唱加「邦多利翻唱」。口径沿用旧代码（git 841344d^ 的 metadata/sources/bandori）
+ * 原创归到分类「BanG Dream! › BanG Dream!原创曲」，翻唱归到「BanG Dream! › BanG Dream!翻唱曲」，选「BanG Dream!」时两类都有。原创 / 翻唱的口径沿用旧代码（git 841344d^ 的 metadata/sources/bandori）
  */
 
 const BESTDORI = "https://bestdori.com";
@@ -59,14 +59,12 @@ interface Entry {
   kind: "original" | "cover";
 }
 
-function tagsFor(kind: Entry["kind"]) {
-  return [
-    {
-      name: kind === "original" ? "BanG Dream!" : "邦多利翻唱",
-      kind: "series" as const,
-    },
-  ];
-}
+const categoriesFor = (kind: Entry["kind"]) => [
+  [
+    "BanG Dream!",
+    kind === "original" ? "BanG Dream!原创曲" : "BanG Dream!翻唱曲",
+  ],
+];
 
 /** Bestdori → 目录条目（只取日服已上线的） */
 export function fromBestdori(
@@ -118,7 +116,7 @@ export function fromBestdori(
         title,
         artist,
         aliases: unique(song.musicTitle.slice(1) as string[], title),
-        tags: tagsFor(kind),
+        categories: categoriesFor(kind),
         note: `${BESTDORI}/info/songs/${id}`,
       },
     });
@@ -201,7 +199,7 @@ export function fromMoenotes(
         title,
         artist,
         aliases,
-        tags: tagsFor(kind),
+        categories: categoriesFor(kind),
         note: `https://bdon.moe/music/${music.id}`,
       },
     });

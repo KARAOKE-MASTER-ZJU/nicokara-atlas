@@ -61,7 +61,7 @@ async function setup() {
     changes: [
       { type: "song.create", id: "s_one", data: { title: "一" } },
       video("v_a1", { vocal: "unknown" }),
-      video("v_a2", { vocal: "unknown", tagIds: ["live"], note: "备注" }),
+      video("v_a2", { vocal: "unknown", keywords: ["live"], note: "备注" }),
     ],
   });
   const read = async (id) =>
@@ -77,7 +77,7 @@ test("人声检测 Key 用统一的写入接口改人声：别的字段不动，
     assert.equal(patched.status, 200, JSON.stringify(patched.body));
     const after = await read("v_a2");
     assert.equal(after.vocal, "off");
-    assert.deepEqual(after.tagIds, ["live"]);
+    assert.deepEqual(after.keywords, ["live"]);
     assert.equal(after.note, "备注");
     const batch = await vocal("POST", "/changes", {
       changes: [{ type: "video.update", id: "v_a1", data: { vocal: "on" } }],

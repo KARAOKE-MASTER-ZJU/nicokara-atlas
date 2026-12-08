@@ -3,12 +3,6 @@
  * 导入程序只通过 HTTP 与本站往来，不引用 apps/server 的代码
  */
 
-export interface ImportTag {
-  name: string;
-  // 新建标签时放在哪个分区；已有的标签不改
-  kind: "series" | "performer" | "custom";
-}
-
 export interface ImportSong {
   // 外部编号：来源:类型:编号，导入过的以后不再导入
   ref: string;
@@ -17,7 +11,8 @@ export interface ImportSong {
   title: string;
   artist: string;
   aliases: string[];
-  tags: ImportTag[];
+  // 分类路径，每条从上级到下级，如 [["偶像大师", "灰姑娘女孩"]]；本站按名字找，没有就建
+  categories: string[][];
   note: string;
 }
 

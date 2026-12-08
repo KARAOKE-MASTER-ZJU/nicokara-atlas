@@ -1,9 +1,9 @@
-import type { TagKind } from "@atlas/shared/rules/catalog";
 import type {
   CatalogSnapshot,
   Resource,
   Song,
   Tag,
+  TagKind,
 } from "@/domain/catalog/model.ts";
 
 type Editable<T> = { -readonly [K in keyof T]: T[K] };
@@ -61,6 +61,6 @@ export const draftSnapshot = (
 });
 
 /** 新记录的 id，与服务器的格式一致 */
-export function localId(prefix: "s" | "v" | "t") {
+export function localId(prefix: "s" | "v" | "c") {
   return prefix + "_" + crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 }

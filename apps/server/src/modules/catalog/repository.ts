@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import type {
+  CatalogCategory,
   CatalogSong,
-  CatalogTag,
   CatalogUploader,
   CatalogVideo,
 } from "@atlas/shared/rules/catalog";
@@ -11,11 +11,10 @@ import type { DatabaseQuery } from "@/infra/db/database.js";
 const stamp = "to_json(updated_at)#>>'{}' AS updated_at";
 
 const songColumns = `id,title,artist,aliases,keywords,group_id,note,status,${stamp},
-  coalesce((SELECT array_agg(tag_id ORDER BY tag_id) FROM song_tags WHERE song_id=songs.id),'{}') AS tag_ids`;
+  coalesce((SELECT array_agg(category_id ORDER BY category_id) FROM song_categories WHERE song_id=songs.id),'{}') AS category_ids`;
 const videoColumns = `id,bvid,page,song_id,title,part_title,uploader_mid,duration_sec,
-  priority,status,vocal,available,source,source_tags,keywords,note,${stamp},
-  coalesce((SELECT array_agg(tag_id ORDER BY tag_id) FROM video_tags WHERE video_id=videos.id),'{}') AS tag_ids`;
-const tagColumns = `id,name,scope,kind,sidebar_group,sort_order,aliases,${stamp}`;
+  priority,status,vocal,available,source,source_tags,keywords,note,${stamp}`;
+const categoryColumns = `id,name,aliases,parent_id,sort_order,${stamp}`;
 const uploaderColumns = `mid,name,${stamp}`;
 
 type Row = Record<string, unknown>;
@@ -30,7 +29,7 @@ export const toSong = (row: Row): CatalogSong => ({
   groupId: row.group_id as string | null,
   note: row.note as string,
   status: row.status as CatalogSong["status"],
-  tagIds: row.tag_ids as string[],
+  categoryIds: row.category_ids as string[],
   updatedAt: row.updated_at as string,
 });
 
@@ -51,18 +50,15 @@ export const toVideo = (row: Row): CatalogVideo => ({
   sourceTags: row.source_tags as string[],
   keywords: row.keywords as string[],
   note: row.note as string,
-  tagIds: row.tag_ids as string[],
   updatedAt: row.updated_at as string,
 });
 
-export const toTag = (row: Row): CatalogTag => ({
+export const toCategory = (row: Row): CatalogCategory => ({
   id: row.id as string,
   name: row.name as string,
-  scope: row.scope as CatalogTag["scope"],
-  kind: row.kind as CatalogTag["kind"],
-  group: row.sidebar_group as string | null,
-  order: row.sort_order as number | null,
   aliases: row.aliases as string[],
+  parentId: row.parent_id as string | null,
+  order: row.sort_order as number | null,
   updatedAt: row.updated_at as string,
 });
 
@@ -73,7 +69,7 @@ export const toUploader = (row: Row): CatalogUploader => ({
 });
 
 /**
- * 读取全部歌曲、资源、标签与 UP 主
+ * 读取全部歌曲、资源、分类与 UP 主
  * @param db 数据库查询对象（应处于只读快照事务中，保证几张表一致）
  * @param includeRejected 是否包含已排除与待确认的记录（管理视图）
  */
@@ -83,14 +79,14 @@ export async function readAll(db: DatabaseQuery, includeRejected: boolean) {
   const visibleVideos = includeRejected
     ? ""
     : " WHERE status NOT IN ('rejected','pending')";
-  const [songs, videos, tags, uploaders, version] = await Promise.all([
+  const [songs, videos, categories, uploaders, version] = await Promise.all([
     db.query(
       `SELECT ${songColumns} FROM songs${visibleSongs} ORDER BY created_at,id`,
     ),
     db.query(
       `SELECT ${videoColumns} FROM videos${visibleVideos} ORDER BY created_at,id`,
     ),
-    db.query(`SELECT ${tagColumns} FROM tags ORDER BY id`),
+    db.query(`SELECT ${categoryColumns} FROM categories ORDER BY id`),
     db.query(`SELECT ${uploaderColumns} FROM uploaders ORDER BY mid`),
     db.query<{ version: string }>(
       "SELECT coalesce(max(id),0)::text AS version FROM audit_log",
@@ -100,14 +96,22 @@ export async function readAll(db: DatabaseQuery, includeRejected: boolean) {
     version: version.rows[0]!.version,
     songs: songs.rows.map(toSong),
     videos: videos.rows.map(toVideo),
-    tags: tags.rows.map(toTag),
+    categories: categories.rows.map(toCategory),
     uploaders: uploaders.rows.map(toUploader),
   };
 }
 
-const tables = { song: "songs", video: "videos", tag: "tags" } as const;
-const columns = { song: songColumns, video: videoColumns, tag: tagColumns };
-const mappers = { song: toSong, video: toVideo, tag: toTag };
+const tables = {
+  song: "songs",
+  video: "videos",
+  category: "categories",
+} as const;
+const columns = {
+  song: songColumns,
+  video: videoColumns,
+  category: categoryColumns,
+};
+const mappers = { song: toSong, video: toVideo, category: toCategory };
 
 /**
  * 在事务中锁定并读取一条记录
@@ -140,31 +144,56 @@ export async function readOne<E extends keyof typeof tables>(
   return row ? (mappers[entity](row) as ReturnType<(typeof mappers)[E]>) : null;
 }
 
-/** 查询哪些标签存在，以及各自的范围 */
-export async function tagScopesOf(client: PoolClient, ids: readonly string[]) {
-  const result = await client.query<{ id: string; scope: string }>(
-    "SELECT id,scope FROM tags WHERE id=ANY($1)",
+/** 这些分类里哪些存在 */
+export async function existingCategories(
+  client: PoolClient,
+  ids: readonly string[],
+) {
+  const result = await client.query<{ id: string }>(
+    "SELECT id FROM categories WHERE id=ANY($1)",
     [ids],
   );
-  return new Map(result.rows.map((row) => [row.id, row.scope]));
+  return new Set(result.rows.map((row) => row.id));
 }
 
-/** 标签当前挂在哪些歌曲和资源上 */
-export async function tagUsage(client: PoolClient, id: string) {
-  const [songs, videos] = await Promise.all([
+/** 一个分类和它的全部上级（从自己开始往上），用来检查设上级时会不会成环 */
+export async function categoryChain(client: PoolClient, id: string) {
+  const result = await client.query<{ id: string }>(
+    `WITH RECURSIVE up(id,parent_id,depth) AS (
+        SELECT id,parent_id,0 FROM categories WHERE id=$1
+        UNION ALL
+        SELECT c.id,c.parent_id,up.depth+1 FROM categories c JOIN up ON c.id=up.parent_id
+        WHERE up.depth<1000)
+      SELECT id FROM up ORDER BY depth`,
+    [id],
+  );
+  return result.rows.map((row) => row.id);
+}
+
+/** 分类当前挂在哪些歌曲上、有哪些直接下级 */
+export async function categoryUsage(client: PoolClient, id: string) {
+  const [songs, children] = await Promise.all([
     client.query<{ id: string }>(
-      "SELECT song_id AS id FROM song_tags WHERE tag_id=$1 ORDER BY song_id",
+      "SELECT song_id AS id FROM song_categories WHERE category_id=$1 ORDER BY song_id",
       [id],
     ),
     client.query<{ id: string }>(
-      "SELECT video_id AS id FROM video_tags WHERE tag_id=$1 ORDER BY video_id",
+      "SELECT id FROM categories WHERE parent_id=$1 ORDER BY id",
       [id],
     ),
   ]);
   return {
     songIds: songs.rows.map((row) => row.id),
-    videoIds: videos.rows.map((row) => row.id),
+    childIds: children.rows.map((row) => row.id),
   };
+}
+
+/** 删除分类前把它的下级变成顶层（刷新 updated_at，别人手里的旧版本会被拒绝） */
+export async function detachChildren(client: PoolClient, id: string) {
+  await client.query(
+    "UPDATE categories SET parent_id=NULL,updated_at=clock_timestamp() WHERE parent_id=$1",
+    [id],
+  );
 }
 
 /** 歌曲下仍挂着的资源 */
@@ -176,39 +205,40 @@ export async function videosOfSong(client: PoolClient, id: string) {
   return result.rows.map((row) => row.id);
 }
 
-/** 整体替换一条记录的标签 */
-export async function replaceTags(
+/** 整体替换一首歌的分类 */
+export async function replaceCategories(
   client: PoolClient,
-  entity: "song" | "video",
-  id: string,
-  tagIds: readonly string[],
+  songId: string,
+  categoryIds: readonly string[],
 ) {
-  const table = entity === "song" ? "song_tags" : "video_tags";
-  const column = entity === "song" ? "song_id" : "video_id";
-  await client.query(`DELETE FROM ${table} WHERE ${column}=$1`, [id]);
-  if (tagIds.length)
+  await client.query("DELETE FROM song_categories WHERE song_id=$1", [songId]);
+  if (categoryIds.length)
     await client.query(
-      `INSERT INTO ${table}(${column},tag_id) SELECT $1,unnest($2::text[])`,
-      [id, tagIds],
+      "INSERT INTO song_categories(song_id,category_id) SELECT $1,unnest($2::text[])",
+      [songId, categoryIds],
     );
 }
 
-/** 恢复被删除标签原来的挂载关系（只恢复仍存在的记录） */
-export async function restoreTagUsage(
+/**
+ * 撤回删除分类时恢复原来的挂载关系与下级（只恢复仍存在的歌曲，和之后仍是顶层的下级）
+ */
+export async function restoreCategoryUsage(
   client: PoolClient,
   id: string,
-  usage: { songIds: readonly string[]; videoIds: readonly string[] },
+  usage: { songIds: readonly string[]; childIds?: readonly string[] },
 ) {
   await client.query(
-    `INSERT INTO song_tags(song_id,tag_id) SELECT s.id,$1 FROM songs s
+    `INSERT INTO song_categories(song_id,category_id) SELECT s.id,$1 FROM songs s
       WHERE s.id=ANY($2) ON CONFLICT DO NOTHING`,
     [id, usage.songIds],
   );
-  await client.query(
-    `INSERT INTO video_tags(video_id,tag_id) SELECT v.id,$1 FROM videos v
-      WHERE v.id=ANY($2) ON CONFLICT DO NOTHING`,
-    [id, usage.videoIds],
-  );
+  if (usage.childIds?.length)
+    // 期间若某个下级成了它的上级，就不再挂回去，免得成环
+    await client.query(
+      `UPDATE categories SET parent_id=$1,updated_at=clock_timestamp()
+        WHERE id=ANY($2) AND parent_id IS NULL AND id<>ALL($3)`,
+      [id, usage.childIds, await categoryChain(client, id)],
+    );
 }
 
 const songWritable = {
@@ -237,15 +267,17 @@ const videoWritable = {
   keywords: "keywords",
   note: "note",
 } as const;
-const tagWritable = {
+const categoryWritable = {
   name: "name",
-  scope: "scope",
-  kind: "kind",
-  group: "sidebar_group",
-  order: "sort_order",
   aliases: "aliases",
+  parentId: "parent_id",
+  order: "sort_order",
 } as const;
-const writable = { song: songWritable, video: videoWritable, tag: tagWritable };
+const writable = {
+  song: songWritable,
+  video: videoWritable,
+  category: categoryWritable,
+};
 
 function assignments(entity: keyof typeof tables, fields: Row) {
   const map = writable[entity] as Record<string, string>;
@@ -254,7 +286,7 @@ function assignments(entity: keyof typeof tables, fields: Row) {
   );
 }
 
-/** 插入一条记录（不含标签） */
+/** 插入一条记录（不含歌曲的分类） */
 export async function insertOne(
   client: PoolClient,
   entity: keyof typeof tables,

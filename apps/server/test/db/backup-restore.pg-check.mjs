@@ -32,7 +32,8 @@ const schema = await readFile(
 const synthetic = [
   "INSERT INTO songs(id,title,artist) VALUES('s_restore','恢复演练','合成')",
   "INSERT INTO videos(id,bvid,page,song_id,title,source,vocal) VALUES('v_restore','BV1aa411c7mA',1,'s_restore','恢复演练 卡拉OK','manual','off')",
-  "INSERT INTO video_tags VALUES('v_restore','live')",
+  "INSERT INTO categories(id,name) VALUES('c_restore','恢复演练')",
+  "INSERT INTO song_categories VALUES('s_restore','c_restore')",
   "INSERT INTO audit_log(actor,action,entity,entity_id,after) VALUES('system:test','create','song','s_restore','{}')",
   "INSERT INTO profiles(id,username) VALUES('00000000-0000-4000-8000-000000000001','restore')",
   "INSERT INTO user_favorites VALUES('00000000-0000-4000-8000-000000000001','s_restore')",

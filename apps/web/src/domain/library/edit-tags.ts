@@ -1,24 +1,11 @@
-import { builtinTags } from "@atlas/shared/rules/catalog";
-import {
-  defaultKind,
-  placeTag,
-  sidebarGroups,
-} from "@/domain/catalog/facets.ts";
+import { placeTag, sidebarGroups } from "@/domain/catalog/facets.ts";
 import type { SidebarScope, Song, Tag } from "@/domain/catalog/model.ts";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import { isDerivedTag, vocalOfTag } from "@/domain/catalog/snapshot.ts";
-import type {
-  EditingResource,
-  EditingSong,
-  EditingTag,
-  LibraryDraft,
-} from "./document.ts";
+import type { EditingTag, LibraryDraft } from "./document.ts";
 
-const builtin = new Set<string>(builtinTags.map((tag) => tag.id));
 const normalized = (name: string) =>
   name.normalize("NFKC").trim().toLowerCase();
-const dataScope = (scope: SidebarScope) =>
-  scope === "resource" ? "video" : "song";
 
 /** 可以从歌曲或资源上手动摘掉的标签：UP 主、「未收录」和审核状态由数据决定 */
 export const removable = (id: string, tags?: ReadonlyMap<string, Tag>) =>
@@ -29,6 +16,9 @@ export const removable = (id: string, tags?: ReadonlyMap<string, Tag>) =>
 const placed = (tag: EditingTag) =>
   placeTag({ ...tag, scope: tag.scope ?? "song" });
 
+// 草稿里的标签都是服务器的分类（歌曲用，放在「企划」分组），分组与上下级在 6b 换成分类树
+export const categoryGroup = "企划";
+
 export function makeTag(data: LibraryDraft, name: string, id: string) {
   const next = name.trim();
   if (!next) throw new Error("请填写标签文字");
@@ -37,8 +27,8 @@ export function makeTag(data: LibraryDraft, name: string, id: string) {
   const tag: EditingTag = {
     id,
     name: next,
-    scope: null,
-    kind: "custom",
+    scope: "song",
+    kind: "series",
     group: null,
     order: null,
     aliases: [],
@@ -77,27 +67,12 @@ function used(data: LibraryDraft, id: string) {
   );
 }
 
-/** 把标签放进某个分组；分组决定它属于哪个筛选维度 */
-function setGroup(
-  data: LibraryDraft,
-  tag: EditingTag,
-  scope: SidebarScope,
-  group: string,
-) {
-  const target = dataScope(scope);
-  if (tag.scope && tag.scope !== target && used(data, tag.id))
-    throw new Error(
-      tag.scope === "song"
-        ? "标签已用在歌曲上，不能移到资源分组"
-        : "标签已用在资源上，不能移到歌曲分组",
-    );
-  const kind = defaultKind(scope, group);
-  // UP 主分组里的项按资源的 UP 主自动生成，标签放不进去
-  if (kind === "uploader")
-    throw new Error("UP 主分组按资源的 UP 主自动生成，不能放入标签");
-  tag.scope = target;
-  tag.group = group;
-  if (kind) tag.kind = kind;
+/** 分类只能放在「企划」分组；其余分组都是按数据派生的（人声、UP 主、审核状态等） */
+function setGroup(tag: EditingTag, scope: SidebarScope, group: string) {
+  if (scope !== "song" || group !== categoryGroup)
+    throw new Error("分类只能放在「企划」里；分组与上下级之后在分类树里调整");
+  tag.scope = "song";
+  tag.group = null;
 }
 
 export function moveTag(
@@ -118,7 +93,7 @@ export function moveTag(
     );
   const position = peers.findIndex((item) => item.id === before);
   peers.splice(position < 0 ? peers.length : position, 0, tag);
-  setGroup(data, tag, scope, group);
+  setGroup(tag, scope, group);
   peers.forEach((item, i) => {
     item.order = i;
   });
@@ -134,7 +109,7 @@ export function deleteTagGroup(
   const members = groupMembers(data, scope, group);
   if (members.length && (!destination.trim() || destination === group))
     throw new Error("请选择迁移标签的分组");
-  for (const tag of members) setGroup(data, tag, scope, destination);
+  for (const tag of members) setGroup(tag, scope, destination);
 }
 
 /**
@@ -155,9 +130,6 @@ export function editTag(
     (item) => item.id !== id && normalized(item.name) === normalized(name),
   );
   if (existing) {
-    if (builtin.has(id)) throw new Error("内置标签不能合并到其他标签");
-    if (existing.scope && source.scope && existing.scope !== source.scope)
-      throw new Error("歌曲标签和资源标签不能合并");
     existing.aliases = [
       ...new Set(
         [
@@ -170,7 +142,6 @@ export function editTag(
         ),
       ),
     ];
-    existing.scope ??= source.scope;
     for (const item of [...data.songs, ...data.videos])
       item.tagIds = [
         ...new Set(item.tagIds.map((tag) => (tag === id ? existing.id : tag))),
@@ -242,8 +213,8 @@ export function removeTags(
 }
 
 /**
- * 把标签挂到目标上：歌曲标签挂到选中的歌曲，资源标签挂到选中的资源
- * （选中歌曲时挂到它的全部资源）。新建的标签第一次使用时确定范围
+ * 把标签挂到目标上：分类挂到选中的歌曲；人声标签拖到资源上是改人声
+ * （选中歌曲时改它的全部资源）
  * @returns 实际改动的记录数
  */
 export function assignTag(
@@ -263,15 +234,8 @@ export function assignTag(
   }
   const tag = data.tags.find((item) => item.id === id);
   if (!tag || !removable(id)) return 0;
-  const scope =
-    tag.scope ??
-    (target.kind === "track" && songs.some((song) => song.id === target.id)
-      ? "song"
-      : "video");
-  const targets: (EditingSong | EditingResource)[] =
-    scope === "song" ? songs : videos;
   let changed = 0;
-  for (const item of targets) {
+  for (const item of songs) {
     const labels = [...new Set([...item.tagIds, id])];
     if (
       labels.length !== item.tagIds.length ||
@@ -281,7 +245,6 @@ export function assignTag(
       changed++;
     }
   }
-  if (changed) tag.scope ??= scope;
   return changed;
 }
 

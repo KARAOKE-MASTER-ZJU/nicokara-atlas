@@ -48,10 +48,7 @@ const song = (n, extra = {}) => ({
   title: "曲" + n,
   artist: "组合" + n,
   aliases: ["Song " + n],
-  tags: [
-    { name: "LoveLive!", kind: "series" },
-    { name: "虹ヶ咲", kind: "series" },
-  ],
+  categories: [["LoveLive!", "虹ヶ咲"]],
   ...extra,
 });
 const catalog = (songs, extra = {}) => ({
@@ -60,7 +57,7 @@ const catalog = (songs, extra = {}) => ({
   ...extra,
 });
 
-test("交来目录后先预览；确认导入后新歌写成已审核，同曲组与标签都建好", async () => {
+test("交来目录后先预览；确认导入后新歌写成已审核，同曲组与分类层级都建好", async () => {
   const { db, call, importer, library } = await setup();
   try {
     const received = await importer(
@@ -90,7 +87,7 @@ test("交来目录后先预览；确认导入后新歌写成已审核，同曲�
     );
     assert.equal(applied.status, 200, JSON.stringify(applied.body));
     assert.deepEqual(applied.body.result, { created: 3, existing: 0 });
-    const { songs, tags } = await library();
+    const { songs, categories } = await library();
     assert.deepEqual(songs.map((s) => [s.title, s.status]).sort(), [
       ["曲1", "active"],
       ["曲2", "active"],
@@ -99,9 +96,18 @@ test("交来目录后先预览；确认导入后新歌写成已审核，同曲�
     const group = (title) => songs.find((s) => s.title === title).groupId;
     assert.equal(group("曲1"), group("曲2"), "同一曲目的版本同组");
     assert.notEqual(group("曲2"), group("曲3"));
-    const named = tags.filter((t) => ["LoveLive!", "虹ヶ咲"].includes(t.name));
-    assert.equal(named.length, 2, "标签只建一次");
-    assert.ok(songs.every((s) => s.tagIds.length === 2));
+    assert.equal(categories.length, 2, "分类只建一次");
+    const top = categories.find((c) => c.name === "LoveLive!");
+    const child = categories.find((c) => c.name === "虹ヶ咲");
+    assert.equal(top.parentId, null);
+    assert.equal(child.parentId, top.id, "下一层建在上一层下面");
+    assert.ok(
+      songs.every(
+        (s) =>
+          [...s.categoryIds].sort().join() === [top.id, child.id].sort().join(),
+      ),
+      "歌挂到路径上的每一层",
+    );
     assert.equal(
       (
         await call(
@@ -153,35 +159,52 @@ test("导入过的歌以后不再碰：人工改名、排除都保留，下次�
   }
 });
 
-test("标签按名字或别名找，忽略全角半角与大小写；改过名的标签也能对上", async () => {
+test("分类按名字或别名找，忽略全角半角与大小写；已有分类的上级不改，缺的层建在上一层下面", async () => {
   const { db, call, importer, library } = await setup();
   try {
     await call("POST", "/changes", {
       changes: [
         {
-          type: "tag.create",
-          id: "t_nijigaku",
-          data: {
-            name: "虹咲",
-            scope: "song",
-            kind: "series",
-            aliases: ["虹ヶ咲"],
-          },
+          type: "category.create",
+          id: "c_nijigaku",
+          data: { name: "虹咲", aliases: ["虹ヶ咲"] },
         },
         {
-          type: "tag.create",
-          id: "t_ll",
-          data: { name: "ＬｏｖｅＬｉｖｅ！", scope: "song", kind: "series" },
+          type: "category.create",
+          id: "c_ll",
+          data: { name: "ＬｏｖｅＬｉｖｅ！" },
         },
       ],
     });
     const received = (
-      await importer("POST", "/import/catalogs", catalog([song(1)]))
+      await importer(
+        "POST",
+        "/import/catalogs",
+        catalog([
+          song(1),
+          song(3, {
+            categories: [
+              ["LoveLive!", "Liella!"],
+              ["lovelive!", "Liella!"],
+            ],
+          }),
+        ]),
+      )
     ).body;
     await call("POST", "/import/catalogs/" + received.id + "/apply", {});
-    const { songs, tags } = await library();
-    assert.deepEqual(songs[0].tagIds.sort(), ["t_ll", "t_nijigaku"]);
-    assert.equal(tags.filter((t) => t.scope === "song").length, 2);
+    const { songs, categories } = await library();
+    const of = (title) => songs.find((s) => s.title === title).categoryIds;
+    assert.deepEqual([...of("曲1")].sort(), ["c_ll", "c_nijigaku"]);
+    assert.equal(
+      categories.find((c) => c.id === "c_nijigaku").parentId,
+      null,
+      "已有分类的上级不改",
+    );
+    const liella = categories.filter((c) => c.name === "Liella!");
+    assert.equal(liella.length, 1, "同一路径只建一次");
+    assert.equal(liella[0].parentId, "c_ll");
+    assert.deepEqual([...of("曲3")].sort(), ["c_ll", liella[0].id].sort());
+    assert.equal(categories.length, 3);
   } finally {
     await db.end();
   }

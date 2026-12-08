@@ -4,19 +4,19 @@
 -- 上线后要改已有的表时，再在对应的表后面加可重复执行的 alter。
 
 -- 曲库（见 docs/redesign.md §3）
-create table if not exists tags (
+-- 分类：给歌曲用的挑歌维度（企划等），可以有上下级。资源没有标签：人声是 videos.vocal，
+-- UP 主在 uploaders，LIVE 之类写进 keywords
+create table if not exists categories (
   id text primary key,
   name text not null,
-  scope text not null check (scope in ('song', 'video')),
-  kind text not null default 'custom' check (kind in ('series', 'performer', 'attribute', 'custom')),
-  sidebar_group text,
-  sort_order integer,
   aliases text[] not null default '{}',
+  -- 上级分类，最多一个（整体是一棵树，写入时检查不能成环）；上级被删除时变成顶层
+  parent_id text references categories(id) on delete set null,
+  -- 同一个上级下的手动排序，越小越靠前；为空排在最后
+  sort_order integer,
   updated_at timestamptz not null default now()
 );
-insert into tags (id, name, scope, kind, sidebar_group) values
-  ('live', 'LIVE', 'video', 'attribute', '视频类型')
-on conflict (id) do nothing;
+create index if not exists categories_parent on categories (parent_id) where parent_id is not null;
 
 create table if not exists songs (
   id text primary key,
@@ -57,7 +57,8 @@ create table if not exists videos (
   available boolean not null default true,
   checked_at timestamptz,
   unavailable_reason text,
-  source text not null,
+  -- manual 网页手动新建；submission 网页提交链接；subscription:<订阅编号> 订阅扫描；legacy 旧库回灌
+  source text not null check (source in ('manual', 'submission', 'legacy') or source like 'subscription:%'),
   -- 收录时读到的 B 站视频标签，原样保存，参与搜索
   source_tags text[] not null default '{}',
   -- 关键词：LIVE、整活、和声版等，只用于搜索
@@ -81,16 +82,12 @@ create table if not exists uploaders (
   updated_at timestamptz not null default now()
 );
 
-create table if not exists song_tags (
+create table if not exists song_categories (
   song_id text not null references songs(id) on delete cascade,
-  tag_id text not null references tags(id) on delete cascade,
-  primary key (song_id, tag_id)
+  category_id text not null references categories(id) on delete cascade,
+  primary key (song_id, category_id)
 );
-create table if not exists video_tags (
-  video_id text not null references videos(id) on delete cascade,
-  tag_id text not null references tags(id) on delete cascade,
-  primary key (video_id, tag_id)
-);
+create index if not exists song_categories_category on song_categories (category_id);
 
 -- 订阅：定期扫描 UP 主投稿 / 合集 / 列表 / 收藏夹，或一个持续追加分 P 的视频，
 -- 新视频（分 P）走收录流水线（docs/redesign.md §6）
@@ -233,13 +230,13 @@ create table if not exists reports (
 );
 create index if not exists reports_open on reports (video_id) where resolved_at is null;
 
--- 每次写入一条；before / after 为整条记录（含 tagIds），可据此撤回
+-- 每次写入一条；before / after 为整条记录（歌曲含 categoryIds），可据此撤回
 create table if not exists audit_log (
   id bigserial primary key,
   at timestamptz not null default now(),
   actor text not null,
   action text not null check (action in ('create', 'update', 'delete', 'revert')),
-  entity text not null check (entity in ('song', 'video', 'tag')),
+  entity text not null check (entity in ('song', 'video', 'category')),
   entity_id text not null,
   before jsonb,
   after jsonb,

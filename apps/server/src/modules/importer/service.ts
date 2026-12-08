@@ -30,20 +30,17 @@ const autoImporter: Actor = {
 const MAX_SONGS = 20000;
 // 导入时每批写入多少首（一个事务）
 const SONGS_PER_BATCH = 200;
-// 导入程序可以给新标签指定的分区
-const tagKinds = ["series", "performer", "custom"] as const;
+// 一条分类路径最多几层
+const MAX_DEPTH = 8;
 
-export interface ImportTag {
-  name: string;
-  kind: (typeof tagKinds)[number];
-}
 export interface ImportSong {
   ref: string;
   group: string | null;
   title: string;
   artist: string;
   aliases: string[];
-  tags: ImportTag[];
+  // 分类路径，从上级到下级，如 [["偶像大师", "灰姑娘女孩"]]
+  categories: string[][];
   note: string;
 }
 export interface ImportSource {
@@ -119,14 +116,10 @@ function parseSong(value: unknown, index: number): ImportSong {
         list(value.aliases, "别名").map((item) => text(item, "别名", 200)),
       ),
     ].filter(Boolean);
-    const tags = list(value.tags, "标签").map((item) => {
-      if (!isRecord(item)) throw fail(400, "标签格式不正确");
-      if (!tagKinds.includes(item.kind as never))
-        throw fail(400, "标签分区只能是 series、performer 或 custom");
-      return {
-        name: text(item.name, "标签名", 100, true),
-        kind: item.kind as ImportTag["kind"],
-      };
+    const categories = list(value.categories, "分类").map((path) => {
+      if (!Array.isArray(path) || !path.length || path.length > MAX_DEPTH)
+        throw fail(400, `分类路径应为 1 到 ${MAX_DEPTH} 层`);
+      return path.map((name) => text(name, "分类名", 100, true));
     });
     return {
       ref,
@@ -134,7 +127,7 @@ function parseSong(value: unknown, index: number): ImportSong {
       title: text(value.title, "曲名", 200, true),
       artist: text(value.artist, "演唱者", 200),
       aliases,
-      tags,
+      categories,
       note: text(value.note, "备注", 2000),
     };
   } catch (error) {
@@ -369,7 +362,8 @@ const groupId = (group: string) =>
   "g_" + createHash("sha256").update(group).digest("hex").slice(0, 24);
 
 /**
- * 导入一份待确认的目录：新歌写成已审核；标签按名字或别名找（忽略全角半角与大小写），找不到就新建。
+ * 导入一份待确认的目录：新歌写成已审核。分类路径逐层按名字或别名找（忽略全角半角与大小写），
+ * 优先找挂在上一层下面的；找不到就新建在上一层下面。已有分类的上级不改。歌挂到路径上的每一层。
  * 每 200 首一个事务；导入时又被别人建了同编号的，算作已有
  */
 export async function applyCatalog(pool: Pool, id: string, actor: Actor) {
@@ -387,14 +381,25 @@ async function importCatalog(pool: Pool, id: string, actor: Actor) {
     )
   ).rows[0];
   if (!claimed) throw fail(409, "这份目录已经处理过", "CATALOG_DECIDED");
-  const tags = new Map<string, string>();
-  for (const tag of (
-    await pool.query<{ id: string; name: string; aliases: string[] }>(
-      "SELECT id,name,aliases FROM tags WHERE scope='song' ORDER BY id",
+  // 名字（含别名）→ 同名的分类；同名的可能挂在不同上级下
+  const named = new Map<string, { id: string; parentId: string | null }[]>();
+  const remember = (name: string, id: string, parentId: string | null) => {
+    const list = named.get(fold(name)) ?? [];
+    if (!list.some((item) => item.id === id)) list.push({ id, parentId });
+    named.set(fold(name), list);
+  };
+  for (const row of (
+    await pool.query<{
+      id: string;
+      name: string;
+      aliases: string[];
+      parentId: string | null;
+    }>(
+      'SELECT id,name,aliases,parent_id AS "parentId" FROM categories ORDER BY id',
     )
   ).rows)
-    for (const name of [tag.name, ...tag.aliases])
-      if (!tags.has(fold(name))) tags.set(fold(name), tag.id);
+    for (const name of [row.name, ...row.aliases])
+      remember(name, row.id, row.parentId);
   let created = 0,
     existing = 0;
   for (let i = 0; i < claimed.songs.length; i += SONGS_PER_BATCH) {
@@ -408,27 +413,30 @@ async function importCatalog(pool: Pool, id: string, actor: Actor) {
       ).rows.map((row) => row.ref),
     );
     const changes: unknown[] = [];
-    const newTags = new Map<string, string>();
+    const resolve = (name: string, parentId: string | null) => {
+      const list = named.get(fold(name)) ?? [];
+      const found = list.find((item) => item.parentId === parentId) ?? list[0];
+      if (found) return found.id;
+      const id = newId("c");
+      changes.push({ type: "category.create", id, data: { name, parentId } });
+      remember(name, id, parentId);
+      return id;
+    };
     let batchCreated = 0;
     for (const song of batch) {
       if (taken.has(song.ref)) {
         existing++;
         continue;
       }
-      const tagIds = song.tags.map((tag) => {
-        const key = fold(tag.name);
-        let tagId = tags.get(key) ?? newTags.get(key);
-        if (!tagId) {
-          tagId = newId("t");
-          newTags.set(key, tagId);
-          changes.push({
-            type: "tag.create",
-            id: tagId,
-            data: { name: tag.name, scope: "song", kind: tag.kind },
-          });
+      const categoryIds = new Set<string>();
+      // 旧格式的目录没有 categories
+      for (const path of song.categories ?? []) {
+        let parentId: string | null = null;
+        for (const name of path) {
+          parentId = resolve(name, parentId);
+          categoryIds.add(parentId);
         }
-        return tagId;
-      });
+      }
       changes.push({
         type: "song.create",
         data: {
@@ -437,7 +445,7 @@ async function importCatalog(pool: Pool, id: string, actor: Actor) {
           aliases: song.aliases,
           groupId: song.group ? groupId(song.group) : null,
           note: song.note,
-          tagIds: [...new Set(tagIds)],
+          categoryIds: [...categoryIds],
           externalRef: song.ref,
         },
       });
@@ -454,7 +462,6 @@ async function importCatalog(pool: Pool, id: string, actor: Actor) {
       throw error;
     }
     created += batchCreated;
-    for (const [key, tagId] of newTags) tags.set(key, tagId);
   }
   const result = { created, existing };
   await pool.query("UPDATE import_catalogs SET result=$2 WHERE id=$1::bigint", [

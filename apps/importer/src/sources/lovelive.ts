@@ -89,13 +89,13 @@ export function toCatalog(songs: LlSongDetail[]): Catalog {
     const songId = String(song.id);
     const title = clean(song.name);
     if (EXCLUDED.has(songId) || !title) continue;
-    const tags = [
-      { name: "LoveLive!", kind: "series" as const },
-      ...song.series
-        .map((series) => clean(series.name))
-        .filter(Boolean)
-        .map((name) => ({ name, kind: "series" as const })),
+    // 系列挂在 LoveLive! 下；没有系列的只挂 LoveLive!
+    const series = [
+      ...new Set(song.series.map((item) => clean(item.name)).filter(Boolean)),
     ];
+    const categories = series.length
+      ? series.map((name) => ["LoveLive!", name])
+      : [["LoveLive!"]];
     const named = song.songVersions.filter((version) =>
       clean(version.artistVariant?.displayName),
     );
@@ -145,7 +145,7 @@ export function toCatalog(songs: LlSongDetail[]): Catalog {
         title,
         artist: entry.name,
         aliases: [...entry.aliases],
-        tags,
+        categories,
         note: `${ORIGIN}/data/song/${songId}`,
       });
   }

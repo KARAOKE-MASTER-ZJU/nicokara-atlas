@@ -60,10 +60,7 @@ test("anyone can read the library; only signed-in editors can change it", async 
   try {
     const empty = await library();
     assert.deepEqual(empty.songs, []);
-    assert.ok(
-      empty.tags.some((tag) => tag.id === "live"),
-      "built-in tags exist",
-    );
+    assert.deepEqual(empty.categories, [], "no built-in categories");
     const anonymous = await call(
       "POST",
       "/songs",
@@ -77,20 +74,24 @@ test("anyone can read the library; only signed-in editors can change it", async 
   }
 });
 
-test("songs, videos and tags written through the API read back with their links", async () => {
+test("songs, videos and categories written through the API read back with their links", async () => {
   const { db, save, library } = await setup();
   try {
     const before = await library();
     const saved = await save([
       {
-        type: "tag.create",
-        id: "t_series",
-        data: { name: "MyGO", scope: "song", kind: "series" },
+        type: "category.create",
+        id: "c_series",
+        data: { name: "MyGO" },
       },
       {
         type: "song.create",
         id: "s_haruhikage",
-        data: { title: "春日影", artist: "MyGO!!!!!", tagIds: ["t_series"] },
+        data: {
+          title: "春日影",
+          artist: "MyGO!!!!!",
+          categoryIds: ["c_series"],
+        },
       },
       {
         type: "video.create",
@@ -118,7 +119,7 @@ test("songs, videos and tags written through the API read back with their links"
         groupId: null,
         note: "",
         status: "active",
-        tagIds: ["t_series"],
+        categoryIds: ["c_series"],
         updatedAt: undefined,
       },
     );
@@ -136,10 +137,13 @@ test("a batch either fully applies or leaves the library untouched", async () =>
   try {
     const failed = await save([
       { type: "song.create", id: "s_kept_out", data: { title: "A" } },
-      { type: "song.create", data: { title: "B", tagIds: ["no-such-tag"] } },
+      {
+        type: "song.create",
+        data: { title: "B", categoryIds: ["no-such-category"] },
+      },
     ]);
     assert.equal(failed.status, 400);
-    assert.equal(failed.body.code, "TAG_MISSING");
+    assert.equal(failed.body.code, "CATEGORY_MISSING");
     assert.deepEqual((await library()).songs, []);
   } finally {
     await db.end();
@@ -212,14 +216,14 @@ test("any change can be reverted from its history, unless the record changed sin
   const { db, call, save, library } = await setup();
   try {
     await save([
-      { type: "tag.create", id: "t_x", data: { name: "X", scope: "song" } },
+      { type: "category.create", id: "c_x", data: { name: "X" } },
       {
         type: "song.create",
         id: "s_c",
-        data: { title: "Before", tagIds: ["t_x"] },
+        data: { title: "Before", categoryIds: ["c_x"] },
       },
     ]);
-    await call("PATCH", "/songs/s_c", { title: "After", tagIds: [] });
+    await call("PATCH", "/songs/s_c", { title: "After", categoryIds: [] });
     const history = (await call("GET", "/audit?entity=song&id=s_c")).body;
     assert.deepEqual(
       history.map((entry) => entry.action),
@@ -231,7 +235,7 @@ test("any change can be reverted from its history, unless the record changed sin
     );
     let song = songOf(await library(), "s_c");
     assert.equal(song.title, "Before");
-    assert.deepEqual(song.tagIds, ["t_x"]);
+    assert.deepEqual(song.categoryIds, ["c_x"]);
 
     // 撤回之后又改过，再撤回较早的那次修改应当被拒绝
     await call("PATCH", "/songs/s_c", { note: "later" });
@@ -239,31 +243,97 @@ test("any change can be reverted from its history, unless the record changed sin
     assert.equal(blocked.status, 409);
     assert.equal(songOf(await library(), "s_c").note, "later");
 
-    // 删除也能撤回，标签一并恢复
+    // 删除也能撤回，分类一并恢复
     await call("DELETE", "/songs/s_c", {});
     const deletion = (await call("GET", "/audit?entity=song&id=s_c")).body[0];
     assert.equal(deletion.action, "delete");
     await call("POST", `/audit/${deletion.id}/revert`, {});
     song = songOf(await library(), "s_c");
     assert.equal(song.title, "Before");
-    assert.deepEqual(song.tagIds, ["t_x"]);
+    assert.deepEqual(song.categoryIds, ["c_x"]);
   } finally {
     await db.end();
   }
 });
 
-test("deleting a tag removes it everywhere, and reverting puts it back where it was", async () => {
+test("deleting a category unlinks its songs and leaves its children top-level; reverting puts both back", async () => {
   const { db, call, save, library } = await setup();
   try {
     await save([
-      { type: "tag.create", id: "t_y", data: { name: "Y", scope: "song" } },
-      { type: "song.create", id: "s_d", data: { title: "D", tagIds: ["t_y"] } },
+      { type: "category.create", id: "c_y", data: { name: "Y" } },
+      {
+        type: "category.create",
+        id: "c_y1",
+        data: { name: "Y1", parentId: "c_y" },
+      },
+      {
+        type: "song.create",
+        id: "s_d",
+        data: { title: "D", categoryIds: ["c_y", "c_y1"] },
+      },
     ]);
-    await call("DELETE", "/tags/t_y", {});
-    assert.deepEqual(songOf(await library(), "s_d").tagIds, []);
-    const [entry] = (await call("GET", "/audit?entity=tag&id=t_y")).body;
-    await call("POST", `/audit/${entry.id}/revert`, {});
-    assert.deepEqual(songOf(await library(), "s_d").tagIds, ["t_y"]);
+    const removed = await call("DELETE", "/categories/c_y", {});
+    assert.equal(removed.status, 200, JSON.stringify(removed.body));
+    let doc = await library();
+    assert.deepEqual(songOf(doc, "s_d").categoryIds, ["c_y1"]);
+    assert.equal(
+      doc.categories.find((c) => c.id === "c_y1").parentId,
+      null,
+      "child becomes top-level",
+    );
+    const [entry] = (await call("GET", "/audit?entity=category&id=c_y")).body;
+    assert.equal(entry.action, "delete");
+    assert.equal(
+      (await call("POST", `/audit/${entry.id}/revert`, {})).status,
+      200,
+    );
+    doc = await library();
+    assert.deepEqual([...songOf(doc, "s_d").categoryIds].sort(), [
+      "c_y",
+      "c_y1",
+    ]);
+    assert.equal(doc.categories.find((c) => c.id === "c_y1").parentId, "c_y");
+  } finally {
+    await db.end();
+  }
+});
+
+test("a category cannot be moved under itself or one of its descendants", async () => {
+  const { db, call, save, library } = await setup();
+  try {
+    await save([
+      { type: "category.create", id: "c_a", data: { name: "A" } },
+      {
+        type: "category.create",
+        id: "c_b",
+        data: { name: "B", parentId: "c_a" },
+      },
+      {
+        type: "category.create",
+        id: "c_c",
+        data: { name: "C", parentId: "c_b" },
+      },
+    ]);
+    for (const parentId of ["c_a", "c_c"]) {
+      const cycle = await call("PATCH", "/categories/c_a", { parentId });
+      assert.equal(cycle.status, 400, parentId);
+      assert.equal(cycle.body.code, "CATEGORY_CYCLE");
+    }
+    const missing = await call("PATCH", "/categories/c_a", {
+      parentId: "c_none",
+    });
+    assert.equal(missing.status, 400);
+    assert.equal(missing.body.code, "CATEGORY_MISSING");
+    assert.equal(
+      (await library()).categories.find((c) => c.id === "c_a").parentId,
+      null,
+    );
+    const moved = await call("PATCH", "/categories/c_c", { parentId: "c_a" });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+    assert.equal(
+      (await library()).categories.find((c) => c.id === "c_c").parentId,
+      "c_a",
+    );
   } finally {
     await db.end();
   }

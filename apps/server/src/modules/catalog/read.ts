@@ -23,7 +23,7 @@ export function readCatalog(
   });
 }
 
-const entities = new Set<Entity>(["song", "video", "tag"]);
+const entities = new Set<Entity>(["song", "video", "category"]);
 
 /** 未处理的报错（编辑者查看） */
 export async function readOpenReports(pool: Pool, actor: Actor) {
@@ -34,7 +34,7 @@ export async function readOpenReports(pool: Pool, actor: Actor) {
 /**
  * 查询一条记录的操作历史
  * @param pool 数据库连接池
- * @param entity song、video 或 tag
+ * @param entity song、video 或 category
  * @param id 记录 id
  * @param actor 当前登录账号
  */

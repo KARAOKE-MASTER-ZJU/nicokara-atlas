@@ -35,7 +35,7 @@ export interface HistoryEntry {
 
 /** 一条记录的操作历史，最新的在前 */
 export async function readHistory(
-  entity: "song" | "video" | "tag",
+  entity: "song" | "video" | "category",
   id: string,
 ) {
   return (await apiRequest(

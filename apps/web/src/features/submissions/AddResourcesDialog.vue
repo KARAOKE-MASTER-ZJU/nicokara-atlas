@@ -32,7 +32,7 @@ const song = submissions.adding?.song;
 const mode = ref<"resources" | "song">("resources");
 const newSong = ref({ title: "", artist: "", aliases: "" });
 const seriesIds = ref<string[]>([]);
-// 企划 / 系列标签，新建时可以直接勾上
+// 分类，新建时可以直接勾上
 const seriesTags = computed(() =>
   catalog.saved.tags
     .filter((tag) => tag.scope === "song" && tag.kind === "series")
@@ -86,7 +86,7 @@ async function createSong() {
             .split(/[\n、]/)
             .map((alias) => alias.trim())
             .filter(Boolean),
-          tagIds: seriesIds.value,
+          categoryIds: seriesIds.value,
         },
       },
     ]);

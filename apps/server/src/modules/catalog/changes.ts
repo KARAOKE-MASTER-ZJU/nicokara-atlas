@@ -1,8 +1,8 @@
 import type { Pool, PoolClient } from "pg";
 import type {
+  CatalogCategory,
   CatalogChangeResult,
   CatalogSong,
-  CatalogTag,
   CatalogVideo,
 } from "@atlas/shared/rules/catalog";
 import { transaction } from "@/infra/db/database.js";
@@ -14,8 +14,8 @@ import {
   fail,
   isRecord,
   newId,
+  parseCategoryFields,
   parseSongFields,
-  parseTagFields,
   parseVideoFields,
   requireEditor,
 } from "./model.js";
@@ -24,11 +24,10 @@ import * as repository from "./repository.js";
 import { useQuota } from "./quota.js";
 import { checkKeyChanges } from "@/modules/keys/permissions.js";
 
-type Snapshot = CatalogSong | CatalogVideo | CatalogTag;
-// 标签删除时一并记下挂载关系，撤回时恢复
-type TagSnapshot = CatalogTag & {
-  usage?: { songIds: string[]; videoIds: string[] };
-};
+type Snapshot = CatalogSong | CatalogVideo | CatalogCategory;
+// 分类删除时一并记下挂在哪些歌上、有哪些下级，撤回时恢复
+type CategoryUsage = { songIds: string[]; childIds?: string[] };
+type CategorySnapshot = CatalogCategory & { usage?: CategoryUsage };
 type Fields = Record<string, unknown>;
 
 interface Context {
@@ -61,7 +60,7 @@ function initialStatus(
   return requested;
 }
 
-const prefixes = { song: "s", video: "v", tag: "t" } as const;
+const prefixes = { song: "s", video: "v", category: "c" } as const;
 const MAX_CHANGES = 1000;
 
 /** 记录与快照中可比较的业务字段（不含 updatedAt） */
@@ -70,18 +69,35 @@ function same(a: Snapshot, b: Snapshot) {
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
 }
 
-async function checkTags(
+async function checkCategories(
   { client }: Context,
-  scope: "song" | "video",
-  tagIds: readonly string[],
+  categoryIds: readonly string[],
 ) {
-  if (!tagIds.length) return;
-  const scopes = await repository.tagScopesOf(client, tagIds);
-  for (const id of tagIds) {
-    if (!scopes.has(id)) throw fail(400, "标签不存在：" + id, "TAG_MISSING");
-    if (scopes.get(id) !== scope)
-      throw fail(400, "标签不能用在这里：" + id, "TAG_SCOPE");
-  }
+  if (!categoryIds.length) return;
+  const found = await repository.existingCategories(client, categoryIds);
+  for (const id of categoryIds)
+    if (!found.has(id))
+      throw fail(400, "分类不存在：" + id, "CATEGORY_MISSING");
+}
+
+/**
+ * 设上级时检查：上级要存在，且不能是自己或自己的下级（分类是一棵树，不能成环）
+ * @param id 要设上级的分类
+ * @param parentId 新的上级；为空表示顶层
+ */
+async function checkParent(
+  { client }: Context,
+  id: string,
+  parentId: string | null | undefined,
+) {
+  if (!parentId) return;
+  if (parentId === id)
+    throw fail(400, "分类不能是自己的上级", "CATEGORY_CYCLE");
+  const chain = await repository.categoryChain(client, parentId);
+  if (!chain.length)
+    throw fail(400, "上级分类不存在：" + parentId, "CATEGORY_MISSING");
+  if (chain.includes(id))
+    throw fail(400, "不能把分类放到它自己的下级里", "CATEGORY_CYCLE");
 }
 
 async function checkSongExists({ client }: Context, id: string | null) {
@@ -117,9 +133,9 @@ async function create(
   const { client, actor } = context;
   if (await repository.readOne(client, entity, id))
     throw fail(409, "id 已被使用：" + id, "DUPLICATE");
-  const { tagIds, usage, ...columns } = fields as Fields & {
-    tagIds?: string[];
-    usage?: TagSnapshot["usage"];
+  const { categoryIds, usage, ...columns } = fields as Fields & {
+    categoryIds?: string[];
+    usage?: CategoryUsage;
   };
   const extra: Record<string, unknown> = {};
   if (entity === "song") {
@@ -130,7 +146,7 @@ async function create(
       extra.external_ref = columns.externalRef;
       delete columns.externalRef;
     }
-    await checkTags(context, "song", tagIds ?? []);
+    await checkCategories(context, categoryIds ?? []);
   } else if (entity === "video") {
     if (typeof columns.bvid !== "string") throw fail(400, "BV 号不能为空");
     if (typeof columns.title !== "string") throw fail(400, "视频标题不能为空");
@@ -138,21 +154,19 @@ async function create(
     columns.source ??= "manual";
     extra.created_by = actor;
     await checkSongExists(context, (columns.songId as string) ?? null);
-    await checkTags(context, "video", tagIds ?? []);
   } else {
-    if (typeof columns.name !== "string") throw fail(400, "标签名不能为空");
-    if (!columns.scope) throw fail(400, "标签范围不能为空");
-    columns.kind ??= "custom";
+    if (typeof columns.name !== "string") throw fail(400, "分类名不能为空");
+    await checkParent(context, id, columns.parentId as string | null);
   }
   try {
     await repository.insertOne(client, entity, id, columns, extra);
   } catch (error) {
     translateUnique(error);
   }
-  if (entity !== "tag" && tagIds?.length)
-    await repository.replaceTags(client, entity, id, tagIds);
-  if (entity === "tag" && usage)
-    await repository.restoreTagUsage(client, id, usage);
+  if (entity === "song" && categoryIds?.length)
+    await repository.replaceCategories(client, id, categoryIds);
+  if (entity === "category" && usage)
+    await repository.restoreCategoryUsage(client, id, usage);
   const after = (await repository.readOne(client, entity, id))!;
   await repository.writeAudit(client, {
     actor,
@@ -175,22 +189,18 @@ async function update(
   reverts: string | null = null,
 ) {
   const { client, actor } = context;
-  const { tagIds, ...columns } = fields as Fields & { tagIds?: string[] };
-  if (entity === "tag") {
-    const tag = current as CatalogTag;
-    if (columns.scope !== undefined && columns.scope !== tag.scope) {
-      const usage = await repository.tagUsage(client, tag.id);
-      if (usage.songIds.length || usage.videoIds.length)
-        throw fail(409, "标签正在使用，不能改范围", "TAG_IN_USE");
-    }
-  } else {
-    if (tagIds) await checkTags(context, entity, tagIds);
-    if (entity === "video" && columns.songId !== undefined)
-      await checkSongExists(context, columns.songId as string | null);
-  }
+  const { categoryIds, ...columns } = fields as Fields & {
+    categoryIds?: string[];
+  };
+  if (entity === "category")
+    await checkParent(context, current.id, columns.parentId as string | null);
+  else if (entity === "song") {
+    if (categoryIds) await checkCategories(context, categoryIds);
+  } else if (columns.songId !== undefined)
+    await checkSongExists(context, columns.songId as string | null);
   const extra: Record<string, unknown> = {};
   if (
-    entity !== "tag" &&
+    entity !== "category" &&
     columns.status !== undefined &&
     columns.status !== (current as CatalogSong | CatalogVideo).status
   ) {
@@ -208,8 +218,8 @@ async function update(
   } catch (error) {
     translateUnique(error);
   }
-  if (entity !== "tag" && tagIds)
-    await repository.replaceTags(client, entity, current.id, tagIds);
+  if (entity === "song" && categoryIds)
+    await repository.replaceCategories(client, current.id, categoryIds);
   // 资源被排除后不再显示，它上面未处理的报错随之算作已解决
   if (entity === "video" && extra.reviewed_by && columns.status === "rejected")
     await repository.resolveReports(client, [current.id], "resolved", actor);
@@ -235,16 +245,18 @@ async function remove(
   reverts: string | null = null,
 ) {
   const { client, actor } = context;
-  let before: Snapshot | TagSnapshot = current;
+  let before: Snapshot | CategorySnapshot = current;
   if (entity === "song") {
     // 资源是核心数据，歌曲下还有资源时必须先显式移走或删除，保证每条资源的历史完整
     if ((await repository.videosOfSong(client, current.id)).length)
       throw fail(409, "歌曲下还有资源，请先移走或删除", "SONG_HAS_VIDEOS");
-  } else if (entity === "tag") {
+  } else if (entity === "category") {
     before = {
       ...current,
-      usage: await repository.tagUsage(client, current.id),
+      usage: await repository.categoryUsage(client, current.id),
     };
+    // 下级变成顶层（外键也会这样做，这里顺带刷新它们的 updatedAt）
+    await repository.detachChildren(client, current.id);
   }
   await repository.deleteOne(client, entity, current.id);
   await repository.writeAudit(client, {
@@ -281,7 +293,7 @@ async function lockExpected(
 const parsers = {
   song: parseSongFields,
   video: parseVideoFields,
-  tag: parseTagFields,
+  category: parseCategoryFields,
 };
 
 async function applyOne(context: Context, change: unknown) {
@@ -500,13 +512,22 @@ export async function revertChange(
 
 /** 恢复删除的记录时，丢掉已不存在的关联，避免整条撤回失败 */
 async function restorable(context: Context, entity: Entity, fields: Fields) {
-  if (entity === "tag") return fields;
-  const tagIds = (fields.tagIds as string[]) ?? [];
-  const scopes = await repository.tagScopesOf(context.client, tagIds);
-  const kept: Fields = {
-    ...fields,
-    tagIds: tagIds.filter((id) => scopes.has(id)),
-  };
+  const { client } = context;
+  if (entity === "category") {
+    const parentId = fields.parentId as string | null;
+    return parentId && !(await repository.readOne(client, "category", parentId))
+      ? { ...fields, parentId: null }
+      : fields;
+  }
+  if (entity === "song") {
+    const categoryIds = (fields.categoryIds as string[]) ?? [];
+    const found = await repository.existingCategories(client, categoryIds);
+    return {
+      ...fields,
+      categoryIds: categoryIds.filter((id) => found.has(id)),
+    };
+  }
+  const kept: Fields = { ...fields };
   if (
     entity === "video" &&
     typeof kept.songId === "string" &&

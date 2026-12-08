@@ -728,10 +728,10 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
                       </div>
                       <span class="song-tags">
                         <span
-                          v-for="tag in song.tags"
-                          :key="tag.name"
+                          v-for="path in song.categories ?? []"
+                          :key="path.join(' › ')"
                           class="soft-tag"
-                          >{{ tag.name }}</span
+                          >{{ path.join(" › ") }}</span
                         >
                       </span>
                     </li>

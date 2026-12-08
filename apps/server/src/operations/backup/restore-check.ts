@@ -65,10 +65,9 @@ export async function restoreCheck({
         for (const table of [
           "songs",
           "videos",
-          "tags",
+          "categories",
           "uploaders",
-          "song_tags",
-          "video_tags",
+          "song_categories",
           "audit_log",
           "profiles",
           "user_favorites",

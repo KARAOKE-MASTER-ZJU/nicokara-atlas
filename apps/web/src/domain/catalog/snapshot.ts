@@ -1,5 +1,6 @@
 import { uploaderTagId, videoUrl } from "@atlas/shared/rules/catalog";
 import type {
+  CatalogCategory,
   CatalogDocument,
   CatalogUploader,
   CatalogVideo,
@@ -15,17 +16,33 @@ const list = (
 ) => Array.isArray(value) && value.every((item) => object(item) && check(item));
 const strings = (value: unknown) =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
-const tagged = (item: Record<string, unknown>) =>
-  typeof item.id === "string" && strings(item.tagIds);
+const named = (item: Record<string, unknown>) =>
+  typeof item.id === "string" && typeof item.name === "string";
 
 /**
- * 校验接口返回的曲库并补上视频链接
+ * 服务器的分类 → 网页侧栏用的标签（过渡做法，6b 换成分类树）
+ * @param category 曲库里的一个分类
+ */
+export const categoryTag = (category: CatalogCategory): Tag => ({
+  id: category.id,
+  name: category.name,
+  scope: "song",
+  kind: "series",
+  group: null,
+  order: category.order ?? null,
+  aliases: category.aliases ?? [],
+  parentId: category.parentId ?? null,
+  updatedAt: category.updatedAt ?? "",
+});
+
+/**
+ * 校验接口返回的曲库并补上视频链接；分类转成网页用的标签，歌曲的 categoryIds 转成 tagIds
  * @param value GET /api/library 的响应
  */
 export function parseCatalog(value: unknown): CatalogSnapshot {
   if (!object(value) || typeof value.version !== "string")
     throw new Error("未读取到曲库数据");
-  const { songs, videos, tags } = value as unknown as CatalogDocument;
+  const { songs, videos, categories } = value as unknown as CatalogDocument;
   // 本地示例曲库可能没有 UP 主表；格式不对的条目丢掉，不影响曲库读取
   const uploaders = Array.isArray(value.uploaders)
     ? (value.uploaders as unknown[]).filter(
@@ -36,15 +53,18 @@ export function parseCatalog(value: unknown): CatalogSnapshot {
       )
     : [];
   if (
+    !list(categories, named) ||
     !list(
-      tags,
-      (tag) => typeof tag.id === "string" && typeof tag.name === "string",
+      songs,
+      (song) =>
+        typeof song.id === "string" &&
+        strings(song.categoryIds) &&
+        typeof song.title === "string",
     ) ||
-    !list(songs, (song) => tagged(song) && typeof song.title === "string") ||
     !list(
       videos,
       (video) =>
-        tagged(video) &&
+        typeof video.id === "string" &&
         typeof video.bvid === "string" &&
         typeof video.page === "number",
     )
@@ -52,9 +72,13 @@ export function parseCatalog(value: unknown): CatalogSnapshot {
     throw new Error("曲库数据格式不正确");
   return {
     version: value.version,
-    tags,
-    // 旧数据（本地示例、浏览器缓存）可能没有关键词
-    songs: songs.map((song) => ({ ...song, keywords: song.keywords ?? [] })),
+    tags: categories.map(categoryTag),
+    songs: songs.map(({ categoryIds, ...song }) => ({
+      ...song,
+      // 本地示例曲库可能没有关键词
+      keywords: song.keywords ?? [],
+      tagIds: categoryIds,
+    })),
     videos: videos.map(withUrl),
     uploaders,
   };
@@ -62,10 +86,11 @@ export function parseCatalog(value: unknown): CatalogSnapshot {
 
 export const withUrl = (video: CatalogVideo): Resource => ({
   ...video,
-  // 本地示例曲库与旧数据没有 B 站标签
+  // 本地示例曲库没有 B 站标签
   sourceTags: video.sourceTags ?? [],
   keywords: video.keywords ?? [],
   url: videoUrl(video.bvid, video.page),
+  tagIds: [],
 });
 
 // 只用于展示和筛选的标签，不写回服务器

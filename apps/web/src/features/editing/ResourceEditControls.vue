@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Resource, Tag } from "@/domain/catalog/model.ts";
+import type { Resource } from "@/domain/catalog/model.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
 import {
@@ -9,11 +9,8 @@ import {
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
 
-const props = defineProps<{
-  resource: Resource;
-  labels: readonly Tag[];
-  variant: "tags" | "actions";
-}>();
+// 资源没有分类可编辑（人声拖到资源上改的是字段）；这里只有关键词与删除
+const props = defineProps<{ resource: Resource }>();
 const edit = useEditingStore(),
   ui = useEditingUi(),
   notify = useNotice();
@@ -23,14 +20,6 @@ function change(operation: Parameters<typeof edit.change>[0]) {
   } catch (error) {
     notify(errorMessage(error), "error");
   }
-}
-function remove(id: string) {
-  change((next) => {
-    const item = next.data.videos.find(
-      (video) => video.id === props.resource.id,
-    );
-    if (item) item.tagIds = item.tagIds.filter((tag) => tag !== id);
-  });
 }
 function toggleKeywords() {
   try {
@@ -50,7 +39,7 @@ function removeVideo() {
 </script>
 
 <template>
-  <div v-if="variant === 'actions'" class="video-edit-actions">
+  <div class="video-edit-actions">
     <button
       type="button"
       :data-edit-video-keywords="resource.id"
@@ -84,20 +73,6 @@ function removeVideo() {
       ×
     </button>
   </div>
-  <template v-else>
-    <span v-for="label in labels" :key="label.id" class="mini-tag editable-tag"
-      >{{ label.name }}
-      <button
-        type="button"
-        :disabled="edit.busy"
-        :data-remove-video-tag="label.id"
-        aria-label="删除标签"
-        @click="remove(label.id)"
-      >
-        ×
-      </button>
-    </span>
-  </template>
 </template>
 
 <style scoped>
@@ -115,21 +90,6 @@ function removeVideo() {
   .video-delete:hover {
     color: var(--danger);
     background: var(--danger-soft);
-  }
-  .editable-tag {
-    min-inline-size: 0;
-    overflow-wrap: anywhere;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    background: var(--hover);
-    padding: 2px 4px 2px 8px;
-  }
-  .editable-tag button {
-    min-block-size: 24px;
-    padding: 0 5px;
-    border-color: transparent;
-    background: transparent;
-    flex: none;
   }
 }
 </style>

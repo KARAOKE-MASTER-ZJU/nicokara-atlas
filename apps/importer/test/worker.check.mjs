@@ -53,7 +53,7 @@ const song = (n) => ({
   title: "曲" + n,
   artist: "组合",
   aliases: [],
-  tags: [{ name: "LoveLive!", kind: "series" }],
+  categories: [["LoveLive!"]],
   note: "",
 });
 const until = async (check) => {

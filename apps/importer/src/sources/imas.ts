@@ -101,10 +101,7 @@ export function toSong(
     title,
     artist,
     aliases: [],
-    tags: [
-      { name: "偶像大师", kind: "series" },
-      { name: brand, kind: "series" },
-    ],
+    categories: [["偶像大师", brand]],
     note: `https://fujiwarahaji.me/music/${detail.music_type}/${id}`,
   };
 }
