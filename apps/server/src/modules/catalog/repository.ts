@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import type {
   CatalogSong,
   CatalogTag,
+  CatalogUploader,
   CatalogVideo,
 } from "@atlas/shared/rules/catalog";
 import type { DatabaseQuery } from "@/infra/db/database.js";
@@ -11,10 +12,11 @@ const stamp = "to_json(updated_at)#>>'{}' AS updated_at";
 
 const songColumns = `id,title,artist,aliases,group_id,note,status,${stamp},
   coalesce((SELECT array_agg(tag_id ORDER BY tag_id) FROM song_tags WHERE song_id=songs.id),'{}') AS tag_ids`;
-const videoColumns = `id,bvid,page,song_id,title,part_title,uploader_name,uploader_mid,duration_sec,
+const videoColumns = `id,bvid,page,song_id,title,part_title,uploader_mid,duration_sec,
   priority,status,available,source,source_tags,note,${stamp},
   coalesce((SELECT array_agg(tag_id ORDER BY tag_id) FROM video_tags WHERE video_id=videos.id),'{}') AS tag_ids`;
-const tagColumns = `id,name,scope,kind,sidebar_group,sort_order,aliases,uploader_mid,${stamp}`;
+const tagColumns = `id,name,scope,kind,sidebar_group,sort_order,aliases,${stamp}`;
+const uploaderColumns = `mid,name,${stamp}`;
 
 type Row = Record<string, unknown>;
 const number = (value: unknown) => (value === null ? null : Number(value));
@@ -38,7 +40,6 @@ export const toVideo = (row: Row): CatalogVideo => ({
   songId: row.song_id as string | null,
   title: row.title as string,
   partTitle: row.part_title as string,
-  uploaderName: row.uploader_name as string,
   uploaderMid: number(row.uploader_mid),
   durationSec: row.duration_sec as number | null,
   priority: Number(row.priority),
@@ -59,13 +60,18 @@ export const toTag = (row: Row): CatalogTag => ({
   group: row.sidebar_group as string | null,
   order: row.sort_order as number | null,
   aliases: row.aliases as string[],
-  uploaderMid: number(row.uploader_mid),
+  updatedAt: row.updated_at as string,
+});
+
+export const toUploader = (row: Row): CatalogUploader => ({
+  mid: Number(row.mid),
+  name: row.name as string,
   updatedAt: row.updated_at as string,
 });
 
 /**
- * 读取全部歌曲、资源与标签
- * @param db 数据库查询对象（应处于只读快照事务中，保证三张表一致）
+ * 读取全部歌曲、资源、标签与 UP 主
+ * @param db 数据库查询对象（应处于只读快照事务中，保证几张表一致）
  * @param includeRejected 是否包含已排除与待确认的记录（管理视图）
  */
 export async function readAll(db: DatabaseQuery, includeRejected: boolean) {
@@ -74,7 +80,7 @@ export async function readAll(db: DatabaseQuery, includeRejected: boolean) {
   const visibleVideos = includeRejected
     ? ""
     : " WHERE status NOT IN ('rejected','pending')";
-  const [songs, videos, tags, version] = await Promise.all([
+  const [songs, videos, tags, uploaders, version] = await Promise.all([
     db.query(
       `SELECT ${songColumns} FROM songs${visibleSongs} ORDER BY created_at,id`,
     ),
@@ -82,6 +88,7 @@ export async function readAll(db: DatabaseQuery, includeRejected: boolean) {
       `SELECT ${videoColumns} FROM videos${visibleVideos} ORDER BY created_at,id`,
     ),
     db.query(`SELECT ${tagColumns} FROM tags ORDER BY id`),
+    db.query(`SELECT ${uploaderColumns} FROM uploaders ORDER BY mid`),
     db.query<{ version: string }>(
       "SELECT coalesce(max(id),0)::text AS version FROM audit_log",
     ),
@@ -91,6 +98,7 @@ export async function readAll(db: DatabaseQuery, includeRejected: boolean) {
     songs: songs.rows.map(toSong),
     videos: videos.rows.map(toVideo),
     tags: tags.rows.map(toTag),
+    uploaders: uploaders.rows.map(toUploader),
   };
 }
 
@@ -214,7 +222,6 @@ const videoWritable = {
   songId: "song_id",
   title: "title",
   partTitle: "part_title",
-  uploaderName: "uploader_name",
   uploaderMid: "uploader_mid",
   durationSec: "duration_sec",
   priority: "priority",
@@ -231,7 +238,6 @@ const tagWritable = {
   group: "sidebar_group",
   order: "sort_order",
   aliases: "aliases",
-  uploaderMid: "uploader_mid",
 } as const;
 const writable = { song: songWritable, video: videoWritable, tag: tagWritable };
 
@@ -286,6 +292,23 @@ export async function deleteOne(
   id: string,
 ) {
   await client.query(`DELETE FROM ${tables[entity]} WHERE id=$1`, [id]);
+}
+
+/**
+ * 收录时登记 UP 主：没有就新建；已有且读到的名字非空、和现在不同时更新名字。
+ * 名字只来自 B 站，不能手动修改，也不写操作日志
+ */
+export async function rememberUploader(
+  db: DatabaseQuery,
+  mid: number,
+  name: string,
+) {
+  await db.query(
+    `INSERT INTO uploaders(mid,name) VALUES($1,$2)
+      ON CONFLICT (mid) DO UPDATE SET name=EXCLUDED.name,updated_at=clock_timestamp()
+      WHERE EXCLUDED.name<>'' AND uploaders.name<>EXCLUDED.name`,
+    [mid, name.trim()],
+  );
 }
 
 /** 记一条报错 */

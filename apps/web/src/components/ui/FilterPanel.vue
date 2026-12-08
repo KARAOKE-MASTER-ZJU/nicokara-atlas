@@ -206,7 +206,7 @@ function dropOnTab(event: DragEvent, dimension: FilterDimension) {
               >
             </label>
             <button
-              v-if="editing"
+              v-if="editor?.canEdit(label.id)"
               type="button"
               class="icon-button"
               :data-edit-tag="label.id"

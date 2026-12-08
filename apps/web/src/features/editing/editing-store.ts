@@ -53,7 +53,11 @@ export const useEditingStore = defineStore("editing", () => {
     draft.value
       ? indexCatalog(
           catalogForReading(
-            draftSnapshot(draft.value.data, catalog.saved.version),
+            draftSnapshot(
+              draft.value.data,
+              catalog.saved.version,
+              catalog.saved.uploaders,
+            ),
           ),
         )
       : catalog.index,

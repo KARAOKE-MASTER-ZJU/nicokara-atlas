@@ -17,14 +17,9 @@ export type SongStatus = (typeof songStatuses)[number];
 export const tagScopes = ["song", "video"] as const;
 export type TagScope = (typeof tagScopes)[number];
 
-// series 系列/企划，performer 歌手，attribute 人声、LIVE 等资源属性，uploader UP 主
-export const tagKinds = [
-  "series",
-  "performer",
-  "attribute",
-  "uploader",
-  "custom",
-] as const;
+// series 系列/企划，performer 歌手，attribute 人声、LIVE 等资源属性。
+// UP 主不是标签，在 uploaders 里（网页按资源的 uploaderMid 派生筛选项）
+export const tagKinds = ["series", "performer", "attribute", "custom"] as const;
 export type TagKind = (typeof tagKinds)[number];
 
 export interface CatalogTag {
@@ -37,7 +32,13 @@ export interface CatalogTag {
   // 同组内的手动排序，越小越靠前；为空排在最后
   readonly order: number | null;
   readonly aliases: readonly string[];
-  readonly uploaderMid: number | null;
+  readonly updatedAt: string;
+}
+
+// UP 主：B 站编号与名字，收录时从 B 站读取写入，不能手动修改
+export interface CatalogUploader {
+  readonly mid: number;
+  readonly name: string;
   readonly updatedAt: string;
 }
 
@@ -62,7 +63,7 @@ export interface CatalogVideo {
   readonly songId: string | null;
   readonly title: string;
   readonly partTitle: string;
-  readonly uploaderName: string;
+  // 名字在 CatalogDocument.uploaders 里
   readonly uploaderMid: number | null;
   readonly durationSec: number | null;
   readonly priority: number;
@@ -82,6 +83,7 @@ export interface CatalogDocument {
   readonly songs: readonly CatalogSong[];
   readonly videos: readonly CatalogVideo[];
   readonly tags: readonly CatalogTag[];
+  readonly uploaders: readonly CatalogUploader[];
 }
 
 export type SongFields = Partial<
@@ -96,7 +98,6 @@ export type VideoFields = Partial<
     | "songId"
     | "title"
     | "partTitle"
-    | "uploaderName"
     | "uploaderMid"
     | "durationSec"
     | "priority"
@@ -107,10 +108,7 @@ export type VideoFields = Partial<
   >
 >;
 export type TagFields = Partial<
-  Pick<
-    CatalogTag,
-    "name" | "scope" | "kind" | "group" | "order" | "aliases" | "uploaderMid"
-  >
+  Pick<CatalogTag, "name" | "scope" | "kind" | "group" | "order" | "aliases">
 >;
 
 // expected 为读取时的 updatedAt；与当前不一致说明别人先改过，整批拒绝

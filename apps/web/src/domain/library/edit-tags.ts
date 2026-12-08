@@ -43,7 +43,6 @@ export function makeTag(data: LibraryDraft, name: string, id: string) {
     group: null,
     order: null,
     aliases: [],
-    uploaderMid: null,
     updatedAt: "",
   };
   data.tags.push(tag);
@@ -93,10 +92,13 @@ function setGroup(
         ? "标签已用在歌曲上，不能移到资源分组"
         : "标签已用在资源上，不能移到歌曲分组",
     );
+  const kind = defaultKind(scope, group);
+  // UP 主分组里的项按资源的 UP 主自动生成，标签放不进去
+  if (kind === "uploader")
+    throw new Error("UP 主分组按资源的 UP 主自动生成，不能放入标签");
   tag.scope = target;
   tag.group = group;
-  const kind = defaultKind(scope, group);
-  if (kind && tag.kind !== "uploader") tag.kind = kind;
+  if (kind) tag.kind = kind;
 }
 
 export function moveTag(
@@ -218,10 +220,7 @@ export function batchTags(data: LibraryDraft, picks: readonly CatalogPick[]) {
     [...songs, ...videos].flatMap((item) => item.tagIds),
   );
   return data.tags
-    .filter(
-      (tag) =>
-        selected.has(tag.id) && removable(tag.id) && tag.kind !== "uploader",
-    )
+    .filter((tag) => selected.has(tag.id) && removable(tag.id))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -255,7 +254,7 @@ export function assignTag(
   selection: readonly CatalogPick[] = [],
 ) {
   const tag = data.tags.find((item) => item.id === id);
-  if (!tag || !removable(id) || tag.kind === "uploader") return 0;
+  if (!tag || !removable(id)) return 0;
   const picks = selection.length ? selection : [target];
   const { songs, videos } = selectedItems(data, picks);
   const scope =

@@ -7,7 +7,7 @@ import type { Entity } from "./model.js";
 import * as repository from "./repository.js";
 
 /**
- * 读取整个曲库；三张表在同一个只读快照中读取，修订号与内容一致
+ * 读取整个曲库；各表在同一个只读快照中读取，修订号与内容一致
  * @param pool 数据库连接池
  * @param includeRejected 是否包含已排除的记录（管理视图）
  */

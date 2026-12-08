@@ -1,3 +1,4 @@
+import type { TagKind } from "@atlas/shared/rules/catalog";
 import type {
   CatalogSnapshot,
   Resource,
@@ -7,10 +8,11 @@ import type {
 
 type Editable<T> = { -readonly [K in keyof T]: T[K] };
 
-// 新建的标签在第一次挂上歌曲或资源前还没有范围
-export type EditingTag = Omit<Editable<Tag>, "scope" | "aliases"> & {
+// 新建的标签在第一次挂上歌曲或资源前还没有范围；草稿里只有服务器存的标签（没有派生的 UP 主标签）
+export type EditingTag = Omit<Editable<Tag>, "scope" | "aliases" | "kind"> & {
   scope: Tag["scope"] | null;
   aliases: string[];
+  kind: TagKind;
 };
 export type EditingSong = Omit<Editable<Song>, "aliases" | "tagIds"> & {
   aliases: string[];
@@ -37,15 +39,17 @@ export function draftFrom(
   }) as LibraryDraft;
 }
 
-/** 把草稿当作快照交给展示与搜索使用 */
+/** 把草稿当作快照交给展示与搜索使用；UP 主名字来自 B 站，不在草稿里，沿用读到的 */
 export const draftSnapshot = (
   data: LibraryDraft,
   version: string,
+  uploaders: CatalogSnapshot["uploaders"],
 ): CatalogSnapshot => ({
   version,
   tags: data.tags.map((tag) => ({ ...tag, scope: tag.scope ?? "song" })),
   songs: data.songs,
   videos: data.videos,
+  uploaders,
 });
 
 /** 新记录的 id，与服务器的格式一致 */

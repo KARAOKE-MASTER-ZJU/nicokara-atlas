@@ -5,6 +5,7 @@ import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import StatusMessage from "@/components/ui/StatusMessage.vue";
 import { useNotice } from "@/composables/notice.ts";
 import { emptyCatalog } from "@/domain/catalog/model.ts";
+import { uploaderName, uploaderNames } from "@/domain/catalog/snapshot.ts";
 import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 import { localId } from "@/domain/library/document.ts";
 import {
@@ -36,6 +37,7 @@ const props = defineProps<{ initialTab?: ReviewTab }>();
 const catalog = useCatalogStore(),
   notify = useNotice();
 const snapshot = shallowRef<CatalogSnapshot>(emptyCatalog);
+const uploaders = computed(() => uploaderNames(snapshot.value));
 const reports = shallowRef<readonly OpenReport[]>([]);
 const loading = ref(true),
   busy = ref(false),
@@ -491,9 +493,9 @@ const emptyText = {
               <span v-if="item.video.durationSec !== null">{{
                 duration(item.video.durationSec)
               }}</span>
-              <span v-if="item.video.uploaderName"
+              <span v-if="item.video.uploaderMid"
                 ><span class="wide-only">UP 主：</span
-                >{{ item.video.uploaderName }}</span
+                >{{ uploaderName(uploaders, item.video.uploaderMid) }}</span
               >
               <span class="bvid"
                 >{{ item.video.bvid

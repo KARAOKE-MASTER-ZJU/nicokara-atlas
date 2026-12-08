@@ -3,6 +3,7 @@ import type { DetailedVideo, SourceResult } from "@atlas/bilibili";
 import type { CatalogChange } from "@atlas/shared/rules/catalog";
 import type { Actor } from "@/modules/accounts/model.js";
 import { applyChanges } from "@/modules/catalog/changes.js";
+import { rememberUploader } from "@/modules/catalog/repository.js";
 import { recordSubmission } from "@/modules/status/runs.js";
 import {
   checkId,
@@ -162,6 +163,10 @@ export async function collectVideos(
       });
       continue;
     }
+    // 登记 UP 主（名字以最近一次读到的为准）
+    const uploaderMid = Number(video.uploaderId) || null;
+    if (uploaderMid)
+      await rememberUploader(pool, uploaderMid, video.author ?? "");
     const parts =
       target.page === null
         ? video.parts
@@ -248,8 +253,7 @@ export async function collectVideos(
           page,
           title: video.title,
           partTitle: video.parts.length > 1 ? partTitle : "",
-          uploaderName: video.author ?? "",
-          uploaderMid: Number(video.uploaderId) || null,
+          uploaderMid,
           durationSec,
           priority: Number(video.videoWeight) || 0,
           // 机器收录时，不像卡拉 OK 的先待确认、不显示（docs/redesign.md §4）

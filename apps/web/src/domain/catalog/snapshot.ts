@@ -1,6 +1,7 @@
 import { uploaderTagId, videoUrl } from "@atlas/shared/rules/catalog";
 import type {
   CatalogDocument,
+  CatalogUploader,
   CatalogVideo,
 } from "@atlas/shared/rules/catalog";
 import type { CatalogSnapshot, Resource, Song, Tag } from "./model.ts";
@@ -24,6 +25,15 @@ export function parseCatalog(value: unknown): CatalogSnapshot {
   if (!object(value) || typeof value.version !== "string")
     throw new Error("未读取到曲库数据");
   const { songs, videos, tags } = value as unknown as CatalogDocument;
+  // 本地示例曲库可能没有 UP 主表；格式不对的条目丢掉，不影响曲库读取
+  const uploaders = Array.isArray(value.uploaders)
+    ? (value.uploaders as unknown[]).filter(
+        (item): item is CatalogUploader =>
+          object(item) &&
+          typeof item.mid === "number" &&
+          typeof item.name === "string",
+      )
+    : [];
   if (
     !list(
       tags,
@@ -44,6 +54,7 @@ export function parseCatalog(value: unknown): CatalogSnapshot {
     tags,
     songs,
     videos: videos.map(withUrl),
+    uploaders,
   };
 }
 
@@ -63,7 +74,6 @@ export const unrecordedTag: Tag = {
   group: "收录状态",
   order: null,
   aliases: [],
-  uploaderMid: null,
   updatedAt: "",
 };
 
@@ -75,7 +85,6 @@ const reviewTag = (id: string, name: string, order: number): Tag => ({
   group: "审核状态",
   order,
   aliases: [],
-  uploaderMid: null,
   updatedAt: "",
 });
 // 资源的审核状态，用来筛选「只看已审核」或找出待审核的资源
@@ -92,18 +101,14 @@ export const isDerivedTag = (id: string) =>
  * 补上展示用的派生标签，不修改原快照：
  * - 没有可用资源的歌曲带「未收录」，方便打轴的人找还没做的歌
  * - 每条资源带审核状态标签
- * - 有 UP 主编号但还没有 UP 主标签的资源，补一个以编号命名的 UP 主标签
+ * - 有 UP 主编号的资源带 UP 主标签，名字取 UP 主表，没有记录时显示「UID 编号」
  * - 没挂到歌曲的资源各自生成一张卡片
  */
 export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
   const tags = new Map(snapshot.tags.map((tag) => [tag.id, tag]));
   tags.set(unrecordedTag.id, unrecordedTag);
   for (const tag of Object.values(reviewTags)) tags.set(tag.id, tag);
-  const byMid = new Map(
-    snapshot.tags.flatMap((tag) =>
-      tag.uploaderMid ? [[tag.uploaderMid, tag.id] as const] : [],
-    ),
-  );
+  const names = uploaderNames(snapshot);
   const recorded = new Set<string>();
   const videos = snapshot.videos.map((source) => {
     if (source.songId && source.available) recorded.add(source.songId);
@@ -112,22 +117,18 @@ export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
       tagIds: [...source.tagIds, reviewTags[source.status].id],
     };
     if (!video.uploaderMid) return video;
-    let id = byMid.get(video.uploaderMid);
-    if (!id) {
-      id = uploaderTagId(video.uploaderMid);
-      byMid.set(video.uploaderMid, id);
+    const id = uploaderTagId(video.uploaderMid);
+    if (!tags.has(id))
       tags.set(id, {
         id,
-        name: video.uploaderName || "UID " + video.uploaderMid,
+        name: uploaderName(names, video.uploaderMid),
         scope: "video",
         kind: "uploader",
         group: null,
         order: null,
         aliases: [],
-        uploaderMid: video.uploaderMid,
         updatedAt: "",
       });
-    }
     return video.tagIds.includes(id)
       ? video
       : { ...video, tagIds: [...video.tagIds, id] };
@@ -151,5 +152,19 @@ export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
         updatedAt: video.updatedAt,
         unattached: true,
       });
-  return { version: snapshot.version, tags: [...tags.values()], songs, videos };
+  return {
+    version: snapshot.version,
+    tags: [...tags.values()],
+    songs,
+    videos,
+    uploaders: snapshot.uploaders,
+  };
 }
+
+/** UP 主编号 → 显示名 */
+export const uploaderNames = (snapshot: Pick<CatalogSnapshot, "uploaders">) =>
+  new Map(snapshot.uploaders.map((item) => [item.mid, item.name]));
+
+/** UP 主的显示名；没有记录或名字为空时显示「UID 编号」 */
+export const uploaderName = (names: ReadonlyMap<number, string>, mid: number) =>
+  names.get(mid) || "UID " + mid;

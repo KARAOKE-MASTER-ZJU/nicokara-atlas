@@ -19,6 +19,8 @@ export interface FilterPanelEditor {
     event: DragEvent,
     dimension: FilterDimension,
   ): FilterDimension | undefined;
+  // 派生的筛选项（如按资源 UP 主生成的项）不能编辑
+  canEdit(id: string): boolean;
   editTag(id: string): void;
   deleteGroup(group: FilterOptionGroup): void;
 }

@@ -168,11 +168,30 @@ test("收录一个视频：读详情、挂歌、标注；人手动添加的直�
     assert.equal(saved.songId, "s_haru");
     assert.equal(saved.status, "reviewed");
     assert.deepEqual(saved.tagIds, ["off"]);
-    assert.equal(saved.uploaderName, "字幕组甲");
     assert.equal(saved.uploaderMid, 101);
     assert.equal(saved.durationSec, 270);
     assert.equal(saved.priority, 42.5);
   } finally {
+    await db.end();
+  }
+});
+
+test("UP 主在收录时登记：读到新名字就更新，读到空名字不覆盖", async () => {
+  const { db, call, library } = await setup();
+  const source = videos.BV1cc411c7mC;
+  const uploader = async (mid) =>
+    (await library()).uploaders.find((item) => item.mid === mid)?.name;
+  try {
+    await call("POST", "/submissions", { links: ["BV1aa411c7mA"] });
+    assert.equal(await uploader(101), "字幕组甲");
+    videos.BV1cc411c7mC = { ...source, author: "字幕组甲新名" };
+    await call("POST", "/submissions", { links: ["BV1cc411c7mC"] });
+    assert.equal(await uploader(101), "字幕组甲新名", "UP 主改名后跟着更新");
+    videos.BV1cc411c7mC = { ...source, author: "" };
+    await call("POST", "/submissions", { links: ["BV1cc411c7mC"] });
+    assert.equal(await uploader(101), "字幕组甲新名", "读到空名字不覆盖");
+  } finally {
+    videos.BV1cc411c7mC = source;
     await db.end();
   }
 });

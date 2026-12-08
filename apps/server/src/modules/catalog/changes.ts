@@ -97,8 +97,6 @@ function translateUnique(error: unknown): never {
       throw fail(409, "这个视频分 P 已经收录", "VIDEO_EXISTS");
     if (constraint.startsWith("songs_external_ref"))
       throw fail(409, "这个外部编号已经导入", "REF_EXISTS");
-    if (constraint.startsWith("tags_uploader"))
-      throw fail(409, "这个 UP 主已有标签", "UPLOADER_TAG_EXISTS");
     throw fail(409, "记录已存在", "DUPLICATE");
   }
   throw error;

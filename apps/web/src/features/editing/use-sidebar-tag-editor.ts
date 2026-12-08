@@ -81,6 +81,7 @@ export function useSidebarTagEditor() {
           : undefined,
       );
     },
+    canEdit: (id) => !!edit.draft?.data.tags.some((tag) => tag.id === id),
     editTag(id) {
       ui.show({ kind: "tag", id });
     },

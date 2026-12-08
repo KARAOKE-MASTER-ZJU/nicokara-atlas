@@ -67,8 +67,7 @@ create table videos (
   song_id        text references songs(id) on delete set null,
   title          text not null,            -- 视频标题
   part_title     text not null default '', -- 分 P 标题
-  uploader_name  text not null default '',
-  uploader_mid   bigint,
+  uploader_mid   bigint,                   -- UP 主的 B 站编号，名字在 uploaders 表（§3.4）
   duration_sec   int,
   priority       real not null default 0,   -- 排序权重，沿用现有播放量等权重算法
   status         text not null default 'unreviewed', -- pending | unreviewed | reviewed | rejected（审核状态）
@@ -97,10 +96,9 @@ create table tags (
   id          text primary key,
   name        text not null,
   scope       text not null,          -- song | video
-  kind        text not null,          -- series | performer | attribute | uploader | custom
+  kind        text not null,          -- series | performer | attribute | custom
   sidebar_group text,                 -- 侧栏分组（企划、歌手/乐队、人声……）
-  aliases     text[] not null default '{}',
-  uploader_mid bigint                 -- kind = uploader 时
+  aliases     text[] not null default '{}'
 );
 create table song_tags  (song_id  text references songs(id)  on delete cascade, tag_id text references tags(id) on delete cascade, primary key (song_id, tag_id));
 create table video_tags (video_id text references videos(id) on delete cascade, tag_id text references tags(id) on delete cascade, primary key (video_id, tag_id));
@@ -109,6 +107,18 @@ create table video_tags (video_id text references videos(id) on delete cascade, 
 筛选维度不变：系列（series）、歌手（performer）、属性（attribute：On/Off Vocal、LIVE 等）、UP 主（uploader）。`artist` 是署名原文，`performer` 标签供筛选；一首多人合唱可挂多个 performer 标签。
 
 标签只是可多选的描述，**不构成歌曲的归属层级**：anisong、gal、日音、二偶三偶、某个企划都只是标签，一首歌可以同时有多个，也可以一个都没有。
+
+### 3.4 UP 主
+
+```sql
+create table uploaders (
+  mid        bigint primary key,      -- B 站编号
+  name       text not null default '',
+  updated_at timestamptz not null default now()
+);
+```
+
+UP 主不是标签（2026-12-08 改）：资源只存 `uploader_mid`，名字统一放这张表，不建外键，没有记录时网页显示「UID 编号」。收录读到视频详情时登记：没有就新建，已有且读到的名字非空、和现在不同时更新（UP 主改名后发下一个视频就跟着变），不写操作日志。名字只来自 B 站，不能手动修改，也不能手动新建或删除。`GET /api/library` 一并返回 `uploaders`。网页侧栏的 UP 主筛选项仍按资源的 `uploaderMid` 派生（id `uploader-<编号>`），名字取这张表；侧栏按维度重做放在「标签改成分类」那一步。
 
 ### 3.4 订阅、日志、举报、API Key
 
@@ -207,7 +217,7 @@ create table api_keys (
 4. **过滤**：只对订阅来源要求标题含卡拉 OK 关键词（沿用现有关键词规则），手动提交不过滤。
 5. **提取曲名与演唱者**：从视频标题 / 分 P 标题提取（沿用 `search-rules` 里的提取规则）。
 6. **匹配**：**曲名和演唱者都对上、且只对上一个条目**，才自动挂上（`match = auto`）。只有曲名、同名多条、演唱者对不上，一律不挂（`song_id` 为空），留给审核。不猜原唱 / 翻唱。
-7. **自动标签**：标题关键词判断 On / Off Vocal，判断不了标「人声未标注」；按 `uploader_mid` 确保 UP 主标签存在并挂上。
+7. **自动标签**：标题关键词判断 On / Off Vocal，判断不了标「人声未标注」；UP 主登记到 `uploaders`（§3.4），不是标签。
 8. **写入**：按 §4 的原则，登录用户手动提交的写成 `reviewed`，订阅扫描写成 `unreviewed`。不再接受请求里的审核状态字段。
 
 返回每个分 P 的结果：`created`（含是否挂上歌曲）/ `exists` / `skipped`（附原因）。
@@ -239,9 +249,9 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 ### 读
 
-| 方法 | 路径           | 说明                                                                                                                                          |
-| ---- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET  | `/api/library` | 一次返回 `{version, songs, videos, tags}`，前端本地筛选；`version` 取 `audit_log` 最大 id。不含 `rejected` 的记录，登录后加 `?all=1` 全部返回 |
+| 方法 | 路径           | 说明                                                                                                                                                     |
+| ---- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET  | `/api/library` | 一次返回 `{version, songs, videos, tags, uploaders}`，前端本地筛选；`version` 取 `audit_log` 最大 id。不含 `rejected` 的记录，登录后加 `?all=1` 全部返回 |
 
 ### 曲库写（管理员；受信任用户以后）
 
@@ -337,7 +347,7 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 - **收录**：`POST /api/submissions` 每次最多 5 个视频（`{links, songId?}`），当场读详情、匹配、标注、写入，返回每个分 P 的结果（`created` / `exists` / `failed`），一个视频失败不影响其他。合集、收藏夹、UP 主链接先用 `POST /api/submissions/expand` 按页展开成 BV 号，由网页分批提交并显示进度，服务端不需要任务队列。
 - **匹配规则**：多 P 视频只看分 P 标题（总标题通常是合集名），单 P 看视频标题加分 P 标题；曲名（或别名）按标题边界规则出现、且演唱者中任一位出现，并且只对上一首歌时才挂上。没填演唱者的歌不参与自动匹配。指定 `songId`（「为这首歌找资源」）时，单 P 视频和指定了分 P 的链接直接挂到这首歌，多 P 视频仍按规则匹配。
-- **自动标签**：人声沿用现有标题规则，判断不了标「未标注Vocal」（原来还按标题自动标 LIVE，2026-12-06 去掉：用处不大，「ラブライブ」也会误中；LIVE 标签仍可手动用）。UP 主标签不写库，网页按 `uploaderMid` 派生。
+- **自动标签**：人声沿用现有标题规则，判断不了标「未标注Vocal」（原来还按标题自动标 LIVE，2026-12-06 去掉：用处不大，「ラブライブ」也会误中；LIVE 标签仍可手动用）。UP 主标签不写库，网页按 `uploaderMid` 派生，名字取 `uploaders` 表（§3.4）。
 - **资源 id** 固定为 `v_<BV号>_<分P>`，同一分 P 不会重复收录。
 - **审核**：网页把审核状态做成派生标签（审核状态：已审核 / 未审核 / 已排除），筛选「只看已审核」或找待审核资源都用现有筛选。通过、排除在编辑模式里操作（单条或批量），随编辑一起保存；没有另做 `/api/review`。
 - **报错**：`POST /api/reports`（未登录也可以）记一条报错并把资源退回未审核；`GET /api/reports` 给编辑者看未处理的报错，编辑模式下显示在对应资源上；资源被通过或排除时报错自动关闭。

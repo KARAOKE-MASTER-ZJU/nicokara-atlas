@@ -16,6 +16,7 @@ import { useTagDrop } from "@/features/editing/use-tag-drop.ts";
 import { useCatalogStore } from "./catalog-store.ts";
 import { useSubmissionStore } from "@/features/submissions/submission-store.ts";
 import { isDerivedTag } from "@/domain/catalog/snapshot.ts";
+import { uploaderTagId } from "@atlas/shared/rules/catalog";
 
 const props = defineProps<{
   resource: Resource;
@@ -49,11 +50,14 @@ const duration = computed(() => {
   if (seconds === null) return "";
   return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 });
+// UP 主名字取派生的 UP 主标签（来自 UP 主表）
+const uploader = computed(() =>
+  props.resource.uploaderMid
+    ? props.tags.get(uploaderTagId(props.resource.uploaderMid))?.name
+    : undefined,
+);
 const metadata = computed(() =>
-  [
-    duration.value,
-    props.resource.uploaderName ? "UP 主：" + props.resource.uploaderName : "",
-  ]
+  [duration.value, uploader.value ? "UP 主：" + uploader.value : ""]
     .filter(Boolean)
     .join(" · "),
 );

@@ -194,7 +194,6 @@ export const parseVideoFields = (value: unknown) =>
     songId: (v) => nullableId(v, "歌曲"),
     title: (v) => text(v, "视频标题", 500, true),
     partTitle: (v) => text(v, "分 P 标题", 500),
-    uploaderName: (v) => text(v, "UP 主", 200),
     uploaderMid: (v) => nullableInteger(v, "UP 主编号", 1, 2 ** 53 - 1),
     durationSec: (v) => nullableInteger(v, "时长", 0, 86400),
     priority: (v) => {
@@ -228,7 +227,6 @@ export const parseTagFields = (value: unknown) =>
     group: (v) => (v === null ? null : text(v, "分组", 50) || null),
     order: (v) => nullableInteger(v, "排序", 0, 1_000_000),
     aliases: (v) => texts(v, "别名"),
-    uploaderMid: (v) => nullableInteger(v, "UP 主编号", 1, 2 ** 53 - 1),
   });
 
 export { record as isRecord };

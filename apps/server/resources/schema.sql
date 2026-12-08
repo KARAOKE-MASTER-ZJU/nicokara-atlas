@@ -8,14 +8,12 @@ create table if not exists tags (
   id text primary key,
   name text not null,
   scope text not null check (scope in ('song', 'video')),
-  kind text not null default 'custom' check (kind in ('series', 'performer', 'attribute', 'uploader', 'custom')),
+  kind text not null default 'custom' check (kind in ('series', 'performer', 'attribute', 'custom')),
   sidebar_group text,
   sort_order integer,
   aliases text[] not null default '{}',
-  uploader_mid bigint,
   updated_at timestamptz not null default now()
 );
-create unique index if not exists tags_uploader_mid on tags (uploader_mid) where uploader_mid is not null;
 insert into tags (id, name, scope, kind, sidebar_group) values
   ('on', 'On Vocal', 'video', 'attribute', '人声'),
   ('off', 'Off Vocal', 'video', 'attribute', '人声'),
@@ -47,7 +45,7 @@ create table if not exists videos (
   song_id text references songs(id) on delete set null,
   title text not null,
   part_title text not null default '',
-  uploader_name text not null default '',
+  -- UP 主的 B 站编号；名字在 uploaders 表里
   uploader_mid bigint,
   duration_sec integer,
   priority real not null default 0,
@@ -70,6 +68,14 @@ create table if not exists videos (
 create index if not exists videos_song on videos (song_id);
 create index if not exists videos_status on videos (status);
 create index if not exists videos_checked on videos (checked_at nulls first);
+
+-- UP 主：B 站编号 → 显示名。收录时没有就新建，有就用读到的名字更新（空名字不覆盖）；
+-- 名字只来自 B 站，不能手动修改。资源只存 uploader_mid，不建外键，没有记录时网页显示「UID 编号」
+create table if not exists uploaders (
+  mid bigint primary key,
+  name text not null default '',
+  updated_at timestamptz not null default now()
+);
 
 create table if not exists song_tags (
   song_id text not null references songs(id) on delete cascade,

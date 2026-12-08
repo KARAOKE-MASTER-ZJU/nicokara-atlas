@@ -26,7 +26,6 @@ const tag = (id, name, scope, kind, group = null) => ({
   group,
   order: null,
   aliases: [],
-  uploaderMid: null,
   updatedAt: "",
 });
 const song = (id, title, artist, tagIds) => ({
@@ -235,11 +234,33 @@ test("移动端点开 B 站分 P 保持分 P 编号与浏览器回退", () => {
   );
 });
 
+test("UP 主筛选项按资源的 UP 主编号生成，名字取 UP 主表，没有记录时显示编号", () => {
+  const reading = catalogForReading({
+    version: "1",
+    tags: [],
+    uploaders: [{ mid: 7, name: "字幕组", updatedAt: "" }],
+    songs: [song("s", "星图", "歌手 A", [])],
+    videos: [
+      { ...video("a", "s", "星图 KTV", []), uploaderMid: 7 },
+      { ...video("b", "s", "星图 伴奏", []), uploaderMid: 8 },
+    ],
+  });
+  const tags = new Map(reading.tags.map((tag) => [tag.id, tag]));
+  assert.equal(tags.get("uploader-7")?.name, "字幕组");
+  assert.equal(tags.get("uploader-8")?.name, "UID 8");
+  assert.ok(
+    reading.videos.every((item) =>
+      item.tagIds.includes("uploader-" + item.uploaderMid),
+    ),
+  );
+});
+
 test("按审核状态筛选：只看已审核时未审核的资源不出现，没挂歌的资源也能按标题搜到", () => {
   const index = indexCatalog(
     catalogForReading({
       version: "1",
       tags: [],
+      uploaders: [],
       songs: [song("s", "星图", "歌手 A", [])],
       videos: [
         video("ok", "s", "星图 KTV", []),
