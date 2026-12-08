@@ -10,10 +10,10 @@ import type { DatabaseQuery } from "@/infra/db/database.js";
 // updated_at 以完整精度的文字返回，作为乐观锁比较用的不透明标记
 const stamp = "to_json(updated_at)#>>'{}' AS updated_at";
 
-const songColumns = `id,title,artist,aliases,group_id,note,status,${stamp},
+const songColumns = `id,title,artist,aliases,keywords,group_id,note,status,${stamp},
   coalesce((SELECT array_agg(tag_id ORDER BY tag_id) FROM song_tags WHERE song_id=songs.id),'{}') AS tag_ids`;
 const videoColumns = `id,bvid,page,song_id,title,part_title,uploader_mid,duration_sec,
-  priority,status,vocal,available,source,source_tags,note,${stamp},
+  priority,status,vocal,available,source,source_tags,keywords,note,${stamp},
   coalesce((SELECT array_agg(tag_id ORDER BY tag_id) FROM video_tags WHERE video_id=videos.id),'{}') AS tag_ids`;
 const tagColumns = `id,name,scope,kind,sidebar_group,sort_order,aliases,${stamp}`;
 const uploaderColumns = `mid,name,${stamp}`;
@@ -26,6 +26,7 @@ export const toSong = (row: Row): CatalogSong => ({
   title: row.title as string,
   artist: row.artist as string,
   aliases: row.aliases as string[],
+  keywords: row.keywords as string[],
   groupId: row.group_id as string | null,
   note: row.note as string,
   status: row.status as CatalogSong["status"],
@@ -48,6 +49,7 @@ export const toVideo = (row: Row): CatalogVideo => ({
   available: row.available as boolean,
   source: row.source as string,
   sourceTags: row.source_tags as string[],
+  keywords: row.keywords as string[],
   note: row.note as string,
   tagIds: row.tag_ids as string[],
   updatedAt: row.updated_at as string,
@@ -213,6 +215,7 @@ const songWritable = {
   title: "title",
   artist: "artist",
   aliases: "aliases",
+  keywords: "keywords",
   groupId: "group_id",
   note: "note",
   status: "status",
@@ -231,6 +234,7 @@ const videoWritable = {
   available: "available",
   source: "source",
   sourceTags: "source_tags",
+  keywords: "keywords",
   note: "note",
 } as const;
 const tagWritable = {

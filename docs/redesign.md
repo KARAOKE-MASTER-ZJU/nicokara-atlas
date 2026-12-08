@@ -43,7 +43,8 @@ create table songs (
   id            text primary key,          -- s_ 前缀 + 随机串，与视频 id 不重名
   title         text not null,
   artist        text not null default '',  -- 署名原文，用于显示和匹配
-  aliases       text[] not null default '{}',
+  aliases       text[] not null default '{}', -- 别名：歌的其他叫法（译名、各服曲名），自动匹配和搜索都用
+  keywords      text[] not null default '{}', -- 关键词：作品名、类型（如 gal）等，只用于搜索，不参与自动匹配
   group_id      text,                      -- 同曲组，可空
   note          text not null default '',
   status        text not null default 'active', -- active | excluded（已排除：不显示，资源不能挂在上面）
@@ -77,6 +78,8 @@ create table videos (
   checked_at     timestamptz,
   unavailable_reason text,
   source         text not null,            -- manual | submission | subscription:<id> | external:<name>
+  source_tags    text[] not null default '{}', -- 收录时读到的 B 站视频标签，参与搜索
+  keywords       text[] not null default '{}', -- 关键词：LIVE、整活、和声版等，只用于搜索
   note           text not null default '',
   created_by     text,
   reviewed_by    text,
@@ -203,7 +206,7 @@ create table api_keys (
 
 - **未挂歌的资源**（`song_id` 为空）不做特殊分组，和歌曲一样参与搜索与筛选，显示为一张以视频标题为名的卡片。
 - 筛选：选了歌曲层面的标签（系列、歌手等），没有这些标签的歌和未挂歌的资源自然不出现；选资源层面的标签（UP 主、人声），未挂歌的资源照常参与。
-- 搜索：关键词可以同时命中文字（曲名、演唱者、别名、视频标题）和**标签名 / 标签别名**，例如「Palette 偶像大师」里的「偶像大师」按标签理解。具体的搜索排序与意图解析不在本次重构范围，但数据和接口要保证搜索能拿到每条歌曲、资源的完整标签（`/api/library` 已包含）。
+- 搜索：关键词可以同时命中文字（曲名、演唱者、别名、歌曲与资源的关键词、视频标题）和**标签名 / 标签别名**，例如「Palette 偶像大师」里的「偶像大师」按标签理解。具体的搜索排序与意图解析不在本次重构范围，但数据和接口要保证搜索能拿到每条歌曲、资源的完整标签（`/api/library` 已包含）。
 - 前台筛选增加「审核状态」，默认全部，可切「只看已审核」。
 - 每个资源有「报错」按钮：写入 `reports`，不改变审核状态；管理员处理后标为已解决或忽略（见第 3 步之后的调整）。
 - 审核页（登录用户）：待入库、待审核（基本就是订阅收录的资源）、被报错、已排除四个分类。歌曲不设审核队列，只能排除；被排除的歌也列在「已排除」里，可以撤销。
@@ -400,6 +403,7 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 ### 第 6 步之后：待入库与规则预审
 
+- **关键词**（`songs.keywords`、`videos.keywords`，2026-12-08）：歌曲上放作品名、类型（如 gal）这类难以分类、审核压力大的信息，资源上放 LIVE、整活、和声版这类不需要在侧栏筛的说明。只参与搜索，不参与自动挂歌和审核页的同名候选；需要匹配的其他叫法写在歌曲的 `aliases`。编辑模式里歌曲在「改名」表单里改，资源行有「关键词」按钮。
 - **B 站视频标签**：收录时一起读视频标签（每个视频多一次请求），原样存进 `videos.source_tags`，曲库接口返回 `sourceTags`，网页搜索时与视频标题一起匹配；不进站内标签表。
 - **待入库**（`status = 'pending'`，界面上起初叫「待确认」，只用于资源）：规则见 §4。曲库接口默认不返回（与已排除一样），状态页的资源数、近 7 天新增、不可用都不算它，另列「待确认」。审核页「待确认」分类写明原因（没有关键词 / 时长异常），通过或排除；页头角标把它算进去。歌曲不能设成待确认。
 - **规则预审**：「待审核」不分组，按完整程度排序：每条写明缺什么（未关联歌曲、人声未判断、时长异常、链接已失效），缺得多、缺得要紧的在前，越往下越完整，看到下面都没问题时用勾选批量通过。仍要人点，不自动通过。

@@ -32,6 +32,13 @@ function remove(id: string) {
     if (item) item.tagIds = item.tagIds.filter((tag) => tag !== id);
   });
 }
+function toggleKeywords() {
+  try {
+    edit.toggleInline(props.resource.id, "keywords");
+  } catch (error) {
+    notify(errorMessage(error), "error");
+  }
+}
 function removeVideo() {
   change((next) => {
     deleteCatalogItems(
@@ -44,6 +51,18 @@ function removeVideo() {
 
 <template>
   <div v-if="variant === 'actions'" class="video-edit-actions">
+    <button
+      type="button"
+      :data-edit-video-keywords="resource.id"
+      :disabled="edit.busy"
+      :aria-expanded="
+        edit.inline?.mode === 'keywords' && edit.inline.id === resource.id
+      "
+      title="关键词：只用于搜索"
+      @click="toggleKeywords"
+    >
+      关键词
+    </button>
     <button
       type="button"
       :data-move-video="resource.id"

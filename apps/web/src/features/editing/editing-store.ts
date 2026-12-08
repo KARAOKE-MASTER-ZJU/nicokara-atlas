@@ -4,7 +4,12 @@ import { draftFrom, draftSnapshot } from "@/domain/library/document.ts";
 import type { LibraryDraft } from "@/domain/library/document.ts";
 import { draftChanges } from "@/domain/library/changes.ts";
 import { assignTag, prepareTags } from "@/domain/library/edit-tags.ts";
-import { editableNames, renameSong } from "@/domain/library/edit-songs.ts";
+import {
+  editableKeywords,
+  editableNames,
+  renameSong,
+  setVideoKeywords,
+} from "@/domain/library/edit-songs.ts";
 import type { SongNames } from "@/domain/library/edit-songs.ts";
 import { catalogForReading } from "@/domain/catalog/snapshot.ts";
 import { indexCatalog } from "@/domain/catalog/index.ts";
@@ -20,7 +25,13 @@ interface Draft {
 
 type InlineTarget =
   | { readonly id: string; readonly mode: "name"; values: SongNames }
-  | { readonly id: string; readonly mode: "tag"; values: { tagId: string } };
+  | { readonly id: string; readonly mode: "tag"; values: { tagId: string } }
+  // 资源的关键词（id 是资源 id）
+  | {
+      readonly id: string;
+      readonly mode: "keywords";
+      values: { keywords: string };
+    };
 
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -73,7 +84,9 @@ export const useEditingStore = defineStore("editing", () => {
     const form: InlineTarget =
       mode === "name"
         ? { id, mode, values: editableNames(data, id) }
-        : { id, mode, values: { tagId: "" } };
+        : mode === "keywords"
+          ? { id, mode, values: editableKeywords(data, id) }
+          : { id, mode, values: { tagId: "" } };
     initialInline = JSON.stringify(form.values);
     inline.value = form;
   }
@@ -87,6 +100,8 @@ export const useEditingStore = defineStore("editing", () => {
     if (!form) return;
     change((next) => {
       if (form.mode === "name") renameSong(next.data, form.id, form.values);
+      else if (form.mode === "keywords")
+        setVideoKeywords(next.data, form.id, form.values);
       else if (
         !form.values.tagId ||
         !assignTag(next.data, { id: form.id, kind: "track" }, form.values.tagId)
@@ -118,10 +133,16 @@ export const useEditingStore = defineStore("editing", () => {
     if (!before || busy.value) throw new Error("请先进入编辑模式");
     const next: Draft = { ...before, data: draftFrom(before.data) };
     const result = operation(next);
+    const target = inline.value;
+    const records: readonly { id: string }[] | undefined = target
+      ? target.mode === "keywords"
+        ? next.data.videos
+        : next.data.songs
+      : undefined;
     if (
       inlineDirty.value &&
-      inline.value &&
-      !next.data.songs.some((song) => song.id === inline.value?.id)
+      target &&
+      !records?.some((item) => item.id === target.id)
     ) {
       throw new Error("请先应用或取消当前行内修改");
     }

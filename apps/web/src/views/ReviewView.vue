@@ -85,7 +85,14 @@ const matches = computed(() => {
   return snapshot.value.songs
     .filter((song) => song.status !== "excluded")
     .filter((song) => {
-      const words = fold([song.title, ...song.aliases, song.artist].join(" "));
+      const words = fold(
+        [
+          song.title,
+          ...song.aliases,
+          ...(song.keywords ?? []),
+          song.artist,
+        ].join(" "),
+      );
       return terms.every((term) => words.includes(term));
     })
     .slice(0, 8);

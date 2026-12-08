@@ -162,6 +162,7 @@ export const parseSongFields = (value: unknown) =>
     title: (v) => text(v, "曲名", 200, true),
     artist: (v) => text(v, "演唱者", 200),
     aliases: (v) => texts(v, "别名"),
+    keywords: (v) => texts(v, "关键词"),
     groupId: (v) => nullableId(v, "同曲组"),
     note: (v) => text(v, "备注", 2000),
     status: songStatus,
@@ -213,6 +214,7 @@ export const parseVideoFields = (value: unknown) =>
       if (typeof v !== "boolean") throw fail(400, "可用状态不正确");
       return v;
     },
+    keywords: (v) => texts(v, "关键词"),
     note: (v) => text(v, "备注", 2000),
     tagIds: (v) => ids(v, "标签"),
     source: (v) => text(v, "来源", 50, true),

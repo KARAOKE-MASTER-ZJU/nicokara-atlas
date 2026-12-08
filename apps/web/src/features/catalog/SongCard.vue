@@ -83,8 +83,13 @@ function makeSong() {
 const article = useTemplateRef("article");
 const drop = useTagDrop("track", () => song.value.id);
 const { highlighted } = drop;
+// 资源关键词的行内编辑显示在资源行下面；未关联歌曲的资源卡片 id 与资源相同，这里要排除
 const inline = computed(() =>
-  props.editing && edit.inline?.id === song.value.id ? edit.inline.mode : null,
+  props.editing &&
+  edit.inline?.id === song.value.id &&
+  edit.inline.mode !== "keywords"
+    ? edit.inline.mode
+    : null,
 );
 const resources = computed(() => sortedResources(props.entry.resources));
 const usable = computed(() =>
@@ -159,6 +164,13 @@ function toggleEditor(mode: "name" | "tag") {
   } catch (error) {
     notify(errorMessage(error), "error");
   }
+}
+function focusKeywordsTrigger(id: string) {
+  document
+    .querySelector<HTMLElement>(
+      `[data-edit-video-keywords="${CSS.escape(id)}"]`,
+    )
+    ?.focus({ preventScroll: true });
 }
 function focusEditorTrigger() {
   const selector =
@@ -365,26 +377,35 @@ function focusEditorTrigger() {
       @closed="focusEditorTrigger"
     />
     <div v-if="expanded" class="video-list">
-      <ResourceRow
-        v-for="resource in resources"
-        :key="resource.id"
-        :resource="resource"
-        :tags="tags"
-        :preferred="preferredId === resource.id"
-        :preferable="!song.unattached"
-        :track-id="song.id"
-        :preference-busy="preferenceBusy"
-        :ktv="ktv"
-        :batch="batch"
-        :editing="editing"
-        @copy="(text, complete) => emit('copy', text, complete)"
-        @prefer="emit('prefer', song.id, resource.id)"
-        @pick="
-          (value) => emit('pick', { kind: 'video', id: resource.id }, value)
-        "
-        @queue="emit('queueVideo', resource.id)"
-        @unavailable="emit('unavailable')"
-      />
+      <template v-for="resource in resources" :key="resource.id">
+        <ResourceRow
+          :resource="resource"
+          :tags="tags"
+          :preferred="preferredId === resource.id"
+          :preferable="!song.unattached"
+          :track-id="song.id"
+          :preference-busy="preferenceBusy"
+          :ktv="ktv"
+          :batch="batch"
+          :editing="editing"
+          @copy="(text, complete) => emit('copy', text, complete)"
+          @prefer="emit('prefer', song.id, resource.id)"
+          @pick="
+            (value) => emit('pick', { kind: 'video', id: resource.id }, value)
+          "
+          @queue="emit('queueVideo', resource.id)"
+          @unavailable="emit('unavailable')"
+        />
+        <SongInlineEditor
+          v-if="
+            editing &&
+            edit.inline?.mode === 'keywords' &&
+            edit.inline.id === resource.id
+          "
+          :id="resource.id"
+          @closed="focusKeywordsTrigger(resource.id)"
+        />
+      </template>
     </div>
   </article>
 </template>

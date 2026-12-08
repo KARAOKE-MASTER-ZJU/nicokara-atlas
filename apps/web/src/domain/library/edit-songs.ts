@@ -5,7 +5,18 @@ export interface SongNames {
   title: string;
   artist: string;
   aliases: string;
+  keywords: string;
 }
+
+/** 以「、」分隔的一串词：去掉空白、空项与重复 */
+const splitWords = (text: string) => [
+  ...new Set(
+    text
+      .split("、")
+      .map((word) => word.trim())
+      .filter(Boolean),
+  ),
+];
 
 export function editableNames(data: LibraryDraft, id: string): SongNames {
   const song = data.songs.find((item) => item.id === id);
@@ -13,10 +24,27 @@ export function editableNames(data: LibraryDraft, id: string): SongNames {
     title: song?.title ?? "",
     artist: song?.artist ?? "",
     aliases: song?.aliases.join("、") ?? "",
+    keywords: song?.keywords.join("、") ?? "",
   };
 }
 
-/** 修改歌名、演唱者与别名（别名以「、」分隔） */
+/** 资源的关键词（只用于搜索），以「、」分隔 */
+export function editableKeywords(data: LibraryDraft, id: string) {
+  const video = data.videos.find((item) => item.id === id);
+  return { keywords: video?.keywords.join("、") ?? "" };
+}
+
+export function setVideoKeywords(
+  data: LibraryDraft,
+  id: string,
+  values: { keywords: string },
+) {
+  const video = data.videos.find((item) => item.id === id);
+  if (!video) throw new Error("资源已不存在，请刷新后重试");
+  video.keywords = splitWords(values.keywords);
+}
+
+/** 修改歌名、演唱者、别名与关键词（别名、关键词以「、」分隔） */
 export function renameSong(data: LibraryDraft, id: string, names: SongNames) {
   const song = data.songs.find((item) => item.id === id);
   if (!song) throw new Error("歌曲已不存在，请刷新后重试");
@@ -28,14 +56,8 @@ export function renameSong(data: LibraryDraft, id: string, names: SongNames) {
     .map((name) => name.trim())
     .filter(Boolean)
     .join("、");
-  song.aliases = [
-    ...new Set(
-      names.aliases
-        .split("、")
-        .map((name) => name.trim())
-        .filter(Boolean),
-    ),
-  ];
+  song.aliases = splitWords(names.aliases);
+  song.keywords = splitWords(names.keywords);
 }
 
 /**
@@ -55,6 +77,7 @@ export function createSongFromVideo(
     title: (video.partTitle || video.title).trim(),
     artist: "",
     aliases: [],
+    keywords: [],
     groupId: null,
     note: "",
     // 人新建的直接算已审核（docs/redesign.md §4）

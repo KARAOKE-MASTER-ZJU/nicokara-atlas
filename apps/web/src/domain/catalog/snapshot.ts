@@ -53,7 +53,8 @@ export function parseCatalog(value: unknown): CatalogSnapshot {
   return {
     version: value.version,
     tags,
-    songs,
+    // 旧数据（本地示例、浏览器缓存）可能没有关键词
+    songs: songs.map((song) => ({ ...song, keywords: song.keywords ?? [] })),
     videos: videos.map(withUrl),
     uploaders,
   };
@@ -63,6 +64,7 @@ export const withUrl = (video: CatalogVideo): Resource => ({
   ...video,
   // 本地示例曲库与旧数据没有 B 站标签
   sourceTags: video.sourceTags ?? [],
+  keywords: video.keywords ?? [],
   url: videoUrl(video.bvid, video.page),
 });
 
@@ -175,6 +177,7 @@ export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
         title: video.title,
         artist: "",
         aliases: video.partTitle ? [video.partTitle] : [],
+        keywords: [],
         groupId: null,
         note: "",
         status: video.status === "rejected" ? "excluded" : "active",

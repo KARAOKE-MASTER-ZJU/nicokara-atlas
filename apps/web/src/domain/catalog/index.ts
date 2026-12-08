@@ -9,9 +9,9 @@ export interface CatalogIndex {
   // 歌曲 id 与资源 id 都映射到所在卡片的 id（未挂歌的资源即自身）
   readonly songIdByItem: ReadonlyMap<string, string>;
   readonly songTitles: ReadonlyMap<string, string>;
-  // 曲名、演唱者、别名合在一起，供关键词匹配
+  // 曲名、演唱者、别名与关键词合在一起，供搜索匹配
   readonly songText: ReadonlyMap<string, string>;
-  // 资源标题、分 P 标题与 B 站视频标签，供关键词匹配
+  // 资源标题、分 P 标题、B 站视频标签与关键词，供搜索匹配
   readonly resourceTitles: ReadonlyMap<string, string>;
 }
 
@@ -42,14 +42,26 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
     songText: new Map(
       snapshot.songs.map((song) => [
         song.id,
-        foldText([song.title, song.artist, ...song.aliases].join(" ")),
+        foldText(
+          [
+            song.title,
+            song.artist,
+            ...song.aliases,
+            ...(song.keywords ?? []),
+          ].join(" "),
+        ),
       ]),
     ),
     resourceTitles: new Map(
       snapshot.videos.map((video) => [
         video.id,
         foldText(
-          [video.title, video.partTitle, ...(video.sourceTags ?? [])].join(" "),
+          [
+            video.title,
+            video.partTitle,
+            ...(video.sourceTags ?? []),
+            ...(video.keywords ?? []),
+          ].join(" "),
         ),
       ]),
     ),

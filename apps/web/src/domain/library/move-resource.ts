@@ -11,7 +11,11 @@ export function searchMoveTargets(
   const terms = fold(search).trim().split(/\s+/u).filter(Boolean);
   return data.songs.flatMap((song) => {
     if (song.id === sourceId || song.unattached) return [];
-    const words = fold([song.title, ...song.aliases, song.artist].join(" "));
+    const words = fold(
+      [song.title, ...song.aliases, ...(song.keywords ?? []), song.artist].join(
+        " ",
+      ),
+    );
     return terms.every((term) => words.includes(term))
       ? [
           {

@@ -15,6 +15,7 @@ import {
   deletionFor,
   excludeSongs,
   renameSong,
+  setVideoKeywords,
 } from "../../apps/web/src/domain/library/edit-songs.ts";
 import { moveResource } from "../../apps/web/src/domain/library/move-resource.ts";
 import {
@@ -110,21 +111,27 @@ test("移动资源后它的链接、标签和备注不变，只换了所属歌�
   }
 });
 
-test("改歌名、演唱者和别名，别名去重并去掉空白", async () => {
+test("改歌名、演唱者、别名和关键词，资源关键词也能保存；都去重并去掉空白", async () => {
   const { db, submit, editAndSave } = await server();
   try {
     await submit(seed);
-    const { library } = await editAndSave((draft) =>
+    const { library } = await editAndSave((draft) => {
       renameSong(draft, "s_source", {
         title: " 新名字 ",
         artist: "甲、 乙 、",
         aliases: "别名、别名、 另一个 ",
-      }),
-    );
+        keywords: " 某部 gal 、某部 gal",
+      });
+      setVideoKeywords(draft, "v_one", { keywords: "LIVE、 和声版 、LIVE" });
+    });
     const song = library.songs.find((item) => item.id === "s_source");
     assert.deepEqual(
-      [song.title, song.artist, song.aliases],
-      ["新名字", "甲、乙", ["别名", "另一个"]],
+      [song.title, song.artist, song.aliases, song.keywords],
+      ["新名字", "甲、乙", ["别名", "另一个"], ["某部 gal"]],
+    );
+    assert.deepEqual(
+      library.videos.find((item) => item.id === "v_one").keywords,
+      ["LIVE", "和声版"],
     );
   } finally {
     await db.end();
@@ -223,7 +230,12 @@ test("别人先改过同一首歌时，基于旧副本的保存整批不生效",
       { type: "song.update", id: "s_target", data: { note: "别人改的" } },
     ]);
     const draft = draftFrom(original);
-    renameSong(draft, "s_target", { title: "我的", artist: "", aliases: "" });
+    renameSong(draft, "s_target", {
+      title: "我的",
+      artist: "",
+      aliases: "",
+      keywords: "",
+    });
     moveResource(draft, "v_two", "s_target");
     const result = await submit(draftChanges(original, draft));
     assert.equal(result.status, 409);

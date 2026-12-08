@@ -78,10 +78,26 @@ onMounted(() =>
           label="别名"
           name="songAliases"
           maxlength="1000"
-          placeholder="多个以「、」分隔"
+          placeholder="多个以「、」分隔，自动匹配也会用"
+        />
+        <FormField
+          v-model="state.values.keywords"
+          label="关键词"
+          name="songKeywords"
+          maxlength="1000"
+          placeholder="作品名、类型等，只用于搜索"
         />
       </div>
     </template>
+    <div v-else-if="state.mode === 'keywords'" class="inline-editor-fields">
+      <FormField
+        v-model="state.values.keywords"
+        label="关键词"
+        name="videoKeywords"
+        maxlength="1000"
+        placeholder="LIVE、整活、和声版等，以「、」分隔，只用于搜索"
+      />
+    </div>
     <label v-else class="tag-option"
       >添加标签<select v-model="state.values.tagId" name="tagId" required>
         <option value="">选择标签</option>

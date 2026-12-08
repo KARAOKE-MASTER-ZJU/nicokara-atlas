@@ -51,7 +51,10 @@ export interface CatalogSong {
   readonly id: string;
   readonly title: string;
   readonly artist: string;
+  // 别名：自动匹配和搜索都用
   readonly aliases: readonly string[];
+  // 关键词（作品名、类型等）：只用于搜索，不参与自动匹配
+  readonly keywords: readonly string[];
   readonly groupId: string | null;
   readonly note: string;
   readonly status: SongStatus;
@@ -77,6 +80,8 @@ export interface CatalogVideo {
   readonly source: string;
   // 收录时读到的 B 站视频标签（原样，不是站内标签），参与搜索
   readonly sourceTags: readonly string[];
+  // 关键词（LIVE、整活、和声版等）：只用于搜索
+  readonly keywords: readonly string[];
   readonly note: string;
   readonly tagIds: readonly string[];
   readonly updatedAt: string;
@@ -94,7 +99,14 @@ export interface CatalogDocument {
 export type SongFields = Partial<
   Pick<
     CatalogSong,
-    "title" | "artist" | "aliases" | "groupId" | "note" | "status" | "tagIds"
+    | "title"
+    | "artist"
+    | "aliases"
+    | "keywords"
+    | "groupId"
+    | "note"
+    | "status"
+    | "tagIds"
   >
 >;
 export type VideoFields = Partial<
@@ -109,6 +121,7 @@ export type VideoFields = Partial<
     | "status"
     | "vocal"
     | "available"
+    | "keywords"
     | "note"
     | "tagIds"
   >

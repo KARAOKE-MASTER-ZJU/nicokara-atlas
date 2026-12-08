@@ -114,6 +114,7 @@ test("songs, videos and tags written through the API read back with their links"
         title: "春日影",
         artist: "MyGO!!!!!",
         aliases: [],
+        keywords: [],
         groupId: null,
         note: "",
         status: "active",

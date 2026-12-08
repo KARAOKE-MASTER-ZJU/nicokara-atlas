@@ -10,6 +10,7 @@ const songFields = [
   "title",
   "artist",
   "aliases",
+  "keywords",
   "groupId",
   "note",
   "status",
@@ -21,6 +22,7 @@ const videoFields = [
   "status",
   "vocal",
   "available",
+  "keywords",
   "tagIds",
 ] as const;
 const tagFields = [

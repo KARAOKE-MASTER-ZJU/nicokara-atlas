@@ -14,11 +14,19 @@ export type EditingTag = Omit<Editable<Tag>, "scope" | "aliases" | "kind"> & {
   aliases: string[];
   kind: TagKind;
 };
-export type EditingSong = Omit<Editable<Song>, "aliases" | "tagIds"> & {
+export type EditingSong = Omit<
+  Editable<Song>,
+  "aliases" | "keywords" | "tagIds"
+> & {
   aliases: string[];
+  keywords: string[];
   tagIds: string[];
 };
-export type EditingResource = Omit<Editable<Resource>, "tagIds"> & {
+export type EditingResource = Omit<
+  Editable<Resource>,
+  "keywords" | "tagIds"
+> & {
+  keywords: string[];
   tagIds: string[];
 };
 

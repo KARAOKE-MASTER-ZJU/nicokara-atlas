@@ -178,6 +178,34 @@ test("搜索匹配歌曲及资源标题，键入全角词仍能找到同一资�
   );
 });
 
+test("关键词参与搜索：歌曲关键词找到整首歌，资源关键词只找到那条资源", () => {
+  const keyed = indexCatalog({
+    version: "1",
+    tags: [],
+    songs: [
+      { ...song("s1", "星图", "歌手 A", []), keywords: ["某部 gal"] },
+      song("s2", "练习曲", "歌手 B", []),
+    ],
+    videos: [
+      video("v1", "s1", "星图 伴奏", []),
+      { ...video("v2", "s2", "练习曲 伴奏", []), keywords: ["LIVE"] },
+      video("v3", "s2", "练习曲 另一版", []),
+    ],
+    uploaders: [],
+  });
+  assert.deepEqual(
+    searchCatalog(keyed, "gal", []).map((row) => row.song.id),
+    ["s1"],
+  );
+  const [live, ...rest] = searchCatalog(keyed, "live", []);
+  assert.equal(live?.song.id, "s2");
+  assert.deepEqual(
+    live.resources.map((item) => item.id),
+    ["v2"],
+  );
+  assert.deepEqual(rest, []);
+});
+
 test("筛选计数让资源继承歌曲标签，不把不可用资源计入可用资源数，并支持标签别名", () => {
   const results = searchCatalog(catalog, "", ["off"]);
   const counts = countCatalogTags(catalog, results, true);

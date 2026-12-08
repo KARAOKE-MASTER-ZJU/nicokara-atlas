@@ -208,6 +208,47 @@ test("只有曲名对上的资源不挂歌，但照样收录，可以按标题�
   }
 });
 
+test("关键词只用于搜索：存得下、改得了，但不参与自动挂歌和同名候选", async () => {
+  const { db, call, library, video } = await setup();
+  try {
+    // 关键词里写了别的歌的曲名和演唱者；如果参与匹配，第一条会因为对上两首而不挂歌
+    await call("POST", "/changes", {
+      changes: [
+        {
+          type: "song.create",
+          id: "s_kw",
+          data: {
+            title: "栞",
+            artist: "クリープハイプ",
+            keywords: ["春日影", "MyGO!!!!!", "春日影"],
+          },
+        },
+      ],
+    });
+    const song = (await library()).songs.find((item) => item.id === "s_kw");
+    assert.deepEqual(song.keywords, ["春日影", "MyGO!!!!!"], "去重");
+    await call("POST", "/submissions", { links: ["BV1aa411c7mA"] });
+    assert.equal((await video("BV1aa411c7mA")).songId, "s_haru");
+    const result = await call("POST", "/submissions", {
+      links: ["BV1bb411c7mB"],
+    });
+    const [part] = result.body.results;
+    assert.ok(!part.candidates.some((item) => item.id === "s_kw"));
+    const saved = await video("BV1bb411c7mB");
+    const patched = await call("PATCH", "/videos/" + saved.id, {
+      keywords: ["LIVE", "和声版"],
+      expected: saved.updatedAt,
+    });
+    assert.equal(patched.status, 200);
+    assert.deepEqual((await video("BV1bb411c7mB")).keywords, [
+      "LIVE",
+      "和声版",
+    ]);
+  } finally {
+    await db.end();
+  }
+});
+
 test("多 P 视频按各分 P 的标题分别匹配；带 ?p= 只收那一 P", async () => {
   const { db, call, library } = await setup();
   try {

@@ -22,7 +22,10 @@ create table if not exists songs (
   id text primary key,
   title text not null,
   artist text not null default '',
+  -- 别名：歌的其他叫法（译名、各服曲名），自动匹配和搜索都用；导入程序会写入
   aliases text[] not null default '{}',
+  -- 关键词：作品名、类型（如 gal）等，只用于搜索，不参与自动匹配
+  keywords text[] not null default '{}',
   group_id text,
   note text not null default '',
   -- active 正常，excluded 已排除（不显示，资源也不能挂在上面）
@@ -57,6 +60,8 @@ create table if not exists videos (
   source text not null,
   -- 收录时读到的 B 站视频标签，原样保存，参与搜索
   source_tags text[] not null default '{}',
+  -- 关键词：LIVE、整活、和声版等，只用于搜索
+  keywords text[] not null default '{}',
   note text not null default '',
   created_by text,
   reviewed_by text,
