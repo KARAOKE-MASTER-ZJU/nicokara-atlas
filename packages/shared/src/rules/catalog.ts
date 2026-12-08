@@ -1,13 +1,18 @@
 // 曲库的数据结构与写入操作，服务端与网页共用（见 docs/redesign.md §3、§8）
 
-// pending 只用于资源：收录时判断不太像卡拉 OK，确认前不显示（docs/redesign.md §4）
-export const reviewStates = [
+// 资源的状态（审核）：pending 待入库，收录时判断不太像卡拉 OK，确认前不显示（docs/redesign.md §4）；
+// unreviewed 机器收录、等人确认；reviewed 已审核；rejected 已排除
+export const videoStatuses = [
   "pending",
   "unreviewed",
   "reviewed",
   "rejected",
 ] as const;
-export type ReviewState = (typeof reviewStates)[number];
+export type VideoStatus = (typeof videoStatuses)[number];
+
+// 歌曲的状态：active 正常，excluded 已排除（不显示，资源也不能挂在上面）
+export const songStatuses = ["active", "excluded"] as const;
+export type SongStatus = (typeof songStatuses)[number];
 
 export const tagScopes = ["song", "video"] as const;
 export type TagScope = (typeof tagScopes)[number];
@@ -44,7 +49,7 @@ export interface CatalogSong {
   readonly aliases: readonly string[];
   readonly groupId: string | null;
   readonly note: string;
-  readonly review: ReviewState;
+  readonly status: SongStatus;
   readonly tagIds: readonly string[];
   readonly updatedAt: string;
 }
@@ -61,7 +66,7 @@ export interface CatalogVideo {
   readonly uploaderMid: number | null;
   readonly durationSec: number | null;
   readonly priority: number;
-  readonly review: ReviewState;
+  readonly status: VideoStatus;
   readonly available: boolean;
   readonly source: string;
   // 收录时读到的 B 站视频标签（原样，不是站内标签），参与搜索
@@ -82,7 +87,7 @@ export interface CatalogDocument {
 export type SongFields = Partial<
   Pick<
     CatalogSong,
-    "title" | "artist" | "aliases" | "groupId" | "note" | "review" | "tagIds"
+    "title" | "artist" | "aliases" | "groupId" | "note" | "status" | "tagIds"
   >
 >;
 export type VideoFields = Partial<
@@ -95,7 +100,7 @@ export type VideoFields = Partial<
     | "uploaderMid"
     | "durationSec"
     | "priority"
-    | "review"
+    | "status"
     | "available"
     | "note"
     | "tagIds"

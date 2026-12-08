@@ -86,7 +86,7 @@ const review = computed(
       unreviewed: "未审核",
       rejected: "已排除",
       reviewed: "",
-    })[props.resource.review],
+    })[props.resource.status],
 );
 const pick = computed(() => "video:" + props.resource.id);
 const drop = useTagDrop("video", () => props.resource.id);
@@ -168,7 +168,7 @@ function chooseResource(event: MouseEvent) {
           <span
             v-if="review"
             class="mini-tag review-badge"
-            :data-review="resource.review"
+            :data-review="resource.status"
             >{{ review }}</span
           >
           <span v-if="unavailable" class="video-resource-status"

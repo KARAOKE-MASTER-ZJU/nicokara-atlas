@@ -106,7 +106,7 @@ export async function submitLinks(
     actor,
     readers,
     // 人手动添加的直接算已审核；订阅扫描收录的才等人确认（docs/redesign.md §4）
-    review: "reviewed",
+    status: "reviewed",
     songId,
     source: "submission",
     signal,
@@ -117,7 +117,7 @@ export async function submitLinks(
 
 /**
  * 收录流水线本体：读详情 → 逐个分 P 去重、匹配、标注 → 写入
- * 网页提交和订阅扫描共用。机器收录（review 为 unreviewed）时，
+ * 网页提交和订阅扫描共用。机器收录（status 为 unreviewed）时，
  * 不太像卡拉 OK 的分 P 写成待确认（pending），确认前不显示
  * @param targets 视频（id 为 BV 或 av 号；page 为空表示全部分 P）
  */
@@ -127,14 +127,14 @@ export async function collectVideos(
   {
     actor,
     readers,
-    review = "unreviewed",
+    status = "unreviewed",
     songId = null,
     source,
     signal,
   }: {
     actor: Actor;
     readers: SubmissionReaders;
-    review?: "reviewed" | "unreviewed";
+    status?: "reviewed" | "unreviewed";
     songId?: string | null;
     source: string;
     signal?: AbortSignal;
@@ -142,7 +142,7 @@ export async function collectVideos(
 ): Promise<PartResult[]> {
   const songs = (
     await pool.query<SongIdentity>(
-      "SELECT id,title,artist,aliases FROM songs WHERE review<>'rejected'",
+      "SELECT id,title,artist,aliases FROM songs WHERE status<>'excluded'",
     )
   ).rows;
   const forced = songId ? songs.find((song) => song.id === songId) : null;
@@ -181,8 +181,8 @@ export async function collectVideos(
           page: number;
           id: string;
           song_id: string | null;
-          review: string;
-        }>("SELECT page,id,song_id,review FROM videos WHERE bvid=$1", [
+          status: string;
+        }>("SELECT page,id,song_id,status FROM videos WHERE bvid=$1", [
           video.bvid,
         ])
       ).rows.map((row) => [row.page, row]),
@@ -195,12 +195,12 @@ export async function collectVideos(
       const title = partText(video.title, partTitle, video.parts.length);
       const known = existing.get(page);
       // 订阅收进待入库的分 P 又被人手动添加：人挑过的就是卡拉 OK，直接放进曲库
-      if (known?.review === "pending" && review === "reviewed") {
+      if (known?.status === "pending" && status === "reviewed") {
         changes.push({
           type: "video.update",
           id: known.id,
           data: {
-            review: "reviewed",
+            status: "reviewed",
             ...(!known.song_id &&
             forced &&
             (target.page !== null || video.parts.length === 1)
@@ -226,7 +226,7 @@ export async function collectVideos(
         results.push({
           bvid: video.bvid,
           page,
-          status: known.review === "rejected" ? "rejected" : "exists",
+          status: known.status === "rejected" ? "rejected" : "exists",
           id: known.id,
           songId: known.song_id,
           title,
@@ -253,8 +253,8 @@ export async function collectVideos(
           durationSec,
           priority: Number(video.videoWeight) || 0,
           // 机器收录时，不像卡拉 OK 的先待确认、不显示（docs/redesign.md §4）
-          review:
-            review === "unreviewed" &&
+          status:
+            status === "unreviewed" &&
             karaokeDoubts({
               title: video.title,
               partTitle,
@@ -262,7 +262,7 @@ export async function collectVideos(
               durationSec,
             }).length
               ? "pending"
-              : review,
+              : status,
           songId: song?.id ?? null,
           // 人声：多 P 看分 P 标题，单 P 看视频标题（单 P 的分 P 名常是文件名）
           tagIds: autoTags(
@@ -293,7 +293,7 @@ export async function collectVideos(
     try {
       // 人手动添加时可以把待入库的同一分 P 放进曲库
       await applyChanges(pool, changes, actor, {
-        releasePending: review === "reviewed",
+        releasePending: status === "reviewed",
       });
       // 刚读过视频详情，等于检查过一次可用性，失效检查不必马上再查
       await pool.query("UPDATE videos SET checked_at=now() WHERE id=ANY($1)", [

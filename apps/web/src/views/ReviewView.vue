@@ -81,7 +81,7 @@ const matches = computed(() => {
   const terms = fold(query.value).trim().split(/\s+/u).filter(Boolean);
   if (!terms.length) return [];
   return snapshot.value.songs
-    .filter((song) => song.review !== "rejected")
+    .filter((song) => song.status !== "excluded")
     .filter((song) => {
       const words = fold([song.title, ...song.aliases, song.artist].join(" "));
       return terms.every((term) => words.includes(term));
@@ -148,7 +148,7 @@ function restoreSong(song: CatalogSnapshot["songs"][number]) {
         type: "song.update",
         id: song.id,
         expected: song.updatedAt,
-        data: { review: "reviewed" },
+        data: { status: "active" },
       } as CatalogChange,
     ],
     "已撤销排除「" + song.title + "」",
@@ -166,7 +166,7 @@ function review(
     unreviewed: "已撤销排除",
   }[value];
   void save(
-    list.map((item) => update(item, { review: value })),
+    list.map((item) => update(item, { status: value })),
     label + " " + list.length + " 个资源",
   );
   clearSelection(list);
@@ -517,7 +517,7 @@ const emptyText = {
                 </option>
               </select>
               <span
-                v-if="tab === 'reported' && item.video.review === 'unreviewed'"
+                v-if="tab === 'reported' && item.video.status === 'unreviewed'"
                 class="state"
                 >未审核，处理报错后回到待审核</span
               >

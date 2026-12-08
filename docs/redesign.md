@@ -46,10 +46,9 @@ create table songs (
   aliases       text[] not null default '{}',
   group_id      text,                      -- 同曲组，可空
   note          text not null default '',
-  review        text not null default 'unreviewed', -- unreviewed | reviewed | rejected
+  status        text not null default 'active', -- active | excluded（已排除：不显示，资源不能挂在上面）
   external_ref  text unique,               -- 外部来源编号，如 llfans:123，可空
   created_by    text,                      -- actor，见 §7
-  reviewed_by   text,
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now()
 );
@@ -72,7 +71,7 @@ create table videos (
   uploader_mid   bigint,
   duration_sec   int,
   priority       real not null default 0,   -- 排序权重，沿用现有播放量等权重算法
-  review         text not null default 'unreviewed',
+  status         text not null default 'unreviewed', -- pending | unreviewed | reviewed | rejected（审核状态）
   match          text,                     -- auto | manual | null
   available      boolean not null default true,
   checked_at     timestamptz,
@@ -86,7 +85,7 @@ create table videos (
   unique (bvid, page)
 );
 create index on videos (song_id);
-create index on videos (review);
+create index on videos (status);
 ```
 
 `url` 不入库，由 `bvid + page` 生成。
@@ -177,12 +176,14 @@ create table api_keys (
 | 编辑模式里的修改、新建的歌                                                                                 | 直接生效                             |
 | 企划导入的歌（来自人整理的数据库，导入前在预览里确认过）                                                   | 已审核                               |
 
-| `review`     | 前台能否搜到 | 显示                                                      |
-| ------------ | ------------ | --------------------------------------------------------- |
-| `pending`    | 不能         | 待入库：不太像卡拉 OK，等人确认，只在审核页出现（仅资源） |
-| `unreviewed` | 能           | 带「未审核」标记，同一首歌内排在已审核资源之后            |
-| `reviewed`   | 能           | 正常                                                      |
-| `rejected`   | 不能         | 只在管理视图出现                                          |
+| 资源 `status` | 前台能否搜到 | 显示                                                      |
+| ------------- | ------------ | --------------------------------------------------------- |
+| `pending`     | 不能         | 待入库：不太像卡拉 OK，等人确认，只在审核页出现（仅资源） |
+| `unreviewed`  | 能           | 带「未审核」标记，同一首歌内排在已审核资源之后            |
+| `reviewed`    | 能           | 正常                                                      |
+| `rejected`    | 不能         | 只在管理视图出现                                          |
+
+歌曲没有审核：`status` 只有 `active`（正常）和 `excluded`（已排除，不显示，资源不能挂在上面），导入和人新建的歌都是 `active`；文件夹建得对不对，在企划导入的目录确认和资源审核里把关。（2026-12-08：原来歌曲和资源共用 `review` 字段，改成各自的 `status`。）
 
 **审核要确认三件事**：资源是不是这首歌的、是不是卡拉 OK 视频、On / Off Vocal。前一件和后一件可以先显示、以后修正；「是不是卡拉 OK」错了会把无关视频（AMV、翻唱、生活视频）直接放进曲库，所以在显示前先拦一道：机器收录时，标题、分 P 标题或 B 站视频标签里有卡拉 OK 关键词（`KARAOKE_KEYWORDS`，与订阅过滤、网页搜索共用），且时长在 20 秒到 10 分钟之间，才写成未审核；否则写成待入库（`packages/shared/src/rules/karaoke.ts`）。关联到了歌不算数。人手动添加的不经过这道判断；已在待确认里的分 P 被人手动添加同一链接时，直接放进曲库（写成已审核，任何登录用户都可以，只限收录这条路径）。
 
@@ -207,7 +208,7 @@ create table api_keys (
 5. **提取曲名与演唱者**：从视频标题 / 分 P 标题提取（沿用 `search-rules` 里的提取规则）。
 6. **匹配**：**曲名和演唱者都对上、且只对上一个条目**，才自动挂上（`match = auto`）。只有曲名、同名多条、演唱者对不上，一律不挂（`song_id` 为空），留给审核。不猜原唱 / 翻唱。
 7. **自动标签**：标题关键词判断 On / Off Vocal，判断不了标「人声未标注」；按 `uploader_mid` 确保 UP 主标签存在并挂上。
-8. **写入**：按 §4 的原则，登录用户手动提交的写成 `reviewed`，订阅扫描写成 `unreviewed`。不再接受请求里的 `review` 字段。
+8. **写入**：按 §4 的原则，登录用户手动提交的写成 `reviewed`，订阅扫描写成 `unreviewed`。不再接受请求里的审核状态字段。
 
 返回每个分 P 的结果：`created`（含是否挂上歌曲）/ `exists` / `skipped`（附原因）。
 
@@ -334,7 +335,7 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 ### 第 3 步（已完成）
 
-- **收录**：`POST /api/submissions` 每次最多 5 个视频（`{links, songId?, review?}`），当场读详情、匹配、标注、写入，返回每个分 P 的结果（`created` / `exists` / `failed`），一个视频失败不影响其他。合集、收藏夹、UP 主链接先用 `POST /api/submissions/expand` 按页展开成 BV 号，由网页分批提交并显示进度，服务端不需要任务队列。
+- **收录**：`POST /api/submissions` 每次最多 5 个视频（`{links, songId?}`），当场读详情、匹配、标注、写入，返回每个分 P 的结果（`created` / `exists` / `failed`），一个视频失败不影响其他。合集、收藏夹、UP 主链接先用 `POST /api/submissions/expand` 按页展开成 BV 号，由网页分批提交并显示进度，服务端不需要任务队列。
 - **匹配规则**：多 P 视频只看分 P 标题（总标题通常是合集名），单 P 看视频标题加分 P 标题；曲名（或别名）按标题边界规则出现、且演唱者中任一位出现，并且只对上一首歌时才挂上。没填演唱者的歌不参与自动匹配。指定 `songId`（「为这首歌找资源」）时，单 P 视频和指定了分 P 的链接直接挂到这首歌，多 P 视频仍按规则匹配。
 - **自动标签**：人声沿用现有标题规则，判断不了标「未标注Vocal」（原来还按标题自动标 LIVE，2026-12-06 去掉：用处不大，「ラブライブ」也会误中；LIVE 标签仍可手动用）。UP 主标签不写库，网页按 `uploaderMid` 派生。
 - **资源 id** 固定为 `v_<BV号>_<分P>`，同一分 P 不会重复收录。
@@ -388,7 +389,7 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 ### 第 6 步之后：待入库与规则预审
 
 - **B 站视频标签**：收录时一起读视频标签（每个视频多一次请求），原样存进 `videos.source_tags`，曲库接口返回 `sourceTags`，网页搜索时与视频标题一起匹配；不进站内标签表。
-- **待入库**（`review = 'pending'`，界面上起初叫「待确认」，只用于资源）：规则见 §4。曲库接口默认不返回（与已排除一样），状态页的资源数、近 7 天新增、不可用都不算它，另列「待确认」。审核页「待确认」分类写明原因（没有关键词 / 时长异常），通过或排除；页头角标把它算进去。歌曲不能设成待确认。
+- **待入库**（`status = 'pending'`，界面上起初叫「待确认」，只用于资源）：规则见 §4。曲库接口默认不返回（与已排除一样），状态页的资源数、近 7 天新增、不可用都不算它，另列「待确认」。审核页「待确认」分类写明原因（没有关键词 / 时长异常），通过或排除；页头角标把它算进去。歌曲不能设成待确认。
 - **规则预审**：「待审核」不分组，按完整程度排序：每条写明缺什么（未关联歌曲、人声未判断、时长异常、链接已失效），缺得多、缺得要紧的在前，越往下越完整，看到下面都没问题时用勾选批量通过。仍要人点，不自动通过。
 - 写请求成功后清掉状态页缓存（`http/api.ts`），审核、收录完打开状态页就是新的数字。
 

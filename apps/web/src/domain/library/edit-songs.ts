@@ -58,7 +58,7 @@ export function createSongFromVideo(
     groupId: null,
     note: "",
     // 人新建的直接算已审核（docs/redesign.md §4）
-    review: "reviewed" as const,
+    status: "active" as const,
     tagIds: [],
     updatedAt: "",
   };
@@ -116,12 +116,12 @@ export function excludeSongs(
     picks.filter((item) => item.kind === "track").map((item) => item.id),
   );
   const songs = data.songs.filter(
-    (song) => picked.has(song.id) && song.review !== "rejected",
+    (song) => picked.has(song.id) && song.status !== "excluded",
   );
   if (!songs.length) throw new Error("请先选择要排除的歌曲");
   const busy = songs.filter((song) =>
     data.videos.some(
-      (video) => video.songId === song.id && video.review !== "rejected",
+      (video) => video.songId === song.id && video.status !== "rejected",
     ),
   );
   if (busy.length)
@@ -132,6 +132,6 @@ export function excludeSongs(
         (busy.length > 1 ? "等 " + busy.length + " 首歌" : "") +
         "上还挂着资源，先把资源移到别的歌上再排除",
     );
-  for (const song of songs) song.review = "rejected";
+  for (const song of songs) song.status = "excluded";
   return songs.length;
 }

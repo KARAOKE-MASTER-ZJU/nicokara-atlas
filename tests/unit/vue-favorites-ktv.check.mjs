@@ -16,7 +16,7 @@ function video(id, part, tag, options = {}) {
     url: "https://www.bilibili.com/video/BV0000000001/?p=" + part,
     tagIds: [tag],
     available: true,
-    review: "reviewed",
+    status: "reviewed",
     priority: 0,
     ...options,
   };

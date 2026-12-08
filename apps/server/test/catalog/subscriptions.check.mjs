@@ -156,7 +156,7 @@ test("扫描 UP 主：只收卡拉 OK 视频，写成未审核；之后只收新
       ["BV1cc411c7mC", 1],
       ["BV1cc411c7mC", 2],
     ]);
-    assert.ok(videos.every((v) => v.review === "unreviewed"));
+    assert.ok(videos.every((v) => v.status === "unreviewed"));
     assert.ok(videos.every((v) => v.source === "subscription:" + sub.id));
 
     // 刚扫过，没到间隔不会再扫
@@ -164,7 +164,7 @@ test("扫描 UP 主：只收卡拉 OK 视频，写成未审核；之后只收新
 
     // 排除一个，再有新投稿；把上次扫描时间往前调，让它到期
     const rejected = videos.find((v) => v.bvid === "BV1aa411c7mA");
-    await call("PATCH", "/videos/" + rejected.id, { review: "rejected" });
+    await call("PATCH", "/videos/" + rejected.id, { status: "rejected" });
     bilibili.upload("BV1dd411c7mD", "碧天伴走 KTV");
     await db.query(
       "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
@@ -174,7 +174,7 @@ test("扫描 UP 主：只收卡拉 OK 视频，写成未审核；之后只收新
     videos = (await library()).videos;
     assert.ok(videos.some((v) => v.bvid === "BV1dd411c7mD"));
     assert.equal(
-      videos.find((v) => v.bvid === "BV1aa411c7mA").review,
+      videos.find((v) => v.bvid === "BV1aa411c7mA").status,
       "rejected",
       "被排除的不会重新收录",
     );
@@ -295,7 +295,7 @@ test("订阅一个视频的分 P：默认用视频标题命名；之后只收新
       failed: 0,
     });
     const first = (await library()).videos.find((v) => v.page === 1);
-    await call("PATCH", "/videos/" + first.id, { review: "rejected" });
+    await call("PATCH", "/videos/" + first.id, { status: "rejected" });
     // UP 主在同一个视频里追加了第 3 P
     bilibili.videos.get("BV1gg411c7mG").parts.push({
       page: 3,
@@ -314,7 +314,7 @@ test("订阅一个视频的分 P：默认用视频标题命名；之后只收新
     });
     const parts = (await library()).videos
       .filter((v) => v.bvid === "BV1gg411c7mG")
-      .map((v) => [v.page, v.review])
+      .map((v) => [v.page, v.status])
       .sort();
     assert.deepEqual(parts, [
       [1, "rejected"],
@@ -561,7 +561,7 @@ test("机器收录时不像卡拉 OK 的先待确认、不显示：要标题、�
 
     const all = (await library()).videos;
     const of = (bvid) => all.find((v) => v.bvid === bvid);
-    assert.deepEqual(all.map((v) => [v.bvid, v.review]).sort(), [
+    assert.deepEqual(all.map((v) => [v.bvid, v.status]).sort(), [
       ["BV1aa411c7mA", "unreviewed"],
       ["BV1bb411c7mB", "pending"],
       ["BV1cc411c7mC", "unreviewed"],
@@ -583,7 +583,7 @@ test("机器收录时不像卡拉 OK 的先待确认、不显示：要标题、�
         await call(
           "PATCH",
           "/videos/" + pending.id,
-          { review: "reviewed" },
+          { status: "reviewed" },
           "member-token",
         )
       ).status,
@@ -592,7 +592,7 @@ test("机器收录时不像卡拉 OK 的先待确认、不显示：要标题、�
     );
     assert.ok((await visible()).includes("BV1bb411c7mB"), "确认后显示");
     assert.equal(
-      (await call("PATCH", "/songs/s_haru", { review: "pending" })).status,
+      (await call("PATCH", "/songs/s_haru", { status: "pending" })).status,
       400,
       "歌曲没有待确认状态",
     );

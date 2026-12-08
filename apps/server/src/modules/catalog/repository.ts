@@ -9,10 +9,10 @@ import type { DatabaseQuery } from "@/infra/db/database.js";
 // updated_at 以完整精度的文字返回，作为乐观锁比较用的不透明标记
 const stamp = "to_json(updated_at)#>>'{}' AS updated_at";
 
-const songColumns = `id,title,artist,aliases,group_id,note,review,${stamp},
+const songColumns = `id,title,artist,aliases,group_id,note,status,${stamp},
   coalesce((SELECT array_agg(tag_id ORDER BY tag_id) FROM song_tags WHERE song_id=songs.id),'{}') AS tag_ids`;
 const videoColumns = `id,bvid,page,song_id,title,part_title,uploader_name,uploader_mid,duration_sec,
-  priority,review,available,source,source_tags,note,${stamp},
+  priority,status,available,source,source_tags,note,${stamp},
   coalesce((SELECT array_agg(tag_id ORDER BY tag_id) FROM video_tags WHERE video_id=videos.id),'{}') AS tag_ids`;
 const tagColumns = `id,name,scope,kind,sidebar_group,sort_order,aliases,uploader_mid,${stamp}`;
 
@@ -26,7 +26,7 @@ export const toSong = (row: Row): CatalogSong => ({
   aliases: row.aliases as string[],
   groupId: row.group_id as string | null,
   note: row.note as string,
-  review: row.review as CatalogSong["review"],
+  status: row.status as CatalogSong["status"],
   tagIds: row.tag_ids as string[],
   updatedAt: row.updated_at as string,
 });
@@ -42,7 +42,7 @@ export const toVideo = (row: Row): CatalogVideo => ({
   uploaderMid: number(row.uploader_mid),
   durationSec: row.duration_sec as number | null,
   priority: Number(row.priority),
-  review: row.review as CatalogVideo["review"],
+  status: row.status as CatalogVideo["status"],
   available: row.available as boolean,
   source: row.source as string,
   sourceTags: row.source_tags as string[],
@@ -70,15 +70,16 @@ export const toTag = (row: Row): CatalogTag => ({
  */
 export async function readAll(db: DatabaseQuery, includeRejected: boolean) {
   // 待确认（pending）与已排除的不对外显示
-  const visible = includeRejected
+  const visibleSongs = includeRejected ? "" : " WHERE status<>'excluded'";
+  const visibleVideos = includeRejected
     ? ""
-    : " WHERE review NOT IN ('rejected','pending')";
+    : " WHERE status NOT IN ('rejected','pending')";
   const [songs, videos, tags, version] = await Promise.all([
     db.query(
-      `SELECT ${songColumns} FROM songs${visible} ORDER BY created_at,id`,
+      `SELECT ${songColumns} FROM songs${visibleSongs} ORDER BY created_at,id`,
     ),
     db.query(
-      `SELECT ${videoColumns} FROM videos${visible} ORDER BY created_at,id`,
+      `SELECT ${videoColumns} FROM videos${visibleVideos} ORDER BY created_at,id`,
     ),
     db.query(`SELECT ${tagColumns} FROM tags ORDER BY id`),
     db.query<{ version: string }>(
@@ -205,7 +206,7 @@ const songWritable = {
   aliases: "aliases",
   groupId: "group_id",
   note: "note",
-  review: "review",
+  status: "status",
 } as const;
 const videoWritable = {
   bvid: "bvid",
@@ -217,7 +218,7 @@ const videoWritable = {
   uploaderMid: "uploader_mid",
   durationSec: "duration_sec",
   priority: "priority",
-  review: "review",
+  status: "status",
   available: "available",
   source: "source",
   sourceTags: "source_tags",

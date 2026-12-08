@@ -126,7 +126,7 @@ async function sweep(
         started;
     if (!due) return { ran: false, status };
     const dueVideos = await pool.query<{ count: number }>(
-      `SELECT count(DISTINCT bvid)::int AS count FROM videos WHERE review<>'rejected'
+      `SELECT count(DISTINCT bvid)::int AS count FROM videos WHERE status<>'rejected'
         AND (checked_at IS NULL OR checked_at < now()-$1::int*interval '1 hour')`,
       [settings.recheckHours],
     );
@@ -151,7 +151,7 @@ async function sweep(
   let unknownInRow = 0;
   for (let round = 0; round < VIDEOS_PER_ROUND; round++) {
     const next = await pool.query<{ bvid: string }>(
-      `SELECT bvid FROM videos WHERE review<>'rejected'
+      `SELECT bvid FROM videos WHERE status<>'rejected'
         AND (checked_at IS NULL OR checked_at < now()-$1::int*interval '1 hour')
         ORDER BY checked_at NULLS FIRST,id LIMIT 1`,
       [settings.recheckHours],
@@ -170,7 +170,7 @@ async function sweep(
     }
     // 同一个视频的分 P 一次请求就能确认，不论各自是否到期
     const rows = await pool.query<VideoState>(
-      "SELECT id,page,available FROM videos WHERE bvid=$1 AND review<>'rejected'",
+      "SELECT id,page,available FROM videos WHERE bvid=$1 AND status<>'rejected'",
       [bvid],
     );
     const state = await readers.availability(bvid, signal);

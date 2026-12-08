@@ -1,12 +1,14 @@
 import { randomBytes } from "node:crypto";
 import {
   bvidPattern,
-  reviewStates,
+  songStatuses,
+  videoStatuses,
   tagKinds,
   tagScopes,
 } from "@atlas/shared/rules/catalog";
 import type {
-  ReviewState,
+  SongStatus,
+  VideoStatus,
   SongFields,
   TagFields,
   VideoFields,
@@ -104,10 +106,16 @@ function nullableId(value: unknown, label: string) {
   return value === null ? null : checkId(value, label);
 }
 
-function review(value: unknown): ReviewState {
-  if (!reviewStates.includes(value as ReviewState))
+function videoStatus(value: unknown): VideoStatus {
+  if (!videoStatuses.includes(value as VideoStatus))
     throw fail(400, "审核状态不正确");
-  return value as ReviewState;
+  return value as VideoStatus;
+}
+
+function songStatus(value: unknown): SongStatus {
+  if (!songStatuses.includes(value as SongStatus))
+    throw fail(400, "歌曲状态只能是 active 或 excluded");
+  return value as SongStatus;
 }
 
 function integer(value: unknown, label: string, min: number, max: number) {
@@ -154,10 +162,7 @@ export const parseSongFields = (value: unknown) =>
     aliases: (v) => texts(v, "别名"),
     groupId: (v) => nullableId(v, "同曲组"),
     note: (v) => text(v, "备注", 2000),
-    review: (v) => {
-      if (v === "pending") throw fail(400, "歌曲没有待确认状态");
-      return review(v);
-    },
+    status: songStatus,
     tagIds: (v) => ids(v, "标签"),
     // 只能在新建时给（企划导入），之后不能改
     externalRef: (v) => {
@@ -197,7 +202,7 @@ export const parseVideoFields = (value: unknown) =>
         throw fail(400, "排序权重不正确");
       return v;
     },
-    review,
+    status: videoStatus,
     available: (v) => {
       if (typeof v !== "boolean") throw fail(400, "可用状态不正确");
       return v;

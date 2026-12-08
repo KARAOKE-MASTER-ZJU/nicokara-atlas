@@ -14,7 +14,7 @@ export function sortedResources(resources: readonly Resource[]): Resource[] {
     if (!unique.has(resource.id)) unique.set(resource.id, resource);
   return [...unique.values()].sort(
     (a, b) =>
-      Number(a.review !== "reviewed") - Number(b.review !== "reviewed") ||
+      Number(a.status !== "reviewed") - Number(b.status !== "reviewed") ||
       b.priority - a.priority,
   );
 }

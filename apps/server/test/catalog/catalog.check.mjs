@@ -116,7 +116,7 @@ test("songs, videos and tags written through the API read back with their links"
         aliases: [],
         groupId: null,
         note: "",
-        review: "reviewed",
+        status: "active",
         tagIds: ["t_series"],
         updatedAt: undefined,
       },
@@ -271,9 +271,9 @@ test("deleting a tag removes it everywhere, and reverting puts it back where it 
 test("rejected records are hidden from the public library but visible to editors", async () => {
   const { db, call, library } = await setup();
   try {
-    await call("POST", "/songs", { id: "s_r", title: "R", review: "rejected" });
+    await call("POST", "/songs", { id: "s_r", title: "R", status: "excluded" });
     assert.equal(songOf(await library(), "s_r"), undefined);
-    assert.equal(songOf(await library("?all=1"), "s_r").review, "rejected");
+    assert.equal(songOf(await library("?all=1"), "s_r").status, "excluded");
   } finally {
     await db.end();
   }
@@ -378,7 +378,7 @@ test("普通账号新建与编辑直接生效（已审核），也能审核和�
       "member",
     );
     assert.equal(created.status, 201);
-    assert.equal(songOf(await library("?all=1"), "s_m").review, "reviewed");
+    assert.equal(songOf(await library("?all=1"), "s_m").status, "active");
     assert.equal(
       (await call("PATCH", "/songs/s_m", { title: "改名" }, "member")).status,
       200,
@@ -386,13 +386,13 @@ test("普通账号新建与编辑直接生效（已审核），也能审核和�
     const exclude = await call(
       "PATCH",
       "/songs/s_m",
-      { review: "rejected" },
+      { status: "excluded" },
       "member",
     );
     assert.equal(exclude.status, 200);
-    assert.equal(songOf(await library("?all=1"), "s_m").review, "rejected");
+    assert.equal(songOf(await library("?all=1"), "s_m").status, "excluded");
     assert.equal(
-      (await call("PATCH", "/songs/s_m", { review: "reviewed" }, "member"))
+      (await call("PATCH", "/songs/s_m", { status: "active" }, "member"))
         .status,
       200,
       "也能撤销排除",
@@ -428,19 +428,19 @@ test("排除歌曲：上面还挂着资源时不行，同一批里先把资源�
         type: "song.update",
         id: "s_dup",
         expected: songOf(all, "s_dup").updatedAt,
-        data: { review: "rejected" },
+        data: { status: "excluded" },
       },
     ]);
     assert.equal(blocked.status, 409);
     assert.equal(blocked.body.code, "SONG_EXCLUDED");
-    assert.equal(songOf(await library("?all=1"), "s_dup").review, "reviewed");
+    assert.equal(songOf(await library("?all=1"), "s_dup").status, "active");
 
     const moved = await save([
       {
         type: "song.update",
         id: "s_dup",
         expected: songOf(all, "s_dup").updatedAt,
-        data: { review: "rejected" },
+        data: { status: "excluded" },
       },
       {
         type: "video.update",
@@ -451,7 +451,7 @@ test("排除歌曲：上面还挂着资源时不行，同一批里先把资源�
     ]);
     assert.equal(moved.status, 200, JSON.stringify(moved.body));
     const after = await library("?all=1");
-    assert.equal(songOf(after, "s_dup").review, "rejected");
+    assert.equal(songOf(after, "s_dup").status, "excluded");
     assert.equal(videoOf(after, "v_dup").songId, "s_keep");
     assert.equal(songOf(await library(), "s_dup"), undefined, "前台看不到");
 
@@ -470,7 +470,7 @@ test("排除歌曲：上面还挂着资源时不行，同一批里先把资源�
         type: "song.update",
         id: "s_dup",
         expected: songOf(after, "s_dup").updatedAt,
-        data: { review: "reviewed" },
+        data: { status: "active" },
       },
     ]);
     assert.equal(restored.status, 200);

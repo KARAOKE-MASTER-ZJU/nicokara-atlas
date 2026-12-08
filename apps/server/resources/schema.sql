@@ -30,10 +30,10 @@ create table if not exists songs (
   aliases text[] not null default '{}',
   group_id text,
   note text not null default '',
-  review text not null default 'unreviewed' check (review in ('unreviewed', 'reviewed', 'rejected')),
+  -- active 正常，excluded 已排除（不显示，资源也不能挂在上面）
+  status text not null default 'active' check (status in ('active', 'excluded')),
   external_ref text unique,
   created_by text,
-  reviewed_by text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -51,8 +51,9 @@ create table if not exists videos (
   uploader_mid bigint,
   duration_sec integer,
   priority real not null default 0,
-  -- pending：不太像卡拉 OK，等人确认，确认前不显示（docs/redesign.md §4）
-  review text not null default 'unreviewed' check (review in ('pending', 'unreviewed', 'reviewed', 'rejected')),
+  -- 审核状态。pending：不太像卡拉 OK，等人确认，确认前不显示（docs/redesign.md §4）；
+  -- unreviewed 机器收录待确认；reviewed 已审核；rejected 已排除。reviewed_by 记最后改它的人
+  status text not null default 'unreviewed' check (status in ('pending', 'unreviewed', 'reviewed', 'rejected')),
   available boolean not null default true,
   checked_at timestamptz,
   unavailable_reason text,
@@ -67,7 +68,7 @@ create table if not exists videos (
   unique (bvid, page)
 );
 create index if not exists videos_song on videos (song_id);
-create index if not exists videos_review on videos (review);
+create index if not exists videos_status on videos (status);
 create index if not exists videos_checked on videos (checked_at nulls first);
 
 create table if not exists song_tags (

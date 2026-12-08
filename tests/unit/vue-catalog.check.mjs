@@ -37,7 +37,7 @@ const song = (id, title, artist, tagIds) => ({
   aliases: [],
   groupId: null,
   note: "",
-  review: "reviewed",
+  status: "active",
   updatedAt: "",
 });
 const video = (id, songId, title, tagIds, available = true) => ({
@@ -47,7 +47,7 @@ const video = (id, songId, title, tagIds, available = true) => ({
   partTitle: "",
   tagIds,
   available,
-  review: "reviewed",
+  status: "reviewed",
   priority: 0,
   url: "",
 });
@@ -243,8 +243,8 @@ test("按审核状态筛选：只看已审核时未审核的资源不出现，�
       songs: [song("s", "星图", "歌手 A", [])],
       videos: [
         video("ok", "s", "星图 KTV", []),
-        { ...video("new", "s", "星图 新收录", []), review: "unreviewed" },
-        { ...video("loose", null, "无名曲 卡拉OK", []), review: "unreviewed" },
+        { ...video("new", "s", "星图 新收录", []), status: "unreviewed" },
+        { ...video("loose", null, "无名曲 卡拉OK", []), status: "unreviewed" },
       ],
     }),
   );
@@ -270,16 +270,16 @@ test("审核页每条资源只在一个分类里，未关联歌曲的资源给�
     songs: [
       song("s1", "Palette", "島村卯月", []),
       song("s2", "星图", "歌手 A", []),
-      { ...song("s3", "Palette", "重复导入", []), review: "rejected" },
+      { ...song("s3", "Palette", "重复导入", []), status: "excluded" },
     ],
     videos: [
-      { ...video("a", "s2", "星图 KTV", []), review: "reviewed" },
+      { ...video("a", "s2", "星图 KTV", []), status: "reviewed" },
       {
         ...video("b", null, "【ニコカラ】Palette – CINDERELLA GIRLS", []),
-        review: "unreviewed",
+        status: "unreviewed",
       },
-      { ...video("c", "s2", "星图 报错的", []), review: "unreviewed" },
-      { ...video("d", null, "广告", []), review: "rejected" },
+      { ...video("c", "s2", "星图 报错的", []), status: "unreviewed" },
+      { ...video("d", null, "广告", []), status: "rejected" },
     ],
   };
   const reports = [{ id: "1", videoId: "c", kind: "wrong_tag", note: "" }];
@@ -314,27 +314,27 @@ test("规则预审：待审核按完整程度排序，缺得多的在前并写�
     videos: [
       {
         ...video("fine", "s1", "星图 KTV", ["off"]),
-        review: "unreviewed",
+        status: "unreviewed",
         durationSec: 240,
       },
       {
         ...video("loose", null, "星图 KTV", ["vocal-unmarked"]),
-        review: "unreviewed",
+        status: "unreviewed",
         durationSec: 240,
       },
       {
         ...video("long", "s1", "星图 KTV", ["on"]),
-        review: "unreviewed",
+        status: "unreviewed",
         durationSec: 3600,
       },
       {
         ...video("amv", "s1", "【AMV】星图", ["on"]),
-        review: "pending",
+        status: "pending",
         durationSec: 240,
       },
       {
         ...video("tagged", "s1", "星图", ["on"]),
-        review: "pending",
+        status: "pending",
         sourceTags: ["卡拉OK"],
         durationSec: 5,
       },

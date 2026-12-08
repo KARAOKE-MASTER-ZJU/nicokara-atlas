@@ -433,7 +433,6 @@ async function importCatalog(pool: Pool, id: string, actor: Actor) {
           note: song.note,
           tagIds: [...new Set(tagIds)],
           externalRef: song.ref,
-          review: "reviewed",
         },
       });
       batchCreated++;

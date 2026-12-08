@@ -12,13 +12,13 @@ const songFields = [
   "aliases",
   "groupId",
   "note",
-  "review",
+  "status",
   "tagIds",
 ] as const;
 const videoFields = [
   "songId",
   "note",
-  "review",
+  "status",
   "available",
   "tagIds",
 ] as const;
@@ -109,13 +109,13 @@ export function draftChanges(
   for (const song of draft.songs) {
     const before = songsBefore.get(song.id);
     if (!before) {
-      // 新歌不带审核状态，由服务器按账号决定（管理员新建的直接算已审核）
+      // 新歌不带状态，由服务器定（默认正常）
       createSongs.push({
         type: "song.create",
         id: song.id,
         data: Object.fromEntries(
           songFields
-            .filter((field) => field !== "review")
+            .filter((field) => field !== "status")
             .map((field) => [field, song[field]]),
         ),
       });

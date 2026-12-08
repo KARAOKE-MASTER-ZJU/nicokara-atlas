@@ -102,16 +102,16 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
   const settings = await readSettings(db);
   const counts = await db.query<SiteStatus["catalog"]>(
     `SELECT
-      (SELECT count(*)::int FROM songs WHERE review<>'rejected') AS songs,
-      count(*) FILTER (WHERE review NOT IN ('rejected','pending'))::int AS videos,
-      count(*) FILTER (WHERE review NOT IN ('rejected','pending') AND created_at > now()-interval '7 days')::int AS recent,
-      count(*) FILTER (WHERE review='pending')::int AS pending,
-      count(*) FILTER (WHERE review='unreviewed')::int AS unreviewed,
+      (SELECT count(*)::int FROM songs WHERE status<>'excluded') AS songs,
+      count(*) FILTER (WHERE status NOT IN ('rejected','pending'))::int AS videos,
+      count(*) FILTER (WHERE status NOT IN ('rejected','pending') AND created_at > now()-interval '7 days')::int AS recent,
+      count(*) FILTER (WHERE status='pending')::int AS pending,
+      count(*) FILTER (WHERE status='unreviewed')::int AS unreviewed,
       (SELECT count(DISTINCT r.video_id)::int FROM reports r JOIN videos v ON v.id=r.video_id
-        WHERE r.resolved_at IS NULL AND v.review<>'rejected') AS reported,
-      count(*) FILTER (WHERE review NOT IN ('rejected','pending') AND NOT available)::int AS unavailable,
-      count(*) FILTER (WHERE review='rejected')::int AS excluded,
-      count(DISTINCT bvid) FILTER (WHERE review<>'rejected'
+        WHERE r.resolved_at IS NULL AND v.status<>'rejected') AS reported,
+      count(*) FILTER (WHERE status NOT IN ('rejected','pending') AND NOT available)::int AS unavailable,
+      count(*) FILTER (WHERE status='rejected')::int AS excluded,
+      count(DISTINCT bvid) FILTER (WHERE status<>'rejected'
         AND (checked_at IS NULL OR checked_at < now()-$1::int*interval '1 hour'))::int AS "dueForCheck"
     FROM videos`,
     [settings.recheckHours],
@@ -280,12 +280,12 @@ export async function readRunVideos(
     page: number;
     title: string;
     partTitle: string;
-    review: string;
+    status: string;
     available: boolean;
     songTitle: string | null;
     songArtist: string | null;
   }>(
-    `SELECT v.id,v.bvid,v.page,v.title,v.part_title AS "partTitle",v.review,v.available,
+    `SELECT v.id,v.bvid,v.page,v.title,v.part_title AS "partTitle",v.status,v.available,
         s.title AS "songTitle",s.artist AS "songArtist"
       FROM unnest($1::text[]) WITH ORDINALITY AS l(id,n)
       JOIN videos v ON v.id=l.id LEFT JOIN songs s ON s.id=v.song_id

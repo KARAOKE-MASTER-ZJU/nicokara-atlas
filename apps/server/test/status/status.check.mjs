@@ -115,15 +115,15 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
     const id = (bvid, page = 1) =>
       videos.find((v) => v.bvid === bvid && v.page === page).id;
     await call("PATCH", "/videos/" + id("BV1cc411c7mC"), {
-      review: "rejected",
+      status: "rejected",
     });
     // 模拟订阅收录（机器判断）的资源：等人确认
     await db.query(
-      "UPDATE videos SET review='unreviewed' WHERE bvid='BV1bb411c7mB'",
+      "UPDATE videos SET status='unreviewed' WHERE bvid='BV1bb411c7mB'",
     );
     // 模拟订阅收录时判断不像卡拉 OK 的资源：待确认，不算进曲库的资源数
     await db.query(
-      "UPDATE videos SET review='pending' WHERE bvid='BV1dd411c7mD'",
+      "UPDATE videos SET status='pending' WHERE bvid='BV1dd411c7mD'",
     );
     await call(
       "POST",

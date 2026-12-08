@@ -47,7 +47,7 @@ const duplicate = computed(() => {
   return (
     catalog.saved.songs.find(
       (item) =>
-        item.review !== "rejected" &&
+        item.status !== "excluded" &&
         fold(item.title) === title &&
         fold(item.artist) === artist,
     ) ?? null

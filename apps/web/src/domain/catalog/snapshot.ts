@@ -109,7 +109,7 @@ export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
     if (source.songId && source.available) recorded.add(source.songId);
     const video = {
       ...source,
-      tagIds: [...source.tagIds, reviewTags[source.review].id],
+      tagIds: [...source.tagIds, reviewTags[source.status].id],
     };
     if (!video.uploaderMid) return video;
     let id = byMid.get(video.uploaderMid);
@@ -146,7 +146,7 @@ export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
         aliases: video.partTitle ? [video.partTitle] : [],
         groupId: null,
         note: "",
-        review: video.review,
+        status: video.status === "rejected" ? "excluded" : "active",
         tagIds: [],
         updatedAt: video.updatedAt,
         unattached: true,

@@ -76,7 +76,7 @@ const reviewCount = computed(() =>
   account.profile && catalog.online
     ? new Set([
         ...catalog.saved.videos
-          .filter((video) => video.review === "unreviewed")
+          .filter((video) => video.status === "unreviewed")
           .map((video) => video.id),
         ...reportedVideos.value,
       ]).size + pendingCount.value

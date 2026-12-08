@@ -516,15 +516,15 @@ const songText = (video: RunVideo) =>
                     /></a>
                     <span class="video-right">
                       <span class="video-song">{{ songText(video) }}</span>
-                      <span v-if="video.review === 'pending'" class="tag"
+                      <span v-if="video.status === 'pending'" class="tag"
                         >待入库</span
                       >
                       <span
-                        v-else-if="video.review === 'unreviewed'"
+                        v-else-if="video.status === 'unreviewed'"
                         class="tag"
                         >未审核</span
                       >
-                      <span v-else-if="video.review === 'rejected'" class="tag"
+                      <span v-else-if="video.status === 'rejected'" class="tag"
                         >已排除</span
                       >
                       <span v-if="!video.available" class="tag is-warn"

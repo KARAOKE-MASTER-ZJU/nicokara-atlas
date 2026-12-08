@@ -44,12 +44,20 @@ const reviewDenied = () =>
   fail(403, "这个账号不能审核或排除", "REVIEW_FORBIDDEN");
 
 /**
- * 新建记录的审核状态（docs/redesign.md §4）：审核只用来确认机器的判断，
- * 人新建的默认已审核；机器收录（订阅扫描）明确传 unreviewed；直接建成已排除要管理员
+ * 新建记录的状态（docs/redesign.md §4）：审核只用来确认机器的判断，
+ * 人新建的资源默认已审核、歌曲默认正常；机器收录（订阅扫描）明确传 unreviewed；直接建成已排除要能审核
  */
-function initialReview(context: Context, requested: unknown) {
-  if (requested === undefined) return "reviewed";
-  if (requested === "rejected" && !context.reviewer) throw reviewDenied();
+function initialStatus(
+  context: Context,
+  entity: "song" | "video",
+  requested: unknown,
+) {
+  if (requested === undefined) return entity === "song" ? "active" : "reviewed";
+  if (
+    (requested === "rejected" || requested === "excluded") &&
+    !context.reviewer
+  )
+    throw reviewDenied();
   return requested;
 }
 
@@ -118,7 +126,7 @@ async function create(
   const extra: Record<string, unknown> = {};
   if (entity === "song") {
     if (typeof columns.title !== "string") throw fail(400, "曲名不能为空");
-    columns.review = initialReview(context, columns.review);
+    columns.status = initialStatus(context, "song", columns.status);
     extra.created_by = actor;
     if (columns.externalRef !== undefined) {
       extra.external_ref = columns.externalRef;
@@ -128,7 +136,7 @@ async function create(
   } else if (entity === "video") {
     if (typeof columns.bvid !== "string") throw fail(400, "BV 号不能为空");
     if (typeof columns.title !== "string") throw fail(400, "视频标题不能为空");
-    columns.review = initialReview(context, columns.review);
+    columns.status = initialStatus(context, "video", columns.status);
     columns.source ??= "manual";
     extra.created_by = actor;
     await checkSongExists(context, (columns.songId as string) ?? null);
@@ -185,17 +193,17 @@ async function update(
   const extra: Record<string, unknown> = {};
   if (
     entity !== "tag" &&
-    columns.review !== undefined &&
-    columns.review !== (current as CatalogSong).review
+    columns.status !== undefined &&
+    columns.status !== (current as CatalogSong | CatalogVideo).status
   ) {
     // 待入库的资源被人手动添加同一链接，等于人确认过是卡拉 OK，收录流水线可以放行；
-    // 其余审核状态的改动只有管理员能做
+    // 其余状态的改动（审核、排除）要能审核
     const release =
       context.releasePending &&
-      (current as CatalogVideo).review === "pending" &&
-      columns.review === "reviewed";
+      (current as CatalogVideo).status === "pending" &&
+      columns.status === "reviewed";
     if (!context.reviewer && !release) throw reviewDenied();
-    extra.reviewed_by = actor;
+    if (entity === "video") extra.reviewed_by = actor;
   }
   try {
     await repository.updateOne(client, entity, current.id, columns, extra);
@@ -205,7 +213,7 @@ async function update(
   if (entity !== "tag" && tagIds)
     await repository.replaceTags(client, entity, current.id, tagIds);
   // 资源被排除后不再显示，它上面未处理的报错随之算作已解决
-  if (entity === "video" && extra.reviewed_by && columns.review === "rejected")
+  if (entity === "video" && extra.reviewed_by && columns.status === "rejected")
     await repository.resolveReports(client, [current.id], "resolved", actor);
   const after = (await repository.readOne(client, entity, current.id))!;
   if (action === "update" && same(after, current)) return after;
@@ -320,7 +328,7 @@ async function checkExcludedSongs(client: PoolClient, ids: readonly string[]) {
   const found = await client.query<{ song: string; video: string }>(
     `SELECT s.title AS song, v.title AS video FROM videos v
       JOIN songs s ON s.id=v.song_id
-      WHERE v.review<>'rejected' AND s.review='rejected'
+      WHERE v.status<>'rejected' AND s.status='excluded'
         AND (v.id=ANY($1) OR s.id=ANY($1))
       LIMIT 1`,
     [ids],

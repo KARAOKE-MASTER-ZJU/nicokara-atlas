@@ -5,7 +5,8 @@ import type {
 } from "@atlas/shared/rules/catalog";
 
 export type {
-  ReviewState,
+  SongStatus,
+  VideoStatus,
   TagKind,
   TagScope,
 } from "@atlas/shared/rules/catalog";

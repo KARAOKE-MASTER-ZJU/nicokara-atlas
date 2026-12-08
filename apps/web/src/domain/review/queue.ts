@@ -79,10 +79,10 @@ export function reviewQueue(
     tab === "reported"
       ? byVideo.has(video.id)
       : tab === "rejected" || tab === "pending"
-        ? video.review === tab
-        : video.review === "unreviewed" && !byVideo.has(video.id),
+        ? video.status === tab
+        : video.status === "unreviewed" && !byVideo.has(video.id),
   );
-  const choosable = snapshot.songs.filter((song) => song.review !== "rejected");
+  const choosable = snapshot.songs.filter((song) => song.status !== "excluded");
   const queue = picked.reverse().map((video) => {
     const song = video.songId ? (songs.get(video.songId) ?? null) : null;
     const text = video.partTitle || video.title;
@@ -120,7 +120,7 @@ const weightOf = (item: ReviewItem) =>
 
 /** 被排除的歌（「已排除」分类里与资源一起列出，可以撤销），后排除的在前 */
 export function excludedSongs(snapshot: CatalogSnapshot) {
-  return snapshot.songs.filter((song) => song.review === "rejected").reverse();
+  return snapshot.songs.filter((song) => song.status === "excluded").reverse();
 }
 
 /** 各分类的数量，用于页签上的数字；已排除含歌曲与资源 */
@@ -130,14 +130,14 @@ export function reviewCounts(
 ) {
   const reported = new Set(reports.map((report) => report.videoId));
   return {
-    pending: snapshot.videos.filter((video) => video.review === "pending")
+    pending: snapshot.videos.filter((video) => video.status === "pending")
       .length,
     unreviewed: snapshot.videos.filter(
-      (video) => video.review === "unreviewed" && !reported.has(video.id),
+      (video) => video.status === "unreviewed" && !reported.has(video.id),
     ).length,
     reported: reported.size,
     rejected:
-      snapshot.videos.filter((video) => video.review === "rejected").length +
+      snapshot.videos.filter((video) => video.status === "rejected").length +
       excludedSongs(snapshot).length,
   };
 }

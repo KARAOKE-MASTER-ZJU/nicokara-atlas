@@ -166,7 +166,7 @@ test("收录一个视频：读详情、挂歌、标注；人手动添加的直�
     );
     const saved = await video("BV1aa411c7mA");
     assert.equal(saved.songId, "s_haru");
-    assert.equal(saved.review, "reviewed");
+    assert.equal(saved.status, "reviewed");
     assert.deepEqual(saved.tagIds, ["off"]);
     assert.equal(saved.uploaderName, "字幕组甲");
     assert.equal(saved.uploaderMid, 101);
@@ -252,7 +252,7 @@ test("为指定歌曲找资源：单 P 视频直接挂到这首歌", async () =>
     });
     const saved = await video("BV1bb411c7mB");
     assert.equal(saved.songId, "s_haru_cover");
-    assert.equal(saved.review, "reviewed");
+    assert.equal(saved.status, "reviewed");
   } finally {
     await db.end();
   }
@@ -317,7 +317,7 @@ test("任何人都能报错；报错不改变审核状态，登录用户都能�
   try {
     await call("POST", "/submissions", {
       links: ["BV1aa411c7mA", "BV1bb411c7mB"],
-      review: "reviewed",
+      status: "reviewed",
     });
     const a = (await video("BV1aa411c7mA")).id;
     const b = (await video("BV1bb411c7mB")).id;
@@ -329,7 +329,7 @@ test("任何人都能报错；报错不改变审核状态，登录用户都能�
         (await call("POST", "/reports", { videoId, kind }, false)).status,
         200,
       );
-    assert.equal((await video("BV1aa411c7mA")).review, "reviewed");
+    assert.equal((await video("BV1aa411c7mA")).status, "reviewed");
     assert.deepEqual(
       (await call("GET", "/reports")).body.map((r) => r.videoId).sort(),
       [a, b].sort(),
@@ -372,11 +372,11 @@ test("普通账号手动添加的也直接算已审核；请求里的审核状�
     const result = await call(
       "POST",
       "/submissions",
-      { links: ["BV1aa411c7mA"], review: "unreviewed" },
+      { links: ["BV1aa411c7mA"], status: "unreviewed" },
       "member",
     );
     assert.equal(result.status, 200);
-    assert.equal((await video("BV1aa411c7mA")).review, "reviewed");
+    assert.equal((await video("BV1aa411c7mA")).status, "reviewed");
   } finally {
     await db.end();
   }
@@ -404,7 +404,7 @@ test("被排除过的分 P 再提交时不会重新收录，并标明此前已�
   try {
     await call("POST", "/submissions", { links: ["BV1aa411c7mA"] });
     const { id } = await video("BV1aa411c7mA");
-    await call("PATCH", "/videos/" + id, { review: "rejected" });
+    await call("PATCH", "/videos/" + id, { status: "rejected" });
     const again = await call("POST", "/submissions", {
       links: ["BV1aa411c7mA"],
     });
@@ -412,7 +412,7 @@ test("被排除过的分 P 再提交时不会重新收录，并标明此前已�
       again.body.results.map((r) => [r.status, r.id]),
       [["rejected", id]],
     );
-    assert.equal((await video("BV1aa411c7mA")).review, "rejected");
+    assert.equal((await video("BV1aa411c7mA")).status, "rejected");
   } finally {
     await db.end();
   }
@@ -427,7 +427,7 @@ test("人手动添加的不看卡拉 OK 关键词，直接显示；B 站视频�
     });
     const shown = (await call("GET", "/library", undefined, null)).body.videos;
     assert.deepEqual(
-      shown.map((v) => [v.bvid, v.page, v.review, v.sourceTags]),
+      shown.map((v) => [v.bvid, v.page, v.status, v.sourceTags]),
       [["BV1cc411c7mC", 3, "reviewed", ["MyGO!!!!!", "歌回"]]],
     );
   } finally {
@@ -443,7 +443,7 @@ test("待入库的资源被人手动添加同一链接时直接放进曲库，�
       links: ["https://www.bilibili.com/video/BV1bb411c7mB/"],
     });
     // 模拟订阅收录时判断不像卡拉 OK
-    await db.query("UPDATE videos SET review='pending'");
+    await db.query("UPDATE videos SET status='pending'");
     const visible = async () =>
       (await call("GET", "/library", undefined, false)).body.videos.map(
         (v) => v.bvid,
@@ -463,7 +463,7 @@ test("待入库的资源被人手动添加同一链接时直接放进曲库，�
     assert.deepEqual(await visible(), ["BV1bb411c7mB"]);
     const [video] = (await call("GET", "/library", undefined, false)).body
       .videos;
-    assert.equal(video.review, "reviewed");
+    assert.equal(video.status, "reviewed");
   } finally {
     await db.end();
   }

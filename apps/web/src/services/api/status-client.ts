@@ -77,7 +77,7 @@ export interface RunVideo {
   readonly page: number;
   readonly title: string;
   readonly partTitle: string;
-  readonly review: "pending" | "unreviewed" | "reviewed" | "rejected";
+  readonly status: "pending" | "unreviewed" | "reviewed" | "rejected";
   readonly available: boolean;
   readonly songTitle: string | null;
   readonly songArtist: string | null;

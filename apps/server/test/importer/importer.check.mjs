@@ -89,10 +89,10 @@ test("交来目录后先预览；确认导入后新歌写成已审核，同曲�
     assert.equal(applied.status, 200, JSON.stringify(applied.body));
     assert.deepEqual(applied.body.result, { created: 3, existing: 0 });
     const { songs, tags } = await library();
-    assert.deepEqual(songs.map((s) => [s.title, s.review]).sort(), [
-      ["曲1", "reviewed"],
-      ["曲2", "reviewed"],
-      ["曲3", "reviewed"],
+    assert.deepEqual(songs.map((s) => [s.title, s.status]).sort(), [
+      ["曲1", "active"],
+      ["曲2", "active"],
+      ["曲3", "active"],
     ]);
     const group = (title) => songs.find((s) => s.title === title).groupId;
     assert.equal(group("曲1"), group("曲2"), "同一曲目的版本同组");
@@ -128,7 +128,7 @@ test("导入过的歌以后不再碰：人工改名、排除都保留，下次�
     await call("PATCH", "/songs/" + byTitle("曲1"), {
       title: "人工改过的名字",
     });
-    await call("PATCH", "/songs/" + byTitle("曲2"), { review: "rejected" });
+    await call("PATCH", "/songs/" + byTitle("曲2"), { status: "excluded" });
 
     const second = (
       await importer(
@@ -141,10 +141,10 @@ test("导入过的歌以后不再碰：人工改名、排除都保留，下次�
     assert.equal(second.newSongs, 1, "只有 4 是新的");
     await call("POST", "/import/catalogs/" + second.id + "/apply", {});
     songs = (await library()).songs;
-    assert.deepEqual(songs.map((s) => [s.title, s.review]).sort(), [
-      ["人工改过的名字", "reviewed"],
-      ["曲2", "rejected"],
-      ["曲4", "reviewed"],
+    assert.deepEqual(songs.map((s) => [s.title, s.status]).sort(), [
+      ["人工改过的名字", "active"],
+      ["曲2", "excluded"],
+      ["曲4", "active"],
     ]);
   } finally {
     await db.end();
@@ -275,7 +275,7 @@ test("导入程序可以查本站已有哪些外部编号（含已排除的）�
     ).body;
     await call("POST", "/import/catalogs/" + first.id + "/apply", {});
     const { songs } = await library();
-    await call("PATCH", "/songs/" + songs[0].id, { review: "rejected" });
+    await call("PATCH", "/songs/" + songs[0].id, { status: "excluded" });
     const known = await importer(
       "GET",
       "/import/known?prefix=" + encodeURIComponent("llfans:version:"),
