@@ -8,7 +8,7 @@ import type {
   FilterOption,
   FilterOptionGroup,
 } from "@/domain/catalog/facets.ts";
-import type { FilterPanelEditor } from "./filter-panel-editor.ts";
+import type { DropPlace, FilterPanelEditor } from "./filter-panel-editor.ts";
 
 const props = defineProps<{
   dimension: FilterDimension;
@@ -51,6 +51,29 @@ function shown(labels: readonly FilterOption[]) {
       label.hasChildren && collapsed.value.has(label.id) ? label.depth : null;
     return true;
   });
+}
+
+/**
+ * 拖到一行上时按指针高度算落点：上 1/4 排在前面，下 1/4 排在后面，中间放进去；
+ * 展开着的上级下沿紧挨着它的第一个下级，那里也算放进去
+ */
+function dropPlace(event: DragEvent, label: FilterOption): DropPlace {
+  const row = event.currentTarget as HTMLElement;
+  const { top, height } = row.getBoundingClientRect();
+  const y = (event.clientY - top) / height;
+  if (y < 0.25) return "before";
+  if (y > 0.75 && !(label.hasChildren && isOpen(label))) return "after";
+  return "inside";
+}
+function dropOn(event: DragEvent, label: FilterOption) {
+  const place = props.editor?.highlighted(label.id);
+  props.editor?.drop(event, label.id);
+  // 放进收起的上级后展开它，免得刚拖进去的分类看不见
+  if (place === "inside" && collapsed.value.has(label.id)) {
+    const next = new Set(collapsed.value);
+    next.delete(label.id);
+    collapsed.value = next;
+  }
 }
 
 /** 折叠起来的上级里有没有已选的下级（有就在名字旁点一个小圆点，免得已选项被藏起来找不到） */
@@ -196,14 +219,16 @@ function categoryCreated(id: string) {
             :key="label.id"
             class="filter-row"
             :class="{
-              'filter-drop': editor?.highlighted(label.id),
+              'filter-drop': editor?.highlighted(label.id) === 'inside',
+              'drop-before': editor?.highlighted(label.id) === 'before',
+              'drop-after': editor?.highlighted(label.id) === 'after',
               'tree-row': group.key === 'category',
             }"
             :style="{ '--depth': label.depth }"
             :data-filter-option="label.id"
-            @dragover="editor?.over($event, label.id)"
+            @dragover="editor?.over($event, label.id, dropPlace($event, label))"
             @dragleave="editor?.leave($event, label.id)"
-            @drop="editor?.drop($event, label.id)"
+            @drop="dropOn($event, label)"
           >
             <span
               v-for="level in label.depth"
@@ -511,6 +536,23 @@ function categoryCreated(id: string) {
     outline: 2px dashed var(--accent);
     outline-offset: -2px;
     background: var(--accent-soft);
+  }
+  /* 排在前面 / 后面：在这一行的上沿或下沿画插入线，从这一层的缩进处开始 */
+  .drop-before::after,
+  .drop-after::after {
+    content: "";
+    position: absolute;
+    inset-inline: calc(6px + var(--depth, 0) * 16px) 8px;
+    block-size: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  .drop-before::after {
+    inset-block-start: -1.5px;
+  }
+  .drop-after::after {
+    inset-block-end: -1.5px;
   }
   .filter-option input[type="checkbox"] {
     appearance: none;

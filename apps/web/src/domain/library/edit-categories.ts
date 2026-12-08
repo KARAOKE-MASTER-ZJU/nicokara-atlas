@@ -90,25 +90,45 @@ export function categoryChoices(data: Pick<LibraryDraft, "categories">) {
 }
 
 /**
- * 把分类放到某个上级下、排在 before 前面（没有 before 时排在最后），并重排这一层的顺序
- * @param parentId 新的上级；为空是顶层
+ * 分类放到哪：某个分类前面 / 后面（和它同一层），或某个上级里的最后（null 是顶层）
  */
+export type CategoryPlace =
+  { before: string } | { after: string } | { inside: string | null };
+
+/** 某一层的分类按显示顺序排好（手动排序在前，其余按名字），可以去掉一个 */
+export function orderedSiblings(
+  data: LibraryDraft,
+  parentId: string | null,
+  except?: string,
+) {
+  return siblings(data, parentId)
+    .filter((item) => item.id !== except)
+    .sort(compareSiblings);
+}
+
+/** 移动分类，并按新顺序重排那一层的手动排序 */
 export function moveCategory(
   data: LibraryDraft,
   id: string,
-  parentId: string | null,
-  before?: string,
+  place: CategoryPlace,
 ) {
   const category = find(data, id);
-  if (id === before) return;
+  const anchor =
+    "inside" in place
+      ? null
+      : find(data, "before" in place ? place.before : place.after);
+  if (anchor?.id === id) return;
+  const parentId = anchor
+    ? (anchor.parentId ?? null)
+    : (place as { inside: string | null }).inside;
   checkParent(data, id, parentId);
   if ((category.parentId ?? null) !== parentId)
     checkName(data, category.name, parentId, id);
-  const peers = siblings(data, parentId)
-    .filter((item) => item.id !== id)
-    .sort(compareSiblings);
-  const position = peers.findIndex((item) => item.id === before);
-  peers.splice(position < 0 ? peers.length : position, 0, category);
+  const peers = orderedSiblings(data, parentId, id);
+  const at = anchor
+    ? peers.indexOf(anchor) + ("after" in place ? 1 : 0)
+    : peers.length;
+  peers.splice(at, 0, category);
   category.parentId = parentId;
   peers.forEach((item, i) => {
     item.order = i;

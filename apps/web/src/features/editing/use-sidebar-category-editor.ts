@@ -1,7 +1,10 @@
 import { computed, ref, watch } from "vue";
-import type { FilterPanelEditor } from "@/components/ui/filter-panel-editor.ts";
+import type {
+  DropPlace,
+  FilterPanelEditor,
+} from "@/components/ui/filter-panel-editor.ts";
 import { useNotice } from "@/composables/notice.ts";
-import { parentOf } from "@/domain/catalog/categories.ts";
+import { ancestorsOf } from "@/domain/catalog/categories.ts";
 import { categoryOfFacet, vocalOfFacet } from "@/domain/catalog/facets.ts";
 import { moveCategory } from "@/domain/library/edit-categories.ts";
 import { errorMessage } from "@/services/api/http.ts";
@@ -9,21 +12,21 @@ import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
 
 /**
- * 编辑模式的侧栏：分类可以编辑、拖动排序，也可以和人声一起拖到歌曲 / 资源上
- * 拖到某个分类上 = 放到它所在的那一层、排在它前面；拖到分组空白处 = 顶层最后
+ * 编辑模式的侧栏：分类可以编辑、拖动排序或换上级，也可以和人声一起拖到歌曲 / 资源上
+ * 拖到某个分类上：上沿排在它前面、下沿排在它后面、中间放进它里面；拖到分组空白处 = 顶层最后
  */
 export function useSidebarCategoryEditor() {
   const edit = useEditingStore(),
     ui = useEditingUi(),
     notify = useNotice();
-  const target = ref("");
+  const target = ref<{ key: string; place: DropPlace } | null>(null);
   watch(ui.dragged, (id) => {
-    if (!id) target.value = "";
+    if (!id) target.value = null;
   });
   const draggedCategory = () => categoryOfFacet(ui.dragged.value);
 
   const api: FilterPanelEditor = {
-    highlighted: (key) => target.value === key,
+    highlighted: (key) => (target.value?.key === key ? target.value.place : ""),
     draggable: (id) => !!categoryOfFacet(id) || !!vocalOfFacet(id),
     start(event, id) {
       if (!event.dataTransfer) return;
@@ -34,40 +37,56 @@ export function useSidebarCategoryEditor() {
     finish() {
       ui.dragged.value = "";
     },
-    over(event, key) {
-      // 只有分类能在侧栏里排序；放到分类行上，或分类分组的空白处
-      if (!draggedCategory() || (key !== "category" && !categoryOfFacet(key)))
+    over(event, key, place = "inside") {
+      // 只有分类能在侧栏里移动；放到分类行上，或分类分组的空白处
+      const id = draggedCategory();
+      const anchor = categoryOfFacet(key);
+      if (!id || (key !== "category" && !anchor)) return;
+      // 放到自己或自己的下级上会成环，不给落点
+      if (
+        anchor &&
+        (anchor === id ||
+          ancestorsOf(anchor, edit.index.categories).includes(id))
+      ) {
+        target.value = null;
         return;
+      }
       event.preventDefault();
       event.stopPropagation();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-      target.value = key;
+      target.value = { key, place: anchor ? place : "inside" };
     },
     leave(event, key) {
       if (
-        target.value !== key ||
+        target.value?.key !== key ||
         (event.currentTarget instanceof Element &&
           event.relatedTarget instanceof Node &&
           event.currentTarget.contains(event.relatedTarget))
       )
         return;
-      target.value = "";
+      target.value = null;
     },
-    drop(event, before) {
+    drop(event, key) {
       const id = draggedCategory();
-      const anchor = before ? categoryOfFacet(before) : undefined;
-      if (!id || (before && !anchor)) return;
+      const anchor = key ? categoryOfFacet(key) : undefined;
+      const place =
+        target.value?.key === (key ?? "category") ? target.value.place : "";
+      if (!id || (key && !anchor) || !place) return;
       event.preventDefault();
       event.stopPropagation();
       ui.dragged.value = "";
-      if (id === anchor) return;
       try {
         edit.change((next) =>
           moveCategory(
             next.data,
             id,
-            anchor ? parentOf(anchor, edit.index.categories) : null,
-            anchor,
+            !anchor
+              ? { inside: null }
+              : place === "inside"
+                ? { inside: anchor }
+                : place === "before"
+                  ? { before: anchor }
+                  : { after: anchor },
           ),
         );
       } catch (error) {

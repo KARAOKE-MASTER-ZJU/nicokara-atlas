@@ -26,6 +26,7 @@ import {
   makeCategory,
   mergeCategory,
   moveCategory,
+  orderedSiblings,
   parentChoices,
 } from "../../apps/web/src/domain/library/edit-categories.ts";
 
@@ -175,7 +176,7 @@ test("加下级分类时连同上级一起挂上，之后可以单独去掉；�
       // 先建下级再建上级，然后把下级挪进去：草稿里下级排在上级前面
       makeCategory(draft, "下级", "c_child");
       makeCategory(draft, "上级", "c_root");
-      moveCategory(draft, "c_child", "c_root");
+      moveCategory(draft, "c_child", { inside: "c_root" });
       makeCategory(draft, "没用上的分类", "c_unused");
       assert.equal(addCategory(draft, target, "c_child"), 1);
       assert.deepEqual(
@@ -294,6 +295,42 @@ test("改上级：选项去掉自己和下级；上下级互换时按不成环�
   } finally {
     await db.end();
   }
+});
+
+test("移动分类：排在某个分类前面 / 后面，或放进它里面排在最后；那一层重新编号；不能放进自己的下级", () => {
+  const draft = { categories: [], songs: [], videos: [] };
+  for (const name of ["A", "B", "C"])
+    makeCategory(draft, name, "c_" + name.toLowerCase());
+  const order = (parent) =>
+    orderedSiblings(draft, parent).map((item) => item.id);
+  assert.deepEqual(order(null), ["c_a", "c_b", "c_c"]);
+  moveCategory(draft, "c_c", { before: "c_a" });
+  assert.deepEqual(order(null), ["c_c", "c_a", "c_b"]);
+  moveCategory(draft, "c_c", { after: "c_a" });
+  assert.deepEqual(order(null), ["c_a", "c_c", "c_b"]);
+  assert.deepEqual(
+    draft.categories.map((item) => [item.id, item.order]),
+    [
+      ["c_a", 0],
+      ["c_b", 2],
+      ["c_c", 1],
+    ],
+  );
+  moveCategory(draft, "c_b", { inside: "c_a" });
+  moveCategory(draft, "c_c", { after: "c_b" });
+  assert.deepEqual(order(null), ["c_a"]);
+  assert.deepEqual(order("c_a"), ["c_b", "c_c"]);
+  assert.throws(
+    () => moveCategory(draft, "c_a", { before: "c_b" }),
+    /自己的下级/,
+  );
+  assert.throws(
+    () => moveCategory(draft, "c_a", { inside: "c_c" }),
+    /自己的下级/,
+  );
+  moveCategory(draft, "c_c", { inside: null });
+  assert.deepEqual(order(null), ["c_a", "c_c"]);
+  assert.deepEqual(order("c_a"), ["c_b"]);
 });
 
 test("删除分类连同下级一起删，歌上去掉这些分类；同一次删上下级只提交最上面的", async () => {
