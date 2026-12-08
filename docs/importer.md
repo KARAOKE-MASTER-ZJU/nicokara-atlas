@@ -119,11 +119,11 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 
 ### 4.1 导入程序与 API Key（已完成）
 
-**一个 API Key 就是一个导入程序**：生成 Key 就是登记一个导入程序，Key 的名字就是它的名字；吊销 Key 就是去掉这个导入程序。
+**一个 API Key 就是一个工作程序**（原来叫导入程序）：生成 Key 就是登记一个导入程序，Key 的名字就是它的名字；吊销 Key 就是去掉这个导入程序。
 
-- 表 `api_keys`：`id`、`name`、`key_hash`、`created_by`、`created_at`、`last_used_at`、`revoked_at`，以及心跳记下的 `version`、`capabilities`、`last_seen_at`。明文形如 `atk_…`，只在生成时返回一次，库里只存哈希。
-- 请求头 `Authorization: Bearer atk_…`。Key 是一个操作者（操作日志里记为 `key:<id>`），**只能调用导入程序接口**：心跳、领任务、报进度、交目录、查已有编号。其他接口（确认导入、改曲库、收录、订阅、管理 Key 等）一律 403 `KEY_NOT_ALLOWED`，泄露了也改不了曲库。
-- Key 按用途给权限（`api_keys.scopes`：`import` 企划导入、`vocal` 人声检测，添加时勾选）：心跳里只登记允许的任务种类，也只能交对应的结果（人声检测不领任务，只改资源的人声）；导入页「导入程序」后来改称「工作程序」。人声检测见 redesign.md「第四批」。
+- 表 `api_keys`：`id`、`name`、`key_hash`、`scopes`、`created_by`、`created_at`、`last_used_at`、`revoked_at`，以及心跳记下的 `version`、`capabilities`、`last_seen_at`。明文形如 `atk_…`，只在生成时返回一次，库里只存哈希。
+- 请求头 `Authorization: Bearer atk_…`。Key 是一个操作者（操作日志里记为 `key:<id>`），**只能做权限里有的事**。工作程序接口（心跳、领任务、报进度、存储）和交目录、查已有编号、曲库修改接口收 Key（服务端 `accountOrKey`），其他接口（确认导入、回退、收录、订阅、管理 Key 等）一律 403 `KEY_NOT_ALLOWED`「这个接口不接受 API Key」。
+- Key 按用途给权限（`api_keys.scopes`，添加时至少勾一项；每项能做什么写在 `apps/server/src/modules/keys/permissions.ts`）：`import` 能领 `import` 任务、交目录；`vocal` 只能改资源的 `vocal` 字段（不领任务）。心跳里只登记允许的任务种类；改曲库时只能是修改、改的每个字段都要在权限里，否则 403 `KEY_FORBIDDEN`，泄露了也只能改这些字段；导入页「导入程序」后来改称「工作程序」。人声检测见 redesign.md「第四批」。
 - 工作程序接口（心跳、领任务、报进度）只能用 Key 调，本站按 Key 认人：领任务、报进度都核对是不是同一个 Key，别的 Key 或管理员登录都冒充不了。导入程序不再自己报名字（去掉 `IMPORTER_NAME`）。
 - 接口（管理员）：`POST /api/keys {name}`（添加导入程序）、`DELETE /api/keys/:id`（吊销，立即失效并从列表消失）、`GET /api/workers`（已登记的导入程序：未连接 / 在线 / 离线，3 分钟内有心跳算在线）。
 

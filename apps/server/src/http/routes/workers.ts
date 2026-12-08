@@ -13,7 +13,7 @@ import {
   readStorage,
   writeStorage,
 } from "@/modules/keys/storage.js";
-import { account, workerAccount } from "@/http/request.js";
+import { account, accountOrKey } from "@/http/request.js";
 import type { ApiOptions, JsonRoute } from "@/http/request.js";
 
 type IdRoute = { Params: { id: string }; Body: Record<string, unknown> };
@@ -36,13 +36,13 @@ export const workerRoutes: FastifyPluginAsync<ApiOptions> = async (
 
   // 工作程序（用自己的 API Key）：心跳、领任务、报进度 / 结束
   app.post<JsonRoute>("/api/workers/heartbeat", async (request) =>
-    heartbeat(pool, request.body, await workerAccount(pool, request)),
+    heartbeat(pool, request.body, await accountOrKey(pool, request)),
   );
   app.post<JsonRoute>("/api/workers/jobs/claim", async (request, reply) => {
     const job = await claimJob(
       pool,
       request.body,
-      await workerAccount(pool, request),
+      await accountOrKey(pool, request),
       request.signal,
     );
     if (!job) return reply.code(204).send();
@@ -53,7 +53,7 @@ export const workerRoutes: FastifyPluginAsync<ApiOptions> = async (
       pool,
       request.params.id,
       request.body,
-      await workerAccount(pool, request),
+      await accountOrKey(pool, request),
     ),
   );
 
@@ -77,21 +77,17 @@ export const workerRoutes: FastifyPluginAsync<ApiOptions> = async (
   // 工作程序自己的存储（每个 Key 一块，只能用 Key 读写）
   type NameRoute = { Params: { name: string }; Body: Record<string, unknown> };
   app.get<NameRoute>("/api/workers/storage/:name", async (request) =>
-    readStorage(pool, request.params.name, await workerAccount(pool, request)),
+    readStorage(pool, request.params.name, await accountOrKey(pool, request)),
   );
   app.put<NameRoute>("/api/workers/storage/:name", async (request) =>
     writeStorage(
       pool,
       request.params.name,
       request.body,
-      await workerAccount(pool, request),
+      await accountOrKey(pool, request),
     ),
   );
   app.delete<NameRoute>("/api/workers/storage/:name", async (request) =>
-    deleteStorage(
-      pool,
-      request.params.name,
-      await workerAccount(pool, request),
-    ),
+    deleteStorage(pool, request.params.name, await accountOrKey(pool, request)),
   );
 };

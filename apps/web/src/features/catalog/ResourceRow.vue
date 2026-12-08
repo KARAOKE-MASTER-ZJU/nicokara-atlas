@@ -15,7 +15,7 @@ import ResourceEditControls from "@/features/editing/ResourceEditControls.vue";
 import { useTagDrop } from "@/features/editing/use-tag-drop.ts";
 import { useCatalogStore } from "./catalog-store.ts";
 import { useSubmissionStore } from "@/features/submissions/submission-store.ts";
-import { isDerivedTag } from "@/domain/catalog/snapshot.ts";
+import { isDerivedTag, vocalTags } from "@/domain/catalog/snapshot.ts";
 import { uploaderTagId } from "@atlas/shared/rules/catalog";
 
 const props = defineProps<{
@@ -74,12 +74,11 @@ const labels = computed(() =>
         a.name.localeCompare(b.name, "en", { sensitivity: "base" }),
     ),
 );
+// 人声按 vocal 字段显示，未判断的不显示
 const vocal = computed(() =>
-  unavailable.value
+  unavailable.value || props.resource.vocal === "unknown"
     ? []
-    : labels.value.filter((tag) =>
-        ["on", "off", "vocal-pending-confirmation"].includes(tag.id),
-      ),
+    : [vocalTags[props.resource.vocal]],
 );
 const catalog = useCatalogStore(),
   submissions = useSubmissionStore();
@@ -100,11 +99,7 @@ const editableTags = computed(() =>
     (tag) =>
       !tag.id.startsWith("uploader-") &&
       !isDerivedTag(tag.id) &&
-      tag.id !== "resource-unavailable" &&
-      (!unavailable.value ||
-        !["on", "off", "vocal-unmarked", "vocal-pending-confirmation"].includes(
-          tag.id,
-        )),
+      tag.id !== "resource-unavailable",
   ),
 );
 function copy() {

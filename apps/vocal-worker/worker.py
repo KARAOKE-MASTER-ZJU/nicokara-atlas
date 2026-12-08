@@ -1,5 +1,5 @@
-"""人声检测工作程序：外挂在本站之外，自己读曲库、挑「未标注Vocal」的资源、下载音频打分、判定，
-把有把握的 On / Off 交给本站；拿不准和失败的记在本站给这个 Key 的存储里（换机器不丢）。
+"""人声检测工作程序：外挂在本站之外，自己读曲库、挑人声还没判断（vocal = unknown）的资源、下载音频打分、判定，
+把有把握的 On / Off 通过本站统一的写入接口设好；拿不准和失败的记在本站给这个 Key 的存储里（换机器不丢）。
 
   ATLAS_URL=https://… ATLAS_API_KEY=atk_… python worker.py
 
@@ -70,7 +70,7 @@ def now():
 
 
 def load_state(atlas):
-    """{资源 id: {result: review | failed, model, attempts, at}}；第一次运行时为空"""
+    """{资源 id: {result: undecided | failed, model, attempts, at}}；第一次运行时为空"""
     status, body = atlas.call("GET", "/api/workers/storage/" + STATE)
     if status == 404:
         return {}
@@ -82,12 +82,11 @@ def save_state(atlas, state):
 
 
 def pick(videos, state, at=None):
-    """挑要检测的资源，并清掉状态里已经不需要的记录（资源已不在、或已不是未标注）。"""
+    """挑要检测的资源，并清掉状态里已经不需要的记录（资源已不在、或人声已经判断过）。"""
     at = at or now()
     unmarked = {}
     for video in videos:
-        tags = video.get("tagIds", [])
-        if "vocal-unmarked" not in tags or "on" in tags or "off" in tags or not video.get("available", True):
+        if video.get("vocal") != "unknown" or not video.get("available", True):
             continue
         duration = video.get("durationSec")
         if duration is not None and not POLICY["minDuration"] <= duration <= POLICY["maxDuration"]:
@@ -99,7 +98,7 @@ def pick(videos, state, at=None):
     for key, video in unmarked.items():
         seen = state.get(key)
         if seen and seen.get("model") == POLICY["model"]:
-            if seen["result"] == "review":
+            if seen["result"] == "undecided":
                 continue  # 拿不准的留给人，不再重查
             if seen.get("attempts", 0) >= MAX_ATTEMPTS:
                 continue
@@ -133,11 +132,11 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda: None):
                 result = score(audio, POLICY)
                 label = classify(result.get("mean"), result.get("durationSec"))
                 if label:
-                    check(*atlas.call("PUT", "/api/vocal/videos/" + item["id"], {"vocal": label}), "改人声")
+                    check(*atlas.call("PATCH", "/api/videos/" + item["id"], {"vocal": label}), "改人声")
                     state.pop(item["id"], None)
                     note = label
                 else:
-                    state[item["id"]] = {"result": "review", "model": POLICY["model"], "at": now().isoformat(), "mean": result.get("mean")}
+                    state[item["id"]] = {"result": "undecided", "model": POLICY["model"], "at": now().isoformat(), "mean": result.get("mean")}
                     note = "拿不准，留给人"
             except Exception as error:  # 下载或推理失败：记下来，隔天再试
                 seen = state.get(item["id"]) or {}
@@ -167,7 +166,7 @@ def run(atlas, fetch, score, stop, poll_seconds=900):
 
     def beat():
         if time.time() - last_beat[0] >= HEARTBEAT_SECONDS:
-            check(*atlas.call("POST", "/api/workers/heartbeat", {"version": VERSION, "capabilities": ["vocal"]}), "心跳")
+            check(*atlas.call("POST", "/api/workers/heartbeat", {"version": VERSION, "capabilities": []}), "心跳")
             last_beat[0] = time.time()
 
     while not stop.is_set():

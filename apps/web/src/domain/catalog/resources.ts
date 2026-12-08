@@ -25,7 +25,7 @@ export function preferredResource(
 ) {
   return (
     usable.find((resource) => resource.id === preferredId) ??
-    usable.find((resource) => resource.tagIds.includes("on")) ??
+    usable.find((resource) => resource.vocal === "on") ??
     usable[0]
   );
 }

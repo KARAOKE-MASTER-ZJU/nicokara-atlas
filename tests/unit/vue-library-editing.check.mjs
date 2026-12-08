@@ -81,7 +81,8 @@ const seed = [
       title: "原声",
       songId: "s_source",
       note: "保留备注",
-      tagIds: ["on"],
+      vocal: "on",
+      tagIds: ["live"],
     },
   },
   {
@@ -101,7 +102,8 @@ test("移动资源后它的链接、标签和备注不变，只换了所属歌�
     const moved = library.videos.find((video) => video.id === "v_one");
     assert.equal(moved.songId, "s_target");
     assert.equal(moved.url, "https://www.bilibili.com/video/BV1111111111/");
-    assert.deepEqual(moved.tagIds, ["on"]);
+    assert.deepEqual(moved.tagIds, ["live"]);
+    assert.equal(moved.vocal, "on");
     assert.equal(moved.note, "保留备注");
   } finally {
     await db.end();

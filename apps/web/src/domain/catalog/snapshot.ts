@@ -3,6 +3,7 @@ import type {
   CatalogDocument,
   CatalogUploader,
   CatalogVideo,
+  Vocal,
 } from "@atlas/shared/rules/catalog";
 import type { CatalogSnapshot, Resource, Song, Tag } from "./model.ts";
 
@@ -94,13 +95,37 @@ export const reviewTags = {
   pending: reviewTag("review-pending", "待入库", 2),
   rejected: reviewTag("review-rejected", "已排除", 3),
 };
+const vocalTag = (id: string, name: string, order: number): Tag => ({
+  id,
+  name,
+  scope: "video",
+  kind: "attribute",
+  group: "人声",
+  order,
+  aliases: [],
+  updatedAt: "",
+});
+// 资源的人声（vocal 字段）在侧栏和卡片上仍按标签显示与筛选；改人声要改字段，不是挂标签
+export const vocalTags = {
+  on: vocalTag("on", "On Vocal", 0),
+  off: vocalTag("off", "Off Vocal", 1),
+  unknown: vocalTag("vocal-unmarked", "未标注Vocal", 2),
+} satisfies Record<Vocal, Tag>;
+/** 人声派生标签 id → 人声；不是人声标签时为 undefined */
+export const vocalOfTag = (id: string) =>
+  (Object.keys(vocalTags) as Vocal[]).find(
+    (vocal) => vocalTags[vocal].id === id,
+  );
+
 export const isDerivedTag = (id: string) =>
-  id === "unrecorded" || id.startsWith("review-");
+  id === "unrecorded" ||
+  id.startsWith("review-") ||
+  vocalOfTag(id) !== undefined;
 
 /**
  * 补上展示用的派生标签，不修改原快照：
  * - 没有可用资源的歌曲带「未收录」，方便打轴的人找还没做的歌
- * - 每条资源带审核状态标签
+ * - 每条资源带审核状态标签和人声标签（按 vocal 字段）
  * - 有 UP 主编号的资源带 UP 主标签，名字取 UP 主表，没有记录时显示「UID 编号」
  * - 没挂到歌曲的资源各自生成一张卡片
  */
@@ -108,13 +133,18 @@ export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
   const tags = new Map(snapshot.tags.map((tag) => [tag.id, tag]));
   tags.set(unrecordedTag.id, unrecordedTag);
   for (const tag of Object.values(reviewTags)) tags.set(tag.id, tag);
+  for (const tag of Object.values(vocalTags)) tags.set(tag.id, tag);
   const names = uploaderNames(snapshot);
   const recorded = new Set<string>();
   const videos = snapshot.videos.map((source) => {
     if (source.songId && source.available) recorded.add(source.songId);
     const video = {
       ...source,
-      tagIds: [...source.tagIds, reviewTags[source.status].id],
+      tagIds: [
+        ...source.tagIds,
+        reviewTags[source.status].id,
+        vocalTags[source.vocal].id,
+      ],
     };
     if (!video.uploaderMid) return video;
     const id = uploaderTagId(video.uploaderMid);

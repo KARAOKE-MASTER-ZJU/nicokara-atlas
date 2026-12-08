@@ -40,4 +40,4 @@ git -C /opt/nicokara-workers pull
 systemctl restart nicokara-importer nicokara-vocal-worker
 ```
 
-停止或重启时手上的任务会报失败或超时收回，资源回到队列，重启后接着做。人声检测的模型改了而工作程序没升级时，它会拒绝本站发来的任务（模型名不一致），升级后恢复。
+停止或重启时手上的任务会报失败或超时收回，资源回到队列，重启后接着做。人声检测不领任务，重启后从曲库重新挑 `vocal` 为 `unknown` 的资源。

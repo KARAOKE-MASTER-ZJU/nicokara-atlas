@@ -167,7 +167,7 @@ test("收录一个视频：读详情、挂歌、标注；人手动添加的直�
     const saved = await video("BV1aa411c7mA");
     assert.equal(saved.songId, "s_haru");
     assert.equal(saved.status, "reviewed");
-    assert.deepEqual(saved.tagIds, ["off"]);
+    assert.equal(saved.vocal, "off");
     assert.equal(saved.uploaderMid, 101);
     assert.equal(saved.durationSec, 270);
     assert.equal(saved.priority, 42.5);
@@ -226,15 +226,11 @@ test("多 P 视频按各分 P 的标题分别匹配；带 ?p= 只收那一 P", a
       .filter((v) => v.bvid === "BV1cc411c7mC")
       .sort((a, b) => a.page - b.page);
     assert.deepEqual(
-      parts.map((v) => [
-        v.page,
-        v.songId,
-        v.tagIds.filter((t) => t !== "vocal-unmarked"),
-      ]),
+      parts.map((v) => [v.page, v.songId, v.vocal]),
       [
-        [1, "s_haru", ["on"]],
-        [2, "s_mei", []],
-        [3, null, ["off"]], // 分 P 标题里没有演唱者
+        [1, "s_haru", "on"],
+        [2, "s_mei", "unknown"],
+        [3, null, "off"], // 分 P 标题里没有演唱者
       ],
     );
   } finally {
@@ -341,7 +337,7 @@ test("任何人都能报错；报错不改变审核状态，登录用户都能�
     const a = (await video("BV1aa411c7mA")).id;
     const b = (await video("BV1bb411c7mB")).id;
     for (const [videoId, kind] of [
-      [a, "wrong_tag"],
+      [a, "wrong_vocal"],
       [b, "wrong_song"],
     ])
       assert.equal(

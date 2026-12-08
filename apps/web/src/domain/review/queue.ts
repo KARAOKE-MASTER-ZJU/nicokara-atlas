@@ -46,8 +46,7 @@ function reasonsOf(video: Resource, song: Song | null, tab: ReviewTab) {
   if (tab !== "unreviewed") return [];
   const reasons: ReviewReason[] = [];
   if (!song) reasons.push("unlinked");
-  if (!video.tagIds.some((tag) => tag === "on" || tag === "off"))
-    reasons.push("vocal");
+  if (video.vocal === "unknown") reasons.push("vocal");
   if (doubts.includes("duration")) reasons.push("duration");
   if (!video.available) reasons.push("unavailable");
   return reasons;

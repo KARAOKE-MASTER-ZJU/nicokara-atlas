@@ -12,6 +12,14 @@ import {
   newId,
 } from "@/modules/catalog/model.js";
 import { createJob } from "@/modules/workers/service.js";
+import { canSubmitCatalogs } from "@/modules/keys/permissions.js";
+
+// 自动导入时登记新歌的是本站自己（管理员事先打开了开关），不是交目录的导入程序
+const autoImporter: Actor = {
+  id: "import",
+  username: "自动导入",
+  kind: "system",
+};
 
 /**
  * 企划导入（docs/importer.md）：导入程序把整份歌曲目录交上来，本站按外部编号挑出还没导入过的，
@@ -73,9 +81,7 @@ function requireAdmin(actor: Actor) {
 
 // 交目录、查已有编号：导入程序（API Key）或管理员
 function requireImporter(actor: Actor) {
-  const importer =
-    actor.kind === "key" && (actor.scopes ?? []).includes("import");
-  if (!importer && !canManage(actor))
+  if (!canSubmitCatalogs(actor) && !canManage(actor))
     throw fail(403, "只有导入程序或管理员可以提交企划目录", "REVIEW_FORBIDDEN");
 }
 
@@ -318,9 +324,9 @@ export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
       ],
     )
   ).rows[0]!.id;
-  // 自动导入是管理员事先打开的，导入程序本身不能确认导入
+  // 交目录（导入程序）和登记新歌（本站）是两步：开了自动导入时由本站直接登记
   if (source.autoImport && !failures.length && fresh.length)
-    await importCatalog(pool, id, actor);
+    await importCatalog(pool, id, autoImporter);
   return readSummary(pool, id);
 }
 

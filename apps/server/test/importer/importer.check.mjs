@@ -34,7 +34,9 @@ async function setup() {
       body: response.body ? response.json() : null,
     };
   };
-  const key = (await call("POST", "/keys", { name: "导入程序" })).body.token;
+  const key = (
+    await call("POST", "/keys", { name: "导入程序", scopes: ["import"] })
+  ).body.token;
   const importer = (method, url, body) => call(method, url, body, key);
   const library = async () => (await call("GET", "/library?all=1")).body;
   return { db, call, importer, library };
@@ -201,6 +203,14 @@ test("开了自动导入且采集没有失败时直接导入；有失败时等�
       .body;
     assert.equal(ok.status, "imported");
     assert.equal((await library()).songs.length, 1);
+    // 交目录是导入程序，登记新歌是本站：日志不记在导入程序的 Key 名下
+    const actors = await db.query(
+      "SELECT DISTINCT actor FROM audit_log WHERE entity='song'",
+    );
+    assert.deepEqual(
+      actors.rows.map((r) => r.actor),
+      ["system:import"],
+    );
     const [source] = (await call("GET", "/import/sources")).body.filter(
       (s) => s.id === "lovelive",
     );
@@ -351,7 +361,12 @@ test("API Key 只能调用导入程序接口：交目录、查已有编号可以
     ]) {
       const response = await importer(method, url, body);
       assert.equal(response.status, 403, method + " " + url);
-      assert.equal(response.body.code, "KEY_NOT_ALLOWED", method + " " + url);
+      // 曲库写入接口认 Key，按授予的权限拒绝；其他接口直接不收 Key
+      assert.equal(
+        response.body.code,
+        url === "/changes" ? "KEY_FORBIDDEN" : "KEY_NOT_ALLOWED",
+        method + " " + url,
+      );
     }
     assert.deepEqual((await library()).songs, [], "没有写进任何歌");
   } finally {

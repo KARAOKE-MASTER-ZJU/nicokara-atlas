@@ -9,12 +9,13 @@ import {
 } from "../../apps/web/src/domain/favorites/order.ts";
 import { buildKtvChoices } from "../../apps/web/src/domain/ktv/requests.ts";
 
-function video(id, part, tag, options = {}) {
+function video(id, part, vocal, options = {}) {
   return {
     id,
     title: id,
     url: "https://www.bilibili.com/video/BV0000000001/?p=" + part,
-    tagIds: [tag],
+    tagIds: [],
+    vocal,
     available: true,
     status: "reviewed",
     priority: 0,

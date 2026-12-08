@@ -3,12 +3,14 @@ import {
   bvidPattern,
   songStatuses,
   videoStatuses,
+  vocals,
   tagKinds,
   tagScopes,
 } from "@atlas/shared/rules/catalog";
 import type {
   SongStatus,
   VideoStatus,
+  Vocal,
   SongFields,
   TagFields,
   VideoFields,
@@ -202,6 +204,11 @@ export const parseVideoFields = (value: unknown) =>
       return v;
     },
     status: videoStatus,
+    vocal: (v) => {
+      if (!vocals.includes(v as Vocal))
+        throw fail(400, "人声只能是 on、off 或 unknown");
+      return v as Vocal;
+    },
     available: (v) => {
       if (typeof v !== "boolean") throw fail(400, "可用状态不正确");
       return v;

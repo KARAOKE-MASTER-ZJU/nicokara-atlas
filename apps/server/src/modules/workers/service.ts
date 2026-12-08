@@ -8,7 +8,7 @@ import {
   isRecord,
 } from "@/modules/catalog/model.js";
 import { finishRun, startRun, updateRun } from "@/modules/status/runs.js";
-import { scopeAllows } from "@/modules/keys/service.js";
+import { canRunJob } from "@/modules/keys/permissions.js";
 
 /**
  * 外部工作程序协议（docs/importer.md §4.2）：工作程序主动连本站，本站从不连它。
@@ -83,7 +83,7 @@ export async function heartbeat(
           typeof item === "string" &&
           kindPattern.test(item) &&
           // 只登记这个 Key 被允许做的种类，别的报了也领不到
-          scopeAllows(actor.scopes ?? [], item),
+          canRunJob(actor, item),
       )
     : [];
   await db.query(

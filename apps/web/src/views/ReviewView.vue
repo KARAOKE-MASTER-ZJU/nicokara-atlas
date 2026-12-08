@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from "vue";
-import type { CatalogChange } from "@atlas/shared/rules/catalog";
+import type { CatalogChange, Vocal } from "@atlas/shared/rules/catalog";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import StatusMessage from "@/components/ui/StatusMessage.vue";
 import { useNotice } from "@/composables/notice.ts";
@@ -259,28 +259,18 @@ const duration = (seconds: number | null) =>
   seconds === null
     ? ""
     : Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-// 人声标签：三选一，替换资源上原有的人声标签
-const vocalTags = ["on", "off", "vocal-unmarked", "vocal-pending-confirmation"];
-const vocalNames: Record<string, string> = {
+// 人声：资源的 vocal 字段，三选一
+const vocalNames: Record<Vocal, string> = {
   on: "On Vocal",
   off: "Off Vocal",
-  "vocal-unmarked": "未标注人声",
+  unknown: "未标注人声",
 };
-const vocalOf = (item: ReviewItem) =>
-  ["on", "off"].find((tag) => item.video.tagIds.includes(tag)) ??
-  "vocal-unmarked";
-function setVocal(item: ReviewItem, id: string) {
-  if (id === vocalOf(item)) return;
+const vocalOf = (item: ReviewItem) => item.video.vocal;
+function setVocal(item: ReviewItem, vocal: string) {
+  if (vocal === vocalOf(item) || !(vocal in vocalNames)) return;
   void save(
-    [
-      update(item, {
-        tagIds: [
-          ...item.video.tagIds.filter((tag) => !vocalTags.includes(tag)),
-          id,
-        ],
-      }),
-    ],
-    "已改为 " + vocalNames[id],
+    [update(item, { vocal: vocal as Vocal })],
+    "已改为 " + vocalNames[vocal as Vocal],
   );
 }
 // 未关联歌曲、未标注人声由关联槽和人声下拉框本身提示，这里只标其余的
@@ -1049,7 +1039,7 @@ const emptyText = {
     color: var(--vocal-off);
     font-weight: 600;
   }
-  .vocal-select[data-vocal="vocal-unmarked"] {
+  .vocal-select[data-vocal="unknown"] {
     border-style: dashed;
     border-color: color-mix(in srgb, var(--warning) 45%, var(--line));
     color: var(--warning);

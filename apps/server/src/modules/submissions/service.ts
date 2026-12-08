@@ -12,7 +12,8 @@ import {
   requireEditor,
 } from "@/modules/catalog/model.js";
 import { karaokeDoubts } from "@atlas/shared/rules/karaoke";
-import { autoTags, matchSong, partText, titleCandidates } from "./match.js";
+import { inferVocal } from "@atlas/shared/rules/vocal-rules";
+import { matchSong, partText, titleCandidates } from "./match.js";
 import type { SongIdentity } from "./match.js";
 import { parseSubmission } from "./links.js";
 
@@ -269,7 +270,7 @@ export async function collectVideos(
               : status,
           songId: song?.id ?? null,
           // 人声：多 P 看分 P 标题，单 P 看视频标题（单 P 的分 P 名常是文件名）
-          tagIds: autoTags(
+          vocal: inferVocal(
             video.title,
             video.parts.length > 1 ? partTitle : "",
           ),

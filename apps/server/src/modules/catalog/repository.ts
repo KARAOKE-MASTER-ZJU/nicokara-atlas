@@ -13,7 +13,7 @@ const stamp = "to_json(updated_at)#>>'{}' AS updated_at";
 const songColumns = `id,title,artist,aliases,group_id,note,status,${stamp},
   coalesce((SELECT array_agg(tag_id ORDER BY tag_id) FROM song_tags WHERE song_id=songs.id),'{}') AS tag_ids`;
 const videoColumns = `id,bvid,page,song_id,title,part_title,uploader_mid,duration_sec,
-  priority,status,available,source,source_tags,note,${stamp},
+  priority,status,vocal,available,source,source_tags,note,${stamp},
   coalesce((SELECT array_agg(tag_id ORDER BY tag_id) FROM video_tags WHERE video_id=videos.id),'{}') AS tag_ids`;
 const tagColumns = `id,name,scope,kind,sidebar_group,sort_order,aliases,${stamp}`;
 const uploaderColumns = `mid,name,${stamp}`;
@@ -44,6 +44,7 @@ export const toVideo = (row: Row): CatalogVideo => ({
   durationSec: row.duration_sec as number | null,
   priority: Number(row.priority),
   status: row.status as CatalogVideo["status"],
+  vocal: row.vocal as CatalogVideo["vocal"],
   available: row.available as boolean,
   source: row.source as string,
   sourceTags: row.source_tags as string[],
@@ -226,6 +227,7 @@ const videoWritable = {
   durationSec: "duration_sec",
   priority: "priority",
   status: "status",
+  vocal: "vocal",
   available: "available",
   source: "source",
   sourceTags: "source_tags",

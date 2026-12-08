@@ -15,9 +15,6 @@ create table if not exists tags (
   updated_at timestamptz not null default now()
 );
 insert into tags (id, name, scope, kind, sidebar_group) values
-  ('on', 'On Vocal', 'video', 'attribute', '人声'),
-  ('off', 'Off Vocal', 'video', 'attribute', '人声'),
-  ('vocal-unmarked', '未标注Vocal', 'video', 'attribute', '人声'),
   ('live', 'LIVE', 'video', 'attribute', '视频类型')
 on conflict (id) do nothing;
 
@@ -52,6 +49,8 @@ create table if not exists videos (
   -- 审核状态。pending：不太像卡拉 OK，等人确认，确认前不显示（docs/redesign.md §4）；
   -- unreviewed 机器收录待确认；reviewed 已审核；rejected 已排除。reviewed_by 记最后改它的人
   status text not null default 'unreviewed' check (status in ('pending', 'unreviewed', 'reviewed', 'rejected')),
+  -- 人声：on / off，unknown 还没判断（收录时按标题判断，判断不了的交给人声检测或人）
+  vocal text not null default 'unknown' check (vocal in ('on', 'off', 'unknown')),
   available boolean not null default true,
   checked_at timestamptz,
   unavailable_reason text,
@@ -136,8 +135,8 @@ create table if not exists task_runs (
 );
 create index if not exists task_runs_started on task_runs (started_at desc);
 
--- API Key：一个 Key 就是一个外部工作程序（企划导入、人声检测等），只能调用工作程序接口（docs/importer.md §4.1）；
--- 只存哈希，明文只在生成时显示一次。scopes 是它能做的事（import、vocal），只能领、只能交这些任务
+-- API Key：一个 Key 就是一个外部工作程序（企划导入、人声检测等），也是一个操作者（docs/importer.md §4.1）；
+-- 只存哈希，明文只在生成时显示一次。scopes 是授予它的权限名（import、vocal），每项允许什么见 modules/keys/permissions.ts
 create table if not exists api_keys (
   id text primary key,
   name text not null,
@@ -146,7 +145,7 @@ create table if not exists api_keys (
   created_at timestamptz not null default now(),
   last_used_at timestamptz,
   revoked_at timestamptz,
-  scopes text[] not null default '{import}',
+  scopes text[] not null,
   -- 工作程序心跳时报的版本号、能做的任务种类，与最近一次心跳
   version text not null default '',
   capabilities text[] not null default '{}',
@@ -219,7 +218,7 @@ create table if not exists key_storage (
 create table if not exists reports (
   id bigserial primary key,
   video_id text not null references videos(id) on delete cascade,
-  kind text not null check (kind in ('wrong_song', 'dead_link', 'wrong_tag', 'other')),
+  kind text not null check (kind in ('wrong_song', 'dead_link', 'wrong_vocal', 'other')),
   note text not null default '',
   reporter text not null,
   created_at timestamptz not null default now(),

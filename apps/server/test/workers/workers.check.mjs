@@ -53,7 +53,7 @@ async function worker(
   capabilities = ["import:lovelive"],
   name = "服务器",
 ) {
-  const created = await call("POST", "/keys", { name });
+  const created = await call("POST", "/keys", { name, scopes: ["import"] });
   assert.equal(created.status, 201);
   const token = created.body.token;
   const as = (method, url, body) => call(method, url, body, token);
@@ -72,7 +72,15 @@ test("一个 API Key 就是一个工作程序：添加后未连接，发过心�
       (await call("POST", "/keys", { name: "x" }, "member-token")).status,
       403,
     );
-    const created = await call("POST", "/keys", { name: "家里的 NAS" });
+    assert.equal(
+      (await call("POST", "/keys", { name: "没选权限" })).status,
+      400,
+      "不选权限不会默认给任何权限",
+    );
+    const created = await call("POST", "/keys", {
+      name: "家里的 NAS",
+      scopes: ["import"],
+    });
     assert.match(created.body.token, /^atk_/);
     let [listed] = (await call("GET", "/workers")).body;
     assert.equal(listed.name, "家里的 NAS");
@@ -191,7 +199,9 @@ test("只领自己报过的种类；没发心跳不能领；普通账号不能�
     const { as } = await worker(call, ["import:bandori"]);
     await call("POST", "/workers/jobs", { kind: "import:lovelive" });
     assert.equal((await as("POST", "/workers/jobs/claim", {})).status, 204);
-    const silent = (await call("POST", "/keys", { name: "没心跳" })).body.token;
+    const silent = (
+      await call("POST", "/keys", { name: "没心跳", scopes: ["import"] })
+    ).body.token;
     assert.equal(
       (await call("POST", "/workers/jobs/claim", {}, silent)).status,
       409,

@@ -61,7 +61,7 @@ test("anyone can read the library; only signed-in editors can change it", async 
     const empty = await library();
     assert.deepEqual(empty.songs, []);
     assert.ok(
-      empty.tags.some((tag) => tag.id === "on"),
+      empty.tags.some((tag) => tag.id === "live"),
       "built-in tags exist",
     );
     const anonymous = await call(
@@ -100,7 +100,7 @@ test("songs, videos and tags written through the API read back with their links"
           page: 2,
           title: "【KTV】春日影",
           songId: "s_haruhikage",
-          tagIds: ["off"],
+          vocal: "off",
         },
       },
     ]);
@@ -124,7 +124,7 @@ test("songs, videos and tags written through the API read back with their links"
     const video = videoOf(doc, "v_one");
     assert.equal(video.songId, "s_haruhikage");
     assert.equal(video.page, 2);
-    assert.deepEqual(video.tagIds, ["off"]);
+    assert.equal(video.vocal, "off");
   } finally {
     await db.end();
   }

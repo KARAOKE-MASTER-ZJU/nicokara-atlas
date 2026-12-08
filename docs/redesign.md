@@ -71,6 +71,7 @@ create table videos (
   duration_sec   int,
   priority       real not null default 0,   -- 排序权重，沿用现有播放量等权重算法
   status         text not null default 'unreviewed', -- pending | unreviewed | reviewed | rejected（审核状态）
+  vocal          text not null default 'unknown',    -- on | off | unknown（人声，字段不是标签）
   match          text,                     -- auto | manual | null
   available      boolean not null default true,
   checked_at     timestamptz,
@@ -152,7 +153,7 @@ create index on audit_log (entity, entity_id);
 create table reports (
   id         bigserial primary key,
   video_id   text references videos(id) on delete cascade,
-  kind       text not null,            -- wrong_song | dead_link | wrong_tag | other
+  kind       text not null,            -- wrong_song | dead_link | wrong_vocal | other
   note       text not null default '',
   reporter   text,
   created_at timestamptz not null default now(),
@@ -161,8 +162,9 @@ create table reports (
 
 create table api_keys (
   id         text primary key,
-  name       text not null,            -- 一个 Key 就是一个导入程序，只能调用导入程序接口，见 importer.md §4.1
+  name       text not null,            -- 一个 Key 就是一个工作程序，见 importer.md §4.1
   key_hash   text not null,
+  scopes     text[] not null,          -- 权限：import | vocal，定义在 modules/keys/permissions.ts
   created_at timestamptz not null default now(),
   revoked_at timestamptz
 );
@@ -217,7 +219,7 @@ create table api_keys (
 4. **过滤**：只对订阅来源要求标题含卡拉 OK 关键词（沿用现有关键词规则），手动提交不过滤。
 5. **提取曲名与演唱者**：从视频标题 / 分 P 标题提取（沿用 `search-rules` 里的提取规则）。
 6. **匹配**：**曲名和演唱者都对上、且只对上一个条目**，才自动挂上（`match = auto`）。只有曲名、同名多条、演唱者对不上，一律不挂（`song_id` 为空），留给审核。不猜原唱 / 翻唱。
-7. **自动标签**：标题关键词判断 On / Off Vocal，判断不了标「人声未标注」；UP 主登记到 `uploaders`（§3.4），不是标签。
+7. **自动标注**：标题关键词判断人声，写进资源的 `vocal` 字段（`on` / `off`，判断不了是 `unknown`）；UP 主登记到 `uploaders`（§3.4），不是标签。
 8. **写入**：按 §4 的原则，登录用户手动提交的写成 `reviewed`，订阅扫描写成 `unreviewed`。不再接受请求里的审核状态字段。
 
 返回每个分 P 的结果：`created`（含是否挂上歌曲）/ `exists` / `skipped`（附原因）。
@@ -347,7 +349,7 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 - **收录**：`POST /api/submissions` 每次最多 5 个视频（`{links, songId?}`），当场读详情、匹配、标注、写入，返回每个分 P 的结果（`created` / `exists` / `failed`），一个视频失败不影响其他。合集、收藏夹、UP 主链接先用 `POST /api/submissions/expand` 按页展开成 BV 号，由网页分批提交并显示进度，服务端不需要任务队列。
 - **匹配规则**：多 P 视频只看分 P 标题（总标题通常是合集名），单 P 看视频标题加分 P 标题；曲名（或别名）按标题边界规则出现、且演唱者中任一位出现，并且只对上一首歌时才挂上。没填演唱者的歌不参与自动匹配。指定 `songId`（「为这首歌找资源」）时，单 P 视频和指定了分 P 的链接直接挂到这首歌，多 P 视频仍按规则匹配。
-- **自动标签**：人声沿用现有标题规则，判断不了标「未标注Vocal」（原来还按标题自动标 LIVE，2026-12-06 去掉：用处不大，「ラブライブ」也会误中；LIVE 标签仍可手动用）。UP 主标签不写库，网页按 `uploaderMid` 派生，名字取 `uploaders` 表（§3.4）。
+- **自动标注**：人声沿用现有标题规则，写进资源的 `vocal` 字段，判断不了是 `unknown`（2026-12-08 起人声是字段不是标签，网页侧栏仍按它派生出 On Vocal / Off Vocal / 未标注Vocal 三个筛选项）。原来还按标题自动标 LIVE，2026-12-06 去掉：用处不大，「ラブライブ」也会误中；LIVE 标签仍可手动用）。UP 主标签不写库，网页按 `uploaderMid` 派生，名字取 `uploaders` 表（§3.4）。
 - **资源 id** 固定为 `v_<BV号>_<分P>`，同一分 P 不会重复收录。
 - **审核**：网页把审核状态做成派生标签（审核状态：已审核 / 未审核 / 已排除），筛选「只看已审核」或找待审核资源都用现有筛选。通过、排除在编辑模式里操作（单条或批量），随编辑一起保存；没有另做 `/api/review`。
 - **报错**：`POST /api/reports`（未登录也可以）记一条报错并把资源退回未审核；`GET /api/reports` 给编辑者看未处理的报错，编辑模式下显示在对应资源上；资源被通过或排除时报错自动关闭。
@@ -421,11 +423,11 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 ### 第四批：人声检测与 Key 权限
 
-- **API Key 按能做的事给权限**：`api_keys.scopes`（`import` 企划导入、`vocal` 人声检测），添加工作程序时勾选。Key 只登记、只领得到这些种类的任务，也只能交对应的结果（交目录要 `import`，改人声标签要 `vocal`）；仍然改不了曲库。导入页「导入程序」改称「工作程序」。
-- **人声检测是外挂模块**（工作程序在 `apps/vocal-worker`，Python；本站只有 `modules/vocal/service.ts` 一个改人声的接口）。2026-12-08 改：本站不再给它建任务、不存它的检测记录，换一个检测程序不用动本站。
-  - 工作程序自己每 15 分钟读一次公开曲库（`GET /api/library`，待入库和已排除的不在里面），挑「未标注Vocal」、可用、时长 10 秒到 12 分钟的资源；下载音轨，用 PANNs MobileNetV2（ONNX，20 MB，随仓库提供，不需要 PyTorch，进程约 150 MB）按 10 秒窗口打 Singing 概率，取有声窗口的均值自己判定（阈值在 `apps/vocal-worker/scoring.py`）：≤ 0.03 为 Off，≥ 0.12 为 On，中间留给人。
-  - 有把握的调 `PUT /api/vocal/videos/:id {vocal: "on" | "off"}` 设好。`vocal` 权限就是资源人声的管理权限：本站作为发 Key 的一方只管有没有这个权限，不管对方改哪些、什么时候改，「只挑未标注的」是现在这个程序自己的做法。`vocal` 取 `on`、`off`、`vocal-unmarked`、`vocal-pending-confirmation`；本站在一个事务里锁住这条资源，把原来的人声标签换掉、别的标签不动，写操作日志（操作者 `key:<id>`），出了问题吊销 Key 即可。人声以后可能改成资源的一个字段（现在是三选一的标签），到时这个接口和 Key 权限的写法再一起调整。
-  - 拿不准的和失败的记在工作程序自己的状态里，存在本站给这个 Key 的存储（见下），换机器不丢：拿不准的同一模型不再查，换了模型重查；下载或推理失败的隔 24 小时再试，最多 3 次；已经不是「未标注Vocal」的记录自动清掉。
+- **API Key 按能做的事给权限**：`api_keys.scopes`，添加工作程序时勾选。每项权限能做什么集中写在 `apps/server/src/modules/keys/permissions.ts`：`import`（企划导入）= 领 `import` 任务、交目录；`vocal`（人声检测）= 改资源的 `vocal` 字段。Key 只登记、只领得到允许的任务；用 Key 改曲库走和网页一样的接口（如 `PATCH /api/videos/:id`），`applyChanges` 里统一检查：只能是修改、且改的每个字段都在权限里，否则 403 `KEY_FORBIDDEN`；Key 不能回退。不收 Key 的接口一律 403「这个接口不接受 API Key」。导入页「导入程序」改称「工作程序」。
+- **人声检测是外挂模块**（工作程序在 `apps/vocal-worker`，Python；本站没有专门的人声接口）。2026-12-08 改：本站不再给它建任务、不存它的检测记录，换一个检测程序不用动本站。
+  - 工作程序自己每 15 分钟读一次公开曲库（`GET /api/library`，待入库和已排除的不在里面），挑 `vocal` 为 `unknown`、可用、时长 10 秒到 12 分钟的资源；下载音轨，用 PANNs MobileNetV2（ONNX，20 MB，随仓库提供，不需要 PyTorch，进程约 150 MB）按 10 秒窗口打 Singing 概率，取有声窗口的均值自己判定（阈值在 `apps/vocal-worker/scoring.py`）：≤ 0.03 为 Off，≥ 0.12 为 On，中间留给人。
+  - 有把握的调 `PATCH /api/videos/:id {vocal: "on" | "off"}` 设好。`vocal` 权限就是资源 `vocal` 字段的修改权限：本站作为发 Key 的一方只管有没有这个权限，不管对方改哪些、什么时候改，「只挑未标注的」是现在这个程序自己的做法。和网页编辑一样写操作日志（操作者 `key:<id>`），出了问题吊销 Key 即可。（原来人声是三选一的标签、另有 `PUT /api/vocal` 接口，2026-12-08 改成字段后去掉。）
+  - 拿不准的和失败的记在工作程序自己的状态里，存在本站给这个 Key 的存储（见下），换机器不丢：拿不准的同一模型不再查，换了模型重查；下载或推理失败的隔 24 小时再试，最多 3 次；`vocal` 已经不是 `unknown` 的记录自动清掉。
   - 模型与阈值（2026-12-05）：在国内机器上用旧曲库标题写明 On / Off 的资源比较。120 首上，原来的 Cnn14 逐帧模型（312 MB，进程约 1 GB）零错判时自动判定 90 首，MobileNetV2 108 首、Cnn10 109 首；两者相当，选更快更小的 MobileNetV2。阈值用另外 400 首加前 120 首定，先排除整活、打 call、混音、和声、导唱版（13 首）：499 首里没有判错，86% 自动判定；重叠区里的 Off 多是保留和声的正常伴奏，留给人。判定用有声窗口的均值：看过逐窗口起伏，分位数、高分窗口均值都不如均值（低分的 On 是整首都低，带和声的 Off 反而有高分窗口）。
   - 术曲：四个模型给合成人声 On 的分数都只有真人歌的一半左右（Off 不受影响），换模型解决不了；MobileNetV2 在 101 首术曲上自动判定 68%、错 1 首。决定不单独处理，留在灰区给人。
 - **Key 的存储**（`modules/keys/storage.ts`，表 `key_storage`）：每个 Key 可以在本站存几份 JSON，给外挂程序放自己的状态，`GET / PUT / DELETE /api/workers/storage/:name`，只有 Key 本身能读写（管理员登录也不行）。每个 Key 最多 20 份、每份 1 MB；`PUT {value, expected?}` 带上读到的 `updatedAt` 时不一致返回 409，防两个进程互相覆盖。吊销 Key 时一并删除。

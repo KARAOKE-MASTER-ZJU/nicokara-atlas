@@ -47,7 +47,7 @@ export function requestOrigin(headers: IncomingHttpHeaders) {
 
 /**
  * 从请求头提取会话令牌并解析当前登录账号；API Key 在这里一律拒绝（403），
- * 只有导入程序要用的接口改调 workerAccount 才认 Key
+ * 认 Key 的接口改调 accountOrKey，由各接口按 Key 的权限（keys/permissions.ts）决定
  * @param pool 数据库连接池
  * @param request Fastify 请求对象
  * @returns 当前登录账号；未登录或令牌无效时抛出 401
@@ -55,7 +55,7 @@ export function requestOrigin(headers: IncomingHttpHeaders) {
 export async function account(pool: Pool, request: FastifyRequest) {
   const actor = await resolveActor(pool, readToken(request.headers));
   if (actor.kind === "key")
-    throw Object.assign(new Error("API Key 只能调用导入程序接口"), {
+    throw Object.assign(new Error("这个接口不接受 API Key"), {
       status: 403,
       code: "KEY_NOT_ALLOWED",
     });
@@ -63,11 +63,11 @@ export async function account(pool: Pool, request: FastifyRequest) {
 }
 
 /**
- * 导入程序接口（心跳、领任务、报进度、交目录、已有编号）用：登录账号或 API Key 都解析，
- * 由各接口自己决定认谁（docs/importer.md §4.1）
+ * 认 Key 的接口用（曲库写入、工作程序协议、交目录）：登录账号或 API Key 都解析，
+ * 由各接口按账号分级或 Key 的权限（keys/permissions.ts）决定能不能做（docs/importer.md §4.1）
  * @param pool 数据库连接池
  * @param request Fastify 请求对象
  */
-export function workerAccount(pool: Pool, request: FastifyRequest) {
+export function accountOrKey(pool: Pool, request: FastifyRequest) {
   return resolveActor(pool, readToken(request.headers));
 }

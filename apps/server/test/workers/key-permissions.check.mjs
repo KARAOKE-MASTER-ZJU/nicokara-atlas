@@ -1,4 +1,4 @@
-// 外挂模块接口的行为检查：人声工作程序交结论（只替换「未标注Vocal」）、每个 Key 自己的存储。
+// API Key 的权限（keys/permissions.ts）：Key 走和人一样的曲库写入接口，只能改被授予的字段；每个 Key 自己的存储。
 // 数据库用 PGlite，只看接口结果与读回的曲库。
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -47,48 +47,45 @@ async function setup() {
     );
     return (method, url, body) => call(method, url, body, token);
   };
-  const video = (id, tagIds, extra = {}) => ({
+  const video = (id, data) => ({
     type: "video.create",
     id,
     data: {
       bvid: "BV1" + id.slice(-2) + "411c7mA",
       title: "歌 " + id,
       durationSec: 240,
-      tagIds,
-      ...extra,
+      ...data,
     },
   });
   await call("POST", "/changes", {
     changes: [
-      video("v_a1", ["vocal-unmarked"]),
-      video("v_a2", ["on"]),
-      video("v_a3", ["vocal-unmarked", "live"]),
+      { type: "song.create", id: "s_one", data: { title: "一" } },
+      video("v_a1", { vocal: "unknown" }),
+      video("v_a2", { vocal: "unknown", tagIds: ["live"], note: "备注" }),
     ],
   });
-  const tags = async (id) =>
-    (await call("GET", "/library?all=1")).body.videos
-      .find((v) => v.id === id)
-      .tagIds.sort();
-  return { db, call, worker, tags };
+  const read = async (id) =>
+    (await call("GET", "/library?all=1")).body.videos.find((v) => v.id === id);
+  return { db, call, worker, read };
 }
 
-test("Key 能设资源的人声：换掉原来的人声标签、别的标签保留；操作日志记在这个 Key 名下", async () => {
-  const { db, worker, tags } = await setup();
+test("人声检测 Key 用统一的写入接口改人声：别的字段不动，操作日志记在这个 Key 名下", async () => {
+  const { db, worker, read } = await setup();
   try {
-    const vocal = await worker(["vocal"], ["vocal"]);
-    const set = (videoId, value) =>
-      vocal("PUT", "/vocal/videos/" + videoId, { vocal: value });
-    assert.equal((await set("v_a3", "on")).status, 200);
-    assert.deepEqual(await tags("v_a3"), ["live", "on"]);
-    assert.equal(
-      (await set("v_a3", "off")).status,
-      200,
-      "已有的 On 也能改，改不改由程序决定",
-    );
-    assert.deepEqual(await tags("v_a3"), ["live", "off"]);
-    assert.equal((await set("v_nope", "on")).status, 404);
+    const vocal = await worker(["vocal"], []);
+    const patched = await vocal("PATCH", "/videos/v_a2", { vocal: "off" });
+    assert.equal(patched.status, 200, JSON.stringify(patched.body));
+    const after = await read("v_a2");
+    assert.equal(after.vocal, "off");
+    assert.deepEqual(after.tagIds, ["live"]);
+    assert.equal(after.note, "备注");
+    const batch = await vocal("POST", "/changes", {
+      changes: [{ type: "video.update", id: "v_a1", data: { vocal: "on" } }],
+    });
+    assert.equal(batch.status, 200, JSON.stringify(batch.body));
+    assert.equal((await read("v_a1")).vocal, "on");
     const actors = await db.query(
-      "SELECT DISTINCT actor FROM audit_log WHERE entity_id = 'v_a3' AND action='update'",
+      "SELECT DISTINCT actor FROM audit_log WHERE entity_id IN ('v_a1','v_a2') AND action='update'",
     );
     assert.deepEqual(
       actors.rows.map((r) => r.actor.split(":")[0]),
@@ -99,17 +96,50 @@ test("Key 能设资源的人声：换掉原来的人声标签、别的标签保�
   }
 });
 
-test("只有带人声权限的 Key 能改人声", async () => {
-  const { db, call, worker, tags } = await setup();
+test("Key 只能改被授予的字段：别的字段、新建、删除、撤回都拒绝，整批不生效", async () => {
+  const { db, call, worker, read } = await setup();
   try {
+    const vocal = await worker(["vocal"], []);
     const importer = await worker(["import"], ["import:lovelive"]);
-    const body = { vocal: "on" };
+    for (const [who, method, url, body] of [
+      [vocal, "PATCH", "/videos/v_a1", { title: "改标题" }],
+      [vocal, "PATCH", "/videos/v_a1", { vocal: "on", songId: "s_one" }],
+      [vocal, "PATCH", "/songs/s_one", { title: "改歌名" }],
+      [vocal, "POST", "/songs", { title: "新歌" }],
+      [vocal, "DELETE", "/videos/v_a1", {}],
+      [
+        vocal,
+        "POST",
+        "/changes",
+        {
+          changes: [
+            { type: "video.update", id: "v_a1", data: { vocal: "on" } },
+            { type: "video.update", id: "v_a2", data: { status: "rejected" } },
+          ],
+        },
+      ],
+      [importer, "PATCH", "/videos/v_a1", { vocal: "on" }],
+    ]) {
+      const response = await who(method, url, body);
+      assert.equal(response.status, 403, method + " " + url);
+      assert.equal(response.body.code, "KEY_FORBIDDEN", method + " " + url);
+    }
+    const [entry] = (
+      await db.query("SELECT id FROM audit_log ORDER BY id DESC LIMIT 1")
+    ).rows;
     assert.equal(
-      (await importer("PUT", "/vocal/videos/v_a1", body)).status,
+      (await vocal("POST", "/audit/" + entry.id + "/revert", {})).status,
       403,
+      "Key 不能撤回",
     );
-    assert.equal((await call("PUT", "/vocal/videos/v_a1", body)).status, 403);
-    assert.deepEqual(await tags("v_a1"), ["vocal-unmarked"]);
+    assert.equal((await read("v_a1")).vocal, "unknown", "整批都没生效");
+    assert.equal((await read("v_a1")).songId, null);
+    assert.equal(
+      (await call("PATCH", "/videos/v_a1", { vocal: "off", title: "人改的" }))
+        .status,
+      200,
+      "登录账号照常",
+    );
   } finally {
     await db.end();
   }
@@ -118,15 +148,15 @@ test("只有带人声权限的 Key 能改人声", async () => {
 test("每个 Key 一块自己的存储：能读写删，别的 Key 看不到；带 expected 写时被别人先改过就 409；吊销后一并删除", async () => {
   const { db, call, worker } = await setup();
   try {
-    const a = await worker(["vocal"], ["vocal"]);
+    const a = await worker(["vocal"], []);
     const b = await worker(["import"], []);
     assert.equal((await a("GET", "/workers/storage/checks")).status, 404);
     const saved = await a("PUT", "/workers/storage/checks", {
-      value: { v_a1: { result: "review" } },
+      value: { v_a1: { result: "undecided" } },
     });
     assert.equal(saved.status, 200);
     assert.deepEqual((await a("GET", "/workers/storage/checks")).body.value, {
-      v_a1: { result: "review" },
+      v_a1: { result: "undecided" },
     });
     assert.equal(
       (await b("GET", "/workers/storage/checks")).status,

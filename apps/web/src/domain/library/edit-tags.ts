@@ -1,4 +1,3 @@
-import { addExclusiveVideoTag } from "@atlas/shared/rules/tag-rules";
 import { builtinTags } from "@atlas/shared/rules/catalog";
 import {
   defaultKind,
@@ -7,7 +6,7 @@ import {
 } from "@/domain/catalog/facets.ts";
 import type { SidebarScope, Song, Tag } from "@/domain/catalog/model.ts";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
-import { isDerivedTag } from "@/domain/catalog/snapshot.ts";
+import { isDerivedTag, vocalOfTag } from "@/domain/catalog/snapshot.ts";
 import type {
   EditingResource,
   EditingSong,
@@ -253,10 +252,17 @@ export function assignTag(
   id: string,
   selection: readonly CatalogPick[] = [],
 ) {
-  const tag = data.tags.find((item) => item.id === id);
-  if (!tag || !removable(id)) return 0;
   const picks = selection.length ? selection : [target];
   const { songs, videos } = selectedItems(data, picks);
+  // 人声标签是按 vocal 字段派生的：拖到资源上就是改人声
+  const vocal = vocalOfTag(id);
+  if (vocal) {
+    const targets = videos.filter((item) => item.vocal !== vocal);
+    for (const item of targets) item.vocal = vocal;
+    return targets.length;
+  }
+  const tag = data.tags.find((item) => item.id === id);
+  if (!tag || !removable(id)) return 0;
   const scope =
     tag.scope ??
     (target.kind === "track" && songs.some((song) => song.id === target.id)
@@ -266,10 +272,7 @@ export function assignTag(
     scope === "song" ? songs : videos;
   let changed = 0;
   for (const item of targets) {
-    const labels =
-      scope === "video"
-        ? addExclusiveVideoTag(item.tagIds, id)
-        : [...new Set([...item.tagIds, id])];
+    const labels = [...new Set([...item.tagIds, id])];
     if (
       labels.length !== item.tagIds.length ||
       labels.some((label, i) => label !== item.tagIds[i])

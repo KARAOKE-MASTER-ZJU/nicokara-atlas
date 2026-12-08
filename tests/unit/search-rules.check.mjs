@@ -1,10 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { matchesSongTitle } from "@atlas/shared/rules/search-rules";
-import {
-  inferVideoTags,
-  addExclusiveVideoTag,
-} from "@atlas/shared/rules/tag-rules";
+import { inferVocal } from "@atlas/shared/rules/vocal-rules";
 
 test("short names occupy a complete song-name segment without performer matching", () => {
   for (const [title, song, expected] of [
@@ -135,30 +132,20 @@ test("complete names protect internal punctuation and reject partial names", () 
 
 test("each part supplies its own vocal type", () => {
   const title = "【ニコカラ】Song (on/off vocal)";
-  assert.deepEqual(inferVideoTags(title, "on vocal"), ["on"]);
-  assert.deepEqual(inferVideoTags(title, "off vocal"), ["off"]);
-  assert.deepEqual(inferVideoTags("Song off vocal", "原唱"), ["on"]);
-  assert.deepEqual(inferVideoTags("Song on vocal", "伴奏"), ["off"]);
-  assert.deepEqual(inferVideoTags(title, "vocal off"), ["off"]);
-  assert.deepEqual(inferVideoTags("Song_on vocal"), ["on"]);
-  assert.deepEqual(inferVideoTags("Song on vocal", "on/off"), []);
-  assert.deepEqual(inferVideoTags("Keep on Riddim"), []);
-  assert.deepEqual(inferVideoTags("Song CD/伴奏音源", "伴奏音源"), ["off"]);
-  assert.deepEqual(inferVideoTags("Song on+off vocal"), []);
-  assert.deepEqual(inferVideoTags("Song off vocal"), ["off"]);
+  assert.equal(inferVocal(title, "on vocal"), "on");
+  assert.equal(inferVocal(title, "off vocal"), "off");
+  assert.equal(inferVocal("Song off vocal", "原唱"), "on");
+  assert.equal(inferVocal("Song on vocal", "伴奏"), "off");
+  assert.equal(inferVocal(title, "vocal off"), "off");
+  assert.equal(inferVocal("Song_on vocal"), "on");
+  assert.equal(inferVocal("Song on vocal", "on/off"), "unknown");
+  assert.equal(inferVocal("Keep on Riddim"), "unknown");
+  assert.equal(inferVocal("Song CD/伴奏音源", "伴奏音源"), "off");
+  assert.equal(inferVocal("Song on+off vocal"), "unknown");
+  assert.equal(inferVocal("Song off vocal"), "off");
 });
 
-test("On and Off are exclusive; the newly added tag wins", () => {
-  assert.deepEqual(addExclusiveVideoTag(["live", "off"], "on"), ["live", "on"]);
-  assert.deepEqual(addExclusiveVideoTag(["on", "custom-x"], "off"), [
-    "custom-x",
-    "off",
-  ]);
-  assert.deepEqual(addExclusiveVideoTag(["on", "off"], "on"), ["on"]);
-  assert.deepEqual(addExclusiveVideoTag(["off"], "off"), ["off"]);
-});
-
-test("Live wording never creates a Live tag", () => {
+test("Live wording does not affect vocal", () => {
   for (const title of [
     "动画LIVE",
     "7th live",
@@ -166,9 +153,9 @@ test("Live wording never creates a Live tag", () => {
     "ライブ",
     "concert",
   ]) {
-    assert.deepEqual(inferVideoTags(title), []);
-    assert.deepEqual(inferVideoTags(title, "on vocal"), ["on"]);
-    assert.deepEqual(inferVideoTags(title, "off vocal"), ["off"]);
+    assert.equal(inferVocal(title), "unknown");
+    assert.equal(inferVocal(title, "on vocal"), "on");
+    assert.equal(inferVocal(title, "off vocal"), "off");
   }
 });
 

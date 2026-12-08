@@ -10,17 +10,10 @@ import {
   isRecord,
   newId,
 } from "@/modules/catalog/model.js";
+import { KEY_PERMISSIONS, isKeyPermission } from "./permissions.js";
 
 // API Key 明文的前缀，用来和登录会话令牌区分
 export const KEY_PREFIX = "atk_";
-
-// Key 能做的事：只能领、只能交这些种类的任务（import 对应 import:<企划>，vocal 对应 vocal）
-export const KEY_SCOPES = ["import", "vocal"] as const;
-export type KeyScope = (typeof KEY_SCOPES)[number];
-
-/** 这个 Key 能不能做这种任务 */
-export const scopeAllows = (scopes: readonly string[], kind: string) =>
-  scopes.some((scope) => kind === scope || kind.startsWith(scope + ":"));
 
 export interface ApiKey {
   id: string;
@@ -44,8 +37,8 @@ function requireAdmin(actor: Actor) {
 
 /**
  * 用 API Key 认证：一个 Key 就是一个外部工作程序（企划导入等），也是一个操作者
- *（日志里记为 key:<id>）。Key 只能调用导入程序接口（http/request.ts 的 workerAccount），
- * 其他接口一律 403。已登记的工作程序见 workers/service.ts 的 listWorkers
+ *（日志里记为 key:<id>）。Key 能做什么由授予的权限决定（keys/permissions.ts）；只有认 Key 的接口
+ *（http/request.ts 的 accountOrKey）才收，其他接口一律 403。已登记的工作程序见 workers/service.ts 的 listWorkers
  * @returns 有效时返回操作者；不是 API Key 的令牌返回 null
  */
 export async function keyActor(
@@ -65,7 +58,7 @@ export async function keyActor(
 
 /**
  * 添加一个工作程序（生成它的 API Key）；明文只在这里返回一次，库里只存哈希
- * @param input { name, scopes? }：scopes 为能做的事（import、vocal），默认只做企划导入
+ * @param input { name, scopes }：scopes 为授予的权限名（见 keys/permissions.ts），至少一项
  */
 export async function createKey(
   db: DatabaseQuery,
@@ -76,13 +69,16 @@ export async function createKey(
   const name = isRecord(input) ? input.name : undefined;
   if (typeof name !== "string" || !name.trim() || name.trim().length > 40)
     throw fail(400, "请填写 1 到 40 个字符的名称");
-  const scopes = isRecord(input) ? (input.scopes ?? ["import"]) : ["import"];
+  const scopes = isRecord(input) ? input.scopes : undefined;
   if (
     !Array.isArray(scopes) ||
     !scopes.length ||
-    scopes.some((scope) => !KEY_SCOPES.includes(scope as KeyScope))
+    !scopes.every(isKeyPermission)
   )
-    throw fail(400, "请至少选一项它能做的事：" + KEY_SCOPES.join("、"));
+    throw fail(
+      400,
+      "请至少选一项它能做的事：" + Object.keys(KEY_PERMISSIONS).join("、"),
+    );
   const token = KEY_PREFIX + randomBytes(32).toString("base64url");
   const key = (
     await db.query<ApiKey>(

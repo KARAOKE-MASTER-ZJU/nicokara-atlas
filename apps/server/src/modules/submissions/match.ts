@@ -1,5 +1,4 @@
 import { matchesSongTitle } from "@atlas/shared/rules/search-rules";
-import { inferVideoTags } from "@atlas/shared/rules/tag-rules";
 
 export interface SongIdentity {
   readonly id: string;
@@ -66,14 +65,4 @@ export function titleCandidates(songs: readonly SongIdentity[], text: string) {
       ),
     )
     .slice(0, 5);
-}
-
-/**
- * 按标题标注人声；判断不了时标「未标注Vocal」，交给人声检测
- * @param videoTitle 视频标题
- * @param partTitle 分 P 标题（单 P 视频传空）
- */
-export function autoTags(videoTitle: string, partTitle: string) {
-  const vocal = inferVideoTags(videoTitle, partTitle);
-  return vocal.length ? [...vocal] : ["vocal-unmarked"];
 }

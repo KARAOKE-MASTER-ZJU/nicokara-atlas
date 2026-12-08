@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { applyChanges, revertChange } from "@/modules/catalog/changes.js";
 import { readCatalog, readHistory } from "@/modules/catalog/read.js";
-import { account, queryValue } from "@/http/request.js";
+import { account, accountOrKey, queryValue } from "@/http/request.js";
 import type { ApiOptions, JsonRoute, QueryRoute } from "@/http/request.js";
 
 type RecordRoute = JsonRoute & { Params: { id: string } };
@@ -24,7 +24,7 @@ export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
 
   // 一批修改在同一个事务中执行，网页编辑模式保存时使用
   app.post<JsonRoute>("/api/changes", async (request) =>
-    applyChanges(pool, request.body.changes, await account(pool, request)),
+    applyChanges(pool, request.body.changes, await accountOrKey(pool, request)),
   );
 
   // 按条增删改：每个请求等同于只含一条修改的批量写入
@@ -38,7 +38,7 @@ export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
       const result = await applyChanges(
         pool,
         [{ type: entity + ".create", id, data }],
-        await account(pool, request),
+        await accountOrKey(pool, request),
       );
       reply.code(201);
       return result;
@@ -48,7 +48,7 @@ export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
       return applyChanges(
         pool,
         [{ type: entity + ".update", id: request.params.id, expected, data }],
-        await account(pool, request),
+        await accountOrKey(pool, request),
       );
     });
     app.delete<RecordRoute>(path + "/:id", async (request) =>
@@ -61,7 +61,7 @@ export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
             expected: request.body?.expected,
           },
         ],
-        await account(pool, request),
+        await accountOrKey(pool, request),
       ),
     );
   }

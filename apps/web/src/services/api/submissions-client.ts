@@ -56,11 +56,11 @@ export async function expandLink(link: string, page: number, after?: string) {
   };
 }
 
-export type ReportKind = "wrong_song" | "dead_link" | "wrong_tag" | "other";
+export type ReportKind = "wrong_song" | "dead_link" | "wrong_vocal" | "other";
 export const reportKinds: Record<ReportKind, string> = {
   wrong_song: "歌曲关联错误",
   dead_link: "链接失效",
-  wrong_tag: "标签有误",
+  wrong_vocal: "人声标错",
   other: "其他",
 };
 

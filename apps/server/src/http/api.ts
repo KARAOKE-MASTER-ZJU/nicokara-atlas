@@ -13,7 +13,6 @@ import { statusRoutes } from "./routes/status.js";
 import { workerRoutes } from "./routes/workers.js";
 import { importerRoutes } from "./routes/importer.js";
 import { subscriptionRoutes } from "./routes/subscriptions.js";
-import { vocalRoutes } from "./routes/vocal.js";
 import { forgetSiteStatus } from "@/modules/status/service.js";
 
 /**
@@ -102,7 +101,6 @@ export function registerApi(
       statusRoutes,
       workerRoutes,
       importerRoutes,
-      vocalRoutes,
       ktvRoutes,
     ])
       api.register(register, { ...options, rateLimit });

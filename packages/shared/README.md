@@ -7,7 +7,7 @@
 | 曲库数据结构与写入操作                     | [catalog.ts](src/rules/catalog.ts)                                                                                     |
 | 标题里的曲名边界、卡拉 OK 关键词、搜索变体 | [search-rules.ts](src/rules/search-rules.ts)                                                                           |
 | 收录时「像不像卡拉 OK」（待入库）          | [karaoke.ts](src/rules/karaoke.ts)                                                                                     |
-| 按标题判断 On / Off Vocal                  | [tag-rules.ts](src/rules/tag-rules.ts)                                                                                 |
+| 按标题判断 On / Off Vocal                  | [vocal-rules.ts](src/rules/vocal-rules.ts)                                                                             |
 | B 站搜索结果里合集的分 P 归属（找资源）    | [new-resource-rules.ts](src/rules/new-resource-rules.ts)、[resource-attribution.ts](src/rules/resource-attribution.ts) |
 | 点歌标题                                   | [ktv-title.ts](src/rules/ktv-title.ts)                                                                                 |
 

@@ -32,7 +32,10 @@ async function site() {
     });
     return response.status === 204 ? null : response.json();
   };
-  const { token } = await admin("POST", "/keys", { name: "导入程序" });
+  const { token } = await admin("POST", "/keys", {
+    name: "导入程序",
+    scopes: ["import"],
+  });
   return {
     url,
     token,

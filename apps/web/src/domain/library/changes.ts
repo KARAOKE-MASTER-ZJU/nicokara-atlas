@@ -19,6 +19,7 @@ const videoFields = [
   "songId",
   "note",
   "status",
+  "vocal",
   "available",
   "tagIds",
 ] as const;

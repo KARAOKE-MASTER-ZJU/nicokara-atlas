@@ -14,10 +14,14 @@ export type VideoStatus = (typeof videoStatuses)[number];
 export const songStatuses = ["active", "excluded"] as const;
 export type SongStatus = (typeof songStatuses)[number];
 
+// 资源的人声：on / off，unknown 还没判断（收录时按标题判断，判断不了的交给人声检测或人）
+export const vocals = ["on", "off", "unknown"] as const;
+export type Vocal = (typeof vocals)[number];
+
 export const tagScopes = ["song", "video"] as const;
 export type TagScope = (typeof tagScopes)[number];
 
-// series 系列/企划，performer 歌手，attribute 人声、LIVE 等资源属性。
+// series 系列/企划，performer 歌手，attribute LIVE 等资源属性（人声是资源的 vocal 字段）。
 // UP 主不是标签，在 uploaders 里（网页按资源的 uploaderMid 派生筛选项）
 export const tagKinds = ["series", "performer", "attribute", "custom"] as const;
 export type TagKind = (typeof tagKinds)[number];
@@ -68,6 +72,7 @@ export interface CatalogVideo {
   readonly durationSec: number | null;
   readonly priority: number;
   readonly status: VideoStatus;
+  readonly vocal: Vocal;
   readonly available: boolean;
   readonly source: string;
   // 收录时读到的 B 站视频标签（原样，不是站内标签），参与搜索
@@ -102,6 +107,7 @@ export type VideoFields = Partial<
     | "durationSec"
     | "priority"
     | "status"
+    | "vocal"
     | "available"
     | "note"
     | "tagIds"
@@ -187,29 +193,8 @@ export function videoUrl(bvid: string, page: number) {
   );
 }
 
-// 内置标签：自动标注人声与 LIVE 时使用，id 固定
+// 内置标签（id 固定）。人声不是标签，是资源的 vocal 字段
 export const builtinTags = [
-  {
-    id: "on",
-    name: "On Vocal",
-    scope: "video",
-    kind: "attribute",
-    group: "人声",
-  },
-  {
-    id: "off",
-    name: "Off Vocal",
-    scope: "video",
-    kind: "attribute",
-    group: "人声",
-  },
-  {
-    id: "vocal-unmarked",
-    name: "未标注Vocal",
-    scope: "video",
-    kind: "attribute",
-    group: "人声",
-  },
   {
     id: "live",
     name: "LIVE",

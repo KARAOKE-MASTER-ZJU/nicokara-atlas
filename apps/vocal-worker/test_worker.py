@@ -31,8 +31,8 @@ class Summarize(unittest.TestCase):
         self.assertIsNone(result["mean"])
 
 
-def video(id, tags=("vocal-unmarked",), **extra):
-    return {"id": id, "bvid": "BV1" + id, "page": 1, "tagIds": list(tags), "available": True, "durationSec": OK_DURATION, **extra}
+def video(id, vocal="unknown", **extra):
+    return {"id": id, "bvid": "BV1" + id, "page": 1, "vocal": vocal, "available": True, "durationSec": OK_DURATION, **extra}
 
 
 def ago(delta):
@@ -40,11 +40,11 @@ def ago(delta):
 
 
 class Pick(unittest.TestCase):
-    def test_只挑还是未标注Vocal_能看_时长正常的(self):
+    def test_只挑人声未判断_能看_时长正常的(self):
         videos = [
             video("a"),
-            video("b", ("on",)),
-            video("c", ("vocal-unmarked", "off")),
+            video("b", "on"),
+            video("c", "off"),
             video("d", available=False),
             video("e", durationSec=POLICY["maxDuration"] + 1),
             video("f", durationSec=None),  # 时长未知：下下来再看
@@ -56,8 +56,8 @@ class Pick(unittest.TestCase):
 
     def test_拿不准的不再查_换了模型才重查(self):
         state = {
-            "a": {"result": "review", "model": POLICY["model"], "at": ago(timedelta(days=99))},
-            "b": {"result": "review", "model": "旧模型", "at": ago(timedelta(0))},
+            "a": {"result": "undecided", "model": POLICY["model"], "at": ago(timedelta(days=99))},
+            "b": {"result": "undecided", "model": "旧模型", "at": ago(timedelta(0))},
         }
         self.assertEqual([item["id"] for item in pick([video("a"), video("b")], state)], ["b"])
 
@@ -73,11 +73,11 @@ class Pick(unittest.TestCase):
 
     def test_人已经标了或资源没了的记录会清掉_存储不会越攒越多(self):
         state = {
-            "marked": {"result": "review", "model": POLICY["model"], "at": ago(timedelta(0))},
+            "marked": {"result": "undecided", "model": POLICY["model"], "at": ago(timedelta(0))},
             "gone": {"result": "failed", "model": POLICY["model"], "at": ago(timedelta(0)), "attempts": 1},
-            "kept": {"result": "review", "model": POLICY["model"], "at": ago(timedelta(0))},
+            "kept": {"result": "undecided", "model": POLICY["model"], "at": ago(timedelta(0))},
         }
-        pick([video("marked", ("on",)), video("kept")], state)
+        pick([video("marked", "on"), video("kept")], state)
         self.assertEqual(list(state), ["kept"])
 
 
@@ -95,12 +95,12 @@ class FakeAtlas:
                 self.stored = body["value"]
                 return 200, {}
             return (404, {}) if self.stored is None else (200, {"value": self.stored})
-        if path.startswith("/api/vocal/"):
+        if method == "PATCH" and path.startswith("/api/videos/"):
             return 200, {}
         return 200, {}
 
     def labels(self):
-        return [(c[1], c[2]) for c in self.calls if c[1].startswith("/api/vocal/")]
+        return [(c[1], c[2]) for c in self.calls if c[0] == "PATCH" and c[1].startswith("/api/videos/")]
 
 
 ITEMS = [{"id": "a", "url": "https://b/a"}, {"id": "b", "url": "https://b/b"}]
@@ -146,10 +146,10 @@ class Process(unittest.TestCase):
             return (lambda: cleaned.append(url)), url
 
         process(atlas, items, state, fetch, lambda path, policy: {"mean": means[path[-1]], "durationSec": OK_DURATION}, threading.Event())
-        self.assertEqual(atlas.labels(), [("/api/vocal/videos/a", {"vocal": "on"})])
+        self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": "on"})])
         self.assertEqual(cleaned, ["https://b/a", "https://b/b"], "下载的音频用完就删")
         self.assertNotIn("a", atlas.stored, "交上去的不用再记")
-        self.assertEqual(atlas.stored["b"]["result"], "review")
+        self.assertEqual(atlas.stored["b"]["result"], "undecided")
         self.assertEqual((atlas.stored["c"]["result"], atlas.stored["c"]["attempts"]), ("failed", 2))
         self.assertEqual(atlas.stored["d"]["attempts"], 1)
 
@@ -158,7 +158,7 @@ class Process(unittest.TestCase):
         score = lambda path, policy: {"mean": OFF, "durationSec": POLICY["maxDuration"] + 60}
         process(atlas, ITEMS[:1], {}, fetched, score, threading.Event())
         self.assertEqual(atlas.labels(), [])
-        self.assertEqual(atlas.stored["a"]["result"], "review")
+        self.assertEqual(atlas.stored["a"]["result"], "undecided")
 
 
 class Run(unittest.TestCase):
@@ -172,7 +172,7 @@ class Run(unittest.TestCase):
 
         run(atlas, fetched, score, stop)
         self.assertEqual(atlas.calls[0][1], "/api/workers/heartbeat")
-        self.assertEqual(atlas.calls[0][2]["capabilities"], ["vocal"])
+        self.assertEqual(atlas.calls[0][2]["capabilities"], [], "人声检测不领任务，心跳只用来显示在线")
         self.assertEqual(list(atlas.stored), ["a"], "第二个没做，下次重新挑")
 
 

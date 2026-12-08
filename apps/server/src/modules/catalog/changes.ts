@@ -1,5 +1,4 @@
 import type { Pool, PoolClient } from "pg";
-import { addExclusiveVideoTag } from "@atlas/shared/rules/tag-rules";
 import type {
   CatalogChangeResult,
   CatalogSong,
@@ -23,6 +22,7 @@ import {
 import type { Entity } from "./model.js";
 import * as repository from "./repository.js";
 import { useQuota } from "./quota.js";
+import { checkKeyChanges } from "@/modules/keys/permissions.js";
 
 type Snapshot = CatalogSong | CatalogVideo | CatalogTag;
 // 标签删除时一并记下挂载关系，撤回时恢复
@@ -357,6 +357,7 @@ export async function applyChanges(
     throw fail(400, "没有要保存的修改");
   if (changes.length > MAX_CHANGES)
     throw fail(400, `一次最多保存 ${MAX_CHANGES} 条修改`);
+  checkKeyChanges(actor, changes);
   useQuota(actor, changes.length);
   return transaction(pool, async (client) => {
     const context = {
@@ -386,36 +387,6 @@ export async function applyChanges(
 }
 
 /**
- * 把一条资源的人声标签换成 tagId，别的标签不动。锁住这行后在当前标签上改，和别人同时改其他标签也不会互相覆盖
- * @param pool 数据库连接池
- * @param videoId 资源 id
- * @param tagId 人声标签（由调用方核对）
- * @param actor 操作者
- */
-export async function setVideoVocalTag(
-  pool: Pick<Pool, "connect">,
-  videoId: string,
-  tagId: string,
-  actor: Actor,
-) {
-  const key = requireEditor(actor);
-  useQuota(actor, 1);
-  return transaction(pool, async (client) => {
-    const context = { client, actor: key, reviewer: canReview(actor) };
-    const current = (await lockExpected(
-      context,
-      "video",
-      videoId,
-      undefined,
-    )) as CatalogVideo;
-    const after = await update(context, "video", current, {
-      tagIds: addExclusiveVideoTag(current.tagIds, tagId),
-    });
-    return { videoId, tagIds: (after as CatalogVideo).tagIds };
-  });
-}
-
-/**
  * 报错：记一条报错（未登录也可以）。报错与审核状态无关，不改动资源
  * @param pool 数据库连接池
  * @param input { videoId, kind, note }
@@ -428,7 +399,7 @@ export async function reportVideo(
 ) {
   if (!isRecord(input)) throw fail(400, "报错格式不正确");
   const videoId = checkId(input.videoId, "资源");
-  const kinds = ["wrong_song", "dead_link", "wrong_tag", "other"];
+  const kinds = ["wrong_song", "dead_link", "wrong_vocal", "other"];
   if (!kinds.includes(input.kind as string)) throw fail(400, "请选择报错类型");
   const note = input.note === undefined ? "" : input.note;
   if (typeof note !== "string" || note.length > 500)

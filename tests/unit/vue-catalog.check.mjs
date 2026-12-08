@@ -45,6 +45,7 @@ const video = (id, songId, title, tagIds, available = true) => ({
   title,
   partTitle: "",
   tagIds,
+  vocal: "unknown",
   available,
   status: "reviewed",
   priority: 0,
@@ -284,6 +285,29 @@ test("按审核状态筛选：只看已审核时未审核的资源不出现，�
   );
 });
 
+test("人声按 vocal 字段生成筛选项：选 On Vocal 只剩人声是 on 的资源", () => {
+  const index = indexCatalog(
+    catalogForReading({
+      version: "1",
+      tags: [],
+      uploaders: [],
+      songs: [song("s", "星图", "歌手 A", [])],
+      videos: [
+        { ...video("on", "s", "星图 原唱", []), vocal: "on" },
+        { ...video("off", "s", "星图 伴奏", []), vocal: "off" },
+        video("unknown", "s", "星图 KTV", []),
+      ],
+    }),
+  );
+  const ids = (selected) =>
+    searchCatalog(index, "", selected).flatMap(({ resources }) =>
+      resources.map((resource) => resource.id),
+    );
+  assert.deepEqual(ids(["on"]), ["on"]);
+  assert.deepEqual(ids(["vocal-unmarked"]), ["unknown"]);
+  assert.deepEqual(ids(["on", "off"]).sort(), ["off", "on"]);
+});
+
 test("审核页每条资源只在一个分类里，未关联歌曲的资源给出同名歌曲作为候选，被排除的歌不当候选", () => {
   const snapshot = {
     version: "1",
@@ -303,7 +327,7 @@ test("审核页每条资源只在一个分类里，未关联歌曲的资源给�
       { ...video("d", null, "广告", []), status: "rejected" },
     ],
   };
-  const reports = [{ id: "1", videoId: "c", kind: "wrong_tag", note: "" }];
+  const reports = [{ id: "1", videoId: "c", kind: "wrong_vocal", note: "" }];
   const ids = (tab) =>
     reviewQueue(snapshot, reports, tab).map((item) => item.video.id);
   assert.deepEqual(ids("unreviewed"), ["b"], "被报错的只出现在被报错里");
@@ -334,27 +358,32 @@ test("规则预审：待审核按完整程度排序，缺得多的在前并写�
     songs: [song("s1", "星图", "歌手 A", [])],
     videos: [
       {
-        ...video("fine", "s1", "星图 KTV", ["off"]),
+        ...video("fine", "s1", "星图 KTV", []),
+        vocal: "off",
         status: "unreviewed",
         durationSec: 240,
       },
       {
-        ...video("loose", null, "星图 KTV", ["vocal-unmarked"]),
+        ...video("loose", null, "星图 KTV", []),
+        vocal: "unknown",
         status: "unreviewed",
         durationSec: 240,
       },
       {
-        ...video("long", "s1", "星图 KTV", ["on"]),
+        ...video("long", "s1", "星图 KTV", []),
+        vocal: "on",
         status: "unreviewed",
         durationSec: 3600,
       },
       {
-        ...video("amv", "s1", "【AMV】星图", ["on"]),
+        ...video("amv", "s1", "【AMV】星图", []),
+        vocal: "on",
         status: "pending",
         durationSec: 240,
       },
       {
-        ...video("tagged", "s1", "星图", ["on"]),
+        ...video("tagged", "s1", "星图", []),
+        vocal: "on",
         status: "pending",
         sourceTags: ["卡拉OK"],
         durationSec: 5,

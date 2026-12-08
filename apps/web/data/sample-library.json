@@ -69,10 +69,11 @@
       "durationSec": 270,
       "priority": 10,
       "status": "reviewed",
+      "vocal": "on",
       "available": true,
       "source": "sample",
       "note": "",
-      "tagIds": ["on"],
+      "tagIds": [],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -86,10 +87,11 @@
       "durationSec": 270,
       "priority": 8,
       "status": "reviewed",
+      "vocal": "off",
       "available": true,
       "source": "sample",
       "note": "",
-      "tagIds": ["off"],
+      "tagIds": [],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -103,10 +105,11 @@
       "durationSec": 270,
       "priority": 10,
       "status": "unreviewed",
+      "vocal": "on",
       "available": true,
       "source": "sample",
       "note": "",
-      "tagIds": ["on"],
+      "tagIds": [],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -120,10 +123,11 @@
       "durationSec": 270,
       "priority": 10,
       "status": "reviewed",
+      "vocal": "unknown",
       "available": true,
       "source": "sample",
       "note": "",
-      "tagIds": ["vocal-unmarked"],
+      "tagIds": [],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -137,10 +141,11 @@
       "durationSec": 270,
       "priority": 10,
       "status": "reviewed",
+      "vocal": "off",
       "available": false,
       "source": "sample",
       "note": "",
-      "tagIds": ["off"],
+      "tagIds": [],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -154,44 +159,15 @@
       "durationSec": 270,
       "priority": 10,
       "status": "unreviewed",
+      "vocal": "unknown",
       "available": true,
       "source": "sample",
       "note": "",
-      "tagIds": ["vocal-unmarked"],
+      "tagIds": [],
       "updatedAt": "2026-12-03T00:00:00+00:00"
     }
   ],
   "tags": [
-    {
-      "id": "on",
-      "name": "On Vocal",
-      "scope": "video",
-      "kind": "attribute",
-      "group": "人声",
-      "order": null,
-      "aliases": [],
-      "updatedAt": "2026-12-03T00:00:00+00:00"
-    },
-    {
-      "id": "off",
-      "name": "Off Vocal",
-      "scope": "video",
-      "kind": "attribute",
-      "group": "人声",
-      "order": null,
-      "aliases": [],
-      "updatedAt": "2026-12-03T00:00:00+00:00"
-    },
-    {
-      "id": "vocal-unmarked",
-      "name": "未标注Vocal",
-      "scope": "video",
-      "kind": "attribute",
-      "group": "人声",
-      "order": null,
-      "aliases": [],
-      "updatedAt": "2026-12-03T00:00:00+00:00"
-    },
     {
       "id": "live",
       "name": "LIVE",

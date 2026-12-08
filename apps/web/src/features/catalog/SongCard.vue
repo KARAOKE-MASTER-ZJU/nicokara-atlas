@@ -91,8 +91,8 @@ const usable = computed(() =>
   resources.value.filter((resource) => !resourceUnavailable(resource)),
 );
 const vocals = computed(() =>
-  ["on", "off"].filter((type) =>
-    usable.value.some((resource) => resource.tagIds.includes(type)),
+  (["on", "off"] as const).filter((type) =>
+    usable.value.some((resource) => resource.vocal === type),
   ),
 );
 const preferred = computed(() =>
