@@ -46,7 +46,9 @@ export async function readHistory(
 ) {
   requireEditor(actor);
   if (!entities.has(entity as Entity)) throw fail(400, "记录类型不正确");
-  const rows = await repository.listAudit(pool, entity as Entity, checkId(id));
+  // 分类的历史里还有它下级的调顺序记录；顶层的调顺序记在空 id 下
+  const key = entity === "category" && id === "" ? "" : checkId(id);
+  const rows = await repository.listAudit(pool, entity as Entity, key);
   return rows.map((row) => ({
     id: row.id,
     at: row.at,

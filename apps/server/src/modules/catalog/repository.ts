@@ -14,7 +14,7 @@ const songColumns = `id,title,artist,aliases,keywords,group_id,note,status,${sta
   coalesce((SELECT array_agg(category_id ORDER BY category_id) FROM song_categories WHERE song_id=songs.id),'{}') AS category_ids`;
 const videoColumns = `id,bvid,page,song_id,title,part_title,uploader_mid,duration_sec,
   priority,status,vocal,available,source,source_tags,keywords,note,${stamp}`;
-const categoryColumns = `id,name,aliases,parent_id,sort_order,${stamp}`;
+const categoryColumns = `id,name,aliases,parent_id,position,${stamp}`;
 const uploaderColumns = `mid,name,${stamp}`;
 
 type Row = Record<string, unknown>;
@@ -58,7 +58,7 @@ export const toCategory = (row: Row): CatalogCategory => ({
   name: row.name as string,
   aliases: row.aliases as string[],
   parentId: row.parent_id as string | null,
-  order: row.sort_order as number | null,
+  position: row.position as number,
   updatedAt: row.updated_at as string,
 });
 
@@ -170,6 +170,50 @@ export async function categoryChain(client: PoolClient, id: string) {
   return result.rows.map((row) => row.id);
 }
 
+/** 分类在一层里的位置 */
+export interface CategoryPosition {
+  id: string;
+  position: number;
+}
+
+/**
+ * 锁定并读取一层分类的位置，按位置再按 id
+ * @param parentId 上级；为空是顶层
+ */
+export async function lockLevel(
+  client: PoolClient,
+  parentId: string | null,
+): Promise<CategoryPosition[]> {
+  const result = await client.query<CategoryPosition>(
+    `SELECT id,position FROM categories WHERE parent_id IS NOT DISTINCT FROM $1
+      ORDER BY position,id COLLATE "C" FOR UPDATE`,
+    [parentId],
+  );
+  return result.rows;
+}
+
+/** 排到这一层最后的位置 */
+export async function endOfLevel(client: PoolClient, parentId: string | null) {
+  const result = await client.query<{ next: number }>(
+    `SELECT coalesce(max(position)+1,0) AS next FROM categories
+      WHERE parent_id IS NOT DISTINCT FROM $1`,
+    [parentId],
+  );
+  return result.rows[0]!.next;
+}
+
+/** 改一批分类的位置（不刷新 updated_at：位置不算分类本身的内容） */
+export async function setPositions(
+  client: PoolClient,
+  positions: readonly CategoryPosition[],
+) {
+  await client.query(
+    `UPDATE categories c SET position=p.position
+      FROM unnest($1::text[],$2::int[]) AS p(id,position) WHERE c.id=p.id`,
+    [positions.map((item) => item.id), positions.map((item) => item.position)],
+  );
+}
+
 /** 删除时记下的分类：分类本身和挂着它的歌 */
 export type SubtreeCategory = CatalogCategory & { songIds: string[] };
 
@@ -231,7 +275,7 @@ export async function replaceCategories(
 }
 
 /**
- * 撤回删除分类时恢复整棵子树：根的挂载关系，以及每个下级（名字、别名、上级、排序）和它的挂载关系。
+ * 撤回删除分类时恢复整棵子树：根的挂载关系，以及每个下级（名字、别名、上级、位置）和它的挂载关系。
  * 已经不存在的歌曲不再挂；id 已被占用的下级跳过，它下面的改挂到顶层
  * @param id 已重新建好的根分类
  * @param usage 删除时记在操作日志里的内容
@@ -255,14 +299,14 @@ export async function restoreCategoryUsage(
   // 上级在前，挂回去时上级已经建好
   for (const item of usage.descendants ?? []) {
     const inserted = await client.query(
-      `INSERT INTO categories(id,name,aliases,parent_id,sort_order) VALUES($1,$2,$3,$4,$5)
+      `INSERT INTO categories(id,name,aliases,parent_id,position) VALUES($1,$2,$3,$4,$5)
         ON CONFLICT (id) DO NOTHING RETURNING id`,
       [
         item.id,
         item.name,
         item.aliases,
         item.parentId && restored.has(item.parentId) ? item.parentId : null,
-        item.order,
+        item.position,
       ],
     );
     if (!inserted.rows.length) continue;
@@ -301,7 +345,8 @@ const categoryWritable = {
   name: "name",
   aliases: "aliases",
   parentId: "parent_id",
-  order: "sort_order",
+  // 只在服务器内部写（新建、换上级、撤回）；接口上的 category.update 不接受
+  position: "position",
 } as const;
 const writable = {
   song: songWritable,
@@ -434,7 +479,7 @@ export async function writeAudit(
   client: PoolClient,
   entry: {
     actor: string;
-    action: "create" | "update" | "delete" | "revert";
+    action: "create" | "update" | "delete" | "revert" | "reorder";
     entity: keyof typeof tables;
     id: string;
     before: unknown;
@@ -462,7 +507,7 @@ export interface AuditRow {
   id: string;
   at: string;
   actor: string;
-  action: "create" | "update" | "delete" | "revert";
+  action: "create" | "update" | "delete" | "revert" | "reorder";
   entity: keyof typeof tables;
   entity_id: string;
   before: Row | null;

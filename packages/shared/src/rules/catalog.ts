@@ -26,8 +26,9 @@ export interface CatalogCategory {
   readonly aliases: readonly string[];
   // 上级分类；为空是顶层
   readonly parentId: string | null;
-  // 同一个上级下的手动排序，越小越靠前；为空排在最后
-  readonly order: number | null;
+  // 同一个上级下的位置，越小越靠前，相同时按 id；由服务器分配（新建、换上级时排到最后），
+  // 同一层调顺序用 category.reorder
+  readonly position: number;
   readonly updatedAt: string;
 }
 
@@ -117,7 +118,7 @@ export type VideoFields = Partial<
   >
 >;
 export type CategoryFields = Partial<
-  Pick<CatalogCategory, "name" | "aliases" | "parentId" | "order">
+  Pick<CatalogCategory, "name" | "aliases" | "parentId">
 >;
 
 // expected 为读取时的 updatedAt；与当前不一致说明别人先改过，整批拒绝
@@ -174,6 +175,13 @@ export type CatalogChange =
       readonly type: "category.delete";
       readonly id: string;
       readonly expected?: string;
+    }
+  // 调整一层分类的顺序：ids 按顺序排在最前，这一层其余的分类按原来的顺序排在后面；
+  // 只调顺序，不换上级（换上级用 category.update）
+  | {
+      readonly type: "category.reorder";
+      readonly parentId: string | null;
+      readonly ids: readonly string[];
     };
 
 export interface CatalogChangeResult {

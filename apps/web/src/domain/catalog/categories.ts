@@ -2,13 +2,11 @@ import type { Category } from "./model.ts";
 
 type Lookup = ReadonlyMap<string, Pick<Category, "id" | "parentId">>;
 
-/** 同级分类的顺序：先按手动排序（为空排在最后），再按名字 */
+/** 同级分类的顺序：按位置，相同时按 id（按字节比较，和服务器一致） */
 export const compareSiblings = (
-  a: Pick<Category, "name" | "order">,
-  b: Pick<Category, "name" | "order">,
-) =>
-  (a.order ?? Infinity) - (b.order ?? Infinity) ||
-  a.name.localeCompare(b.name, "zh-CN");
+  a: Pick<Category, "id" | "position">,
+  b: Pick<Category, "id" | "position">,
+) => a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** 分类自己在一个环里（数据出错时可能出现）：沿上级走会回到自己 */
 function inCycle(id: string, categories: Lookup) {

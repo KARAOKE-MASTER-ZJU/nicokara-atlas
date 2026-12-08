@@ -263,8 +263,13 @@ test("deleting a category deletes its whole subtree and their song links; revert
       { type: "category.create", id: "c_y", data: { name: "Y" } },
       {
         type: "category.create",
+        id: "c_y0",
+        data: { name: "Y0", parentId: "c_y" },
+      },
+      {
+        type: "category.create",
         id: "c_y1",
-        data: { name: "Y1", parentId: "c_y", aliases: ["y-one"], order: 3 },
+        data: { name: "Y1", parentId: "c_y", aliases: ["y-one"] },
       },
       {
         type: "category.create",
@@ -316,7 +321,7 @@ test("deleting a category deletes its whole subtree and their song links; revert
       name: "Y1",
       aliases: ["y-one"],
       parentId: "c_y",
-      order: 3,
+      position: 1,
     });
     assert.equal(restored("c_y2").parentId, "c_y1");
     assert.deepEqual(songOf(doc, "s_d").categoryIds, [
@@ -370,6 +375,82 @@ test("a category cannot be moved under itself or one of its descendants", async 
       (await library()).categories.find((c) => c.id === "c_c").parentId,
       "c_a",
     );
+  } finally {
+    await db.end();
+  }
+});
+
+test("categories go to the end of their level when created or moved; reorder sets one level's order as one revertible entry", async () => {
+  const { db, call, save, library } = await setup();
+  const level = async (parentId) =>
+    (await library()).categories
+      .filter((c) => c.parentId === parentId)
+      .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1))
+      .map((c) => c.id);
+  try {
+    await save([
+      { type: "category.create", id: "c_p", data: { name: "P" } },
+      { type: "category.create", id: "c_q", data: { name: "Q" } },
+      { type: "category.create", id: "c_r", data: { name: "R" } },
+      {
+        type: "category.create",
+        id: "c_q1",
+        data: { name: "Q1", parentId: "c_q" },
+      },
+    ]);
+    assert.deepEqual(await level(null), ["c_p", "c_q", "c_r"]);
+    const moved = await call("PATCH", "/categories/c_p", { parentId: "c_q" });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+    assert.deepEqual(
+      await level("c_q"),
+      ["c_q1", "c_p"],
+      "moved in at the end",
+    );
+
+    const reordered = await save([
+      { type: "category.reorder", parentId: null, ids: ["c_r"] },
+      { type: "category.reorder", parentId: "c_q", ids: ["c_p", "c_q1"] },
+    ]);
+    assert.equal(reordered.status, 200, JSON.stringify(reordered.body));
+    assert.deepEqual(await level(null), ["c_r", "c_q"], "unlisted ones follow");
+    assert.deepEqual(await level("c_q"), ["c_p", "c_q1"]);
+    const history = (await call("GET", "/audit?entity=category&id=")).body;
+    assert.deepEqual(
+      history.map((item) => item.action),
+      ["reorder"],
+      "one entry for the whole top level",
+    );
+    assert.equal(
+      (await call("GET", "/audit?entity=category&id=c_q1")).body.length,
+      1,
+      "siblings get no entry of their own",
+    );
+
+    for (const [change, code] of [
+      [{ parentId: "c_q", ids: ["c_r"] }, "CATEGORY_LEVEL"],
+      [{ parentId: "c_none", ids: ["c_r"] }, "CATEGORY_MISSING"],
+    ]) {
+      const rejected = await save([{ type: "category.reorder", ...change }]);
+      assert.equal(rejected.status, 400);
+      assert.equal(rejected.body.code, code);
+    }
+    assert.equal(
+      (
+        await save([
+          { type: "category.reorder", parentId: null, ids: ["c_r", "c_r"] },
+        ])
+      ).status,
+      400,
+    );
+
+    const revert = await call("POST", `/audit/${history[0].id}/revert`, {});
+    assert.equal(revert.status, 200, JSON.stringify(revert.body));
+    assert.deepEqual(await level(null), ["c_q", "c_r"]);
+    await save([
+      { type: "category.reorder", parentId: null, ids: ["c_q", "c_r"] },
+    ]);
+    const stale = await call("POST", `/audit/${history[0].id}/revert`, {});
+    assert.equal(stale.status, 409, "the level changed again since");
   } finally {
     await db.end();
   }

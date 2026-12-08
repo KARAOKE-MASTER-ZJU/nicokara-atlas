@@ -167,7 +167,7 @@
       "name": "示例企划 A",
       "aliases": [],
       "parentId": null,
-      "order": 0,
+      "position": 0,
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -175,7 +175,7 @@
       "name": "示例乐队",
       "aliases": [],
       "parentId": "c_sample_a",
-      "order": null,
+      "position": 0,
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -183,7 +183,7 @@
       "name": "示例企划 B",
       "aliases": [],
       "parentId": null,
-      "order": 1,
+      "position": 1,
       "updatedAt": "2026-12-03T00:00:00+00:00"
     },
     {
@@ -191,7 +191,7 @@
       "name": "动画歌曲",
       "aliases": [],
       "parentId": null,
-      "order": 2,
+      "position": 2,
       "updatedAt": "2026-12-03T00:00:00+00:00"
     }
   ],

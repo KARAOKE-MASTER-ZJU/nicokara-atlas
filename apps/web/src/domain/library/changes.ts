@@ -1,5 +1,5 @@
 import type { CatalogChange } from "@atlas/shared/rules/catalog";
-import { ancestorsOf } from "@/domain/catalog/categories.ts";
+import { ancestorsOf, compareSiblings } from "@/domain/catalog/categories.ts";
 import type {
   EditingCategory,
   EditingResource,
@@ -25,7 +25,7 @@ const videoFields = [
   "available",
   "keywords",
 ] as const;
-const categoryFields = ["name", "aliases", "order", "parentId"] as const;
+const categoryFields = ["name", "aliases", "parentId"] as const;
 
 function changedFields<T extends object, K extends keyof T>(
   before: T,
@@ -45,7 +45,8 @@ const byId = <T extends { id: string }>(items: readonly T[]) =>
 /**
  * 比较编辑前后的曲库，得到提交给服务器的修改列表
  *
- * 顺序保证每一步在服务器上都成立：先建分类（上级在前）、改分类（换上级时不出现临时的环），
+ * 顺序保证每一步在服务器上都成立：先建分类（上级在前）、改分类（换上级时不出现临时的环）、
+ * 调各层顺序，
  * 再建歌曲、改资源（移动、删除），然后改歌曲，最后删歌曲（此时它的资源已经移走或删掉）
  * 和删分类（服务器连同整棵子树一起删，所以只删最上面的那个）。
  * 修改与删除都带上读取时的 updatedAt，别人先改过同一条时整批拒绝。
@@ -136,6 +137,7 @@ export function draftChanges(
   return [
     ...categories.create,
     ...categories.update,
+    ...categories.reorder,
     ...createSongs,
     ...deleteVideos,
     ...updateVideos,
@@ -190,6 +192,7 @@ function categoryChanges(
     return false;
   };
   const update: CatalogChange[] = [];
+  const moves: { id: string; parentId: string | null }[] = [];
   while (pending.length) {
     const next = Math.max(
       0,
@@ -201,7 +204,10 @@ function categoryChanges(
     const [{ item, prior, data }] = pending.splice(next, 1) as [
       (typeof pending)[number],
     ];
-    if (data.parentId !== undefined) parents.set(item.id, data.parentId);
+    if (data.parentId !== undefined) {
+      parents.set(item.id, data.parentId);
+      moves.push({ id: item.id, parentId: data.parentId ?? null });
+    }
     update.push({
       type: "category.update",
       id: item.id,
@@ -230,7 +236,42 @@ function categoryChanges(
       id: item.id,
       expected: item.updatedAt,
     }));
-  return { create, update, remove };
+
+  // 服务器上新建、换上级的分类都排到那一层最后：照这个规则推出提交后每一层的顺序，
+  // 和草稿里不一样的层再调一次顺序（删除在最后做，这里先不算要删的）
+  const levels = new Map<string | null, string[]>();
+  const put = (parentId: string | null, id: string) =>
+    levels.set(parentId, [...(levels.get(parentId) ?? []), id]);
+  for (const item of [...before].sort(compareSiblings))
+    put(item.parentId ?? null, item.id);
+  for (const item of after
+    .filter((item) => !byIdBefore.has(item.id))
+    .sort((a, b) => depth(a.id, byIdAfter) - depth(b.id, byIdAfter)))
+    put(item.parentId ?? null, item.id);
+  for (const { id, parentId } of moves) {
+    for (const [key, ids] of levels)
+      if (ids.includes(id))
+        levels.set(
+          key,
+          ids.filter((item) => item !== id),
+        );
+    put(parentId, id);
+  }
+  const drafted = new Map<string | null, string[]>();
+  for (const item of [...after].sort(compareSiblings))
+    drafted.set(item.parentId ?? null, [
+      ...(drafted.get(item.parentId ?? null) ?? []),
+      item.id,
+    ]);
+  const reorder: CatalogChange[] = [];
+  for (const [parentId, ids] of drafted) {
+    const expected = (levels.get(parentId) ?? []).filter(
+      (id) => !deleted.has(id),
+    );
+    if (expected.join("\n") !== ids.join("\n"))
+      reorder.push({ type: "category.reorder", parentId, ids });
+  }
+  return { create, update, reorder, remove };
 }
 
 function categoryData(category: Partial<EditingCategory>) {

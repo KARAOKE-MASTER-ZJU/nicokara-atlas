@@ -27,11 +27,11 @@ import { songCredits } from "../../apps/web/src/domain/catalog/credits.ts";
 import { parseRuntimeConfig } from "../../apps/web/src/services/api/runtime-config.ts";
 import { bilibiliPlaybackTarget } from "../../apps/web/src/domain/catalog/playback.ts";
 
-const category = (id, name, parentId = null, order = null, aliases = []) => ({
+const category = (id, name, parentId = null, position = 0, aliases = []) => ({
   id,
   name,
   parentId,
-  order,
+  position,
   aliases,
   updatedAt: "",
 });
@@ -68,7 +68,7 @@ const catalog = indexCatalog({
   version: "1",
   categories: [
     category("series-b", "组合 B"),
-    category("series-a", "组合 A", "project-a", null, ["Alias A"]),
+    category("series-a", "组合 A", "project-a", 0, ["Alias A"]),
     category("project-a", "企划 A", null, 0),
   ],
   songs: [
@@ -316,26 +316,29 @@ test("筛选计数让资源继承歌曲的分类，不可用资源不计入资�
   );
 });
 
-test("分类树：同级按 order 再按名字，缺失的上级和成环的分类当作顶层", () => {
+test("分类树：同级按 position、相同时按 id，缺失的上级和成环的分类当作顶层", () => {
   const tree = categoryTree([
-    category("z", "Z 子", "a"),
-    category("b", "乙", null, null),
+    category("z", "Z 子", "a", 1),
+    category("c", "丙", null, 2),
+    category("b", "乙", null, 2),
     category("a", "甲", null, 1),
     category("first", "最前", null, 0),
     category("y", "Y 子", "a", 0),
-    category("lost", "孤儿", "missing"),
-    category("loop1", "环一", "loop2"),
-    category("loop2", "环二", "loop1"),
-    category("under", "环下", "loop1"),
+    category("lost", "孤儿", "missing", 9),
+    category("loop1", "环一", "loop2", 9),
+    category("loop2", "环二", "loop1", 9),
+    category("under", "环下", "loop1", 9),
   ]);
   const ids = tree.map((node) => [node.category.id, node.depth]);
-  assert.deepEqual(ids.slice(0, 4), [
+  assert.deepEqual(ids.slice(0, 6), [
     ["first", 0],
     ["a", 0],
     ["y", 1],
     ["z", 1],
+    ["b", 0],
+    ["c", 0],
   ]);
-  assert.equal(tree.length, 9, "每个分类恰好出现一次");
+  assert.equal(tree.length, 10, "每个分类恰好出现一次");
   const depth = new Map(ids);
   assert.equal(depth.get("lost"), 0);
   assert.equal(depth.get("loop1"), 0);

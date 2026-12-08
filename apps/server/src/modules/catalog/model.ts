@@ -233,7 +233,6 @@ export const parseCategoryFields = (value: unknown) =>
     name: (v) => text(v, "分类名", 100, true),
     aliases: (v) => texts(v, "别名"),
     parentId: (v) => nullableId(v, "上级分类"),
-    order: (v) => nullableInteger(v, "排序", 0, 1_000_000),
   });
 
 export { record as isRecord };

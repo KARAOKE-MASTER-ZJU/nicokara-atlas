@@ -12,8 +12,9 @@ create table if not exists categories (
   aliases text[] not null default '{}',
   -- 上级分类，最多一个（整体是一棵树，写入时检查不能成环）；删除分类时连同整棵子树一起删（撤回见 modules/catalog/changes.ts）
   parent_id text references categories(id) on delete cascade,
-  -- 同一个上级下的手动排序，越小越靠前；为空排在最后
-  sort_order integer,
+  -- 同一个上级下的位置，越小越靠前，相同时按 id。新建和换上级时排到那一层最后，
+  -- 同一层调顺序用 category.reorder（整层重新编号，只记一条日志）
+  position integer not null default 0,
   updated_at timestamptz not null default now()
 );
 create index if not exists categories_parent on categories (parent_id) where parent_id is not null;
@@ -235,7 +236,8 @@ create table if not exists audit_log (
   id bigserial primary key,
   at timestamptz not null default now(),
   actor text not null,
-  action text not null check (action in ('create', 'update', 'delete', 'revert')),
+  -- reorder：一层分类的顺序（entity_id 是上级，顶层为空字符串），before / after 是 { parentId, positions }
+  action text not null check (action in ('create', 'update', 'delete', 'revert', 'reorder')),
   entity text not null check (entity in ('song', 'video', 'category')),
   entity_id text not null,
   before jsonb,

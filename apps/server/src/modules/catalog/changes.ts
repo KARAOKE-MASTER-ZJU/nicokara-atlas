@@ -161,6 +161,11 @@ async function create(
   } else {
     if (typeof columns.name !== "string") throw fail(400, "分类名不能为空");
     await checkParent(context, id, columns.parentId as string | null);
+    // 新建的排到那一层最后；撤回删除时用日志里原来的位置
+    columns.position ??= await repository.endOfLevel(
+      client,
+      (columns.parentId as string | null | undefined) ?? null,
+    );
   }
   try {
     await repository.insertOne(client, entity, id, columns, extra);
@@ -196,9 +201,17 @@ async function update(
   const { categoryIds, ...columns } = fields as Fields & {
     categoryIds?: string[];
   };
-  if (entity === "category")
+  if (entity === "category") {
     await checkParent(context, current.id, columns.parentId as string | null);
-  else if (entity === "song") {
+    // 换上级时排到新一层最后；撤回时用日志里原来的位置
+    const parentId = columns.parentId as string | null | undefined;
+    if (
+      parentId !== undefined &&
+      parentId !== (current as CatalogCategory).parentId &&
+      columns.position === undefined
+    )
+      columns.position = await repository.endOfLevel(client, parentId);
+  } else if (entity === "song") {
     if (categoryIds) await checkCategories(context, categoryIds);
   } else if (columns.songId !== undefined)
     await checkSongExists(context, columns.songId as string | null);
@@ -308,9 +321,103 @@ const parsers = {
   category: parseCategoryFields,
 };
 
+/** 一层分类的顺序，记在 reorder 日志的 before / after 里 */
+interface LevelOrder {
+  parentId: string | null;
+  positions: repository.CategoryPosition[];
+}
+const isLevelOrder = (value: unknown): value is LevelOrder =>
+  isRecord(value) && Array.isArray(value.positions);
+
+/** 写入一层的新位置并记一条日志；没有变化时什么也不做 */
+async function writeLevel(
+  { client, actor }: Context,
+  parentId: string | null,
+  before: repository.CategoryPosition[],
+  after: repository.CategoryPosition[],
+  action: "reorder" | "revert",
+  reverts: string | null = null,
+) {
+  if (JSON.stringify(before) === JSON.stringify(after)) return;
+  await repository.setPositions(client, after);
+  await repository.writeAudit(client, {
+    actor,
+    action,
+    entity: "category",
+    id: parentId ?? "",
+    before: { parentId, positions: before } satisfies LevelOrder,
+    after: { parentId, positions: after } satisfies LevelOrder,
+    reverts,
+  });
+}
+
+/**
+ * 调整一层分类的顺序（category.reorder）：ids 按给出的顺序排在最前，
+ * 这一层其余的分类按原来的顺序排在后面，整层重新编号。只调顺序，不换上级
+ */
+async function reorder(context: Context, change: Record<string, unknown>) {
+  const { client } = context;
+  const parentId =
+    change.parentId === null ? null : checkId(change.parentId, "上级分类");
+  if (!Array.isArray(change.ids) || !change.ids.length)
+    throw fail(400, "请给出这一层分类的顺序");
+  if (change.ids.length > MAX_CHANGES)
+    throw fail(400, `一层最多 ${MAX_CHANGES} 个分类`);
+  const ids = change.ids.map((id) => checkId(id, "分类"));
+  if (new Set(ids).size !== ids.length) throw fail(400, "顺序里有重复的分类");
+  if (parentId && !(await repository.lockOne(client, "category", parentId)))
+    throw fail(400, "上级分类不存在：" + parentId, "CATEGORY_MISSING");
+  const level = await repository.lockLevel(client, parentId);
+  const present = new Set(level.map((item) => item.id));
+  for (const id of ids)
+    if (!present.has(id))
+      throw fail(400, "分类不在这一层：" + id, "CATEGORY_LEVEL");
+  const listed = new Set(ids);
+  const after = [
+    ...ids,
+    ...level.map((item) => item.id).filter((id) => !listed.has(id)),
+  ].map((id, position) => ({ id, position }));
+  await writeLevel(context, parentId, level, after, "reorder");
+}
+
+/**
+ * 撤回一次调顺序：这一层里仍在的分类回到原来的位置。
+ * 只要求这些分类的位置之后没再变过；之后移进来的分类留在原处
+ */
+async function revertLevel(
+  context: Context,
+  entry: { before: LevelOrder; after: LevelOrder },
+  auditId: string,
+) {
+  const { parentId } = entry.after;
+  const level = await repository.lockLevel(context.client, parentId);
+  const expected = new Map(
+    entry.after.positions.map((item) => [item.id, item.position]),
+  );
+  const restore = new Map(
+    entry.before.positions.map((item) => [item.id, item.position]),
+  );
+  if (
+    level.some(
+      (item) =>
+        expected.has(item.id) && expected.get(item.id) !== item.position,
+    )
+  )
+    throw fail(409, "这一层的顺序之后又改过，请先撤回更新的操作", "STALE");
+  const after = level.map((item) => ({
+    id: item.id,
+    position: restore.get(item.id) ?? item.position,
+  }));
+  await writeLevel(context, parentId, level, after, "revert", auditId);
+}
+
 async function applyOne(context: Context, change: unknown) {
   if (!isRecord(change) || typeof change.type !== "string")
     throw fail(400, "修改格式不正确");
+  if (change.type === "category.reorder") {
+    await reorder(context, change);
+    return undefined;
+  }
   const [entity, verb] = change.type.split(".") as [Entity, string];
   if (!Object.hasOwn(parsers, entity))
     throw fail(400, "不支持的修改：" + change.type);
@@ -394,6 +501,8 @@ export async function applyChanges(
     for (const [index, change] of changes.entries()) {
       try {
         const result = await applyOne(context, change);
+        // 调顺序不对应单条记录
+        if (result === undefined) continue;
         records.push({
           id: result?.id ?? String((change as { id?: unknown }).id),
           updatedAt: result?.updatedAt ?? null,
@@ -491,6 +600,14 @@ export async function revertChange(
     const context = { client, actor: key, reviewer: canReview(actor) };
     const entry = await repository.lockAudit(client, auditId);
     if (!entry) throw fail(404, "操作不存在", "NOT_FOUND");
+    if (isLevelOrder(entry.before) && isLevelOrder(entry.after)) {
+      await revertLevel(
+        context,
+        { before: entry.before, after: entry.after },
+        auditId,
+      );
+      return { version: await repository.currentVersion(client), records: [] };
+    }
     const { entity, entity_id: id } = entry;
     const current = await repository.lockOne(client, entity, id);
     const after = entry.after as Snapshot | null;
@@ -528,7 +645,7 @@ async function restorable(context: Context, entity: Entity, fields: Fields) {
   if (entity === "category") {
     const parentId = fields.parentId as string | null;
     return parentId && !(await repository.readOne(client, "category", parentId))
-      ? { ...fields, parentId: null }
+      ? { ...fields, parentId: null, position: undefined }
       : fields;
   }
   if (entity === "song") {

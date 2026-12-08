@@ -18,7 +18,7 @@ const named = (item: Record<string, unknown>) =>
   typeof item.id === "string" && typeof item.name === "string";
 
 /**
- * 分类按接口的格式补齐：本地示例曲库或旧数据可能缺少上级、排序、别名
+ * 分类按接口的格式补齐：本地示例曲库或旧数据可能缺少上级、位置、别名
  * @param item 已确认有 id 和 name 的分类
  */
 const readCategory = (item: Record<string, unknown>): Category => ({
@@ -29,7 +29,7 @@ const readCategory = (item: Record<string, unknown>): Category => ({
     typeof item.parentId === "string" && item.parentId !== item.id
       ? item.parentId
       : null,
-  order: typeof item.order === "number" ? item.order : null,
+  position: Number.isInteger(item.position) ? (item.position as number) : 0,
   updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : "",
 });
 

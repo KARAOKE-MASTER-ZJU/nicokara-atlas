@@ -21,6 +21,19 @@ const find = (data: LibraryDraft, id: string) => {
 };
 const siblings = (data: LibraryDraft, parentId: string | null) =>
   data.categories.filter((item) => (item.parentId ?? null) === parentId);
+/** 排到这一层最后的位置（和服务器新建、换上级时一样） */
+const endOf = (data: LibraryDraft, parentId: string | null) =>
+  Math.max(-1, ...siblings(data, parentId).map((item) => item.position)) + 1;
+/** 换上级，排到新一层最后 */
+function reparent(
+  data: LibraryDraft,
+  category: EditingCategory,
+  parentId: string | null,
+) {
+  if ((category.parentId ?? null) === parentId) return;
+  category.position = endOf(data, parentId);
+  category.parentId = parentId;
+}
 
 /** 同一层不能有同名分类（不同上级下可以同名） */
 function checkName(
@@ -60,7 +73,7 @@ export function makeCategory(
     name: checkName(data, name, parentId),
     aliases: [],
     parentId,
-    order: null,
+    position: endOf(data, parentId),
     updatedAt: "",
   };
   data.categories.push(category);
@@ -95,7 +108,7 @@ export function categoryChoices(data: Pick<LibraryDraft, "categories">) {
 export type CategoryPlace =
   { before: string } | { after: string } | { inside: string | null };
 
-/** 某一层的分类按显示顺序排好（手动排序在前，其余按名字），可以去掉一个 */
+/** 某一层的分类按显示顺序排好，可以去掉一个 */
 export function orderedSiblings(
   data: LibraryDraft,
   parentId: string | null,
@@ -106,7 +119,7 @@ export function orderedSiblings(
     .sort(compareSiblings);
 }
 
-/** 移动分类，并按新顺序重排那一层的手动排序 */
+/** 移动分类，并按新顺序给那一层重新编号 */
 export function moveCategory(
   data: LibraryDraft,
   id: string,
@@ -131,11 +144,11 @@ export function moveCategory(
   peers.splice(at, 0, category);
   category.parentId = parentId;
   peers.forEach((item, i) => {
-    item.order = i;
+    item.position = i;
   });
 }
 
-/** 改分类的名称、别名和上级；换上级时清掉手动排序（排在新的一层里有排序的那些后面） */
+/** 改分类的名称、别名和上级；换上级时排到新一层最后 */
 export function editCategory(
   data: LibraryDraft,
   id: string,
@@ -148,10 +161,7 @@ export function editCategory(
   const category = find(data, id);
   checkParent(data, id, parentId);
   category.name = checkName(data, name, parentId, id);
-  if ((category.parentId ?? null) !== parentId) {
-    category.parentId = parentId;
-    category.order = null;
-  }
+  reparent(data, category, parentId);
   category.aliases = [
     ...new Set(aliases.map((alias) => alias.trim()).filter(Boolean)),
   ];
@@ -179,10 +189,13 @@ export function mergeCategory(
   ];
   const map = lookup(data);
   const aboveTarget = new Set([target, ...ancestorsOf(target, map)]);
-  for (const child of siblings(data, source))
-    child.parentId = aboveTarget.has(child.id)
-      ? (from.parentId ?? null)
-      : target;
+  // 按原来的顺序依次排到新一层最后
+  for (const child of orderedSiblings(data, source))
+    reparent(
+      data,
+      child,
+      aboveTarget.has(child.id) ? (from.parentId ?? null) : target,
+    );
   for (const song of data.songs)
     if (song.categoryIds.includes(source))
       song.categoryIds = [

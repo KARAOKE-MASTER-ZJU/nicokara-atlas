@@ -309,7 +309,7 @@ test("移动分类：排在某个分类前面 / 后面，或放进它里面排�
   moveCategory(draft, "c_c", { after: "c_a" });
   assert.deepEqual(order(null), ["c_a", "c_c", "c_b"]);
   assert.deepEqual(
-    draft.categories.map((item) => [item.id, item.order]),
+    draft.categories.map((item) => [item.id, item.position]),
     [
       ["c_a", 0],
       ["c_b", 2],
@@ -331,6 +331,51 @@ test("移动分类：排在某个分类前面 / 后面，或放进它里面排�
   moveCategory(draft, "c_c", { inside: null });
   assert.deepEqual(order(null), ["c_a", "c_c"]);
   assert.deepEqual(order("c_a"), ["c_b"]);
+});
+
+test("保存顺序：新建和换到别的上级都排到最后，不额外提交顺序；拖到中间才提交一条 category.reorder，读回来和草稿一致", async () => {
+  const { db, submit, editAndSave } = await server();
+  const level = (library, parentId) =>
+    library.categories
+      .filter((item) => item.parentId === parentId)
+      .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1))
+      .map((item) => item.id);
+  const types = (changes) => changes.map((change) => change.type);
+  try {
+    await submit(seed);
+    let saved = await editAndSave((draft) => {
+      makeCategory(draft, "甲", "c_1");
+      makeCategory(draft, "乙", "c_2");
+    });
+    assert.deepEqual(types(saved.changes), [
+      "category.create",
+      "category.create",
+    ]);
+    assert.deepEqual(level(saved.library, null), ["c_band", "c_1", "c_2"]);
+
+    saved = await editAndSave((draft) =>
+      moveCategory(draft, "c_2", { before: "c_band" }),
+    );
+    assert.deepEqual(types(saved.changes), ["category.reorder"]);
+    assert.deepEqual(level(saved.library, null), ["c_2", "c_band", "c_1"]);
+
+    saved = await editAndSave((draft) =>
+      editCategory(draft, "c_1", { name: "甲", aliases: [], parentId: "c_2" }),
+    );
+    assert.deepEqual(types(saved.changes), ["category.update"]);
+
+    let drafted;
+    saved = await editAndSave((draft) => {
+      moveCategory(draft, "c_band", { before: "c_1" });
+      makeCategory(draft, "丙", "c_3", "c_2");
+      drafted = { top: level(draft, null), under: level(draft, "c_2") };
+    });
+    assert.deepEqual(drafted.under, ["c_band", "c_1", "c_3"]);
+    assert.deepEqual(level(saved.library, null), drafted.top);
+    assert.deepEqual(level(saved.library, "c_2"), drafted.under);
+  } finally {
+    await db.end();
+  }
 });
 
 test("删除分类连同下级一起删，歌上去掉这些分类；同一次删上下级只提交最上面的", async () => {
