@@ -7,7 +7,7 @@
 | 主 API，Nginx 转发至回环端口 8788 | `server/index.mjs`，服务 `nicokara-ecs`         | [main.ts](src/main.ts)                   |
 | PostgreSQL 加密备份与恢复验证     | `server/backup.mjs`、`server/restore-check.mjs` | [备份与恢复命令](src/operations/backup/) |
 
-订阅扫描、失效检查和给工作程序建任务都在主进程的后台循环里跑（`READ_ONLY=true` 时不跑）。企划导入与人声检测是独立的工作程序（[apps/importer](../importer/)、[apps/vocal-worker](../vocal-worker/README.md)），不在发布包里，systemd 服务见 [ops/workers](../../ops/workers/README.md)。发布时部署脚本会停用旧的 `nicokara-scheduler`、`nicokara-vocal` 和 `nicokara-bandori/llfans/fuji` 定时器。
+订阅扫描、失效检查和给企划导入建任务都在主进程的后台循环里跑（`READ_ONLY=true` 时不跑）。企划导入与人声检测是独立的工作程序（[apps/importer](../importer/)、[apps/vocal-worker](../vocal-worker/README.md)），不在发布包里，systemd 服务见 [ops/workers](../../ops/workers/README.md)。发布时部署脚本会停用旧的 `nicokara-scheduler`、`nicokara-vocal` 和 `nicokara-bandori/llfans/fuji` 定时器。
 
 ## 发布与回滚
 

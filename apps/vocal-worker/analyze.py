@@ -14,8 +14,6 @@ from pathlib import Path
 
 from scoring import summarize
 
-# 本站任务里的 policy.model 要和这个一致（阈值是按这个模型定的）
-MODEL_NAME = "panns-mobilenetv2"
 MODEL = Path(__file__).with_name("models") / "singing-mobilenetv2.onnx"
 MODEL_SHA256 = "7791c31a8b6473927bd8c5665728128a7a04696f1f649a3b0c1d468d8cd7acc9"
 BATCH = 8

@@ -1,11 +1,16 @@
-"""离线测试：分数汇总与任务流程（不需要模型、不连网）。运行：python -m unittest test_worker.py"""
+"""离线测试：分数汇总、挑资源、检测流程（不需要模型、不连网）。运行：python -m unittest test_worker.py"""
 import threading
 import unittest
+from datetime import timedelta
 
-from scoring import summarize
-from worker import process, run, JobLost
+from scoring import POLICY, summarize
+from worker import MAX_ATTEMPTS, RETRY_AFTER, now, pick, process, run
 
-POLICY = {"model": "panns-mobilenetv2", "sampleRate": 32000, "windowSeconds": 10, "activeRmsDb": -50, "singingThreshold": 0.1}
+# 分数从阈值推出来，不在测试里写死
+OFF = POLICY["offThreshold"] / 2
+ON = POLICY["onThreshold"] + 0.1
+GRAY = (POLICY["offThreshold"] + POLICY["onThreshold"]) / 2
+OK_DURATION = (POLICY["minDuration"] + POLICY["maxDuration"]) / 2
 
 
 class Summarize(unittest.TestCase):
@@ -26,40 +31,87 @@ class Summarize(unittest.TestCase):
         self.assertIsNone(result["mean"])
 
 
+def video(id, tags=("vocal-unmarked",), **extra):
+    return {"id": id, "bvid": "BV1" + id, "page": 1, "tagIds": list(tags), "available": True, "durationSec": OK_DURATION, **extra}
+
+
+def ago(delta):
+    return (now() - delta).isoformat()
+
+
+class Pick(unittest.TestCase):
+    def test_只挑还是未标注Vocal_能看_时长正常的(self):
+        videos = [
+            video("a"),
+            video("b", ("on",)),
+            video("c", ("vocal-unmarked", "off")),
+            video("d", available=False),
+            video("e", durationSec=POLICY["maxDuration"] + 1),
+            video("f", durationSec=None),  # 时长未知：下下来再看
+            video("g", page=3),
+        ]
+        todo = pick(videos, {})
+        self.assertEqual([item["id"] for item in todo], ["a", "f", "g"])
+        self.assertEqual(todo[2]["url"], "https://www.bilibili.com/video/BV1g/?p=3")
+
+    def test_拿不准的不再查_换了模型才重查(self):
+        state = {
+            "a": {"result": "review", "model": POLICY["model"], "at": ago(timedelta(days=99))},
+            "b": {"result": "review", "model": "旧模型", "at": ago(timedelta(0))},
+        }
+        self.assertEqual([item["id"] for item in pick([video("a"), video("b")], state)], ["b"])
+
+    def test_失败的隔一段时间再试_试够次数就不试了(self):
+        later = RETRY_AFTER + timedelta(minutes=1)
+        state = {
+            "fresh": {"result": "failed", "model": POLICY["model"], "at": ago(timedelta(0)), "attempts": 1},
+            "due": {"result": "failed", "model": POLICY["model"], "at": ago(later), "attempts": MAX_ATTEMPTS - 1},
+            "spent": {"result": "failed", "model": POLICY["model"], "at": ago(later), "attempts": MAX_ATTEMPTS},
+        }
+        todo = pick([video("fresh"), video("due"), video("spent")], state)
+        self.assertEqual([item["id"] for item in todo], ["due"])
+
+    def test_人已经标了或资源没了的记录会清掉_存储不会越攒越多(self):
+        state = {
+            "marked": {"result": "review", "model": POLICY["model"], "at": ago(timedelta(0))},
+            "gone": {"result": "failed", "model": POLICY["model"], "at": ago(timedelta(0)), "attempts": 1},
+            "kept": {"result": "review", "model": POLICY["model"], "at": ago(timedelta(0))},
+        }
+        pick([video("marked", ("on",)), video("kept")], state)
+        self.assertEqual(list(state), ["kept"])
+
+
 class FakeAtlas:
-    def __init__(self, jobs, lost_after=None):
-        self.jobs, self.calls, self.lost_after = list(jobs), [], lost_after
+    def __init__(self, videos=(), state=None):
+        self.videos, self.calls = list(videos), []
+        self.stored = state
 
     def call(self, method, path, body=None, timeout=60):
         self.calls.append((method, path, body))
-        if path == "/api/workers/jobs/claim":
-            return (200, self.jobs.pop(0)) if self.jobs else (204, None)
-        if path == "/api/vocal/results" and self.lost_after is not None:
-            if sum(1 for c in self.calls if c[1] == "/api/vocal/results") > self.lost_after:
-                return 409, {"code": "JOB_LOST"}
+        if path == "/api/library":
+            return 200, {"videos": self.videos}
+        if path == "/api/workers/storage/checks":
+            if method == "PUT":
+                self.stored = body["value"]
+                return 200, {}
+            return (404, {}) if self.stored is None else (200, {"value": self.stored})
+        if path.startswith("/api/vocal/"):
+            return 200, {}
         return 200, {}
 
+    def labels(self):
+        return [(c[1], c[2]) for c in self.calls if c[1].startswith("/api/vocal/")]
 
-JOB = {
-    "id": "7",
-    "label": "人声检测 2 个资源",
-    "params": {
-        "policy": POLICY,
-        "videos": [{"id": "v_a", "url": "https://b/a"}, {"id": "v_b", "url": "https://b/b"}],
-    },
-}
+
+ITEMS = [{"id": "a", "url": "https://b/a"}, {"id": "b", "url": "https://b/b"}]
+
+
+def fetched(url):
+    return (lambda: None), url
 
 
 class Process(unittest.TestCase):
-    def test_本站要的模型和这里不一致就报失败_不打分(self):
-        atlas = FakeAtlas([])
-        job = {**JOB, "params": {**JOB["params"], "policy": {**POLICY, "model": "别的模型"}}}
-        process(atlas, job, lambda url: self.fail("不该下载"), lambda p, policy: self.fail("不该打分"), threading.Event())
-        self.assertEqual(atlas.calls[-1][2]["status"], "failed")
-        self.assertIn("模型不一致", atlas.calls[-1][2]["error"])
-
     def test_推理当前这个时已经在下载下一个(self):
-        atlas = FakeAtlas([])
         fetching = threading.Event()
         order = []
 
@@ -74,52 +126,54 @@ class Process(unittest.TestCase):
                 # 第二个的下载在打第一个的分时就开始了
                 self.assertTrue(fetching.wait(5))
             order.append("score " + path[-1])
-            return {"mean": 0.0, "coverage": 0.0}
+            return {"mean": OFF, "durationSec": OK_DURATION}
 
-        process(atlas, JOB, fetch, score, threading.Event())
+        process(FakeAtlas(), ITEMS, {}, fetch, score, threading.Event())
         self.assertEqual(order, ["fetch a", "fetch b", "score a", "score b"])
 
-    def test_逐个交结果和进度_失败的交错误_最后报完成(self):
-        atlas = FakeAtlas([])
+    def test_有把握的交给本站_拿不准和失败的记下来_最后存一次(self):
+        atlas = FakeAtlas()
+        items = ITEMS + [{"id": "c", "url": "https://b/c"}, {"id": "d", "url": "https://b/d"}]
+        means = {"a": ON, "b": GRAY}
         cleaned = []
+        # c 上次失败过一次，这次又失败
+        state = {"a": {"result": "failed", "model": POLICY["model"], "at": ago(RETRY_AFTER * 2), "attempts": 1},
+                 "c": {"result": "failed", "model": POLICY["model"], "at": ago(RETRY_AFTER * 2), "attempts": 1}}
 
         def fetch(url):
-            if url.endswith("b"):
+            if url[-1] in "cd":
                 raise RuntimeError("下载失败")
-            return (lambda: cleaned.append(url)), url + ".m4a"
+            return (lambda: cleaned.append(url)), url
 
-        def score(path, policy):
-            return {"mean": 0.05, "coverage": 0.9, "durationSec": 200}
+        process(atlas, items, state, fetch, lambda path, policy: {"mean": means[path[-1]], "durationSec": OK_DURATION}, threading.Event())
+        self.assertEqual(atlas.labels(), [("/api/vocal/videos/a", {"vocal": "on"})])
+        self.assertEqual(cleaned, ["https://b/a", "https://b/b"], "下载的音频用完就删")
+        self.assertNotIn("a", atlas.stored, "交上去的不用再记")
+        self.assertEqual(atlas.stored["b"]["result"], "review")
+        self.assertEqual((atlas.stored["c"]["result"], atlas.stored["c"]["attempts"]), ("failed", 2))
+        self.assertEqual(atlas.stored["d"]["attempts"], 1)
 
-        process(atlas, JOB, fetch, score, threading.Event())
-        self.assertEqual(cleaned, ["https://b/a"], "下载的音频用完就删")
-        posts = [c[2] for c in atlas.calls if c[1] == "/api/vocal/results"]
-        self.assertEqual(posts[0]["results"], [{"videoId": "v_a", "mean": 0.05, "coverage": 0.9, "durationSec": 200}])
-        self.assertEqual(posts[1]["results"], [{"videoId": "v_b", "error": "下载失败"}])
-        self.assertEqual(atlas.calls[-1][2], {"status": "done", "progress": {"done": 2, "total": 2}})
+    def test_时长不正常的就算分数很低也不自动判(self):
+        atlas = FakeAtlas()
+        score = lambda path, policy: {"mean": OFF, "durationSec": POLICY["maxDuration"] + 60}
+        process(atlas, ITEMS[:1], {}, fetched, score, threading.Event())
+        self.assertEqual(atlas.labels(), [])
+        self.assertEqual(atlas.stored["a"]["result"], "review")
 
-    def test_任务被收回就停下(self):
-        atlas = FakeAtlas([], lost_after=1)
-        with self.assertRaises(JobLost):
-            process(atlas, JOB, lambda url: ((lambda: None), url), lambda p, policy: {"mean": 0.0}, threading.Event())
-        self.assertFalse(any(c[2] and c[2].get("status") for c in atlas.calls))
 
-    def test_常驻循环先发心跳再领任务(self):
-        atlas = FakeAtlas([JOB])
+class Run(unittest.TestCase):
+    def test_先发心跳_收到停止时把已做的存下来(self):
+        atlas = FakeAtlas([video("a"), video("b")])
         stop = threading.Event()
 
         def score(path, policy):
             stop.set()  # 做完第一个就收到停止信号
-            return {"mean": 0.001, "coverage": 0}
+            return {"mean": GRAY, "durationSec": OK_DURATION}
 
-        run(atlas, lambda url: ((lambda: None), url), score, stop)
+        run(atlas, fetched, score, stop)
         self.assertEqual(atlas.calls[0][1], "/api/workers/heartbeat")
         self.assertEqual(atlas.calls[0][2]["capabilities"], ["vocal"])
-        self.assertEqual(
-            atlas.calls[-1][2],
-            {"status": "failed", "error": "工作程序已停止"},
-            "没做完的报失败，任务回到本站，下次重新排",
-        )
+        self.assertEqual(list(atlas.stored), ["a"], "第二个没做，下次重新挑")
 
 
 if __name__ == "__main__":

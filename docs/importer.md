@@ -123,7 +123,7 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 
 - 表 `api_keys`：`id`、`name`、`key_hash`、`created_by`、`created_at`、`last_used_at`、`revoked_at`，以及心跳记下的 `version`、`capabilities`、`last_seen_at`。明文形如 `atk_…`，只在生成时返回一次，库里只存哈希。
 - 请求头 `Authorization: Bearer atk_…`。Key 是一个操作者（操作日志里记为 `key:<id>`），**只能调用导入程序接口**：心跳、领任务、报进度、交目录、查已有编号。其他接口（确认导入、改曲库、收录、订阅、管理 Key 等）一律 403 `KEY_NOT_ALLOWED`，泄露了也改不了曲库。
-- Key 按用途给权限（`api_keys.scopes`：`import` 企划导入、`vocal` 人声检测，添加时勾选）：心跳里只登记允许的任务种类，也只能交对应的结果；导入页「导入程序」后来改称「工作程序」。人声检测见 redesign.md「第四批」。
+- Key 按用途给权限（`api_keys.scopes`：`import` 企划导入、`vocal` 人声检测，添加时勾选）：心跳里只登记允许的任务种类，也只能交对应的结果（人声检测不领任务，只改资源的人声）；导入页「导入程序」后来改称「工作程序」。人声检测见 redesign.md「第四批」。
 - 工作程序接口（心跳、领任务、报进度）只能用 Key 调，本站按 Key 认人：领任务、报进度都核对是不是同一个 Key，别的 Key 或管理员登录都冒充不了。导入程序不再自己报名字（去掉 `IMPORTER_NAME`）。
 - 接口（管理员）：`POST /api/keys {name}`（添加导入程序）、`DELETE /api/keys/:id`（吊销，立即失效并从列表消失）、`GET /api/workers`（已登记的导入程序：未连接 / 在线 / 离线，3 分钟内有心跳算在线）。
 
@@ -131,12 +131,13 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 
 这组接口不只给企划导入用，以后 karalive / bilikara 收录等独立进程也用同一套。
 
-| 方法  | 路径                      | 说明                                                                   |
-| ----- | ------------------------- | ---------------------------------------------------------------------- |
-| POST  | `/api/workers/heartbeat`  | `{ version, capabilities: ["import:lovelive", …] }`，记下在线时间      |
-| POST  | `/api/workers/jobs/claim` | 长轮询领一个本程序能做的任务；没有就 204                               |
-| PATCH | `/api/workers/jobs/:id`   | 报进度 `{ progress }`，或结束 `{ status: "done" \| "failed", error? }` |
-| POST  | `/api/import/catalogs`    | 交一次采集的目录 `{ jobId, source, songs, reviews, failures }`         |
+| 方法               | 路径                         | 说明                                                                   |
+| ------------------ | ---------------------------- | ---------------------------------------------------------------------- |
+| POST               | `/api/workers/heartbeat`     | `{ version, capabilities: ["import:lovelive", …] }`，记下在线时间      |
+| POST               | `/api/workers/jobs/claim`    | 长轮询领一个本程序能做的任务；没有就 204                               |
+| PATCH              | `/api/workers/jobs/:id`      | 报进度 `{ progress }`，或结束 `{ status: "done" \| "failed", error? }` |
+| POST               | `/api/import/catalogs`       | 交一次采集的目录 `{ jobId, source, songs, reviews, failures }`         |
+| GET / PUT / DELETE | `/api/workers/storage/:name` | 这个 Key 自己的 JSON 存储（换机器不丢状态），见 redesign.md「第四批」  |
 
 - 任务存在表 `worker_jobs`：`id`、`kind`（如 `import:bandori`）、`label`、`params`、`status`（queued / running / done / failed）、`requested_by`、`worker`、`attempts`、`run_id`、`result`、`error`。同种类已有排队或进行中的任务时不重复建。
 - 工作程序只领心跳里报过的种类；长轮询最多等 25 秒，新任务建好时立即叫醒（同一进程内），否则每 5 秒再查一次。只有领走任务的工作程序能报进度与结束。

@@ -8,6 +8,11 @@ import {
   reportJob,
   requestJob,
 } from "@/modules/workers/service.js";
+import {
+  deleteStorage,
+  readStorage,
+  writeStorage,
+} from "@/modules/keys/storage.js";
 import { account, workerAccount } from "@/http/request.js";
 import type { ApiOptions, JsonRoute } from "@/http/request.js";
 
@@ -68,4 +73,25 @@ export const workerRoutes: FastifyPluginAsync<ApiOptions> = async (
     reply.code(result.created ? 201 : 200);
     return result.job;
   });
+
+  // 工作程序自己的存储（每个 Key 一块，只能用 Key 读写）
+  type NameRoute = { Params: { name: string }; Body: Record<string, unknown> };
+  app.get<NameRoute>("/api/workers/storage/:name", async (request) =>
+    readStorage(pool, request.params.name, await workerAccount(pool, request)),
+  );
+  app.put<NameRoute>("/api/workers/storage/:name", async (request) =>
+    writeStorage(
+      pool,
+      request.params.name,
+      request.body,
+      await workerAccount(pool, request),
+    ),
+  );
+  app.delete<NameRoute>("/api/workers/storage/:name", async (request) =>
+    deleteStorage(
+      pool,
+      request.params.name,
+      await workerAccount(pool, request),
+    ),
+  );
 };

@@ -1,18 +1,11 @@
-// 人声检测的行为检查：本站挑资源建任务 → 有人声权限的工作程序领走 → 交分数 → 本站判定并改标签。
+// 外挂模块接口的行为检查：人声工作程序交结论（只替换「未标注Vocal」）、每个 Key 自己的存储。
 // 数据库用 PGlite，只看接口结果与读回的曲库。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { tokenHash } from "../../dist/modules/accounts/credentials.js";
-import { requestVocalJob } from "../../dist/modules/vocal/service.js";
-import { vocalPolicy } from "@atlas/shared/rules/vocal";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
-
-// 分数按阈值取：明确有人声、明确没有、两者之间；调阈值不用改这里
-const ON = (vocalPolicy.onThreshold + 1) / 2;
-const OFF = vocalPolicy.offThreshold / 2;
-const UNSURE = (vocalPolicy.offThreshold + vocalPolicy.onThreshold) / 2;
 
 async function setup() {
   const db = await openTestDatabase();
@@ -69,9 +62,7 @@ async function setup() {
     changes: [
       video("v_a1", ["vocal-unmarked"]),
       video("v_a2", ["on"]),
-      video("v_a3", ["vocal-unmarked"]),
-      video("v_a4", ["vocal-unmarked"], { review: "rejected" }),
-      video("v_a5", ["vocal-unmarked"], { durationSec: 3600 }),
+      video("v_a3", ["vocal-unmarked", "live"]),
     ],
   });
   const tags = async (id) =>
@@ -81,185 +72,98 @@ async function setup() {
   return { db, call, worker, tags };
 }
 
-test("Key 按权限范围领任务、交结果：只做企划导入的 Key 领不到也交不了人声结果，反过来也一样", async () => {
-  const { db, call, worker } = await setup();
-  try {
-    assert.equal(
-      (await call("POST", "/keys", { name: "x", scopes: ["vocal", "坏"] }))
-        .status,
-      400,
-    );
-    const importer = await worker(["import"], ["vocal", "import:lovelive"]);
-    const vocal = await worker(["vocal"], ["vocal", "import:lovelive"]);
-    const listed = (await call("GET", "/workers")).body;
-    assert.deepEqual(
-      listed.map((w) => [w.scopes, w.capabilities]),
-      [
-        [["import"], ["import:lovelive"]],
-        [["vocal"], ["vocal"]],
-      ],
-      "心跳里报了也只登记允许的种类",
-    );
-    await call("POST", "/workers/jobs", { kind: "import:lovelive" });
-    assert.equal(
-      (await vocal("POST", "/workers/jobs/claim", {})).status,
-      204,
-      "人声 Key 领不到导入任务",
-    );
-    assert.equal(
-      (
-        await vocal("POST", "/import/catalogs", {
-          source: "lovelive",
-          songs: [],
-        })
-      ).status,
-      403,
-    );
-    assert.ok(await requestVocalJob(db));
-    const job = (await importer("POST", "/workers/jobs/claim", {})).body;
-    assert.equal(job.kind, "import:lovelive", "导入 Key 只领到导入任务");
-    assert.equal(
-      (await importer("POST", "/vocal/results", { jobId: job.id, results: [] }))
-        .status,
-      403,
-    );
-  } finally {
-    await db.end();
-  }
-});
-
-test("没有在线的人声工作程序时不建任务；任务只带未标注、可用、没排除、时长正常、没检测过的资源", async () => {
-  const { db, worker } = await setup();
-  try {
-    assert.equal(await requestVocalJob(db), null, "没有工作程序在线");
-    await worker(["vocal"], ["vocal"]);
-    const job = await requestVocalJob(db);
-    assert.deepEqual(
-      job.params.videos.map((v) => v.id),
-      ["v_a1", "v_a3"],
-    );
-    assert.equal(
-      job.params.videos[0].url,
-      "https://www.bilibili.com/video/BV1a1411c7mA/",
-    );
-    assert.equal(await requestVocalJob(db), null, "已有任务在排队就不再建");
-  } finally {
-    await db.end();
-  }
-});
-
-test("交回分数后本站判定：把「未标注Vocal」换成 On / Off；人在此期间改过的不动；拿不准的留着，检测过的不再排进任务", async () => {
-  const { db, call, worker, tags } = await setup();
-  try {
-    const vocal = await worker(["vocal"], ["vocal"]);
-    await requestVocalJob(db);
-    const job = (await vocal("POST", "/workers/jobs/claim", {})).body;
-    assert.equal(job.kind, "vocal");
-    // 检测途中，人把 v_a3 手动标成了 Off
-    const current = (await call("GET", "/library?all=1")).body.videos.find(
-      (v) => v.id === "v_a3",
-    );
-    await call("PATCH", "/videos/v_a3", {
-      expected: current.updatedAt,
-      tagIds: ["off"],
-    });
-    const posted = await vocal("POST", "/vocal/results", {
-      jobId: job.id,
-      results: [
-        { videoId: "v_a1", mean: ON, coverage: 0.9, durationSec: 240 },
-        { videoId: "v_a3", mean: ON, coverage: 0.9, durationSec: 240 },
-        { videoId: "v_a5", mean: OFF, coverage: 0 },
-      ],
-    });
-    assert.equal(posted.status, 200, JSON.stringify(posted.body));
-    assert.deepEqual(
-      posted.body.outcomes.map((o) => [o.videoId, o.outcome]),
-      [
-        ["v_a1", "on"],
-        ["v_a3", "skipped"],
-        ["v_a5", "skipped"],
-      ],
-      "不在这个任务里的资源不收",
-    );
-    assert.deepEqual(await tags("v_a1"), ["on"]);
-    assert.deepEqual(await tags("v_a3"), ["off"], "以人为准");
-    assert.deepEqual(await tags("v_a5"), ["vocal-unmarked"]);
-    await vocal("PATCH", "/workers/jobs/" + job.id, { status: "done" });
-    assert.equal(await requestVocalJob(db), null, "都检测过了");
-
-    // 拿不准的：留着未标注，也不再排进任务
-    await call("POST", "/changes", {
-      changes: [
-        {
-          type: "video.create",
-          id: "v_b1",
-          data: {
-            bvid: "BV1b1411c7mA",
-            title: "灰区",
-            durationSec: 200,
-            tagIds: ["vocal-unmarked"],
-          },
-        },
-      ],
-    });
-    const next = await requestVocalJob(db);
-    const claimed = (await vocal("POST", "/workers/jobs/claim", {})).body;
-    assert.equal(claimed.id, next.id);
-    const gray = await vocal("POST", "/vocal/results", {
-      jobId: claimed.id,
-      results: [{ videoId: "v_b1", mean: UNSURE, coverage: 0.5 }],
-    });
-    assert.deepEqual(gray.body.outcomes, [
-      { videoId: "v_b1", outcome: "review" },
-    ]);
-    assert.deepEqual(await tags("v_b1"), ["vocal-unmarked"]);
-    await vocal("PATCH", "/workers/jobs/" + claimed.id, { status: "done" });
-    assert.equal(await requestVocalJob(db), null);
-  } finally {
-    await db.end();
-  }
-});
-
-test("下载或推理失败的不改标签，过一天再排进任务；实际音频时长异常的，分数再高也不自动打标签", async () => {
+test("Key 能设资源的人声：换掉原来的人声标签、别的标签保留；操作日志记在这个 Key 名下", async () => {
   const { db, worker, tags } = await setup();
   try {
     const vocal = await worker(["vocal"], ["vocal"]);
-    await requestVocalJob(db);
-    const job = (await vocal("POST", "/workers/jobs/claim", {})).body;
-    const posted = await vocal("POST", "/vocal/results", {
-      jobId: job.id,
-      results: [
-        { videoId: "v_a1", error: "下载失败" },
-        // 收录时记的时长正常，下下来才发现是几十分钟的合集
-        {
-          videoId: "v_a3",
-          mean: ON,
-          coverage: 0.9,
-          durationSec: vocalPolicy.maxDuration + 600,
-        },
-      ],
-    });
-    assert.deepEqual(
-      posted.body.outcomes.map((o) => [o.videoId, o.outcome]),
-      [
-        ["v_a1", "failed"],
-        ["v_a3", "review"],
-      ],
+    const set = (videoId, value) =>
+      vocal("PUT", "/vocal/videos/" + videoId, { vocal: value });
+    assert.equal((await set("v_a3", "on")).status, 200);
+    assert.deepEqual(await tags("v_a3"), ["live", "on"]);
+    assert.equal(
+      (await set("v_a3", "off")).status,
+      200,
+      "已有的 On 也能改，改不改由程序决定",
     );
-    assert.deepEqual(await tags("v_a1"), ["vocal-unmarked"], "失败不当成 Off");
-    assert.deepEqual(await tags("v_a3"), ["vocal-unmarked"]);
-    await vocal("PATCH", "/workers/jobs/" + job.id, { status: "done" });
-    assert.equal(await requestVocalJob(db), null, "刚失败的不马上重试");
+    assert.deepEqual(await tags("v_a3"), ["live", "off"]);
+    assert.equal((await set("v_nope", "on")).status, 404);
+    const actors = await db.query(
+      "SELECT DISTINCT actor FROM audit_log WHERE entity_id = 'v_a3' AND action='update'",
+    );
+    assert.deepEqual(
+      actors.rows.map((r) => r.actor.split(":")[0]),
+      ["key"],
+    );
+  } finally {
+    await db.end();
+  }
+});
 
-    await db.query(
-      "UPDATE vocal_checks SET checked_at=now()-interval '25 hours'",
+test("只有带人声权限的 Key 能改人声", async () => {
+  const { db, call, worker, tags } = await setup();
+  try {
+    const importer = await worker(["import"], ["import:lovelive"]);
+    const body = { vocal: "on" };
+    assert.equal(
+      (await importer("PUT", "/vocal/videos/v_a1", body)).status,
+      403,
     );
-    const retry = await requestVocalJob(db);
-    assert.deepEqual(
-      retry.params.videos.map((v) => v.id),
-      ["v_a1"],
-      "失败的过一天再试；时长异常的留给人，不再排",
+    assert.equal((await call("PUT", "/vocal/videos/v_a1", body)).status, 403);
+    assert.deepEqual(await tags("v_a1"), ["vocal-unmarked"]);
+  } finally {
+    await db.end();
+  }
+});
+
+test("每个 Key 一块自己的存储：能读写删，别的 Key 看不到；带 expected 写时被别人先改过就 409；吊销后一并删除", async () => {
+  const { db, call, worker } = await setup();
+  try {
+    const a = await worker(["vocal"], ["vocal"]);
+    const b = await worker(["import"], []);
+    assert.equal((await a("GET", "/workers/storage/checks")).status, 404);
+    const saved = await a("PUT", "/workers/storage/checks", {
+      value: { v_a1: { result: "review" } },
+    });
+    assert.equal(saved.status, 200);
+    assert.deepEqual((await a("GET", "/workers/storage/checks")).body.value, {
+      v_a1: { result: "review" },
+    });
+    assert.equal(
+      (await b("GET", "/workers/storage/checks")).status,
+      404,
+      "别的 Key 看不到",
     );
+    assert.equal(
+      (await call("GET", "/workers/storage/checks")).status,
+      403,
+      "登录账号不能用",
+    );
+    const next = await a("PUT", "/workers/storage/checks", {
+      value: { v_a1: { result: "failed" } },
+      expected: saved.body.updatedAt,
+    });
+    assert.equal(next.status, 200);
+    assert.equal(
+      (
+        await a("PUT", "/workers/storage/checks", {
+          value: {},
+          expected: saved.body.updatedAt,
+        })
+      ).status,
+      409,
+      "基于旧副本的写入不覆盖",
+    );
+    assert.equal(
+      (await a("PUT", "/workers/storage/big", { value: "x".repeat(1100000) }))
+        .status,
+      413,
+    );
+    const [key] = (await call("GET", "/workers")).body.filter((w) =>
+      w.scopes.includes("vocal"),
+    );
+    await call("DELETE", "/keys/" + key.id, {});
+    const left = await db.query("SELECT count(*)::int AS n FROM key_storage");
+    assert.equal(left.rows[0].n, 0);
   } finally {
     await db.end();
   }

@@ -199,19 +199,13 @@ create table if not exists import_catalogs (
 );
 create index if not exists import_catalogs_source on import_catalogs (source, received_at desc);
 
--- 人声检测（docs/redesign.md「人声检测」）：每个资源最近一次的检测结果，避免重复下载；
--- result 为 on / off 时已替换掉「未标注Vocal」，review 为模型拿不准、留给人，failed 为下载或推理失败
-create table if not exists vocal_checks (
-  video_id text primary key references videos(id) on delete cascade,
-  result text not null check (result in ('on', 'off', 'review', 'failed')),
-  mean real,
-  coverage real,
-  error text,
-  attempts integer not null default 1,
-  worker text not null,
-  -- 打分用的模型（vocalPolicy.model）；换模型后阈值不同，旧结果可以据此重查
-  model text not null,
-  checked_at timestamptz not null default now()
+-- 每个 API Key 一块自己的存储（modules/keys/storage.ts）：外挂的工作程序存自己的状态，本站只存不看
+create table if not exists key_storage (
+  key_id text not null references api_keys(id) on delete cascade,
+  name text not null,
+  value jsonb not null,
+  updated_at timestamptz not null default now(),
+  primary key (key_id, name)
 );
 
 -- 用户对资源的报错，与审核状态无关；管理员处理后标为已解决（resolved）或忽略（ignored）

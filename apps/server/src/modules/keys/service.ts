@@ -109,5 +109,9 @@ export async function revokeKey(db: DatabaseQuery, id: unknown, actor: Actor) {
     [checkId(id, "API Key")],
   );
   if (!result.rows[0]) throw fail(404, "没有这个 API Key");
+  // 吊销就是去掉这个工作程序，它的存储一并删掉
+  await db.query("DELETE FROM key_storage WHERE key_id=$1", [
+    result.rows[0].id,
+  ]);
   return result.rows[0];
 }

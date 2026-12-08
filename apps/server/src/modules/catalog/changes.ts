@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import { addExclusiveVideoTag } from "@atlas/shared/rules/tag-rules";
 import type {
   CatalogChangeResult,
   CatalogSong,
@@ -375,6 +376,36 @@ export async function applyChanges(
       records.map((record) => record.id),
     );
     return { version: await repository.currentVersion(client), records };
+  });
+}
+
+/**
+ * 把一条资源的人声标签换成 tagId，别的标签不动。锁住这行后在当前标签上改，和别人同时改其他标签也不会互相覆盖
+ * @param pool 数据库连接池
+ * @param videoId 资源 id
+ * @param tagId 人声标签（由调用方核对）
+ * @param actor 操作者
+ */
+export async function setVideoVocalTag(
+  pool: Pick<Pool, "connect">,
+  videoId: string,
+  tagId: string,
+  actor: Actor,
+) {
+  const key = requireEditor(actor);
+  useQuota(actor, 1);
+  return transaction(pool, async (client) => {
+    const context = { client, actor: key, reviewer: canReview(actor) };
+    const current = (await lockExpected(
+      context,
+      "video",
+      videoId,
+      undefined,
+    )) as CatalogVideo;
+    const after = await update(context, "video", current, {
+      tagIds: addExclusiveVideoTag(current.tagIds, tagId),
+    });
+    return { videoId, tagIds: (after as CatalogVideo).tagIds };
   });
 }
 
