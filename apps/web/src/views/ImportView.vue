@@ -823,7 +823,6 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
             v-model="addName"
             name="workerName"
             maxlength="40"
-            required
             placeholder="如：服务器上的导入程序"
         /></label>
         <fieldset class="scope-field">

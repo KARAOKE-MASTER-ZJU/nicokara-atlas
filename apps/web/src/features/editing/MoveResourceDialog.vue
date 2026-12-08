@@ -37,6 +37,8 @@ watch(search, () => {
 });
 
 function submit() {
+  // 没选目标歌曲时「移动」不可点
+  if (!track.value) return;
   try {
     const target = track.value === detach ? null : track.value;
     const song = edit.change((next) =>
@@ -82,7 +84,6 @@ function submit() {
         v-model="track"
         aria-describedby="resource-move-count"
         name="track"
-        required
       >
         <option value="">请选择目标歌曲</option>
         <option v-if="video?.songId" :value="detach">
@@ -108,7 +109,7 @@ function submit() {
       <button type="button" data-resource-move-cancel @click="dismiss">
         取消
       </button>
-      <button type="submit">移动到目标歌曲</button>
+      <button type="submit" :disabled="!track">移动到目标歌曲</button>
     </template>
   </AppDialog>
 </template>

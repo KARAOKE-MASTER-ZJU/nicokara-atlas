@@ -50,7 +50,7 @@ async function submit() {
   >
     <p class="dialog-hint">{{ resource.title }}</p>
     <label class="dialog-field"
-      >问题<select v-model="kind" name="kind" required>
+      >问题<select v-model="kind" name="kind">
         <option value="">请选择</option>
         <option
           v-for="(label, value) in reportKinds"

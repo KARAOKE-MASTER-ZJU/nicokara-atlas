@@ -180,7 +180,17 @@ function sourceLink(item: Subscription) {
   return undefined;
 }
 
+// 三个数字都要是范围内的整数，否则「保存」不可点（不用浏览器自带的范围提示）
+const within = (value: unknown, max: number) =>
+  Number.isInteger(value) && (value as number) >= 1 && (value as number) <= max;
+const settingsValid = computed(
+  () =>
+    within(form.value.fullScanEvery, 100) &&
+    within(form.value.recheckHours, 8760) &&
+    within(form.value.checkIntervalHours, 720),
+);
 async function saveSettings() {
+  if (!settingsValid.value) return;
   savingSettings.value = true;
   try {
     const result = await updateMaintenance(form.value);
@@ -296,7 +306,6 @@ const statusTone = computed(() => {
             v-model="link"
             class="soft-input"
             name="link"
-            required
             aria-label="订阅链接"
             placeholder="粘贴 UP 主空间、合集、列表、收藏夹或分 P 视频链接，或输入 UID"
           />
@@ -307,7 +316,11 @@ const statusTone = computed(() => {
             aria-label="自定义名称（可选）"
             placeholder="自定义名称（可选）"
           />
-          <button type="submit" class="btn-primary" :disabled="adding">
+          <button
+            type="submit"
+            class="btn-primary"
+            :disabled="adding || !link.trim()"
+          >
             <AtlasIcon name="plus" />{{ adding ? "添加中…" : "订阅" }}
           </button>
         </div>
@@ -508,8 +521,6 @@ const statusTone = computed(() => {
             ><input
               v-model.number="form.fullScanEvery"
               type="number"
-              min="1"
-              max="100"
               name="fullScanEvery"
               aria-label="完整扫描频率（次）"
             /><span class="unit-suffix">次</span></label
@@ -537,8 +548,6 @@ const statusTone = computed(() => {
             ><input
               v-model.number="form.recheckHours"
               type="number"
-              min="1"
-              max="8760"
               name="recheckHours"
               aria-label="失效复查间隔（小时）"
             /><span class="unit-suffix">小时</span></label
@@ -560,8 +569,6 @@ const statusTone = computed(() => {
             ><input
               v-model.number="form.checkIntervalHours"
               type="number"
-              min="1"
-              max="720"
               name="checkIntervalHours"
               aria-label="失效检查周期（小时）"
             /><span class="unit-suffix">小时</span></label
@@ -586,7 +593,7 @@ const statusTone = computed(() => {
           <button
             type="submit"
             class="btn-save"
-            :disabled="!settingsDirty || savingSettings"
+            :disabled="!settingsDirty || savingSettings || !settingsValid"
           >
             保存设置
           </button>

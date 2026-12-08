@@ -366,7 +366,6 @@ function dismiss() {
           >曲名<input
             v-model="newSong.title"
             name="songTitle"
-            required
             autocomplete="off"
         /></label>
         <label class="dialog-field"

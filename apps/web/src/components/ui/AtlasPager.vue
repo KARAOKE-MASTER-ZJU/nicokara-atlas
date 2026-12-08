@@ -11,10 +11,14 @@ watch(
   },
 );
 
+// 超出范围的页码收到第一页或最后一页（不用浏览器自带的范围提示）
 function jump() {
-  const page = Number(inputPage.value) || 1;
+  const page = Math.max(
+    1,
+    Math.min(props.pageCount, Math.trunc(Number(inputPage.value)) || 1),
+  );
   emit("navigate", page);
-  inputPage.value = Math.max(1, Math.min(props.pageCount, page));
+  inputPage.value = page;
 }
 </script>
 
@@ -38,13 +42,7 @@ function jump() {
     <form class="page-jump" @submit.prevent="jump">
       <label
         >跳至
-        <input
-          v-model.number="inputPage"
-          type="number"
-          min="1"
-          :max="pageCount"
-          aria-label="页码"
-        />
+        <input v-model.number="inputPage" type="number" aria-label="页码" />
         页</label
       >
       <button type="submit">跳转</button>

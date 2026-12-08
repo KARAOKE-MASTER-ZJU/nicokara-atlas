@@ -47,7 +47,11 @@ const dirty = computed(
     !!merge.value,
 );
 
+// 改名时名称不能为空；合并不用填名称
+const nameBlank = computed(() => !merge.value && !name.value.trim());
+
 function submit() {
+  if (nameBlank.value) return;
   try {
     if (merge.value) {
       const target = merge.value;
@@ -95,7 +99,6 @@ function remove() {
       v-model="name"
       label="分类名称"
       name="categoryName"
-      required
       maxlength="120"
       :disabled="!!merge"
     />
@@ -150,7 +153,9 @@ function remove() {
         删除分类
       </button>
       <button type="button" @click="dismiss">取消</button>
-      <button type="submit">{{ merge ? "合并" : "应用修改" }}</button>
+      <button type="submit" :disabled="nameBlank">
+        {{ merge ? "合并" : "应用修改" }}
+      </button>
     </template>
   </AppDialog>
 </template>

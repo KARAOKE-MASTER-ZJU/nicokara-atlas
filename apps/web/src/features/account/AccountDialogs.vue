@@ -39,6 +39,16 @@ const dirty = computed(
   () =>
     !!(username.value || password.value || repeat.value || oldPassword.value),
 );
+// 必填项没填、用户名不足 2 个字时提交按钮不可点（密码不去空白，空格也算字符）
+const blank = computed(() => {
+  if (mode.value === "password")
+    return !oldPassword.value || !password.value || !repeat.value;
+  return (
+    username.value.trim().length < 2 ||
+    !password.value ||
+    (mode.value === "register" && !repeat.value)
+  );
+});
 const title = computed(
   () =>
     ({
@@ -78,7 +88,7 @@ function requireAccount() {
 
 async function submit() {
   const action = mode.value;
-  if (busy.value || !action || action === "account") return;
+  if (busy.value || !action || action === "account" || blank.value) return;
   errorText.value = "";
   if ([...password.value].length > 128) {
     errorText.value = "请输入128位以内的密码";
@@ -175,7 +185,6 @@ defineExpose({ showAccount, requireAccount });
         label="当前密码"
         name="oldPassword"
         type="password"
-        required
         maxlength="128"
         autocomplete="current-password"
         autofocus
@@ -185,9 +194,7 @@ defineExpose({ showAccount, requireAccount });
         v-model="username"
         label="用户名"
         name="username"
-        minlength="2"
         maxlength="24"
-        required
         autocomplete="username"
         spellcheck="false"
         autocorrect="off"
@@ -199,7 +206,6 @@ defineExpose({ showAccount, requireAccount });
         :label="mode === 'password' ? '新密码' : '密码'"
         :name="mode === 'password' ? 'newPassword' : 'password'"
         type="password"
-        required
         :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
       />
       <FormField
@@ -208,7 +214,6 @@ defineExpose({ showAccount, requireAccount });
         :label="mode === 'password' ? '确认新密码' : '确认密码'"
         name="confirmPassword"
         type="password"
-        required
         autocomplete="new-password"
       />
     </template>
@@ -247,7 +252,7 @@ defineExpose({ showAccount, requireAccount });
         >
           {{ mode === "register" ? "已有账号，去登录" : "没有账号，去注册" }}
         </button>
-        <button type="submit" :disabled="busy">
+        <button type="submit" :disabled="busy || blank">
           {{
             mode === "password"
               ? "保存新密码"

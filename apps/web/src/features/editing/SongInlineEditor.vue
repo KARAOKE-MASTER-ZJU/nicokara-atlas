@@ -27,8 +27,15 @@ function close() {
   edit.closeInline();
   emit("closed");
 }
+// 必填项没填时「应用」不可点：歌名、要添加的分类；关键词可以留空
+const blank = computed(() => {
+  const current = state.value;
+  if (current?.mode === "name") return !current.values.title.trim();
+  if (current?.mode === "category") return !current.values.categoryId;
+  return false;
+});
 function apply() {
-  if (!form.value?.reportValidity()) return;
+  if (blank.value) return;
   try {
     edit.applyInline();
     emit("closed");
@@ -58,7 +65,6 @@ onMounted(() =>
           v-model="state.values.title"
           label="歌名"
           name="songTitle"
-          required
           maxlength="300"
         />
         <FormField
@@ -94,11 +100,7 @@ onMounted(() =>
       />
     </div>
     <label v-else class="category-option"
-      >添加分类<select
-        v-model="state.values.categoryId"
-        name="categoryId"
-        required
-      >
+      >添加分类<select v-model="state.values.categoryId" name="categoryId">
         <option value="">选择分类</option>
         <option v-for="option in options" :key="option.id" :value="option.id">
           {{ option.path }}
@@ -108,7 +110,9 @@ onMounted(() =>
     <div class="inline-editor-actions">
       <StatusMessage :text="error" tone="error" />
       <button type="button" data-close-inline @click="close">取消</button>
-      <button type="submit" class="primary-button">应用</button>
+      <button type="submit" class="primary-button" :disabled="blank">
+        应用
+      </button>
     </div>
   </form>
 </template>

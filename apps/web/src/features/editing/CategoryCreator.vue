@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { categoryFacet } from "@/domain/catalog/facets.ts";
 import { localId } from "@/domain/library/document.ts";
 import { makeCategory } from "@/domain/library/edit-categories.ts";
@@ -12,7 +12,10 @@ const emit = defineEmits<{ created: [id: string] }>();
 const edit = useEditingStore(),
   notify = useNotice();
 const name = ref("");
+// 没填名称时「新建」不可点，不用浏览器自带的必填提示
+const blank = computed(() => !name.value.trim());
 function create() {
+  if (blank.value) return;
   try {
     const category = edit.change((next) =>
       makeCategory(next.data, name.value, localId("c")),
@@ -33,9 +36,8 @@ function create() {
       placeholder="新分类名称"
       aria-label="新分类名称"
       maxlength="120"
-      required
     />
-    <button type="submit" data-create-category :disabled="edit.busy">
+    <button type="submit" data-create-category :disabled="edit.busy || blank">
       新建
     </button>
   </form>

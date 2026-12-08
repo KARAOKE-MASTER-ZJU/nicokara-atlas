@@ -618,7 +618,6 @@ const emptyText = {
                   >歌名<input
                     ref="titleInput"
                     v-model="newTitle"
-                    required
                     name="songTitle"
                     @keydown.esc="closeForms"
                 /></label>

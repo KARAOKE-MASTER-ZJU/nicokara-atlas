@@ -30,6 +30,10 @@ const selected = ref<string[]>([]),
 const pickerBack = ref(false);
 const pickerOptions = useTemplateRef("pickerOptions");
 const bulk = computed(() => itemIds.value.length > 1);
+// 新建合集时没填名称，「创建合集」不可点
+const nameBlank = computed(
+  () => mode.value === "create" && !collectionName.value.trim(),
+);
 const dirty = computed(() =>
   mode.value === "create"
     ? Boolean(collectionName.value.trim())
@@ -91,7 +95,8 @@ async function showPicker(ids: readonly string[]) {
 }
 
 async function submit() {
-  if (processing.value || reading.value || !mode.value) return;
+  if (processing.value || reading.value || !mode.value || nameBlank.value)
+    return;
   const action = mode.value;
   const epoch = account.epoch;
   errorText.value = "";
@@ -157,7 +162,6 @@ defineExpose({ showCreate, showPicker });
       v-model="collectionName"
       label="合集名称"
       name="collectionName"
-      required
       maxlength="40"
       autocomplete="off"
       autofocus
@@ -203,7 +207,7 @@ defineExpose({ showCreate, showPicker });
       <button type="button" :disabled="processing" @click="cancel(dismiss)">
         取消
       </button>
-      <button type="submit" :disabled="processing">
+      <button type="submit" :disabled="processing || nameBlank">
         {{ mode === "create" ? "创建合集" : "保存收藏" }}
       </button>
     </template>

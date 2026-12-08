@@ -23,6 +23,10 @@ const dirty = computed(
   () =>
     roomId.value !== initial.value.id || username.value !== initial.value.name,
 );
+// 房间号和用户名都要填，没填时「连接」不可点
+const roomBlank = computed(
+  () => !roomId.value.trim() || !username.value.trim(),
+);
 const followUp = ref<(() => void) | null>(null);
 let decide: ((choice: boolean) => void) | undefined;
 
@@ -36,7 +40,7 @@ function showRoom(after?: () => void) {
 }
 
 async function connectRoom() {
-  if (busy.value) return;
+  if (busy.value || roomBlank.value) return;
   busy.value = true;
   errorText.value = "";
   try {
@@ -100,7 +104,6 @@ defineExpose({ showRoom, askToSkip });
       name="ktvRoom"
       autocomplete="off"
       spellcheck="false"
-      required
       autofocus
     />
     <FormField
@@ -108,7 +111,6 @@ defineExpose({ showRoom, askToSkip });
       label="点歌显示用户名"
       name="ktvUsername"
       autocomplete="nickname"
-      required
       maxlength="20"
     />
     <a
@@ -137,7 +139,7 @@ defineExpose({ showRoom, askToSkip });
       >
         断开连接
       </button>
-      <button type="submit" :disabled="busy">
+      <button type="submit" :disabled="busy || roomBlank">
         {{ followUp ? "连接并点歌" : "保存并连接" }}
       </button>
     </template>
