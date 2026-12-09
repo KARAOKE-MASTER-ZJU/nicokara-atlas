@@ -191,15 +191,16 @@ function choose(event: Event, id: string) {
     emit("toggle", id, event.currentTarget.checked);
 }
 /** 新建分类后切到分类页并聚焦它的编辑按钮 */
+/** 新建了分类：列出全部分类，把新的那一行滚到看得见的地方（焦点留在输入框，方便接着建） */
 function categoryCreated(id: string) {
   changeDimension("categories");
   filterQuery.value = "";
   void nextTick(() =>
     options.value
-      ?.querySelector<HTMLButtonElement>(
-        '[data-edit-category="' + CSS.escape(id) + '"]',
+      ?.querySelector<HTMLElement>(
+        '[data-filter-option="' + CSS.escape(id) + '"]',
       )
-      ?.focus(),
+      ?.scrollIntoView({ block: "nearest" }),
   );
 }
 </script>

@@ -72,14 +72,14 @@ onMounted(() =>
           label="演唱者"
           name="songArtist"
           maxlength="200"
-          placeholder="多位以「、」分隔"
+          placeholder="多位用顿号分隔"
         />
         <FormField
           v-model="state.values.aliases"
           label="别名"
           name="songAliases"
           maxlength="1000"
-          placeholder="多个以「、」分隔，自动匹配也会用"
+          placeholder="多个用顿号分隔，自动匹配也会用"
         />
         <FormField
           v-model="state.values.keywords"
@@ -96,7 +96,7 @@ onMounted(() =>
         label="关键词"
         name="videoKeywords"
         maxlength="1000"
-        placeholder="LIVE、整活、和声版等，以「、」分隔，只用于搜索"
+        placeholder="LIVE、整活、和声版等，用顿号分隔，只用于搜索"
       />
     </div>
     <label v-else class="category-option"

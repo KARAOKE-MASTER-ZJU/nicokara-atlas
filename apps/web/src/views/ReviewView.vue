@@ -622,7 +622,7 @@ const emptyText = {
                     @keydown.esc="closeForms"
                 /></label>
                 <label
-                  >演唱者（多位以「、」分隔）<input
+                  >演唱者（多位用顿号分隔）<input
                     v-model="newArtist"
                     name="songArtist"
                     @keydown.esc="closeForms"

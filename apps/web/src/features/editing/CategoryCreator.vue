@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
 import { categoryFacet } from "@/domain/catalog/facets.ts";
 import { localId } from "@/domain/library/document.ts";
 import { makeCategory } from "@/domain/library/edit-categories.ts";
@@ -12,6 +12,7 @@ const emit = defineEmits<{ created: [id: string] }>();
 const edit = useEditingStore(),
   notify = useNotice();
 const name = ref("");
+const input = useTemplateRef("input");
 // 没填名称时「新建」不可点，不用浏览器自带的必填提示
 const blank = computed(() => !name.value.trim());
 function create() {
@@ -22,6 +23,8 @@ function create() {
     );
     name.value = "";
     emit("created", categoryFacet(category.id));
+    // 点「新建」建完后按钮会变成不可点，焦点放回输入框
+    input.value?.focus();
   } catch (error) {
     notify(errorMessage(error), "error");
   }
@@ -31,6 +34,7 @@ function create() {
 <template>
   <form class="category-creator" @submit.prevent="create">
     <input
+      ref="input"
       v-model="name"
       data-new-category
       placeholder="新分类名称"
