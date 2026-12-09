@@ -166,24 +166,25 @@ test("普通账号只能补充曲库，整理要受信任账号，撤回只给�
     const category = (
       await change("admin", { type: "category.create", data: { name: "企划" } })
     ).body.records[0].id;
-    const created = await change(
-      "member",
-      {
+    // 资源只能经收录接口（或管理员）新建；这里由管理员放一条机器收录的
+    await change("admin", {
+      type: "video.create",
+      id: "v_member",
+      data: { bvid: "BV1aa411c7mA", title: "曲 卡拉OK", status: "unreviewed" },
+    });
+    const created = await change("member", {
+      type: "song.create",
+      id: "s_member",
+      data: { title: "曲", artist: "人", categoryIds: [category] },
+    });
+    assert.equal(created.status, 200, "新建歌曲");
+    await denied(
+      await change("member", {
         type: "song.create",
-        id: "s_member",
-        data: { title: "曲", artist: "人", categoryIds: [category] },
-      },
-      {
-        type: "video.create",
-        id: "v_member",
-        data: {
-          bvid: "BV1aa411c7mA",
-          title: "曲 卡拉OK",
-          status: "unreviewed",
-        },
-      },
+        data: { title: "翻唱", groupId: "g_1" },
+      }),
+      "新建时设分组",
     );
-    assert.equal(created.status, 200, "新建歌曲、添加资源");
     const song = async () =>
       (await call("GET", "/library")).body.songs.find(
         (s) => s.id === "s_member",
@@ -414,23 +415,28 @@ test("用户管理页列出账号与贡献：可以搜索、筛选、排序；�
     await call(
       "POST",
       "/changes",
-      {
-        changes: [
-          { type: "song.create", id: "s_a", data: { title: "曲" } },
-          {
-            type: "video.create",
-            id: "v_a",
-            data: { bvid: "BV1aa411c7mA", title: "a 卡拉OK" },
-          },
-          {
-            type: "video.create",
-            id: "v_b",
-            data: { bvid: "BV1bb411c7mB", title: "b 卡拉OK" },
-          },
-        ],
-      },
+      { changes: [{ type: "song.create", id: "s_a", data: { title: "曲" } }] },
       "member",
     );
+    // 资源只能经收录新建（这里没有 B 站）：管理员建好，再记到 member 名下
+    await call("POST", "/changes", {
+      changes: [
+        {
+          type: "video.create",
+          id: "v_a",
+          data: { bvid: "BV1aa411c7mA", title: "a 卡拉OK" },
+        },
+        {
+          type: "video.create",
+          id: "v_b",
+          data: { bvid: "BV1bb411c7mB", title: "b 卡拉OK" },
+        },
+      ],
+    });
+    await db.query("UPDATE videos SET created_by=$1", ["user:" + ids.member]);
+    await db.query("UPDATE audit_log SET actor=$1 WHERE entity='video'", [
+      "user:" + ids.member,
+    ]);
     await call("PATCH", "/videos/v_b", { status: "rejected" });
     await call("PATCH", "/admin/users/" + ids.curator, { disabled: true });
     assert.equal(
@@ -481,6 +487,75 @@ test("用户管理页列出账号与贡献：可以搜索、筛选、排序；�
     );
     assert.deepEqual((await list("?q=%25")).users, [], "% 按字面找");
     assert.equal((await list("?page=2")).users.length, 0);
+  } finally {
+    await db.end();
+  }
+});
+
+// 设计要求：资源上程序读来的信息（标题、分 P 标题、时长、UP 主、优先级、可用）由收录与失效检查写，
+// 人只有管理员能改；资源不能绕过收录接口直接新建
+test("资源的标题、时长、可用等只有管理员能手动改；资源只能经收录新建", async () => {
+  const { db, call } = await setup();
+  const change = (who, ...changes) =>
+    call("POST", "/changes", { changes }, who);
+  try {
+    for (const who of ["member", "curator"]) {
+      const made = await change(who, {
+        type: "video.create",
+        data: { bvid: "BV1aa411c7mA", title: "随便写" },
+      });
+      assert.equal(made.status, 403, who + " 不能直接新建资源");
+      assert.equal(made.body.code, "COLLECTED_FIELDS");
+    }
+    assert.equal(
+      (
+        await change("admin", {
+          type: "video.create",
+          id: "v_x",
+          data: { bvid: "BV1aa411c7mA", title: "原标题", durationSec: 200 },
+        })
+      ).status,
+      200,
+    );
+    for (const data of [
+      { title: "改" },
+      { partTitle: "改" },
+      { durationSec: 1 },
+      { uploaderMid: 1 },
+      { priority: 9 },
+      { available: false },
+    ])
+      for (const who of ["member", "curator"]) {
+        const response = await change(who, {
+          type: "video.update",
+          id: "v_x",
+          data,
+        });
+        assert.equal(response.status, 403, who + " " + JSON.stringify(data));
+        assert.equal(response.body.code, "COLLECTED_FIELDS");
+      }
+    assert.equal(
+      (
+        await change("member", {
+          type: "video.update",
+          id: "v_x",
+          data: { title: "原标题", vocal: "on", note: "备注" },
+        })
+      ).status,
+      200,
+      "值没变不算改；人声和备注照常能改",
+    );
+    assert.equal(
+      (
+        await change("admin", {
+          type: "video.update",
+          id: "v_x",
+          data: { title: "管理员改的", available: false },
+        })
+      ).status,
+      200,
+      "管理员可以改",
+    );
   } finally {
     await db.end();
   }

@@ -40,6 +40,9 @@ interface Context {
   actor: string;
   // 可以整理曲库：排除、删除、改曲名演唱者、整理分类（见 canCurate）
   curator: boolean;
+  // 可以写程序读来的资源信息（新建资源，改标题、时长、UP 主、优先级、可用）：
+  // 收录流水线、后台任务和管理员
+  collector: boolean;
 }
 
 /** 普通账号做了要受信任账号才能做的事 */
@@ -48,6 +51,23 @@ const curateDenied = (what: string) =>
 
 // 普通账号不能改的歌曲字段：曲名与演唱者决定这是哪首歌，原唱翻唱分组把几首歌串起来
 const curatedSongFields = ["title", "artist", "groupId"] as const;
+
+// 资源上程序读来的信息：收录时从 B 站读标题、分 P 标题、时长、UP 主，失效检查刷新可用与优先级。
+// 人只在管理员手里改（覆盖不到的情况），受信任账号也不改
+const collectedVideoFields = [
+  "title",
+  "partTitle",
+  "uploaderMid",
+  "durationSec",
+  "priority",
+  "available",
+] as const;
+const collectorDenied = () =>
+  fail(
+    403,
+    "资源的标题、时长、UP 主、优先级和可用状态由收录与失效检查写入，只有管理员可以手动改",
+    "COLLECTED_FIELDS",
+  );
 
 /**
  * 新建记录的状态（docs/redesign.md §4）：审核只用来确认机器的判断，
@@ -147,6 +167,8 @@ async function create(
   const extra: Record<string, unknown> = {};
   if (entity === "song") {
     if (typeof columns.title !== "string") throw fail(400, "曲名不能为空");
+    if (!context.curator && columns.groupId != null)
+      throw curateDenied("设原唱翻唱分组");
     columns.status = initialStatus(context, "song", columns.status);
     extra.created_by = actor;
     if (columns.externalRef !== undefined) {
@@ -155,6 +177,13 @@ async function create(
     }
     await checkCategories(context, categoryIds ?? []);
   } else if (entity === "video") {
+    // 新建资源走收录接口（从 B 站读真实信息）；撤回删除时照原样恢复
+    if (!context.collector && action === "create")
+      throw fail(
+        403,
+        "资源要通过「添加资源」收录，不能直接新建",
+        "COLLECTED_FIELDS",
+      );
     if (typeof columns.bvid !== "string") throw fail(400, "BV 号不能为空");
     if (typeof columns.title !== "string") throw fail(400, "视频标题不能为空");
     columns.status = initialStatus(context, "video", columns.status);
@@ -225,8 +254,19 @@ async function update(
     )
       throw curateDenied("改已有歌曲的曲名、演唱者和分组");
     if (categoryIds) await checkCategories(context, categoryIds);
-  } else if (columns.songId !== undefined)
-    await checkSongExists(context, columns.songId as string | null);
+  } else {
+    if (
+      !context.collector &&
+      collectedVideoFields.some(
+        (name) =>
+          columns[name] !== undefined &&
+          columns[name] !== (current as CatalogVideo)[name],
+      )
+    )
+      throw collectorDenied();
+    if (columns.songId !== undefined)
+      await checkSongExists(context, columns.songId as string | null);
+  }
   const extra: Record<string, unknown> = {};
   if (
     entity !== "category" &&
@@ -497,6 +537,8 @@ export async function applyChanges(
   pool: Pick<Pool, "connect">,
   changes: unknown,
   actor: Actor,
+  // 收录流水线（submissions）：资源信息是程序刚从 B 站读来的
+  { collected = false }: { collected?: boolean } = {},
 ): Promise<CatalogChangeResult> {
   const key = requireEditor(actor);
   if (!Array.isArray(changes) || !changes.length)
@@ -510,6 +552,7 @@ export async function applyChanges(
       client,
       actor: key,
       curator: canCurate(actor),
+      collector: collected || actor.kind === "system" || canManage(actor),
     };
     const records = [];
     for (const [index, change] of changes.entries()) {
@@ -612,7 +655,7 @@ export async function revertChange(
   if (typeof auditId !== "string" || !/^[1-9]\d{0,18}$/.test(auditId))
     throw fail(400, "操作编号不正确");
   return transaction(pool, async (client) => {
-    const context = { client, actor: key, curator: true };
+    const context = { client, actor: key, curator: true, collector: true };
     const entry = await repository.lockAudit(client, auditId);
     if (!entry) throw fail(404, "操作不存在", "NOT_FOUND");
     if (isLevelOrder(entry.before) && isLevelOrder(entry.after)) {
