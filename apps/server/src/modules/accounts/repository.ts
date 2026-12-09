@@ -250,3 +250,95 @@ export async function setUserRole(
     )
   ).rows[0];
 }
+
+export type UserFilter = "all" | "trusted" | "user" | "admin" | "disabled";
+export type UserSort = "changes" | "excluded" | "oldest" | "newest";
+
+export interface UserRow {
+  id: string;
+  username: string;
+  created_at: string;
+  role: string;
+  disabled: boolean;
+  must_change_password: boolean;
+  changes: number;
+  songs: number;
+  videos: number;
+  excluded: number;
+  total: number;
+}
+
+// 普通账号：role 不是 trusted 或 admin 的都算（列的默认值是 user）
+const filters: Record<UserFilter, string> = {
+  all: "true",
+  trusted: "p.role='trusted'",
+  user: "p.role NOT IN ('trusted','admin')",
+  admin: "p.role='admin'",
+  disabled: "p.disabled",
+};
+const orders: Record<UserSort, string> = {
+  changes: "changes DESC,p.username",
+  excluded: "excluded DESC,changes DESC,p.username",
+  oldest: "p.created_at,p.username",
+  newest: "p.created_at DESC,p.username",
+};
+
+/**
+ * 用户管理页的一页账号：累计修改条数（操作日志）、新建的歌与资源数、其中被排除的资源数
+ * @param query 用户名里包含的文字（不区分大小写），空表示不按名字找
+ */
+export async function listUsers(
+  db: DatabaseQuery,
+  {
+    query,
+    filter,
+    sort,
+    limit,
+    offset,
+  }: {
+    query: string;
+    filter: UserFilter;
+    sort: UserSort;
+    limit: number;
+    offset: number;
+  },
+) {
+  const pattern = "%" + query.replace(/[\\%_]/g, "\\$&") + "%";
+  return (
+    await db.query<UserRow>(
+      `WITH edits AS (
+         SELECT actor,count(*)::int AS n FROM audit_log WHERE actor LIKE 'user:%' GROUP BY actor
+       ), made_songs AS (
+         SELECT created_by AS actor,count(*)::int AS n FROM songs WHERE created_by LIKE 'user:%' GROUP BY created_by
+       ), made_videos AS (
+         SELECT created_by AS actor,count(*)::int AS n,
+           (count(*) FILTER (WHERE status='rejected'))::int AS rejected
+           FROM videos WHERE created_by LIKE 'user:%' GROUP BY created_by
+       )
+       SELECT p.id::text,p.username,to_json(p.created_at)#>>'{}' AS created_at,p.role,p.disabled,
+         p.must_change_password,coalesce(e.n,0) AS changes,coalesce(s.n,0) AS songs,
+         coalesce(v.n,0) AS videos,coalesce(v.rejected,0) AS excluded,(count(*) OVER())::int AS total
+         FROM profiles p
+         LEFT JOIN edits e ON e.actor='user:'||p.id::text
+         LEFT JOIN made_songs s ON s.actor='user:'||p.id::text
+         LEFT JOIN made_videos v ON v.actor='user:'||p.id::text
+         WHERE ${filters[filter]} AND p.username ILIKE $1
+         ORDER BY ${orders[sort]} LIMIT $2 OFFSET $3`,
+      [pattern, limit, offset],
+    )
+  ).rows;
+}
+
+/** 各个筛选下的账号数（不看搜索） */
+export async function countUsers(db: DatabaseQuery) {
+  return (
+    await db.query<Record<UserFilter, number>>(
+      `SELECT count(*)::int AS all,
+         (count(*) FILTER (WHERE role='trusted'))::int AS trusted,
+         (count(*) FILTER (WHERE role NOT IN ('trusted','admin')))::int AS user,
+         (count(*) FILTER (WHERE role='admin'))::int AS admin,
+         (count(*) FILTER (WHERE disabled))::int AS disabled
+         FROM profiles`,
+    )
+  ).rows[0]!;
+}

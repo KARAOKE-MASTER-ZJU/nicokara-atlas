@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 
-const props = defineProps<{ page: number; pageCount: number }>();
+const props = defineProps<{
+  page: number;
+  pageCount: number;
+  // 分页导航的无障碍名称
+  label?: string;
+}>();
 const emit = defineEmits<{ navigate: [page: number] }>();
 const inputPage = ref<number | string>(props.page);
 watch(
@@ -23,7 +28,11 @@ function jump() {
 </script>
 
 <template>
-  <nav v-if="pageCount > 1" class="song-pagination" aria-label="曲库分页">
+  <nav
+    v-if="pageCount > 1"
+    class="song-pagination"
+    :aria-label="label ?? '曲库分页'"
+  >
     <button
       type="button"
       :disabled="page === 1"

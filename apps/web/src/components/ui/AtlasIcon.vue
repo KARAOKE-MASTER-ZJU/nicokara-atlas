@@ -11,6 +11,7 @@ import {
   Clock,
   CircleAlert,
   CircleCheck,
+  Ellipsis,
   Copy,
   ExternalLink,
   Flag,
@@ -65,6 +66,7 @@ const icons = {
   "chevron-right": ChevronRight,
   "log-in": LogIn,
   user: User,
+  more: Ellipsis,
 };
 
 const props = defineProps<{ name: keyof typeof icons }>();

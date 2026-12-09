@@ -406,3 +406,82 @@ test("受信任账号的每小时改动上限比普通账号高", async () => {
     await db.end();
   }
 });
+
+// 设计要求：用户管理页（管理员）按用户名找、按分级和停用筛选、排序、分页，列出每个账号的贡献
+test("用户管理页列出账号与贡献：可以搜索、筛选、排序；只有管理员能看", async () => {
+  const { db, ids, call } = await setup();
+  try {
+    await call(
+      "POST",
+      "/changes",
+      {
+        changes: [
+          { type: "song.create", id: "s_a", data: { title: "曲" } },
+          {
+            type: "video.create",
+            id: "v_a",
+            data: { bvid: "BV1aa411c7mA", title: "a 卡拉OK" },
+          },
+          {
+            type: "video.create",
+            id: "v_b",
+            data: { bvid: "BV1bb411c7mB", title: "b 卡拉OK" },
+          },
+        ],
+      },
+      "member",
+    );
+    await call("PATCH", "/videos/v_b", { status: "rejected" });
+    await call("PATCH", "/admin/users/" + ids.curator, { disabled: true });
+    assert.equal(
+      (await call("GET", "/admin/users", undefined, "member")).status,
+      403,
+    );
+    const list = async (query = "") =>
+      (await call("GET", "/admin/users" + query)).body;
+    const all = await list();
+    assert.deepEqual(all.counts, {
+      all: 3,
+      trusted: 1,
+      user: 1,
+      admin: 1,
+      disabled: 1,
+    });
+    assert.equal(all.total, 3);
+    const member = all.users[0];
+    assert.equal(member.username, "member", "默认按累计修改最多排");
+    assert.deepEqual(
+      [
+        member.role,
+        member.changes,
+        member.songs,
+        member.videos,
+        member.excluded,
+        member.throttled,
+      ],
+      ["user", 3, 1, 2, 1, false],
+    );
+    assert.equal(typeof member.createdAt, "string");
+    assert.deepEqual(
+      (await list("?filter=trusted")).users.map((u) => u.username),
+      ["curator"],
+    );
+    assert.deepEqual(
+      (await list("?filter=disabled")).users.map((u) => u.username),
+      ["curator"],
+    );
+    assert.deepEqual(
+      (await list("?filter=user")).users.map((u) => u.username),
+      ["member"],
+    );
+    assert.deepEqual(
+      (await list("?q=CUR")).users.map((u) => u.username),
+      ["curator"],
+      "不区分大小写",
+    );
+    assert.deepEqual((await list("?q=%25")).users, [], "% 按字面找");
+    assert.equal((await list("?page=2")).users.length, 0);
+  } finally {
+    await db.end();
+  }
+});

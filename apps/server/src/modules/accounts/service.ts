@@ -12,6 +12,7 @@ import {
 import type { Actor, UserAccount, UserSessionResponse } from "./model.js";
 import * as repository from "./repository.js";
 import { canManage } from "@/modules/catalog/model.js";
+import { recentlyThrottled } from "@/modules/catalog/quota.js";
 
 // 构造带 HTTP 状态码的认证错误对象
 const fail = (message: string, status = 401) =>
@@ -274,5 +275,56 @@ export async function changeUser(
     username: row.username,
     ...(disabled === undefined ? {} : { disabled }),
     ...(role === undefined ? {} : { role }),
+  };
+}
+
+export const USERS_PAGE = 20;
+const userFilters = ["all", "trusted", "user", "admin", "disabled"] as const;
+const userSorts = ["changes", "excluded", "oldest", "newest"] as const;
+const pick = <T extends string>(options: readonly T[], value: unknown) =>
+  options.includes(value as T) ? (value as T) : options[0]!;
+
+/**
+ * 用户管理页（管理员）：按用户名找、按分级或停用筛选、排序、分页列出账号，
+ * 附上累计修改条数、新建的歌与资源、其中被排除的资源，以及近 24 小时是否被限流过
+ * @param input { q?, filter?, sort?, page? }（查询参数）
+ */
+export async function listUsers(
+  db: DatabaseQuery,
+  input: Record<string, unknown>,
+  actor: Actor,
+) {
+  if (!canManage(actor)) throw fail("只有管理员可以管理账号", 403);
+  const query = typeof input.q === "string" ? input.q.trim().slice(0, 64) : "";
+  const page = Math.max(1, Math.trunc(Number(input.page)) || 1);
+  const [rows, counts] = await Promise.all([
+    repository.listUsers(db, {
+      query,
+      filter: pick(userFilters, input.filter),
+      sort: pick(userSorts, input.sort),
+      limit: USERS_PAGE,
+      offset: (page - 1) * USERS_PAGE,
+    }),
+    repository.countUsers(db),
+  ]);
+  const throttled = recentlyThrottled();
+  return {
+    users: rows.map((row) => ({
+      id: row.id,
+      username: row.username,
+      createdAt: row.created_at,
+      role: row.role === "admin" || row.role === "trusted" ? row.role : "user",
+      disabled: row.disabled,
+      mustChangePassword: row.must_change_password,
+      changes: row.changes,
+      songs: row.songs,
+      videos: row.videos,
+      excluded: row.excluded,
+      throttled: throttled.has("user:" + row.id),
+    })),
+    total: rows[0]?.total ?? 0,
+    page,
+    pageSize: USERS_PAGE,
+    counts,
   };
 }

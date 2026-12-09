@@ -7,7 +7,13 @@ defineProps<{
   viewerName: string;
   viewerAdmin?: boolean;
   view:
-    "library" | "favorites" | "status" | "review" | "subscriptions" | "import";
+    | "library"
+    | "favorites"
+    | "status"
+    | "review"
+    | "subscriptions"
+    | "import"
+    | "users";
   // 登录后才有审核页；数字为待入库、待审核与被报错的资源数
   reviewCount?: number | null;
   // 连着服务端时才有状态页
@@ -26,7 +32,8 @@ const emit = defineEmits<{
       | "status"
       | "review"
       | "subscriptions"
-      | "import",
+      | "import"
+      | "users",
   ];
   account: [];
   ktv: [];
@@ -114,6 +121,15 @@ onBeforeUnmount(() => {
           @click="emit('navigate', 'import')"
         >
           导入
+        </button>
+        <button
+          v-if="reviewCount != null && viewerAdmin"
+          type="button"
+          data-page="users"
+          :aria-current="view === 'users' ? 'page' : undefined"
+          @click="emit('navigate', 'users')"
+        >
+          用户
         </button>
       </nav>
       <div class="topbar-tools">
