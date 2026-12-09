@@ -83,10 +83,9 @@ export class LockedCollections {
   private async assignUnfiledToDefault(ids: string[]) {
     const assigned = this.assignedIds();
     const folder = this.requireFolder("default");
-    await this.write(folder, [
-      ...folder.itemIds,
-      ...ids.filter((id) => !assigned.has(id)),
-    ]);
+    const additions = ids.filter((id) => !assigned.has(id));
+    if (additions.length)
+      await this.write(folder, [...folder.itemIds, ...additions]);
   }
 
   /**
@@ -101,17 +100,11 @@ export class LockedCollections {
       await this.assignUnfiledToDefault(ids);
       return;
     }
-    // 取消收藏时同步删除总收藏记录及所有合集里的对应条目
+    // 成员记录随收藏级联删除。
     await repository.removeFavoriteItems(this.client, this.owner, ids);
     const selected = new Set(ids);
-    for (const folder of this.folders) {
-      if (folder.itemIds.some((id) => selected.has(id))) {
-        await this.write(
-          folder,
-          folder.itemIds.filter((id) => !selected.has(id)),
-        );
-      }
-    }
+    for (const folder of this.folders)
+      folder.itemIds = folder.itemIds.filter((id) => !selected.has(id));
   }
 
   /**
@@ -196,7 +189,9 @@ export class LockedCollections {
     const chosen = new Set(collectionIds);
     for (const id of chosen) this.requireFolder(id);
     const selected = new Set(itemIds);
-    // 先更新各个合集的内容：目标合集追加缺失项，替换模式下从非目标合集移除选中项
+    // 先建收藏，才能把它放进目标收藏夹。
+    if (chosen.size && itemIds.length)
+      await repository.addFavoriteItems(this.client, this.owner, itemIds);
     for (const folder of this.folders) {
       const current = folder.itemIds;
       if (chosen.has(folder.id)) {
@@ -210,12 +205,8 @@ export class LockedCollections {
         );
       }
     }
-    // 再按最新合集归属同步总收藏表：仍有归属的确保收藏，全部移出的取消收藏
     const remaining = this.assignedIds();
-    const added = itemIds.filter((id) => remaining.has(id));
     const removed = itemIds.filter((id) => !remaining.has(id));
-    if (added.length)
-      await repository.addFavoriteItems(this.client, this.owner, added);
     if (removed.length)
       await repository.removeFavoriteItems(this.client, this.owner, removed);
   }
@@ -229,6 +220,13 @@ export class LockedCollections {
     folder: FavoriteCollection,
     { itemIds, baseItemIds }: Extract<CollectionCommand, { action: "reorder" }>,
   ) {
+    // 失效条目已过滤，两份顺序必须包含相同的有效条目。
+    const original = new Set(baseItemIds);
+    if (
+      itemIds.length !== original.size ||
+      itemIds.some((id) => !original.has(id))
+    )
+      throw invalidCollection("合集排序参数无效");
     // 当前顺序已与目标一致时直接返回，支持客户端重试幂等
     if (sameOrder(folder.itemIds, itemIds)) return;
     // 当前顺序与用户开始拖拽时的基准不一致，说明存在并发改动，返回 409 冲突
@@ -249,6 +247,7 @@ export class LockedCollections {
     folder: FavoriteCollection,
     { itemIds, beforeItemId }: Extract<CollectionCommand, { action: "move" }>,
   ) {
+    if (!itemIds.length) return;
     if (itemIds.some((id) => !folder.itemIds.includes(id)))
       throw invalidCollection("合集内容已变化，请刷新重试");
     const selected = new Set(itemIds);

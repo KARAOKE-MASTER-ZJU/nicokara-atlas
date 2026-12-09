@@ -474,7 +474,104 @@ test("rejected records are hidden from the public library but visible to editors
   }
 });
 
-test("a preferred video must belong to the song it is chosen for", async () => {
+test("歌曲和资源的站内 ID 各用自己的前缀", async (t) => {
+  const { db, save, library } = await setup();
+  t.after(() => db.end());
+  const video = { title: "伴奏", bvid: "BV1pp411c7mD", cid: 1001 };
+  assert.equal(
+    (
+      await save([
+        { type: "song.create", id: "v_take", data: { title: "歌曲" } },
+      ])
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await save([{ type: "video.create", id: "s_tune", data: video }])).status,
+    400,
+  );
+  const catalog = await library();
+  assert.deepEqual(catalog.songs, []);
+  assert.deepEqual(catalog.videos, []);
+});
+
+test("整首歌和单个版本可以一起收藏，删除目标会清掉各个收藏夹里的对应项", async (t) => {
+  const { db, call, save } = await setup();
+  t.after(() => db.end());
+  const folder = randomUUID();
+  assert.equal(
+    (
+      await save([
+        { type: "song.create", id: "s_tune", data: { title: "整首歌" } },
+        { type: "song.create", id: "s_keep", data: { title: "保留的歌" } },
+        {
+          type: "video.create",
+          id: "v_take",
+          data: {
+            title: "伴奏版",
+            bvid: "BV1pp411c7mD",
+            cid: 1001,
+            songId: "s_keep",
+          },
+        },
+      ])
+    ).status,
+    200,
+  );
+  const writeFolder = async (command) => {
+    const response = await call("POST", "/favorite-collections", command);
+    assert.equal(response.status, 200);
+  };
+  async function checkFavorites(defaultIds, folderIds) {
+    assert.deepEqual(
+      (await call("GET", "/favorites")).body.toSorted(),
+      [...new Set([...defaultIds, ...folderIds])].toSorted(),
+    );
+    const { collections } = (await call("GET", "/favorite-collections")).body;
+    assert.deepEqual(
+      collections.find((c) => c.id === "default").itemIds,
+      defaultIds,
+    );
+    assert.deepEqual(
+      collections.find((c) => c.id === folder).itemIds,
+      folderIds,
+    );
+  }
+  const mixed = await call("POST", "/favorites/batch", {
+    itemIds: ["v_take", "s_missing", "s_tune", "old-id", "v_missing", "s_keep"],
+    enabled: true,
+  });
+  assert.equal(mixed.status, 200);
+  assert.deepEqual(mixed.body.itemIds, ["v_take", "s_tune", "s_keep"]);
+  await writeFolder({ action: "create", collectionId: folder, name: "练习" });
+  await writeFolder({
+    action: "membership",
+    collectionIds: [folder],
+    mode: "add",
+    itemIds: ["s_tune", "old-id", "v_missing", "v_take"],
+  });
+  await checkFavorites(["v_take", "s_tune", "s_keep"], ["s_tune", "v_take"]);
+
+  assert.equal(
+    (await save([{ type: "song.delete", id: "s_tune" }])).status,
+    200,
+  );
+  await checkFavorites(["v_take", "s_keep"], ["v_take"]);
+  await writeFolder({
+    action: "reorder",
+    collectionId: "default",
+    baseItemIds: ["v_take", "s_tune", "s_keep"],
+    itemIds: ["s_keep", "v_take"],
+  });
+  await checkFavorites(["s_keep", "v_take"], ["v_take"]);
+  assert.equal(
+    (await save([{ type: "video.delete", id: "v_take" }])).status,
+    200,
+  );
+  await checkFavorites(["s_keep"], []);
+});
+
+test("资源偏好只对所属歌曲有效，换歌或摘下资源时清除原偏好", async () => {
   const { db, call, save } = await setup();
   try {
     await save([
@@ -496,9 +593,37 @@ test("a preferred video must belong to the song it is chosen for", async () => {
       videoId: "v_p",
     });
     assert.equal(right.status, 200);
-    assert.deepEqual((await call("GET", "/resource-preferences")).body, {
-      s_p: "v_p",
-    });
+    const preferences = async () =>
+      (await call("GET", "/resource-preferences")).body;
+    assert.deepEqual(await preferences(), { s_p: "v_p" });
+    assert.equal(
+      (
+        await save([
+          { type: "video.update", id: "v_p", data: { songId: "s_q" } },
+        ])
+      ).status,
+      200,
+    );
+    assert.deepEqual(await preferences(), {});
+    assert.equal(
+      (
+        await call("POST", "/resource-preferences", {
+          songId: "s_q",
+          videoId: "v_p",
+        })
+      ).status,
+      200,
+    );
+    assert.deepEqual(await preferences(), { s_q: "v_p" });
+    assert.equal(
+      (
+        await save([
+          { type: "video.update", id: "v_p", data: { songId: null } },
+        ])
+      ).status,
+      200,
+    );
+    assert.deepEqual(await preferences(), {});
   } finally {
     await db.end();
   }

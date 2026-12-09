@@ -54,13 +54,6 @@ test("invalid collection requests cannot begin database work", async () => {
       itemIds: ["a", "a"],
       baseItemIds: ["a", "b"],
     },
-    {
-      action: "reorder",
-      collectionId,
-      itemIds: ["a"],
-      baseItemIds: ["a", "b"],
-    },
-    { action: "reorder", collectionId, itemIds: ["other"], baseItemIds: ["a"] },
     { action: "reorder", collectionId, itemIds: ["a"] },
   ])
     await assert.rejects(

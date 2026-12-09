@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { openTestDatabase } from "../../../tests/helpers/database.mjs";
+import {
+  openTestDatabase,
+  seedSongs,
+} from "../../../tests/helpers/database.mjs";
 import { readCatalog } from "../dist/modules/catalog/read.js";
 import { createTestApp } from "../../../tests/helpers/server-api.mjs";
 import bcrypt from "bcryptjs";
@@ -128,7 +131,8 @@ test("member sessions protect catalog writes, roll back an invalid batch and rej
 });
 
 test("favorites follow the session owner and old credentials expire after password changes and logout", async (t) => {
-  const { request } = await setupApi(t);
+  const { db, request } = await setupApi(t);
+  await seedSongs(db, ["s_test_track"]);
   const registration = await registerMember(request);
   const user = await registration.json(),
     auth = { Authorization: "Bearer " + user.access_token };
@@ -166,7 +170,7 @@ test("favorites follow the session owner and old credentials expire after passwo
       await request(
         "/favorites",
         "POST",
-        { itemId: "test-track", enabled: true },
+        { itemId: "s_test_track", enabled: true },
         auth,
       )
     ).statusCode,
@@ -176,7 +180,7 @@ test("favorites follow the session owner and old credentials expire after passwo
     await (
       await request("/favorites?username=someone-else", "GET", undefined, auth)
     ).json(),
-    ["test-track"],
+    ["s_test_track"],
   );
   const other = await (
     await request("/users/register", "POST", {
@@ -252,7 +256,7 @@ test("favorites follow the session owner and old credentials expire after passwo
   await request(
     "/favorites",
     "POST",
-    { itemId: "test-track", enabled: false },
+    { itemId: "s_test_track", enabled: false },
     newAuth,
   );
   assert.deepEqual(

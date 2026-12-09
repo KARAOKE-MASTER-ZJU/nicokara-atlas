@@ -20,7 +20,7 @@ create table if not exists categories (
 create index if not exists categories_parent on categories (parent_id) where parent_id is not null;
 
 create table if not exists songs (
-  id text primary key,
+  id text primary key check (starts_with(id, 's_')),
   title text not null,
   artist text not null default '',
   -- 别名：歌的其他叫法（译名、各服曲名），自动匹配和搜索都用；导入程序会写入
@@ -40,7 +40,7 @@ create index if not exists songs_title on songs (lower(title));
 create index if not exists songs_group on songs (group_id) where group_id is not null;
 
 create table if not exists videos (
-  id text primary key,
+  id text primary key check (starts_with(id, 'v_')),
   bvid text not null,
   page integer not null default 1 check (page >= 1),
   -- cid 标识分 P，page 记录它最近一次在视频里的位置
@@ -269,27 +269,44 @@ create table if not exists user_sessions (
   profile_id uuid not null references profiles(id) on delete cascade,
   expires_at timestamptz not null
 );
--- 收藏
+-- 收藏歌曲或某个资源，同一账号对同一目标只有一条收藏。
 create table if not exists user_favorites (
   profile_id uuid not null references profiles(id) on delete cascade,
-  item_id text not null,
+  id bigint generated always as identity,
+  song_id text references songs(id) on delete cascade,
+  video_id text references videos(id) on delete cascade,
   created_at timestamptz not null default now(),
-  primary key (profile_id, item_id)
+  primary key (profile_id, id),
+  check (num_nonnulls(song_id, video_id) = 1),
+  unique (song_id, profile_id),
+  unique (video_id, profile_id)
 );
 create table if not exists user_favorite_collections (
   profile_id uuid not null references profiles(id) on delete cascade,
   id text not null,
   name text not null,
-  item_ids jsonb not null default '[]',
   created_at timestamptz not null default now(),
   primary key (profile_id, id)
 );
-create table if not exists user_resource_preferences (
+create table if not exists user_favorite_collection_items (
   profile_id uuid not null,
-  song_id text not null,
-  video_id text not null,
+  collection_id text not null,
+  favorite_id bigint not null,
+  position integer not null check (position >= 0),
+  primary key (profile_id, favorite_id, collection_id),
+  foreign key (profile_id, collection_id) references user_favorite_collections(profile_id, id) on delete cascade,
+  foreign key (profile_id, favorite_id) references user_favorites(profile_id, id) on delete cascade,
+  -- 允许同一事务交换两个成员的位置。
+  unique (profile_id, collection_id, position) deferrable initially deferred
+);
+create table if not exists user_resource_preferences (
+  profile_id uuid not null references profiles(id) on delete cascade,
+  song_id text not null references songs(id) on delete cascade,
+  video_id text not null references videos(id) on delete cascade,
   primary key (profile_id, song_id)
 );
+create index if not exists user_resource_preferences_song on user_resource_preferences (song_id);
+create index if not exists user_resource_preferences_video on user_resource_preferences (video_id);
 
 -- B 站搜索限速状态与请求缓存
 create table if not exists search_runtime_state (

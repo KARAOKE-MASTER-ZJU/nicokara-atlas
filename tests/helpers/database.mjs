@@ -1,6 +1,14 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readSchema } from "./schema.mjs";
 
+/** 建立有站内 ID 的歌曲，用于收藏与账号检查。 */
+export async function seedSongs(db, ids) {
+  await db.query(
+    "INSERT INTO songs(id,title) SELECT id,id FROM unnest($1::text[]) AS items(id)",
+    [ids],
+  );
+}
+
 /**
  * 打开一个内存 PostgreSQL（PGlite）并执行整份 schema.sql，
  * 返回只占一条连接的 pool 替身，供离线测试检查真实的 SQL 行为

@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import { transaction } from "@/infra/db/database.js";
-import { initializeCollections } from "./repository.js";
+import { existingFavoriteItems, initializeCollections } from "./repository.js";
 import { LockedCollections } from "./collections.js";
 import {
   invalidCollection,
@@ -49,9 +49,11 @@ export async function setFavoritesBatch(
   const ids = selectedItemIds(itemIds, message);
   if (typeof enabled !== "boolean") throw invalidCollection(message);
   return transaction(pool, async (client) => {
+    const existing = await existingFavoriteItems(client, ids);
+    const savedIds = ids.filter((id) => existing.has(id));
     const folders = await lockCollections(client, owner);
-    await folders.setFavorites(ids, enabled);
-    return { success: true, itemIds: ids, enabled };
+    await folders.setFavorites(savedIds, enabled);
+    return { success: true, itemIds: savedIds, enabled };
   });
 }
 
@@ -69,6 +71,24 @@ export async function changeFavoriteCollections(
 ) {
   const command = parseCollectionCommand(value);
   return transaction(pool, async (client) => {
+    if ("itemIds" in command) {
+      const anchor =
+        command.action === "move" && typeof command.beforeItemId === "string"
+          ? command.beforeItemId
+          : undefined;
+      const requested = new Set(command.itemIds);
+      if (command.action === "reorder")
+        for (const id of command.baseItemIds) requested.add(id);
+      if (anchor !== undefined) requested.add(anchor);
+      const existing = await existingFavoriteItems(client, [...requested]);
+      command.itemIds = command.itemIds.filter((id) => existing.has(id));
+      if (command.action === "reorder")
+        command.baseItemIds = command.baseItemIds.filter((id) =>
+          existing.has(id),
+        );
+      // 参照项已经删除，这次移动保留收藏夹现有的顺序。
+      if (anchor !== undefined && !existing.has(anchor)) command.itemIds = [];
+    }
     const folders = await lockCollections(client, owner);
     await folders.apply(command);
     return folders.snapshot();

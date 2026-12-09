@@ -14,6 +14,9 @@ const comparedTables = [
   "audit_log",
   "profiles",
   "user_favorites",
+  "user_favorite_collections",
+  "user_favorite_collection_items",
+  "user_resource_preferences",
 ];
 
 /**

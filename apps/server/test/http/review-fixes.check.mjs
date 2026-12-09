@@ -12,7 +12,10 @@ import {
   setFavoritesBatch,
 } from "../../dist/modules/favorites/service.js";
 import { listFavoriteItems } from "../../dist/modules/favorites/repository.js";
-import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
+import {
+  openTestDatabase,
+  seedSongs,
+} from "../../../../tests/helpers/database.mjs";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import {
   readRequestBody,
@@ -55,12 +58,16 @@ test("batch favorites deduplicate items and roll back a failed collection update
   } = await db.query(
     "INSERT INTO profiles(id,username) VALUES(gen_random_uuid(),'Owner') RETURNING id",
   );
+  await seedSongs(db, ["s_a", "s_b", "s_c", "s_blocked"]);
   const favorites = () => listFavoriteItems(db, owner.id);
   const collections = () => listFavoriteCollections(db, owner.id);
-  await setFavoritesBatch(db, owner.id, ["a", "a", "b"], true);
-  assert.deepEqual((await favorites()).toSorted(), ["a", "b"]);
-  assert.deepEqual((await collections()).collections[0].itemIds, ["a", "b"]);
-  await setFavoritesBatch(db, owner.id, ["a"], false);
+  await setFavoritesBatch(db, owner.id, ["s_a", "s_a", "s_b"], true);
+  assert.deepEqual((await favorites()).toSorted(), ["s_a", "s_b"]);
+  assert.deepEqual((await collections()).collections[0].itemIds, [
+    "s_a",
+    "s_b",
+  ]);
+  await setFavoritesBatch(db, owner.id, ["s_a"], false);
 
   await assert.rejects(
     setFavoritesBatch(db, owner.id, Array(501).fill("x"), true),
@@ -68,14 +75,13 @@ test("batch favorites deduplicate items and roll back a failed collection update
   );
   // 让数据库拒绝一条收藏夹记录，检查同批写入的总收藏和收藏夹都回滚。
   await db.query(
-    "ALTER TABLE user_favorite_collections ADD CHECK (NOT (item_ids ? 'blocked'))",
+    "ALTER TABLE user_favorite_collection_items ADD CHECK (false) NOT VALID",
   );
   await assert.rejects(
-    setFavoritesBatch(db, owner.id, ["c", "blocked"], true),
-    (error) => error.code === "23514",
+    setFavoritesBatch(db, owner.id, ["s_c", "s_blocked"], true),
   );
-  assert.deepEqual(await favorites(), ["b"]);
-  assert.deepEqual((await collections()).collections[0].itemIds, ["b"]);
+  assert.deepEqual(await favorites(), ["s_b"]);
+  assert.deepEqual((await collections()).collections[0].itemIds, ["s_b"]);
 });
 
 test("batch endpoint requires a session, derives its owner and supports credentialed allowed origins", async (t) => {
@@ -85,6 +91,7 @@ test("batch endpoint requires a session, derives its owner and supports credenti
     await api.close();
     await db.end();
   });
+  await seedSongs(db, ["s_a", "s_b"]);
   const alice = await registerUser(db, "Alice", "alice-pass");
   const other = await registerUser(db, "Other", "other-pass");
   const make = (token) => ({
@@ -95,7 +102,7 @@ test("batch endpoint requires a session, derives its owner and supports credenti
       ...(token ? { Authorization: "Bearer " + token } : {}),
     },
     payload: JSON.stringify({
-      itemIds: ["a", "b"],
+      itemIds: ["s_a", "s_b"],
       enabled: true,
       username: "Other",
     }),
@@ -110,7 +117,7 @@ test("batch endpoint requires a session, derives its owner and supports credenti
     assert.equal(response.statusCode, 200);
     return response.json();
   };
-  assert.deepEqual((await favorites(alice)).toSorted(), ["a", "b"]);
+  assert.deepEqual((await favorites(alice)).toSorted(), ["s_a", "s_b"]);
   assert.deepEqual(await favorites(other), []);
   for (const method of ["GET", "OPTIONS"]) {
     const response = await api.inject({

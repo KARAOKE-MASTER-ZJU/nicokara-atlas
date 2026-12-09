@@ -70,13 +70,13 @@ export function newId(prefix: "s" | "v" | "c" | "u" | "k") {
   );
 }
 
-const idPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+export const catalogIdPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** 校验客户端指定的记录 id */
 export function checkId(value: unknown, label = "id"): string {
-  if (typeof value !== "string" || !idPattern.test(value))
+  if (typeof value !== "string" || !catalogIdPattern.test(value))
     throw fail(400, label + " 格式不正确");
   return value;
 }

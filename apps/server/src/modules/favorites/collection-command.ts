@@ -131,17 +131,8 @@ export function parseCollectionCommand(value: unknown): CollectionCommand {
       return { action, itemIds, collectionIds, mode };
     }
     case "reorder": {
-      // 校验新顺序与基准顺序必须互为排列（长度相等且集合一致）
       const { itemIds, baseItemIds } = input;
-      if (
-        !validOrder(itemIds) ||
-        !validOrder(baseItemIds) ||
-        itemIds.length !== baseItemIds.length
-      ) {
-        throw invalidCollection("合集排序参数无效");
-      }
-      const original = new Set(baseItemIds);
-      if (!itemIds.every((id) => original.has(id)))
+      if (!validOrder(itemIds) || !validOrder(baseItemIds))
         throw invalidCollection("合集排序参数无效");
       return {
         action,

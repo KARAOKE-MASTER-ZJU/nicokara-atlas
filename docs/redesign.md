@@ -188,11 +188,10 @@ create table api_keys (
 );
 ```
 
-### 3.5 沿用的表
+### 3.5 账号与收藏
 
-`profiles`、`user_sessions`、`user_favorites`、`user_favorite_collections`、`user_resource_preferences`、`account_activity` 结构沿用，数据清空。
-
-- 收藏的 `item_id` 可以是歌曲 id，也可以是未挂歌的视频 id（靠 `s_` / `v_` 前缀区分）。
+- 收藏整首歌用歌曲 ID（`s_`），收藏某个版本或未挂歌的资源用资源 ID（`v_`）。同一条收藏可以放进多个收藏夹，各自排序。歌曲或资源删除后，对应收藏也会移除。
+- 每首歌可以单独选偏好资源。资源移到别的歌或从歌曲上摘下时，原歌的这项偏好清除。
 - 所有账号使用用户名和密码登录，会话存入 `user_sessions`。`profiles.role` 只接受 `user`、`trusted`、`admin`，新注册账号为 `user`。
 
 ## 4. 审核与可见性

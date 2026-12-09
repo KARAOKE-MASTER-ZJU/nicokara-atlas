@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
+import {
+  openTestDatabase,
+  seedSongs,
+} from "../../../../tests/helpers/database.mjs";
 import {
   hashPassword,
   tokenHash,
@@ -10,6 +13,7 @@ import {
   registerUser,
   loginUser,
 } from "../../dist/modules/accounts/service.js";
+import { listFavoriteItems } from "../../dist/modules/favorites/repository.js";
 import { setFavoritesBatch } from "../../dist/modules/favorites/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 
@@ -30,10 +34,9 @@ test("registration and batch favorites preserve existing accounts and sessions",
     "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 day')",
     [tokenHash("existing-session"), id],
   );
-  await db.query("INSERT INTO user_favorites VALUES($1,$2)", [
-    id,
-    "existing-favorite",
-  ]);
+  const ids = Array.from({ length: 500 }, (_, i) => "s_track_" + i);
+  await seedSongs(db, ["s_existing", ...ids]);
+  await setFavoritesBatch(db, id, ["s_existing"], true);
   const before = (await db.query("SELECT * FROM profiles ORDER BY id")).rows;
   await assert.rejects(
     registerUser(db, "Missing Password"),
@@ -60,19 +63,11 @@ test("registration and batch favorites preserve existing accounts and sessions",
       created.username,
     ])
   ).rows[0].id;
-  const ids = Array.from({ length: 500 }, (_, i) => "track-" + i);
   await setFavoritesBatch(db, newId, ids, true);
   await setFavoritesBatch(db, newId, ids, true);
-  assert.equal(
-    Number(
-      (
-        await db.query(
-          "SELECT count(*) FROM user_favorites WHERE profile_id=$1",
-          [newId],
-        )
-      ).rows[0].count,
-    ),
-    500,
+  assert.deepEqual(
+    (await listFavoriteItems(db, newId)).toSorted(),
+    ids.toSorted(),
   );
   const res = await api.inject({
     url: "https://test.local/api/favorites/batch",
@@ -89,25 +84,8 @@ test("registration and batch favorites preserve existing accounts and sessions",
     }),
   });
   assert.equal(res.statusCode, 200);
-  assert.equal(
-    Number(
-      (
-        await db.query(
-          "SELECT count(*) FROM user_favorites WHERE profile_id=$1",
-          [newId],
-        )
-      ).rows[0].count,
-    ),
-    0,
-  );
-  assert.equal(
-    (
-      await db.query("SELECT item_id FROM user_favorites WHERE profile_id=$1", [
-        id,
-      ])
-    ).rows[0].item_id,
-    "existing-favorite",
-  );
+  assert.deepEqual(await listFavoriteItems(db, newId), []);
+  assert.deepEqual(await listFavoriteItems(db, id), ["s_existing"]);
   assert.equal(
     (await db.query("SELECT password_hash FROM profiles WHERE id=$1", [id]))
       .rows[0].password_hash,

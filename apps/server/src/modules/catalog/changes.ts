@@ -23,6 +23,7 @@ import {
 import type { Entity } from "./model.js";
 import * as repository from "./repository.js";
 import { useQuota } from "./quota.js";
+import { clearPreferencesForMovedVideo } from "@/modules/favorites/repository.js";
 import { checkKeyChanges } from "@/modules/keys/permissions.js";
 
 type Snapshot = CatalogSong | CatalogVideo | CatalogCategory;
@@ -158,6 +159,11 @@ async function create(
   reverts: string | null = null,
 ) {
   const { client, actor } = context;
+  if (entity !== "category" && !id.startsWith(prefixes[entity] + "_"))
+    throw fail(
+      400,
+      (entity === "song" ? "歌曲 ID 必须以 s_" : "资源 ID 必须以 v_") + " 开头",
+    );
   if (await repository.readOne(client, entity, id))
     throw fail(409, "id 已被使用：" + id, "DUPLICATE");
   const { categoryIds, usage, ...columns } = fields as Fields & {
@@ -265,8 +271,13 @@ async function update(
       )
     )
       throw collectorDenied();
-    if (columns.songId !== undefined)
-      await checkSongExists(context, columns.songId as string | null);
+    if (columns.songId !== undefined) {
+      const newSongId = columns.songId as string | null;
+      const oldSongId = (current as CatalogVideo).songId;
+      await checkSongExists(context, newSongId);
+      if (oldSongId && newSongId !== oldSongId)
+        await clearPreferencesForMovedVideo(client, current.id, oldSongId);
+    }
   }
   const extra: Record<string, unknown> = {};
   if (
