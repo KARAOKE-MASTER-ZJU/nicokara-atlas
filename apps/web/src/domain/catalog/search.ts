@@ -1,6 +1,10 @@
-import type { CatalogIndex } from "./index.ts";
+import type {
+  CatalogIndex,
+  ResourceSearchText,
+  SongSearchText,
+} from "./index.ts";
 import type { Resource, Song } from "./model.ts";
-import { foldText, matchesTerms, searchTerms } from "./text.ts";
+import { foldText, searchTerms } from "./text.ts";
 import { groupFilterSelections } from "./facets.ts";
 import type { FilterCounts } from "./facets.ts";
 import { resourceUnavailable } from "./resources.ts";
@@ -8,6 +12,21 @@ import { resourceUnavailable } from "./resources.ts";
 export interface CatalogResult {
   readonly song: Song;
   readonly resources: readonly Resource[];
+}
+
+// 层级越小越靠前。歌曲和资源的关键词同级。
+function songTier(text: SongSearchText | undefined, term: string) {
+  if (text?.title.includes(term) || text?.aliases.includes(term)) return 0;
+  if (text?.artist.includes(term)) return 1;
+  if (text?.categoriesAndKeywords.includes(term)) return 2;
+  return Infinity;
+}
+
+function resourceTier(text: ResourceSearchText | undefined, term: string) {
+  if (text?.keywords.includes(term)) return 2;
+  if (text?.titles.includes(term)) return 3;
+  if (text?.uploaderAndTags.includes(term)) return 4;
+  return Infinity;
 }
 
 function rankTitle(
@@ -35,7 +54,8 @@ const none: ReadonlySet<string> = new Set();
  * 按关键词与筛选项筛选歌曲及其资源
  * - 同一筛选组内任选其一，不同组之间都要满足（见 facets.ts 的 selectionKey）
  * - 分类和「未收录」看歌曲，人声、审核状态、UP 主看资源；不认识的筛选项忽略
- * - 关键词命中歌曲（曲名、演唱者、别名）时列出全部资源，否则只列出标题命中的资源
+ * - 歌曲自身可以命中全部词时列出所有符合筛选的资源，否则同一个版本必须补齐余下的词
+ * - 每个词取结果中最靠前的命中层级，加总后再比曲名
  */
 export function searchCatalog(
   index: CatalogIndex,
@@ -43,57 +63,63 @@ export function searchCatalog(
   selected: readonly string[],
 ): CatalogResult[] {
   const terms = searchTerms(query);
+  const phrase = terms.join("");
   const required = [...groupFilterSelections(index.facets, selected).values()];
   const results: CatalogResult[] = [];
+  const ranked: { result: CatalogResult; rank: readonly number[] }[] = [];
 
   for (const song of index.snapshot.songs) {
-    const songMatches = matchesTerms(
-      [index.songText.get(song.id) ?? foldText(song.title)],
-      terms,
-    );
+    const text = index.songText.get(song.id);
+    const resourceTerms: string[] = [];
+    let score = 0;
+    for (const term of terms) {
+      const tier = songTier(text, term);
+      if (tier === Infinity) resourceTerms.push(term);
+      else score += tier;
+    }
     const own = index.songFacets.get(song.id) ?? none;
     const missing = required.filter(
       (group) =>
         !group.some(({ id, scope }) => scope === "song" && own.has(id)),
     );
-    const all = index.resourcesBySong.get(song.id) ?? [];
-    const resources =
-      songMatches && !missing.length
-        ? all
-        : all.filter(
-            (resource) =>
-              missing.every((group) =>
-                group.some(
-                  ({ id, scope }) =>
-                    scope === "resource" &&
-                    !!index.resourceFacets.get(resource.id)?.has(id),
-                ),
-              ) &&
-              (songMatches ||
-                matchesTerms(
-                  [
-                    index.songText.get(song.id) ?? "",
-                    index.resourceTitles.get(resource.id) ??
-                      foldText(resource.title),
-                  ],
-                  terms,
-                )),
-          );
-    if (resources.length || (songMatches && !missing.length))
-      results.push({ song, resources });
+    let resources = index.resourcesBySong.get(song.id) ?? [];
+    if (missing.length) {
+      resources = resources.filter((resource) => {
+        const facets = index.resourceFacets.get(resource.id) ?? none;
+        return missing.every((group) =>
+          group.some(({ id, scope }) => scope === "resource" && facets.has(id)),
+        );
+      });
+    }
+    if (resourceTerms.length) {
+      const best = resourceTerms.map(() => Infinity);
+      resources = resources.filter((resource) => {
+        const resourceText = index.resourceText.get(resource.id);
+        const tiers = resourceTerms.map((term) =>
+          resourceTier(resourceText, term),
+        );
+        if (tiers.includes(Infinity)) return false;
+        // 只有能完整命中的版本才参与这首歌的排序。
+        for (const [i, tier] of tiers.entries())
+          best[i] = Math.min(best[i]!, tier);
+        return true;
+      });
+      for (const tier of best) score += tier;
+    }
+    if (!resources.length && (resourceTerms.length || missing.length)) continue;
+    const result = { song, resources };
+    if (!terms.length) results.push(result);
+    else {
+      const title = text?.title ?? foldText(song.title);
+      ranked.push({
+        result,
+        rank: [score, ...rankTitle(title, terms, phrase)],
+      });
+    }
   }
 
   if (!terms.length) return results;
-  const phrase = terms.join("");
-  return results
-    .map((result) => ({
-      result,
-      rank: rankTitle(
-        index.songTitles.get(result.song.id) ?? "",
-        terms,
-        phrase,
-      ),
-    }))
+  return ranked
     .sort((a, b) => {
       for (let i = 0; i < a.rank.length; i++) {
         const difference = (a.rank[i] ?? 0) - (b.rank[i] ?? 0);

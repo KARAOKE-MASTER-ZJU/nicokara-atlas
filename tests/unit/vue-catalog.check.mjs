@@ -270,6 +270,88 @@ test("关键词参与搜索：歌曲关键词找到整首歌，资源关键词�
   assert.deepEqual(rest, []);
 });
 
+test("搜 Palette 和偶像大师时，曲名与分类同时命中的歌排在视频标题命中的前面", () => {
+  const index = indexCatalog(
+    catalogForReading({
+      version: "1",
+      categories: [
+        category("imas", "偶像大师", null, 0, ["アイマス"]),
+        category("cg", "灰姑娘女孩", "imas"),
+      ],
+      songs: [
+        song("compilation", "选集", "", []),
+        song("split", "其他版本", "", []),
+        song("channel", "Palette", "", []),
+        { ...song("singer", "现场", "Palette", []), keywords: ["偶像大师"] },
+        song("palette", "Palette", "", ["imas", "cg"]),
+      ],
+      videos: [
+        video("mention", "compilation", "Palette 偶像大师"),
+        video("other", "compilation", "其他歌曲"),
+        video("first", "split", "Palette"),
+        video("second", "split", "偶像大师"),
+        video("uploaded", "channel", "伴奏", { uploaderMid: 9 }),
+        video("off", "palette", "伴奏"),
+        video("on", "palette", "原唱"),
+        video("loose", null, "Palette 偶像大师"),
+      ],
+      uploaders: [{ mid: 9, name: "偶像大师字幕组", updatedAt: "" }],
+    }),
+  );
+  assert.deepEqual(
+    searchCatalog(index, "Palette 偶像大师", []).map(({ song, resources }) => [
+      song.id,
+      resources.map((resource) => resource.id),
+    ]),
+    [
+      ["palette", ["off", "on"]],
+      ["singer", []],
+      ["channel", ["uploaded"]],
+      ["loose", ["loose"]],
+      ["compilation", ["mention"]],
+    ],
+  );
+  assert.deepEqual(
+    searchCatalog(index, "Palette アイマス", []).map(({ song }) => song.id),
+    ["palette"],
+  );
+});
+
+test("假名可以互搜，曲名和别名、演唱者、关键词、资源标题、来源依次排序", () => {
+  const index = indexCatalog({
+    version: "1",
+    categories: [],
+    uploaders: [],
+    songs: [
+      song("tag", "甲", "", []),
+      song("part", "乙", "", []),
+      song("keyword", "丙", "", []),
+      song("artist", "丁", "らぶ", []),
+      { ...song("alias", "戊", "", []), aliases: ["ﾗﾌﾞ"] },
+      { ...song("title", "ラブ", "", []), aliases: ["キャットコール"] },
+    ],
+    videos: [
+      video("tagged", "tag", "伴奏", { sourceTags: ["ラブ"] }),
+      video("titled", "part", "伴奏", { partTitle: "ラブ" }),
+      video("keyed", "keyword", "伴奏", { keywords: ["ラブ"] }),
+    ],
+  });
+  const ids = (query) =>
+    searchCatalog(index, query, []).map(({ song }) => song.id);
+  for (const query of ["らぶ", "ﾗﾌﾞ"])
+    assert.deepEqual(ids(query), [
+      "title",
+      "alias",
+      "artist",
+      "keyword",
+      "part",
+      "tag",
+    ]);
+  assert.deepEqual(ids("きゃっとこーる"), ["title"]);
+  assert.deepEqual(ids("きやっとこーる"), []);
+  assert.deepEqual(ids("きゃっとこる"), []);
+});
+
 test("筛选计数让资源继承歌曲的分类，不可用资源不计入资源数，分类别名可搜", () => {
   const counts = countFacets(catalog, results("vocal:off"));
   assert.deepEqual(
@@ -437,6 +519,13 @@ test("UP 主筛选项按资源的 UP 主编号生成，名字取 UP 主表，没
   });
   assert.equal(index.facets.get("uploader:7")?.name, "字幕组");
   assert.equal(index.facets.get("uploader:8")?.name, "UID 8");
+  assert.deepEqual(
+    searchCatalog(index, "字幕组", []).flatMap(({ resources }) =>
+      resources.map((item) => item.id),
+    ),
+    ["a"],
+  );
+  assert.deepEqual(searchCatalog(index, "UID 8", []), []);
   assert.deepEqual(
     searchCatalog(index, "", ["uploader:8"]).flatMap(({ resources }) =>
       resources.map((item) => item.id),

@@ -3,7 +3,21 @@ import type { CategoryNode } from "./categories.ts";
 import { catalogFacets, resourceFacets, songFacets } from "./facets.ts";
 import type { Facet } from "./facets.ts";
 import type { CatalogSnapshot, Category, Resource, Song } from "./model.ts";
+import { uploaderNames } from "./snapshot.ts";
 import { foldText } from "./text.ts";
+
+export interface SongSearchText {
+  readonly title: string;
+  readonly aliases: string;
+  readonly artist: string;
+  readonly categoriesAndKeywords: string;
+}
+
+export interface ResourceSearchText {
+  readonly keywords: string;
+  readonly titles: string;
+  readonly uploaderAndTags: string;
+}
 
 export interface CatalogIndex {
   readonly snapshot: CatalogSnapshot;
@@ -18,12 +32,13 @@ export interface CatalogIndex {
   readonly resourcesBySong: ReadonlyMap<string, readonly Resource[]>;
   // 歌曲 id 与资源 id 都映射到所在卡片的 id（未挂歌的资源即自身）
   readonly songIdByItem: ReadonlyMap<string, string>;
-  readonly songTitles: ReadonlyMap<string, string>;
-  // 曲名、演唱者、别名与关键词合在一起，供搜索匹配
-  readonly songText: ReadonlyMap<string, string>;
-  // 资源标题、分 P 标题、B 站视频标签与关键词，供搜索匹配
-  readonly resourceTitles: ReadonlyMap<string, string>;
+  readonly songText: ReadonlyMap<string, SongSearchText>;
+  readonly resourceText: ReadonlyMap<string, ResourceSearchText>;
 }
+
+// 先分别规范化，再用空格隔开，单个搜索词只能命中同一个名字或关键词。
+const foldFields = (values: readonly string[]) =>
+  values.map(foldText).join(" ");
 
 /** 卡片 id：挂了歌的资源归到歌曲，未挂歌的资源自成一张 */
 export const cardOf = (video: Resource) => video.songId ?? video.id;
@@ -45,6 +60,13 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
   const categories = new Map(
     snapshot.categories.map((category) => [category.id, category]),
   );
+  const categoryText = new Map(
+    snapshot.categories.map((category) => [
+      category.id,
+      foldFields([category.name, ...category.aliases]),
+    ]),
+  );
+  const uploaders = uploaderNames(snapshot);
   return {
     snapshot,
     categories,
@@ -62,33 +84,36 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
     songs: new Map(snapshot.songs.map((song) => [song.id, song])),
     resourcesBySong,
     songIdByItem,
-    songTitles: new Map(
-      snapshot.songs.map((song) => [song.id, foldText(song.title)]),
-    ),
+    // 未挂歌的卡片借用了视频标题，只参与资源匹配。
     songText: new Map(
-      snapshot.songs.map((song) => [
-        song.id,
-        foldText(
-          [
-            song.title,
-            song.artist,
-            ...song.aliases,
-            ...(song.keywords ?? []),
-          ].join(" "),
-        ),
-      ]),
+      snapshot.songs
+        .filter((song) => !song.unattached)
+        .map((song) => [
+          song.id,
+          {
+            title: foldText(song.title),
+            aliases: foldFields(song.aliases),
+            artist: foldText(song.artist ?? ""),
+            categoriesAndKeywords: [
+              foldFields(song.keywords ?? []),
+              ...song.categoryIds.map((id) => categoryText.get(id) ?? ""),
+            ].join(" "),
+          },
+        ]),
     ),
-    resourceTitles: new Map(
+    resourceText: new Map(
       snapshot.videos.map((video) => [
         video.id,
-        foldText(
-          [
-            video.title,
-            video.partTitle,
+        {
+          keywords: foldFields(video.keywords ?? []),
+          titles: foldFields([video.title ?? "", video.partTitle ?? ""]),
+          uploaderAndTags: foldFields([
             ...(video.sourceTags ?? []),
-            ...(video.keywords ?? []),
-          ].join(" "),
-        ),
+            video.uploaderMid === null
+              ? ""
+              : (uploaders.get(video.uploaderMid) ?? ""),
+          ]),
+        },
       ]),
     ),
   };
