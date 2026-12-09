@@ -103,6 +103,7 @@ export async function readCollection(
         publishedDate,
         parts: data.pages.map((page) => ({
           page: page.page,
+          cid: Number(page.cid) || undefined,
           part: page.part,
           duration: page.duration,
         })),

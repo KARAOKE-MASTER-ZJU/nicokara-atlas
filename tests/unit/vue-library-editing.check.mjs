@@ -82,6 +82,7 @@ const seed = [
     id: "v_one",
     data: {
       bvid: "BV1111111111",
+      cid: 1001,
       page: 1,
       title: "原声",
       songId: "s_source",
@@ -93,7 +94,13 @@ const seed = [
   {
     type: "video.create",
     id: "v_two",
-    data: { bvid: "BV1111111111", page: 2, title: "伴奏", songId: "s_source" },
+    data: {
+      bvid: "BV1111111111",
+      cid: 1002,
+      page: 2,
+      title: "伴奏",
+      songId: "s_source",
+    },
   },
 ];
 
@@ -485,7 +492,7 @@ test("把没挂歌的资源建成一首新歌，资源挂到新歌下", async ()
       {
         type: "video.create",
         id: "v_loose",
-        data: { bvid: "BV1333333333", title: "某首歌 卡拉OK" },
+        data: { bvid: "BV1333333333", cid: 1001, title: "某首歌 卡拉OK" },
       },
     ]);
     const { library } = await editAndSave((draft) =>

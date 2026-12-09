@@ -14,7 +14,7 @@ const videos = {
     author: "字幕组甲",
     uploaderId: "101",
     videoWeight: 42.5,
-    parts: [{ page: 1, part: "", duration: 270 }],
+    parts: [{ page: 1, cid: 1001, part: "", duration: 270 }],
   },
   BV1bb411c7mB: {
     bvid: "BV1bb411c7mB",
@@ -22,7 +22,7 @@ const videos = {
     author: "字幕组乙",
     uploaderId: "102",
     videoWeight: 3,
-    parts: [{ page: 1, part: "", duration: 260 }],
+    parts: [{ page: 1, cid: 2001, part: "", duration: 260 }],
   },
   BV1cc411c7mC: {
     bvid: "BV1cc411c7mC",
@@ -31,9 +31,9 @@ const videos = {
     uploaderId: "101",
     videoWeight: 10,
     parts: [
-      { page: 1, part: "春日影 MyGO!!!!! on vocal", duration: 270 },
-      { page: 2, part: "迷星叫 MyGO!!!!! LIVE", duration: 250 },
-      { page: 3, part: "碧天伴走 Off Vocal", duration: 240 },
+      { page: 1, cid: 3001, part: "春日影 MyGO!!!!! on vocal", duration: 270 },
+      { page: 2, cid: 3002, part: "迷星叫 MyGO!!!!! LIVE", duration: 250 },
+      { page: 3, cid: 3003, part: "碧天伴走 Off Vocal", duration: 240 },
     ],
   },
 };
@@ -525,6 +525,42 @@ test("待入库的资源被人手动添加同一链接时直接放进曲库，�
       .videos;
     assert.equal(video.status, "reviewed");
   } finally {
+    await db.end();
+  }
+});
+
+test("同一视频插入新分 P 后，新资源单独收录，原分 P 仍用原来的站内 ID", async () => {
+  const { db, call, library } = await setup();
+  const source = videos.BV1cc411c7mC;
+  const original = source.parts;
+  const submit = async (page) => {
+    const { body } = await call("POST", "/submissions", {
+      links: [`https://www.bilibili.com/video/${source.bvid}/?p=${page}`],
+    });
+    return body.results[0];
+  };
+  try {
+    const before = await submit(2);
+    assert.equal(before.status, "created");
+
+    source.parts = [
+      original[0],
+      { page: 2, cid: 3004, part: "新插入的歌", duration: 240 },
+      ...original.slice(1).map((part) => ({ ...part, page: part.page + 1 })),
+    ];
+    const added = await submit(2);
+    assert.equal(added.status, "created");
+    assert.notEqual(added.id, before.id);
+
+    const moved = await submit(3);
+    assert.deepEqual([moved.status, moved.id], ["exists", before.id]);
+    const saved = (await library()).videos;
+    assert.deepEqual(Object.fromEntries(saved.map((v) => [v.cid, v.id])), {
+      3002: before.id,
+      3004: added.id,
+    });
+  } finally {
+    source.parts = original;
     await db.end();
   }
 });

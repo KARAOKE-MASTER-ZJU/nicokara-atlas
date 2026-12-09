@@ -437,6 +437,7 @@ async function enrichSearchCandidate(
       uploaderId: normalizeUploaderId(view.data?.owner?.mid) || item.uploaderId,
       parts: pages.map((page) => ({
         page: Number(page.page),
+        cid: Number(page.cid) || undefined,
         part: stripHtml(page.part || ""),
         duration: formatDuration(page.duration),
       })),

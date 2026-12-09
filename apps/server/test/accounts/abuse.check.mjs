@@ -170,7 +170,12 @@ test("普通账号只能补充曲库，整理要受信任账号，撤回只给�
     await change("admin", {
       type: "video.create",
       id: "v_member",
-      data: { bvid: "BV1aa411c7mA", title: "曲 卡拉OK", status: "unreviewed" },
+      data: {
+        bvid: "BV1aa411c7mA",
+        cid: 1001,
+        title: "曲 卡拉OK",
+        status: "unreviewed",
+      },
     });
     const created = await change("member", {
       type: "song.create",
@@ -424,12 +429,12 @@ test("用户管理页列出账号与贡献：可以搜索、筛选、排序；�
         {
           type: "video.create",
           id: "v_a",
-          data: { bvid: "BV1aa411c7mA", title: "a 卡拉OK" },
+          data: { bvid: "BV1aa411c7mA", cid: 1001, title: "a 卡拉OK" },
         },
         {
           type: "video.create",
           id: "v_b",
-          data: { bvid: "BV1bb411c7mB", title: "b 卡拉OK" },
+          data: { bvid: "BV1bb411c7mB", cid: 1001, title: "b 卡拉OK" },
         },
       ],
     });
@@ -502,7 +507,7 @@ test("资源的标题、时长、可用等只有管理员能手动改；资源�
     for (const who of ["member", "curator"]) {
       const made = await change(who, {
         type: "video.create",
-        data: { bvid: "BV1aa411c7mA", title: "随便写" },
+        data: { bvid: "BV1aa411c7mA", cid: 1001, title: "随便写" },
       });
       assert.equal(made.status, 403, who + " 不能直接新建资源");
       assert.equal(made.body.code, "COLLECTED_FIELDS");
@@ -512,7 +517,12 @@ test("资源的标题、时长、可用等只有管理员能手动改；资源�
         await change("admin", {
           type: "video.create",
           id: "v_x",
-          data: { bvid: "BV1aa411c7mA", title: "原标题", durationSec: 200 },
+          data: {
+            bvid: "BV1aa411c7mA",
+            cid: 1001,
+            title: "原标题",
+            durationSec: 200,
+          },
         })
       ).status,
       200,

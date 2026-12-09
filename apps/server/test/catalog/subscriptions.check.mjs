@@ -16,6 +16,7 @@ const video = (bvid, title, pages = 1) => ({
   videoWeight: 1,
   parts: Array.from({ length: pages }, (_, i) => ({
     page: i + 1,
+    cid: 1001 + i,
     part: pages > 1 ? title + " P" + (i + 1) : "",
     duration: 200,
   })),
@@ -299,6 +300,7 @@ test("订阅一个视频的分 P：默认用视频标题命名；之后只收新
     // UP 主在同一个视频里追加了第 3 P
     bilibili.videos.get("BV1gg411c7mG").parts.push({
       page: 3,
+      cid: 1003,
       part: "新加的一首",
       duration: 200,
     });
@@ -343,7 +345,7 @@ test("失效检查只查超过复查间隔的资源；刚收录的已经确认�
         {
           type: "video.create",
           id: "v_old",
-          data: { bvid: "BV1oo411c7mO", title: "很早手动加的" },
+          data: { bvid: "BV1oo411c7mO", cid: 1001, title: "很早手动加的" },
         },
       ],
     });
@@ -393,6 +395,7 @@ test("一次失效检查把到期的资源全部查完；没到运行间隔不�
       id: "v_n" + i,
       data: {
         bvid: "BV1" + String(i).padStart(2, "0") + "x411c7m",
+        cid: 1001 + i,
         title: "曲 " + i,
       },
     }));
@@ -425,7 +428,7 @@ test("连续查不清（多半是被风控）就暂停，暂停期间不继续�
     const changes = Array.from({ length: 8 }, (_, i) => ({
       type: "video.create",
       id: "v_u" + i,
-      data: { bvid: "BV1" + i + "0x411c7m", title: "曲 " + i },
+      data: { bvid: "BV1" + i + "0x411c7m", cid: 1001 + i, title: "曲 " + i },
     }));
     await call("POST", "/changes", { changes });
     await ageAll(db);

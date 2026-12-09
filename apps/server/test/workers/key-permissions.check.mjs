@@ -52,6 +52,7 @@ async function setup() {
     id,
     data: {
       bvid: "BV1" + id.slice(-2) + "411c7mA",
+      cid: 1001,
       title: "歌 " + id,
       durationSec: 240,
       ...data,

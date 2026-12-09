@@ -43,6 +43,8 @@ create table if not exists videos (
   id text primary key,
   bvid text not null,
   page integer not null default 1 check (page >= 1),
+  -- cid 标识分 P，page 记录它最近一次在视频里的位置
+  cid bigint not null check (cid > 0),
   song_id text references songs(id) on delete set null,
   title text not null,
   part_title text not null default '',
@@ -69,7 +71,7 @@ create table if not exists videos (
   reviewed_by text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (bvid, page)
+  unique (bvid, cid)
 );
 create index if not exists videos_song on videos (song_id);
 create index if not exists videos_status on videos (status);

@@ -19,6 +19,7 @@ const video = (bvid, title, pages = 1) => ({
   videoWeight: 1,
   parts: Array.from({ length: pages }, (_, i) => ({
     page: i + 1,
+    cid: 1001 + i,
     part: pages > 1 ? title + " P" + (i + 1) : "",
     duration: 200,
   })),
@@ -249,7 +250,12 @@ test("失效检查是一条进行中的记录，暂停后接着累计进度，�
     for (const bvid of all) bilibili.upload(bvid, bvid + " 卡拉OK");
     await call("POST", "/submissions", { links: all.slice(0, 3) });
     await call("POST", "/submissions", { links: all.slice(3) });
-    await db.query("UPDATE videos SET checked_at=now()-interval '200 hours'");
+    // 六个视频都已到期，最后一个上次检查得稍晚，暂停恢复时才会轮到它。
+    await db.query(
+      `UPDATE videos SET checked_at=now() -
+        CASE WHEN bvid=$1 THEN interval '8 days' ELSE interval '9 days' END`,
+      [all[5]],
+    );
     assert.equal((await status(null)).catalog.dueForCheck, 6);
 
     // B 站连续查不清：检查暂停，记录还在进行中

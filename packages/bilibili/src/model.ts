@@ -76,6 +76,8 @@ export interface SourceQuery {
 
 export interface BilibiliPart {
   page: number;
+  // B 站给每个分 P 的固定编号：增删分 P、调整顺序时 page 会变，cid 不变
+  cid?: number;
   part?: string;
   duration?: number | string;
 }

@@ -189,6 +189,7 @@ export const parseVideoFields = (value: unknown) =>
     VideoFields & {
       bvid?: string;
       page?: number;
+      cid?: number | null;
       source?: string;
       sourceTags?: string[];
     }
@@ -199,6 +200,8 @@ export const parseVideoFields = (value: unknown) =>
       return v;
     },
     page: (v) => integer(v, "分 P", 1, 9999),
+    // 只在收录时写入
+    cid: (v) => nullableInteger(v, "分 P 编号", 1, 2 ** 53 - 1),
     songId: (v) => nullableId(v, "歌曲"),
     title: (v) => text(v, "视频标题", 500, true),
     partTitle: (v) => text(v, "分 P 标题", 500),

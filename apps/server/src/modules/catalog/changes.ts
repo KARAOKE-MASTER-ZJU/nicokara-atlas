@@ -185,6 +185,7 @@ async function create(
         "COLLECTED_FIELDS",
       );
     if (typeof columns.bvid !== "string") throw fail(400, "BV 号不能为空");
+    if (columns.cid == null) throw fail(400, "缺少分 P 编号 cid");
     if (typeof columns.title !== "string") throw fail(400, "视频标题不能为空");
     columns.status = initialStatus(context, "video", columns.status);
     columns.source ??= "manual";
@@ -486,7 +487,10 @@ async function applyOne(context: Context, change: unknown) {
     const fields = parsers[entity](change.data);
     if (
       entity === "video" &&
-      ("bvid" in fields || "page" in fields || "source" in fields)
+      ("bvid" in fields ||
+        "page" in fields ||
+        "cid" in fields ||
+        "source" in fields)
     )
       throw fail(400, "资源的 BV 号、分 P 和来源不能修改");
     if (entity === "song" && "externalRef" in fields)

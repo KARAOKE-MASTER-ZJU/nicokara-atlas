@@ -66,7 +66,12 @@ try {
             song,
             {
               type: "video.create",
-              data: { bvid: "BV1xx411c7mD", title: "T", songId: "s_missing" },
+              data: {
+                bvid: "BV1xx411c7mD",
+                cid: 1001,
+                title: "T",
+                songId: "s_missing",
+              },
             },
           ],
         },

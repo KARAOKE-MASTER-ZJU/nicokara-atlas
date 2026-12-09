@@ -98,6 +98,7 @@ test("songs, videos and categories written through the API read back with their 
         id: "v_one",
         data: {
           bvid: "BV1xx411c7mD",
+          cid: 1002,
           page: 2,
           title: "【KTV】春日影",
           songId: "s_haruhikage",
@@ -180,7 +181,7 @@ test("a song keeps its videos: it can only be deleted once they are moved or rem
       {
         type: "video.create",
         id: "v_b",
-        data: { bvid: "BV1yy411c7mD", title: "B", songId: "s_b" },
+        data: { bvid: "BV1yy411c7mD", cid: 1001, title: "B", songId: "s_b" },
       },
     ]);
     const blocked = await call("DELETE", "/songs/s_b", {});
@@ -199,12 +200,18 @@ test("a song keeps its videos: it can only be deleted once they are moved or rem
   }
 });
 
-test("the same video part cannot be collected twice", async () => {
+test("新建资源必须带 cid，同一 BV 下的同一 cid 只能收录一次", async () => {
   const { db, call } = await setup();
   try {
-    const first = { bvid: "BV1zz411c7mD", page: 1, title: "X" };
+    const fields = { bvid: "BV1zz411c7mD", page: 1, title: "X" };
+    for (const input of [fields, { ...fields, cid: null }]) {
+      const invalid = await call("POST", "/videos", input);
+      assert.equal(invalid.status, 400);
+      assert.match(invalid.body.message, /cid/);
+    }
+    const first = { ...fields, cid: 6300000001 };
     assert.equal((await call("POST", "/videos", first)).status, 201);
-    const again = await call("POST", "/videos", first);
+    const again = await call("POST", "/videos", { ...first, page: 2 });
     assert.equal(again.status, 409);
     assert.equal(again.body.code, "VIDEO_EXISTS");
   } finally {
@@ -476,7 +483,7 @@ test("a preferred video must belong to the song it is chosen for", async () => {
       {
         type: "video.create",
         id: "v_p",
-        data: { bvid: "BV1pp411c7mD", title: "P", songId: "s_p" },
+        data: { bvid: "BV1pp411c7mD", cid: 1001, title: "P", songId: "s_p" },
       },
     ]);
     const wrong = await call("POST", "/resource-preferences", {
@@ -527,7 +534,7 @@ test("preferences belong to the signed-in account and reject malformed input", a
       {
         type: "video.create",
         id: "v_m",
-        data: { bvid: "BV1mm411c7mD", title: "M", songId: "s_m" },
+        data: { bvid: "BV1mm411c7mD", cid: 1001, title: "M", songId: "s_m" },
       },
     ]);
     assert.equal(
@@ -600,7 +607,12 @@ test("排除歌曲：上面还挂着资源时不行，同一批里先把资源�
       {
         type: "video.create",
         id: "v_dup",
-        data: { bvid: "BV1aa411c7mA", title: "春日影 KTV", songId: "s_dup" },
+        data: {
+          bvid: "BV1aa411c7mA",
+          cid: 1001,
+          title: "春日影 KTV",
+          songId: "s_dup",
+        },
       },
     ]);
     const all = await library("?all=1");

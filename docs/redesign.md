@@ -64,6 +64,7 @@ create index on songs (lower(title));
 create table videos (
   id             text primary key,         -- v_ 前缀 + 随机串
   bvid           text not null,
+  cid            bigint not null check (cid > 0), -- B 站分 P 的固定编号
   page           int  not null default 1,
   song_id        text references songs(id) on delete set null,
   title          text not null,            -- 视频标题
@@ -85,7 +86,7 @@ create table videos (
   reviewed_by    text,
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now(),
-  unique (bvid, page)
+  unique (bvid, cid)
 );
 create index on videos (song_id);
 create index on videos (status);
@@ -232,7 +233,7 @@ create table api_keys (
 
 1. **解析输入**：BV / av 号、带 `?p=` 的视频链接、合集链接 → 若干个 `bvid`。
 2. **拉取信息**：标题、UP 主、分 P 列表、时长、播放量等（`packages/bilibili` 的视频详情）。
-3. **去重**：`(bvid, page)` 已存在的分 P 跳过，并在结果里返回已有记录。
+3. 按 `(bvid, cid)` 查重。已收录的分 P 返回原有的站内 ID。
 4. **过滤**：只对订阅来源要求标题含卡拉 OK 关键词（沿用现有关键词规则），手动提交不过滤。
 5. **提取曲名与演唱者**：从视频标题 / 分 P 标题提取（沿用 `search-rules` 里的提取规则）。
 6. **匹配**：**曲名和演唱者都对上、且只对上一个条目**，才自动挂上（`match = auto`）。只有曲名、同名多条、演唱者对不上，一律不挂（`song_id` 为空），留给审核。不猜原唱 / 翻唱。
@@ -368,7 +369,7 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 - **收录**：`POST /api/submissions` 每次最多 5 个视频（`{links, songId?}`），当场读详情、匹配、标注、写入，返回每个分 P 的结果（`created` / `exists` / `failed`），一个视频失败不影响其他。合集、收藏夹、UP 主链接先用 `POST /api/submissions/expand` 按页展开成 BV 号，由网页分批提交并显示进度，服务端不需要任务队列。
 - **匹配规则**：多 P 视频只看分 P 标题（总标题通常是合集名），单 P 看视频标题加分 P 标题；曲名（或别名）按标题边界规则出现、且演唱者中任一位出现，并且只对上一首歌时才挂上。没填演唱者的歌不参与自动匹配。指定 `songId`（「为这首歌找资源」）时，单 P 视频和指定了分 P 的链接直接挂到这首歌，多 P 视频仍按规则匹配。
 - **自动标注**：人声沿用现有标题规则，写进资源的 `vocal` 字段，判断不了是 `unknown`（2026-12-08 起人声是字段不是标签，网页侧栏按它现算出 On Vocal / Off Vocal / 未标注Vocal 三个筛选项）。原来还按标题自动标 LIVE，2026-12-06 去掉：用处不大，「ラブライブ」也会误中；LIVE 现在写进资源的关键词）。UP 主不写成标签，网页侧栏按 `uploaderMid` 现算，名字取 `uploaders` 表（§3.4）。
-- **资源 id** 固定为 `v_<BV号>_<分P>`，同一分 P 不会重复收录。
+- 引用资源时使用收录接口返回的 `id`。新资源首次入库时由站内分配 ID。
 - **审核**：网页侧栏「属性」页有审核状态筛选项（已审核 / 未审核 / 待入库 / 已排除，按资源的 `status` 现算），筛选「只看已审核」或找待审核资源都用现有筛选。通过、排除在编辑模式里操作（单条或批量），随编辑一起保存；没有另做 `/api/review`。
 - **报错**：`POST /api/reports`（未登录也可以）记一条报错并把资源退回未审核；`GET /api/reports` 给编辑者看未处理的报错，编辑模式下显示在对应资源上；资源被通过或排除时报错自动关闭。
 - **未挂歌的资源**在编辑模式下可以「建为歌曲」：以分 P 标题或视频标题新建一首歌并挂上，再改歌名和演唱者。
@@ -436,6 +437,7 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 - **权限**（2026-12-09 改为分级，见 §7）：普通账号（`profiles.role = 'user'`）只能补充曲库；`canCurate`（受信任账号 `role = 'trusted'`、管理员和本站后台任务）才能排除、撤销排除、删除、改已有歌的曲名演唱者和分组、处理报错、整理分类，否则 403 `CURATE_FORBIDDEN`；撤回操作只给管理员。`canManage`（管理员账号或 `role = 'admin'`）管订阅、导入、API Key、维护设置、停用账号、设受信任（`PATCH /api/admin/users/:id {role: "user" | "trusted"}`）和状态页里的提交人与错误原文。网页按同样的分级隐藏按钮：普通账号看不到侧栏的分类编辑与拖动排序、删除、排除、处理报错和撤销排除，已有歌的歌名演唱者只读。
 - **程序读来的资源信息**（2026-12-09）：资源的标题、分 P 标题、时长、UP 主、优先级、可用由收录（从 B 站读）和失效检查写；人里只有管理员能手动改（覆盖不到的情况），受信任账号也不行，否则 403 `COLLECTED_FIELDS`。资源只能经收录接口（`POST /api/submissions`）新建，写入接口里直接 `video.create` 只给管理员和后台任务。新建歌曲时带原唱翻唱分组和改分组一样要受信任账号。
+- **分 P 的 `cid`**（2026-12-09）：资源表加 `cid`（B 站分 P 的固定编号），收录时记下，`unique (bvid, cid)`；再次提交时先按 `cid` 认出已收录的分 P，所以 UP 主调整过分 P 顺序也不会把别的分 P 当成已收录。分 P 换位后更新 `page`、按 `cid` 检查失效另行处理。
 - **用户管理页**（顶栏「用户」，只给管理员）：`GET /api/admin/users?q=&filter=all|trusted|user|admin|disabled&sort=changes|excluded|oldest|newest&page=` 每页 20 个账号，附各筛选的人数。每个账号列注册日期、累计修改条数（操作日志）、新建的歌、添加的资源和其中被排除的资源（`created_by`，加的资源被排除至少 3 个且占两成以上时标红），以及近 24 小时是否被限流过。看的是长期补了多少、补得靠不靠谱，不看速度。行尾 ⋯ 菜单里设为 / 取消受信任、停用（二次确认）、恢复；管理员行没有菜单。只有普通账号（`profiles`）会列出，`admins` 表里的管理员账号不在这里。
 - **按账号限流**（`modules/catalog/quota.ts`）：普通账号每小时最多改 200 条，受信任账号 1000 条（编辑、审核、收录、处理报错都算），超过的那一批整批不生效，返回 429 `EDIT_QUOTA`。计数在内存里，服务重启清零。原来按 IP 的每分钟请求数限流照旧。
 - **检测**：状态页「近 24 小时修改」（只给管理员）按账号列出改了多少条、最近一次时间、是否被限流过。

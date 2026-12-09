@@ -82,7 +82,7 @@ export async function restoreCheck({
         return {
           success: true,
           remoteBackup: status.object, // 本次验证的远端备份对象路径
-          restoredTables: 10, // 校验通过的核心业务表数量
+          restoredTables: 9, // 校验通过的核心业务表数量
           identical: true, // 源库与验证库数据完全一致
         };
       } finally {

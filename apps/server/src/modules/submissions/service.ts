@@ -9,6 +9,7 @@ import {
   checkId,
   fail,
   isRecord,
+  newId,
   requireEditor,
 } from "@/modules/catalog/model.js";
 import { karaokeDoubts } from "@atlas/shared/rules/karaoke";
@@ -181,25 +182,21 @@ export async function collectVideos(
       });
       continue;
     }
-    const existing = new Map(
-      (
-        await pool.query<{
-          page: number;
-          id: string;
-          song_id: string | null;
-          status: string;
-        }>("SELECT page,id,song_id,status FROM videos WHERE bvid=$1", [
-          video.bvid,
-        ])
-      ).rows.map((row) => [row.page, row]),
-    );
+    const { rows } = await pool.query<{
+      cid: string;
+      id: string;
+      song_id: string | null;
+      status: string;
+    }>("SELECT cid,id,song_id,status FROM videos WHERE bvid=$1", [video.bvid]);
+    const existing = new Map(rows.map((row) => [Number(row.cid), row]));
     const changes: CatalogChange[] = [];
     const created: PartResult[] = [];
     for (const part of parts) {
       const page = Number(part.page);
       const partTitle = String(part.part ?? "");
       const title = partText(video.title, partTitle, video.parts.length);
-      const known = existing.get(page);
+      const cid = Number(part.cid);
+      const known = existing.get(cid);
       // 订阅收进待入库的分 P 又被人手动添加：人挑过的就是卡拉 OK，直接放进曲库
       if (known?.status === "pending" && status === "reviewed") {
         changes.push({
@@ -243,7 +240,7 @@ export async function collectVideos(
         forced && (target.page !== null || video.parts.length === 1)
           ? forced
           : matchSong(songs, title);
-      const id = "v_" + video.bvid + "_" + page;
+      const id = newId("v");
       const sourceTags = (video.tags ?? []).slice(0, 50);
       const durationSec = Number(part.duration) || null;
       changes.push({
@@ -252,6 +249,7 @@ export async function collectVideos(
         data: {
           bvid: video.bvid,
           page,
+          cid,
           title: video.title,
           partTitle: video.parts.length > 1 ? partTitle : "",
           uploaderMid,
