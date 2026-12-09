@@ -37,7 +37,6 @@ try {
   await isolated.query(
     await readFile(new URL("../resources/schema.sql", import.meta.url), "utf8"),
   );
-  const current = await readCatalog(isolated);
   const initialPassword = "first-password-local-test";
   const registration = await request("/users/register", "POST", {
     username: "测试用户",
@@ -55,32 +54,28 @@ try {
     200,
   );
   const song = { type: "song.create", data: { title: "Test" } };
-  // 关联到不存在的歌曲：整批拒绝，曲库不变
-  assert.equal(
-    (
-      await request(
-        "/changes",
-        "POST",
-        {
-          changes: [
-            song,
-            {
-              type: "video.create",
-              data: {
-                bvid: "BV1xx411c7mD",
-                cid: 1001,
-                title: "T",
-                songId: "s_missing",
-              },
-            },
-          ],
-        },
-        cookie,
-      )
-    ).statusCode,
-    400,
+  // 普通用户先建歌，再把已收录的资源挂到不存在的歌，整批应回滚。
+  const videoId = "v_existing";
+  await isolated.query(
+    `INSERT INTO videos(id,bvid,cid,title,source)
+     VALUES ($1,'BV1xx411c7mD',1001,'已收录资源','submission')`,
+    [videoId],
   );
-  assert.equal((await readCatalog(isolated)).version, current.version);
+  const before = await readCatalog(isolated);
+  const invalid = await request(
+    "/changes",
+    "POST",
+    {
+      changes: [
+        song,
+        { type: "video.update", id: videoId, data: { songId: "s_missing" } },
+      ],
+    },
+    cookie,
+  );
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(invalid.json().code, "SONG_MISSING");
+  assert.deepEqual(await readCatalog(isolated), before);
   assert.equal(
     (await request("/changes", "POST", { changes: [song] })).statusCode,
     401,
@@ -96,22 +91,34 @@ try {
     ).statusCode,
     403,
   );
-  // 两个人基于同一份拷贝修改同一首歌：只有先到的成功
+  // 两个请求从同一版本修改歌曲备注，只有一个能保存。
   const created = await (
     await request("/changes", "POST", { changes: [song] }, cookie)
   ).json();
   const [{ id: songId, updatedAt }] = created.records;
+  const notes = ["A", "B"];
   const edits = await Promise.all(
-    ["A", "B"].map((title) =>
+    notes.map((note) =>
       request(
         "/songs/" + songId,
         "PATCH",
-        { expected: updatedAt, title },
+        { expected: updatedAt, note },
         cookie,
       ),
     ),
   );
   assert.deepEqual(edits.map((edit) => edit.statusCode).sort(), [200, 409]);
+  assert.equal(
+    edits.find((edit) => edit.statusCode === 409).json().code,
+    "STALE",
+  );
+  const saved = (await readCatalog(isolated)).songs.find(
+    (row) => row.id === songId,
+  );
+  assert.equal(
+    saved.note,
+    notes[edits.findIndex((edit) => edit.statusCode === 200)],
+  );
   assert.equal(
     (
       await request(
