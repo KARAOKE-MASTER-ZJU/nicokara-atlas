@@ -1,12 +1,12 @@
 import type { Actor } from "@/modules/accounts/model.js";
-import { actorKey, canManage, fail } from "./model.js";
+import { actorKey, canCurate, canManage, fail } from "./model.js";
 
 /**
- * 按账号限制改动条数（docs/redesign.md §7）：普通账号每小时最多改这么多条
+ * 按账号限制改动条数（docs/redesign.md §7）：普通账号与受信任账号每小时最多改这么多条
  *（编辑、审核、收录、处理报错都算），超出返回 429。管理员、API Key、后台任务不限。
  * 只计数在内存里，服务重启后清零；限流的作用是让捣乱的人一次改不了太多
  */
-export const editQuota = { perHour: 1000 };
+export const editQuota = { perHour: 200, trustedPerHour: 1000 };
 
 const HOUR = 3_600_000;
 // 账号 → 这一小时内每次改动的 [时间, 条数]
@@ -25,12 +25,13 @@ export function useQuota(actor: Actor, count: number) {
     now = Date.now();
   const recent = (usage.get(key) ?? []).filter(([at]) => at > now - HOUR);
   const used = recent.reduce((sum, [, n]) => sum + n, 0);
-  if (used + count > editQuota.perHour) {
+  const limit = canCurate(actor) ? editQuota.trustedPerHour : editQuota.perHour;
+  if (used + count > limit) {
     usage.set(key, recent);
     throttled.set(key, now);
     throw fail(
       429,
-      `修改太频繁：每小时最多 ${editQuota.perHour} 条，请稍后再试`,
+      `修改太频繁：每小时最多 ${limit} 条，请稍后再试`,
       "EDIT_QUOTA",
     );
   }

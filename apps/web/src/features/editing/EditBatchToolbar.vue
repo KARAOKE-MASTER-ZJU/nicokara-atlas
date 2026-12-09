@@ -8,6 +8,7 @@ import {
 import { batchCategories } from "@/domain/library/edit-categories.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import { useNotice } from "@/composables/notice.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
 
@@ -25,6 +26,7 @@ const emit = defineEmits<{
 }>();
 const edit = useEditingStore(),
   ui = useEditingUi(),
+  account = useAccountStore(),
   notify = useNotice();
 
 function remove() {
@@ -57,7 +59,7 @@ function remove() {
   }
 }
 
-/** 排除选中的歌（管理员）：用于导入进来的重复歌；可在审核页「已排除」里撤销 */
+/** 排除选中的歌（受信任账号）：用于导入进来的重复歌；可在审核页「已排除」里撤销 */
 function exclude() {
   if (!edit.draft || !props.picks.length) return;
   try {
@@ -104,7 +106,9 @@ function openCategories() {
         清空选择
       </button>
     </div>
+    <!-- 删除和排除要受信任账号（docs/redesign.md §7）；普通账号只看到移除分类 -->
     <button
+      v-if="account.canCurate"
       type="button"
       data-batch-delete
       :disabled="edit.busy || !picks.length"
@@ -121,6 +125,7 @@ function openCategories() {
       移除分类
     </button>
     <button
+      v-if="account.canCurate"
       type="button"
       data-batch-exclude
       :disabled="edit.busy || !songs"

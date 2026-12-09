@@ -32,6 +32,7 @@ import type {
   ReportKind,
 } from "@/services/api/submissions-client.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 
 const props = defineProps<{ initialTab?: ReviewTab }>();
 const catalog = useCatalogStore(),
@@ -60,6 +61,8 @@ const tabs: { id: ReviewTab; label: string }[] = [
   { id: "reported", label: "被报错" },
   { id: "rejected", label: "已排除" },
 ];
+// 排除、撤销排除、处理报错要受信任账号；普通账号在审核页只能通过和改关联、人声
+const account = useAccountStore();
 const counts = computed(() => reviewCounts(snapshot.value, reports.value));
 const items = computed(() =>
   reviewQueue(snapshot.value, reports.value, tab.value),
@@ -354,6 +357,7 @@ const emptyText = {
                 <AtlasIcon name="check" />批量通过
               </button>
               <button
+                v-if="account.canCurate"
                 type="button"
                 data-batch-reject
                 :disabled="busy"
@@ -362,7 +366,7 @@ const emptyText = {
                 批量排除
               </button>
             </template>
-            <template v-else-if="tab === 'reported'">
+            <template v-else-if="tab === 'reported' && account.canCurate">
               <button
                 type="button"
                 class="good"
@@ -382,7 +386,7 @@ const emptyText = {
               </button>
             </template>
             <button
-              v-else
+              v-else-if="tab === 'rejected' && account.canCurate"
               type="button"
               data-batch-restore
               :disabled="busy"
@@ -395,7 +399,12 @@ const emptyText = {
       </header>
 
       <div class="tab-hint">
-        <span class="hint-text">{{ hints[tab] }}</span>
+        <span class="hint-text"
+          >{{ hints[tab]
+          }}{{
+            account.canCurate ? "" : "。排除、撤销排除和处理报错要受信任账号"
+          }}</span
+        >
         <span
           v-if="tab === 'unreviewed' && items.length"
           class="sort-hint"
@@ -433,6 +442,7 @@ const emptyText = {
             </div>
             <div class="item-actions">
               <button
+                v-if="account.canCurate"
                 type="button"
                 :data-restore-song="song.id"
                 :disabled="busy"
@@ -739,6 +749,7 @@ const emptyText = {
                 <AtlasIcon name="check" />通过
               </button>
               <button
+                v-if="account.canCurate"
                 type="button"
                 class="neutral-danger"
                 :data-reject-video="item.video.id"
@@ -748,7 +759,7 @@ const emptyText = {
                 排除
               </button>
             </template>
-            <template v-else-if="tab === 'reported'">
+            <template v-else-if="tab === 'reported' && account.canCurate">
               <button
                 type="button"
                 class="good"
@@ -770,7 +781,7 @@ const emptyText = {
               </button>
             </template>
             <button
-              v-else
+              v-else-if="tab === 'rejected' && account.canCurate"
               type="button"
               :data-restore-video="item.video.id"
               :disabled="busy"

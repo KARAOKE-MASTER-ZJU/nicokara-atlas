@@ -15,6 +15,10 @@ export const useAccountStore = defineStore("account", () => {
   );
   const profile = computed(() => session.value.profile);
   const isAdmin = computed(() => session.value.profile?.role === "admin");
+  // 受信任账号和管理员可以整理曲库；普通账号只能补充（服务器同样检查，见 canCurate）
+  const canCurate = computed(
+    () => isAdmin.value || session.value.profile?.role === "trusted",
+  );
   const epoch = computed(() => session.value.epoch);
   const configured = ref(false);
   const busy = ref(false);
@@ -81,6 +85,7 @@ export const useAccountStore = defineStore("account", () => {
   return {
     profile,
     isAdmin,
+    canCurate,
     epoch,
     configured,
     busy,

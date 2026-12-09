@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import {
   changePassword,
-  changeUserDisabled,
+  changeUser,
   isAdmin,
   loginAdmin,
   loginUser,
@@ -92,11 +92,11 @@ export const accountRoutes: FastifyPluginAsync<ApiOptions> = async (
   app.get("/api/admin/session", async ({ headers }) => ({
     admin: await isAdmin(pool, readToken(headers)),
   }));
-  // 管理员停用 / 恢复普通账号：{ disabled }
+  // 管理员停用 / 恢复普通账号、设为受信任 / 取消：{ disabled?, role? }
   app.patch<{ Params: { id: string }; Body: Record<string, unknown> }>(
     "/api/admin/users/:id",
     async (request) =>
-      changeUserDisabled(
+      changeUser(
         pool,
         request.params.id,
         request.body,

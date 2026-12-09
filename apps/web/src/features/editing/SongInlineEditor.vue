@@ -4,11 +4,21 @@ import FormField from "@/components/ui/FormField.vue";
 import StatusMessage from "@/components/ui/StatusMessage.vue";
 import { errorMessage } from "@/services/api/http.ts";
 import { categoryChoices } from "@/domain/library/edit-categories.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import { useEditingStore } from "./editing-store.ts";
 
 const props = defineProps<{ id: string }>();
 const emit = defineEmits<{ closed: [] }>();
-const edit = useEditingStore();
+const edit = useEditingStore(),
+  account = useAccountStore(),
+  catalog = useCatalogStore();
+// 已有歌的曲名和演唱者只有受信任账号能改；这次编辑里新建、还没保存的歌照常能改
+const identityLocked = computed(
+  () =>
+    !account.canCurate &&
+    catalog.saved.songs.some((song) => song.id === props.id),
+);
 const state = computed(() =>
   edit.inline?.id === props.id ? edit.inline : null,
 );
@@ -45,7 +55,7 @@ function apply() {
 }
 onMounted(() =>
   form.value
-    ?.querySelector<HTMLElement>("input, select")
+    ?.querySelector<HTMLElement>("input:not([readonly]), select")
     ?.focus({ preventScroll: true }),
 );
 </script>
@@ -66,6 +76,7 @@ onMounted(() =>
           label="歌名"
           name="songTitle"
           maxlength="300"
+          :readonly="identityLocked"
         />
         <FormField
           v-model="state.values.artist"
@@ -73,7 +84,11 @@ onMounted(() =>
           name="songArtist"
           maxlength="200"
           placeholder="多位用顿号分隔"
+          :readonly="identityLocked"
         />
+        <p v-if="identityLocked" class="locked-note">
+          歌名和演唱者要受信任账号才能改
+        </p>
         <FormField
           v-model="state.values.aliases"
           label="别名"
@@ -163,6 +178,17 @@ onMounted(() =>
     .category-option > select {
       font-size: 1rem;
     }
+  }
+  /* 普通账号不能改已有歌的歌名和演唱者：只读，灰底 */
+  .inline-editor :deep(input[readonly]) {
+    background: var(--subtle);
+    color: var(--secondary);
+  }
+  .locked-note {
+    grid-column: 1 / -1;
+    margin: -4px 0 0;
+    color: var(--muted);
+    font-size: var(--text-small);
   }
 }
 </style>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Resource } from "@/domain/catalog/model.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 import { useEditingStore } from "./editing-store.ts";
 import { useEditingUi } from "./editing-ui.ts";
 import {
@@ -9,10 +10,11 @@ import {
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
 
-// 资源没有分类可编辑（人声拖到资源上改的是字段）；这里只有关键词与删除
+// 资源没有分类可编辑（人声拖到资源上改的是字段）；这里只有关键词、移动与删除（删除要受信任账号）
 const props = defineProps<{ resource: Resource }>();
 const edit = useEditingStore(),
   ui = useEditingUi(),
+  account = useAccountStore(),
   notify = useNotice();
 function change(operation: Parameters<typeof edit.change>[0]) {
   try {
@@ -62,6 +64,7 @@ function removeVideo() {
       移动
     </button>
     <button
+      v-if="account.canCurate"
       type="button"
       class="video-delete"
       :data-delete-video="resource.id"

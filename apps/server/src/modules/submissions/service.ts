@@ -296,10 +296,8 @@ export async function collectVideos(
     }
     if (!changes.length) continue;
     try {
-      // 人手动添加时可以把待入库的同一分 P 放进曲库
-      await applyChanges(pool, changes, actor, {
-        releasePending: status === "reviewed",
-      });
+      // 人手动添加待入库的同一分 P 时会把它标为通过（见 changes.ts 的 approve）
+      await applyChanges(pool, changes, actor);
       // 刚读过视频详情，等于检查过一次可用性，失效检查不必马上再查
       await pool.query("UPDATE videos SET checked_at=now() WHERE id=ANY($1)", [
         created.flatMap((item) => (item.status === "created" ? [item.id] : [])),

@@ -18,6 +18,7 @@ async function setup() {
   for (const [name, role] of [
     ["admin", "admin"],
     ["member", "user"],
+    ["curator", "trusted"],
   ]) {
     ids[name] = randomUUID();
     await db.query(
@@ -147,6 +148,261 @@ test("管理员可以停用普通账号：停用后已有会话失效、不能�
     await call("PATCH", "/admin/users/" + ids.member, { disabled: false });
     assert.equal((await login("password-member")).status, 200);
   } finally {
+    await db.end();
+  }
+});
+
+// 设计要求（docs/redesign.md §7）：普通账号只能往曲库里补东西；改曲名演唱者、排除、删除、处理报错、
+// 整理分类要受信任账号；撤回只给管理员。管理员可以把账号设为受信任
+test("普通账号只能补充曲库，整理要受信任账号，撤回只给管理员；管理员可以设受信任", async () => {
+  const { db, ids, call } = await setup();
+  const change = (who, ...changes) =>
+    call("POST", "/changes", { changes }, who);
+  const denied = async (response, message) => {
+    assert.equal(response.status, 403, message);
+    assert.equal(response.body.code, "CURATE_FORBIDDEN", message);
+  };
+  try {
+    const category = (
+      await change("admin", { type: "category.create", data: { name: "企划" } })
+    ).body.records[0].id;
+    const created = await change(
+      "member",
+      {
+        type: "song.create",
+        id: "s_member",
+        data: { title: "曲", artist: "人", categoryIds: [category] },
+      },
+      {
+        type: "video.create",
+        id: "v_member",
+        data: {
+          bvid: "BV1aa411c7mA",
+          title: "曲 卡拉OK",
+          status: "unreviewed",
+        },
+      },
+    );
+    assert.equal(created.status, 200, "新建歌曲、添加资源");
+    const song = async () =>
+      (await call("GET", "/library")).body.songs.find(
+        (s) => s.id === "s_member",
+      );
+    assert.equal(
+      (
+        await change("member", {
+          type: "song.update",
+          id: "s_member",
+          data: {
+            title: "曲",
+            aliases: ["别名"],
+            keywords: ["词"],
+            note: "备注",
+          },
+        })
+      ).status,
+      200,
+      "曲名没变，改别名、关键词、备注可以",
+    );
+    assert.equal(
+      (
+        await change("member", {
+          type: "video.update",
+          id: "v_member",
+          data: { songId: "s_member", vocal: "off", status: "reviewed" },
+        })
+      ).status,
+      200,
+      "挂歌、标人声、把未审核标为通过可以",
+    );
+    await denied(
+      await change("member", {
+        type: "song.update",
+        id: "s_member",
+        data: { title: "改名" },
+      }),
+      "改曲名",
+    );
+    await denied(
+      await change("member", {
+        type: "song.update",
+        id: "s_member",
+        data: { artist: "别人" },
+      }),
+      "改演唱者",
+    );
+    await denied(
+      await change("member", {
+        type: "video.update",
+        id: "v_member",
+        data: { status: "rejected" },
+      }),
+      "排除资源",
+    );
+    await denied(
+      await change("member", { type: "video.delete", id: "v_member" }),
+      "删除资源",
+    );
+    await denied(
+      await change("member", {
+        type: "category.create",
+        data: { name: "新分类" },
+      }),
+      "新建分类",
+    );
+    await denied(
+      await change("member", {
+        type: "category.update",
+        id: category,
+        data: { name: "改" },
+      }),
+      "分类改名",
+    );
+    await denied(
+      await change("member", {
+        type: "category.reorder",
+        parentId: null,
+        ids: [category],
+      }),
+      "分类排序",
+    );
+    await denied(
+      await change("member", { type: "category.delete", id: category }),
+      "删除分类",
+    );
+    await denied(
+      await call(
+        "POST",
+        "/reports/resolve",
+        { videoIds: ["v_member"], resolution: "ignored" },
+        "member",
+      ),
+      "处理报错",
+    );
+    assert.equal((await song()).title, "曲", "被拒的那批一条都没改");
+
+    assert.equal(
+      (
+        await change("curator", {
+          type: "song.update",
+          id: "s_member",
+          data: { title: "改名" },
+        })
+      ).status,
+      200,
+      "受信任账号可以改曲名",
+    );
+    assert.equal(
+      (
+        await change("curator", {
+          type: "category.create",
+          data: { name: "新分类" },
+        })
+      ).status,
+      200,
+      "受信任账号可以新建分类",
+    );
+    assert.equal(
+      (
+        await change("curator", {
+          type: "video.update",
+          id: "v_member",
+          data: { status: "rejected" },
+        })
+      ).status,
+      200,
+      "受信任账号可以排除",
+    );
+    assert.equal(
+      (
+        await call(
+          "POST",
+          "/reports/resolve",
+          { videoIds: ["v_member"], resolution: "ignored" },
+          "curator",
+        )
+      ).status,
+      200,
+    );
+    for (const who of ["member", "curator"])
+      assert.equal(
+        (await call("POST", "/audit/1/revert", {}, who)).status,
+        403,
+        who + " 不能撤回",
+      );
+
+    assert.equal(
+      (
+        await call(
+          "PATCH",
+          "/admin/users/" + ids.member,
+          { role: "trusted" },
+          "curator",
+        )
+      ).status,
+      403,
+      "受信任账号不能给别人升级",
+    );
+    assert.equal(
+      (await call("PATCH", "/admin/users/" + ids.member, { role: "admin" }))
+        .status,
+      400,
+    );
+    assert.equal(
+      (await call("PATCH", "/admin/users/" + ids.admin, { role: "user" }))
+        .status,
+      404,
+      "管理员账号不改",
+    );
+    const up = await call("PATCH", "/admin/users/" + ids.member, {
+      role: "trusted",
+    });
+    assert.equal(up.status, 200);
+    assert.equal(up.body.role, "trusted");
+    assert.equal(
+      (
+        await change("member", {
+          type: "category.update",
+          id: category,
+          data: { name: "改" },
+        })
+      ).status,
+      200,
+      "设为受信任后马上生效",
+    );
+    await call("PATCH", "/admin/users/" + ids.member, { role: "user" });
+    await denied(
+      await change("member", {
+        type: "category.update",
+        id: category,
+        data: { name: "再改" },
+      }),
+      "取消受信任后马上收回",
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("受信任账号的每小时改动上限比普通账号高", async () => {
+  const { db, call, songs } = await setup();
+  const { perHour, trustedPerHour } = editQuota;
+  Object.assign(editQuota, { perHour: 2, trustedPerHour: 4 });
+  try {
+    assert.equal(
+      (await call("POST", "/changes", songs(3, "a"), "member")).status,
+      429,
+    );
+    assert.equal(
+      (await call("POST", "/changes", songs(3, "b"), "curator")).status,
+      200,
+    );
+    assert.equal(
+      (await call("POST", "/changes", songs(2, "c"), "curator")).status,
+      429,
+    );
+  } finally {
+    Object.assign(editQuota, { perHour, trustedPerHour });
     await db.end();
   }
 });

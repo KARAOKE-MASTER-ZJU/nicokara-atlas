@@ -9,7 +9,8 @@ import { transaction } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
 import {
   actorKey,
-  canReview,
+  canCurate,
+  canManage,
   checkId,
   fail,
   isRecord,
@@ -37,14 +38,16 @@ type Fields = Record<string, unknown>;
 interface Context {
   client: PoolClient;
   actor: string;
-  // 可以审核：改审核状态、排除（见 canReview）
-  reviewer: boolean;
-  // 收录流水线：人手动添加了待入库的资源，放行（待入库 → 已审核）不要求管理员
-  releasePending?: boolean;
+  // 可以整理曲库：排除、删除、改曲名演唱者、整理分类（见 canCurate）
+  curator: boolean;
 }
 
-const reviewDenied = () =>
-  fail(403, "这个账号不能审核或排除", "REVIEW_FORBIDDEN");
+/** 普通账号做了要受信任账号才能做的事 */
+const curateDenied = (what: string) =>
+  fail(403, "受信任账号才能" + what, "CURATE_FORBIDDEN");
+
+// 普通账号不能改的歌曲字段：曲名与演唱者决定这是哪首歌，原唱翻唱分组把几首歌串起来
+const curatedSongFields = ["title", "artist", "groupId"] as const;
 
 /**
  * 新建记录的状态（docs/redesign.md §4）：审核只用来确认机器的判断，
@@ -58,9 +61,9 @@ function initialStatus(
   if (requested === undefined) return entity === "song" ? "active" : "reviewed";
   if (
     (requested === "rejected" || requested === "excluded") &&
-    !context.reviewer
+    !context.curator
   )
-    throw reviewDenied();
+    throw curateDenied("排除");
   return requested;
 }
 
@@ -212,6 +215,15 @@ async function update(
     )
       columns.position = await repository.endOfLevel(client, parentId);
   } else if (entity === "song") {
+    if (
+      !context.curator &&
+      curatedSongFields.some(
+        (name) =>
+          columns[name] !== undefined &&
+          columns[name] !== (current as CatalogSong)[name],
+      )
+    )
+      throw curateDenied("改已有歌曲的曲名、演唱者和分组");
     if (categoryIds) await checkCategories(context, categoryIds);
   } else if (columns.songId !== undefined)
     await checkSongExists(context, columns.songId as string | null);
@@ -221,13 +233,14 @@ async function update(
     columns.status !== undefined &&
     columns.status !== (current as CatalogSong | CatalogVideo).status
   ) {
-    // 待入库的资源被人手动添加同一链接，等于人确认过是卡拉 OK，收录流水线可以放行；
-    // 其余状态的改动（审核、排除）要能审核
-    const release =
-      context.releasePending &&
-      (current as CatalogVideo).status === "pending" &&
-      columns.status === "reviewed";
-    if (!context.reviewer && !release) throw reviewDenied();
+    // 机器收录的资源（待入库、未审核）谁都可以标为通过（人手动添加待入库的同一链接也算）；
+    // 排除、撤销排除和其余状态改动要能整理
+    const approve =
+      entity === "video" &&
+      columns.status === "reviewed" &&
+      ["pending", "unreviewed"].includes((current as CatalogVideo).status);
+    if (!context.curator && !approve)
+      throw curateDenied(entity === "song" ? "排除歌曲" : "排除资源");
     if (entity === "video") extra.reviewed_by = actor;
   }
   try {
@@ -414,6 +427,8 @@ async function revertLevel(
 async function applyOne(context: Context, change: unknown) {
   if (!isRecord(change) || typeof change.type !== "string")
     throw fail(400, "修改格式不正确");
+  if (change.type.startsWith("category.") && !context.curator)
+    throw curateDenied("整理分类");
   if (change.type === "category.reorder") {
     await reorder(context, change);
     return undefined;
@@ -440,6 +455,7 @@ async function applyOne(context: Context, change: unknown) {
     return update(context, entity, current, fields);
   }
   if (verb === "delete") {
+    if (!context.curator) throw curateDenied("删除");
     const current = await lockExpected(context, entity, id, change.expected);
     await remove(context, entity, current);
     return null;
@@ -481,7 +497,6 @@ export async function applyChanges(
   pool: Pick<Pool, "connect">,
   changes: unknown,
   actor: Actor,
-  { releasePending = false }: { releasePending?: boolean } = {},
 ): Promise<CatalogChangeResult> {
   const key = requireEditor(actor);
   if (!Array.isArray(changes) || !changes.length)
@@ -494,8 +509,7 @@ export async function applyChanges(
     const context = {
       client,
       actor: key,
-      reviewer: canReview(actor),
-      releasePending,
+      curator: canCurate(actor),
     };
     const records = [];
     for (const [index, change] of changes.entries()) {
@@ -561,8 +575,7 @@ export async function resolveVideoReports(
   actor: Actor,
 ) {
   requireEditor(actor);
-  if (!canReview(actor))
-    throw fail(403, "这个账号不能处理报错", "REVIEW_FORBIDDEN");
+  if (!canCurate(actor)) throw curateDenied("处理报错");
   if (
     !isRecord(input) ||
     !Array.isArray(input.videoIds) ||
@@ -594,10 +607,12 @@ export async function revertChange(
   actor: Actor,
 ): Promise<CatalogChangeResult> {
   const key = requireEditor(actor);
+  if (!canManage(actor))
+    throw fail(403, "只有管理员可以撤回操作", "REVIEW_FORBIDDEN");
   if (typeof auditId !== "string" || !/^[1-9]\d{0,18}$/.test(auditId))
     throw fail(400, "操作编号不正确");
   return transaction(pool, async (client) => {
-    const context = { client, actor: key, reviewer: canReview(actor) };
+    const context = { client, actor: key, curator: true };
     const entry = await repository.lockAudit(client, auditId);
     if (!entry) throw fail(404, "操作不存在", "NOT_FOUND");
     if (isLevelOrder(entry.before) && isLevelOrder(entry.after)) {

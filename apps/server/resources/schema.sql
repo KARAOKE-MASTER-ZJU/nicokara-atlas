@@ -255,8 +255,8 @@ create table if not exists profiles (
   created_at timestamptz not null default now(),
   password_hash text,
   must_change_password boolean not null default true,
-  -- 用户分级（user | trusted | admin）：所有登录账号都能编辑、审核，admin 另外能管理站点，
-  -- 见 modules/catalog/model.ts 的 canReview、canManage
+  -- 用户分级（user | trusted | admin）：user 只能补充曲库，trusted 另外能整理（排除、删除、改曲名演唱者、整理分类），admin 另外能管理站点，
+  -- 见 modules/catalog/model.ts 的 canCurate、canManage
   role text not null default 'user',
   -- 管理员停用的账号：不能登录，已有会话失效
   disabled boolean not null default false

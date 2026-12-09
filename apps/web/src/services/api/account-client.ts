@@ -3,7 +3,8 @@ import { apiRequest, isRecord } from "./http.ts";
 export interface AccountProfile {
   readonly username: string;
   readonly mustChangePassword: boolean;
-  // user | trusted | admin；只有 admin 可以审核
+  // user | trusted | admin：trusted 和 admin 可以整理曲库（排除、删除、改曲名演唱者、整理分类），
+  // admin 另外能管理站点（docs/redesign.md §7）
   readonly role: string;
 }
 

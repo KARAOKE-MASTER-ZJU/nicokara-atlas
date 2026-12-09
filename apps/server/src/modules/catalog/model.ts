@@ -48,13 +48,15 @@ export const canManage = (actor: Actor) =>
   actor.kind === "admin" || actor.role === "admin";
 
 /**
- * 是否可以审核（通过、排除、撤销排除、处理报错）：所有登录账号（docs/redesign.md §7）。
- * 滥用靠按账号限流（quota.ts）、状态页的修改统计、停用账号与备份兜底；
- * 以后要收回给受信任的人，只改这里
+ * 是否可以整理曲库（docs/redesign.md §7）：受信任账号（profiles.role = 'trusted'）、管理员和
+ * 本站的后台任务（企划自动导入要建分类）。
+ * 普通账号只能往曲库里补东西（新建歌曲、添加资源、勾已有分类、改别名关键词备注、挂歌、标人声、
+ * 把机器收录的资源标为通过）；改已有歌的曲名演唱者、排除与撤销排除、删除、处理报错、
+ * 分类的新建改名删除合并移动排序要能整理
  * @param actor 当前登录账号
  */
-export const canReview = (actor: Actor) =>
-  actor.kind === "user" || canManage(actor);
+export const canCurate = (actor: Actor) =>
+  actor.kind === "system" || actor.role === "trusted" || canManage(actor);
 
 /**
  * 生成记录 id：前缀加 16 位随机小写字母数字

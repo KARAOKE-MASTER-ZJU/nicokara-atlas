@@ -236,3 +236,17 @@ export async function setUserDisabled(
     await client.query("DELETE FROM user_sessions WHERE profile_id=$1", [id]);
   return row;
 }
+
+/** 改普通账号的分级（user / trusted）；管理员账号不改 */
+export async function setUserRole(
+  client: PoolClient,
+  id: string,
+  role: "user" | "trusted",
+) {
+  return (
+    await client.query<{ username: string; disabled: boolean }>(
+      "UPDATE profiles SET role=$2 WHERE id=$1 AND role<>'admin' RETURNING username,disabled",
+      [id, role],
+    )
+  ).rows[0];
+}

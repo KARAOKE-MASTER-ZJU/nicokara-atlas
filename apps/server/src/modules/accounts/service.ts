@@ -239,23 +239,40 @@ export async function resolveActor(
 }
 
 /**
- * 管理员停用或恢复一个普通账号（发现捣乱时用）；管理员账号不能停用
- * @param input { disabled: boolean }
+ * 管理员停用或恢复一个普通账号（发现捣乱时用），或把它设为受信任 / 取消受信任；管理员账号不改
+ * @param input { disabled?: boolean, role?: "user" | "trusted" }，至少给一项
  */
-export async function changeUserDisabled(
+export async function changeUser(
   pool: Pool,
   id: string,
   input: unknown,
   actor: Actor,
 ) {
-  if (!canManage(actor)) throw fail("只有管理员可以停用账号", 403);
+  if (!canManage(actor)) throw fail("只有管理员可以管理账号", 403);
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw fail("没有这个账号", 404);
-  const disabled = (input as { disabled?: unknown } | null)?.disabled;
-  if (typeof disabled !== "boolean")
+  const { disabled, role } = (input ?? {}) as {
+    disabled?: unknown;
+    role?: unknown;
+  };
+  if (disabled !== undefined && typeof disabled !== "boolean")
     throw fail("disabled 必须是 true 或 false", 400);
-  const row = await transaction(pool, (client) =>
-    repository.setUserDisabled(client, id, disabled),
-  );
+  if (role !== undefined && role !== "user" && role !== "trusted")
+    throw fail("role 只能是 user 或 trusted", 400);
+  if (disabled === undefined && role === undefined)
+    throw fail("没有要改的内容", 400);
+  const row = await transaction(pool, async (client) => {
+    let row: { username: string } | undefined;
+    if (role !== undefined)
+      row = await repository.setUserRole(client, id, role);
+    if (disabled !== undefined && (role === undefined || row))
+      row = await repository.setUserDisabled(client, id, disabled);
+    return row;
+  });
   if (!row) throw fail("没有这个账号，或它是管理员", 404);
-  return { id, username: row.username, disabled };
+  return {
+    id,
+    username: row.username,
+    ...(disabled === undefined ? {} : { disabled }),
+    ...(role === undefined ? {} : { role }),
+  };
 }

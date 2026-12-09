@@ -543,7 +543,8 @@ const songText = (video: RunVideo) =>
         <header class="card-head">
           <h2 class="card-title">近 24 小时修改</h2>
           <span class="card-meta"
-            >普通账号改了多少条；每个账号每小时最多 1000 条，超过会被拒绝</span
+            >普通账号改了多少条；每小时最多 200 条（受信任账号 1000
+            条），超过会被拒绝</span
           >
         </header>
         <p v-if="!status.editors.length" class="idle">

@@ -556,7 +556,7 @@ test("preferences belong to the signed-in account and reject malformed input", a
   }
 });
 
-test("普通账号新建与编辑直接生效（已审核），也能审核和排除", async () => {
+test("普通账号新建直接生效；改曲名和排除要受信任账号", async () => {
   const { db, call, library } = await setup();
   try {
     const created = await call(
@@ -568,23 +568,16 @@ test("普通账号新建与编辑直接生效（已审核），也能审核和�
     assert.equal(created.status, 201);
     assert.equal(songOf(await library("?all=1"), "s_m").status, "active");
     assert.equal(
-      (await call("PATCH", "/songs/s_m", { title: "改名" }, "member")).status,
-      200,
-    );
-    const exclude = await call(
-      "PATCH",
-      "/songs/s_m",
-      { status: "excluded" },
-      "member",
-    );
-    assert.equal(exclude.status, 200);
-    assert.equal(songOf(await library("?all=1"), "s_m").status, "excluded");
-    assert.equal(
-      (await call("PATCH", "/songs/s_m", { status: "active" }, "member"))
+      (await call("PATCH", "/songs/s_m", { aliases: ["别名"] }, "member"))
         .status,
       200,
-      "也能撤销排除",
     );
+    for (const data of [{ title: "改名" }, { status: "excluded" }]) {
+      const response = await call("PATCH", "/songs/s_m", data, "member");
+      assert.equal(response.status, 403);
+      assert.equal(response.body.code, "CURATE_FORBIDDEN");
+    }
+    assert.equal(songOf(await library("?all=1"), "s_m").status, "active");
   } finally {
     await db.end();
   }

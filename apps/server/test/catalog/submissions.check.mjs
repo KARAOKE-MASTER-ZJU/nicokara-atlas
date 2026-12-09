@@ -396,7 +396,11 @@ test("任何人都能报错；报错不改变审核状态，登录用户都能�
       { videoIds: [a], resolution: "resolved" },
       "member",
     );
-    assert.equal(byMember.status, 200, "普通账号也能处理报错");
+    assert.equal(byMember.status, 403, "处理报错要受信任账号");
+    await call("POST", "/reports/resolve", {
+      videoIds: [a],
+      resolution: "resolved",
+    });
     await call("POST", "/reports/resolve", {
       videoIds: [b],
       resolution: "ignored",

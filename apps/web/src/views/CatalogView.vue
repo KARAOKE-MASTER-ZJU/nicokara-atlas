@@ -13,6 +13,7 @@ import FavoriteOrderControls from "@/features/favorites/FavoriteOrderControls.vu
 import EditBatchToolbar from "@/features/editing/EditBatchToolbar.vue";
 import CategoryCreator from "@/features/editing/CategoryCreator.vue";
 import { useSidebarCategoryEditor } from "@/features/editing/use-sidebar-category-editor.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 import { useCatalogPage } from "@/features/catalog/use-catalog-page.ts";
 import { pageSizes } from "@/features/catalog/use-catalog-browse.ts";
 
@@ -99,6 +100,7 @@ const {
   drag,
 } = useCatalogPage(props, emit);
 const filterEditor = useSidebarCategoryEditor();
+const account = useAccountStore();
 const inlineFilters = computed(() => narrow.value && edit.active);
 const showFilters = ref(false);
 const editPanelHost = useTemplateRef("editPanelHost");
@@ -132,7 +134,7 @@ defineExpose({ resetAfterRestore });
           @toggle="chooseFilter"
           @clear="clearFilters"
         >
-          <template #creator="{ created }"
+          <template v-if="account.canCurate" #creator="{ created }"
             ><CategoryCreator @created="created"
           /></template>
         </FilterPanel>

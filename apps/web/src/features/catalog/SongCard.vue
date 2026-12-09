@@ -268,6 +268,7 @@ function focusEditorTrigger() {
               <AtlasIcon name="edit" />
             </button>
             <button
+              v-if="account.canCurate"
               type="button"
               class="icon-button song-action-icon song-delete"
               :data-delete-track="song.id"
