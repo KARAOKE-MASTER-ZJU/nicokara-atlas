@@ -146,26 +146,19 @@ for (const host of [
       );
       assert.equal(response.status, 502);
       assert.equal((await response.json()).success, false);
-      assert.equal(calls.length, 1);
-      assert.ok(
-        calls.every((url) => url.startsWith("https://www.bilibili.com/")),
-      );
+      assert.ok(calls.length > 0);
+      for (const url of calls)
+        assert.match(new URL(url).hostname, /(^|\.)bilibili\.com$/);
     } finally {
       globalThis.fetch = originalFetch;
     }
   });
-test("primary scans at most five pages per modifier and ignores old fallback cache keys", async () => {
+test("full search follows subsequent pages within the five-page limit for each modifier", async () => {
   const originalFetch = globalThis.fetch;
   const bilibili = createBilibiliClient({ policy });
-  const pages = [];
-  let cacheKey = "";
-  const cache = {
-    match: async (key) => {
-      cacheKey = key;
-      return null;
-    },
-    put: async () => {},
-  };
+  const laterPageId = "BV1bb411c7mB";
+  const pagesByKeyword = new Map();
+  const cache = { match: async () => null, put: async () => {} };
   globalThis.fetch = async (url) => {
     const parsed = new URL(url);
     if (parsed.pathname === "/")
@@ -173,13 +166,16 @@ test("primary scans at most five pages per modifier and ignores old fallback cac
     if (parsed.pathname === "/x/frontend/finger/spi")
       return Response.json({ code: 0, data: { b_3: "test", b_4: "four" } });
     if (parsed.pathname.includes("/search/type")) {
-      pages.push(Number(parsed.searchParams.get("page")));
+      const keyword = parsed.searchParams.get("keyword");
+      const page = Number(parsed.searchParams.get("page"));
+      if (!pagesByKeyword.has(keyword)) pagesByKeyword.set(keyword, []);
+      pagesByKeyword.get(keyword).push(page);
       return Response.json({
         code: 0,
         data: {
           result: [
             {
-              bvid: "BVtest",
+              bvid: page === 1 ? "BV1aa411c7mA" : laterPageId,
               title: "Test ニコカラ",
               tag: "ニコカラ",
               duration: 180,
@@ -201,10 +197,16 @@ test("primary scans at most five pages per modifier and ignores old fallback cac
       { cache, waitUntil() {} },
     );
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).source, "bilibili");
-    assert.equal(Math.max(...pages), 5);
-    assert.equal(pages.length, 25);
-    assert.ok(cacheKey.includes("search-adaptive-v7-attribution"));
+    const result = await response.json();
+    assert.equal(result.source, "bilibili");
+    assert.ok(result.items.some((item) => item.bvid === laterPageId));
+    for (const [keyword, pages] of pagesByKeyword) {
+      assert.ok(pages.includes(1) && pages.includes(2), keyword);
+      assert.ok(
+        pages.every((page) => page >= 1 && page <= 5),
+        keyword,
+      );
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }

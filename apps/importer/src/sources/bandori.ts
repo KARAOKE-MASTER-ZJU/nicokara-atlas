@@ -18,6 +18,14 @@ const MOENOTES = "https://metadata.bdon.moe/jp/master/";
 const COLLAB_BAND = "24";
 const COVER_CATEGORIES = new Set(["バーチャル", "J-POP", "アニメ", "ゲーム"]);
 const TABLE_CACHE_DAYS = 1;
+const sourceFiles = {
+  bestdoriSongs: BESTDORI + "/api/songs/all.7.json",
+  bestdoriBands: BESTDORI + "/api/bands/all.1.json",
+  music: "MasterLiveMusic",
+  bands: "MasterBand",
+  categories: "MasterLiveMusicCategory",
+  texts: "MasterText",
+};
 const CHART_PREFIX = /^\s*\[[^\]]*(?:FULL|SPECIAL)[^\]]*\]\s*/i;
 
 export interface BestdoriSong {
@@ -271,37 +279,33 @@ export const bandori: Collector = {
   source: "bandori",
   name: "BanG Dream!",
   async collect(http, onProgress) {
-    const total = 7;
+    // 每读完一份来源文件报一次进度，最后一步合并歌曲。
+    const total = Object.keys(sourceFiles).length + 1;
     let done = 0;
-    const step = () => onProgress({ done: ++done, total });
-    const songs = await http.json<Record<string, BestdoriSong>>(
-      BESTDORI + "/api/songs/all.7.json",
+    function completed<T>(value: T): T {
+      onProgress({ done: ++done, total });
+      return value;
+    }
+    const songs = completed(
+      await http.json<Record<string, BestdoriSong>>(sourceFiles.bestdoriSongs),
     );
-    step();
-    const bands = await http.json<BestdoriBands>(
-      BESTDORI + "/api/bands/all.1.json",
+    const bands = completed(
+      await http.json<BestdoriBands>(sourceFiles.bestdoriBands),
     );
-    step();
     const tables: MoenotesTables = {
-      music: await readTable(http, "MasterLiveMusic"),
-      bands: [],
-      categories: [],
-      texts: [],
+      music: completed(await readTable(http, sourceFiles.music)),
+      bands: completed(await readTable(http, sourceFiles.bands)),
+      categories: completed(await readTable(http, sourceFiles.categories)),
+      texts: completed(await readTable(http, sourceFiles.texts)),
     };
-    step();
-    tables.bands = await readTable(http, "MasterBand");
-    step();
-    tables.categories = await readTable(http, "MasterLiveMusicCategory");
-    step();
-    tables.texts = await readTable(http, "MasterText");
-    step();
     const reviews: Review[] = [];
-    const out = mergeBandori(
-      fromBestdori(songs, bands, reviews),
-      fromMoenotes(tables, reviews),
-      reviews,
+    const out = completed(
+      mergeBandori(
+        fromBestdori(songs, bands, reviews),
+        fromMoenotes(tables, reviews),
+        reviews,
+      ),
     );
-    step();
     return {
       source: "bandori",
       songs: out,

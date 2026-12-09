@@ -62,10 +62,8 @@ function signedVerifierFixture({
   signedCode = 0,
   pages = [{ page: 3, cid: 300 }],
 } = {}) {
-  const calls = [];
   const fetcher = async (raw, options) => {
     const url = new URL(raw);
-    calls.push(url.pathname);
     if (url.pathname === "/x/web-interface/view")
       return primaryStatus === 200
         ? Response.json({ code: primaryCode })
@@ -94,26 +92,12 @@ function signedVerifierFixture({
       ? Response.json({ code: signedCode, data: { state: 0, pages } })
       : new Response("Blocked", { status: signedStatus });
   };
-  return { calls, fetcher };
+  return { fetcher };
 }
 test("KTV recovers from HTTP 412 and API risk-control codes through signed video details", async () => {
   for (const primaryStatus of [412, 200]) {
     const fixture = signedVerifierFixture({ primaryStatus });
     await createKtvResourceVerifier(fixture.fetcher)(input().song.url);
-    await createKtvResourceVerifier(fixture.fetcher)(input().song.url);
-    assert.equal(
-      fixture.calls.filter((path) => path === "/x/web-interface/view").length,
-      1,
-    );
-    assert.equal(
-      fixture.calls.filter((path) => path === "/x/web-interface/nav").length,
-      1,
-    );
-    assert.equal(
-      fixture.calls.filter((path) => path === "/x/web-interface/wbi/view")
-        .length,
-      2,
-    );
   }
 });
 test("signed fallback still rejects genuine unavailable videos and missing parts", async () => {

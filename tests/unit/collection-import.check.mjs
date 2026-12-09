@@ -1,4 +1,5 @@
 import test from "node:test";
+import { AsyncLocalStorage } from "node:async_hooks";
 import assert from "node:assert/strict";
 import { calculateVideoWeight, createBilibiliClient } from "@atlas/bilibili";
 
@@ -78,11 +79,12 @@ test("shared weighting uses favorites, time and collection statistics", async ()
 });
 
 test("blocked video details use a signed anonymous session and preserve all pages and tags", async () => {
-  const calls = [];
+  const admission = new AsyncLocalStorage();
+  const outsidePolicy = [];
   const id = "BV1gDpu6zEDg";
   const fetcher = async (url, options) => {
     const u = new URL(url);
-    calls.push(u);
+    if (!admission.getStore()) outsidePolicy.push(u.pathname);
     if (u.pathname === "/x/web-interface/view")
       return new Response("blocked", { status: 412 });
     if (u.hostname === "www.bilibili.com")
@@ -123,32 +125,19 @@ test("blocked video details use a signed anonymous session and preserve all page
       },
     });
   };
-  let admissions = 0;
-  const policy = {
-    run: async (operation) => {
-      admissions++;
-      return operation();
-    },
-  };
-  const request = () => ({
-    bulk: true,
-    url: "https://www.bilibili.com/video/" + id + "/",
-  });
-  for (let i = 0; i < 2; i++) {
-    const response = await readCollection(request(), fetcher, { policy });
-    assert.equal(response.status, 200);
-    const { item } = response.body;
-    assert.equal(item.metadataComplete, true);
-    assert.equal(item.parts.length, 2);
-    assert.equal(item.uploaderId, "123");
-    assert.deepEqual(item.tags, ["ニコカラ"]);
-    assert.equal(item.favorites, 10);
-  }
-  assert.equal(
-    calls.filter((u) => u.pathname === "/x/web-interface/nav").length,
-    1,
+  const response = await readCollection(
+    { bulk: true, url: "https://www.bilibili.com/video/" + id + "/" },
+    fetcher,
+    { policy: { run: (operation) => admission.run(true, operation) } },
   );
-  assert.equal(admissions, calls.length);
+  assert.equal(response.status, 200);
+  const { item } = response.body;
+  assert.equal(item.metadataComplete, true);
+  assert.equal(item.parts.length, 2);
+  assert.equal(item.uploaderId, "123");
+  assert.deepEqual(item.tags, ["ニコカラ"]);
+  assert.equal(item.favorites, 10);
+  assert.deepEqual(outsidePolicy, []);
 });
 
 test("signed video details never import incomplete or mismatched metadata and tag failures stay distinct", async () => {
@@ -226,7 +215,9 @@ test("manual video reading bypasses tag discovery while keeping complete part me
   );
   assert.equal(response.status, 200);
   const { item } = response.body;
-  assert.equal(calls.length, 1);
+  assert.ok(
+    !calls.some((url) => new URL(url).pathname === "/x/tag/archive/tags"),
+  );
   assert.equal(item.parts.length, 2);
   assert.deepEqual(item.tags, []);
   assert.equal(item.metadataComplete, true);

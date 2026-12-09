@@ -139,8 +139,7 @@ test("合并：标题与演唱者都相同才算同一首，编号用 Bestdori �
   );
 });
 
-test("采集：依次读两个来源的数据表并报进度", async () => {
-  const urls = [];
+test("采集合并两个来源的歌曲并报告完成进度", async () => {
   const tables = {
     MasterLiveMusic: moenotes.music,
     MasterBand: {
@@ -154,7 +153,6 @@ test("采集：依次读两个来源的数据表并报进度", async () => {
   };
   const http = {
     async json(url) {
-      urls.push(url);
       if (url.endsWith("songs/all.7.json")) return bestdori;
       if (url.endsWith("bands/all.1.json")) return bands;
       return tables[url.split("/").pop().replace(".json", "")];
@@ -163,7 +161,15 @@ test("采集：依次读两个来源的数据表并报进度", async () => {
   const progress = [];
   const catalog = await bandori.collect(http, (p) => progress.push(p));
   assert.equal(catalog.source, "bandori");
-  assert.equal(catalog.songs.length, 6);
-  assert.equal(urls.length, 6);
-  assert.deepEqual(progress.at(-1), { done: 7, total: 7 });
+  assert.deepEqual(catalog.songs.map((song) => song.ref).sort(), [
+    "bestdori:music:1",
+    "bestdori:music:217",
+    "bestdori:music:460",
+    "bestdori:music:786",
+    "bestdori:music:87",
+    "moenotes:music:100041",
+  ]);
+  const { done, total } = progress.at(-1);
+  assert.ok(total > 0);
+  assert.equal(done, total);
 });

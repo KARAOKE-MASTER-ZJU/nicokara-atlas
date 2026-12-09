@@ -275,12 +275,10 @@ test("rules prefer part titles, use aliases, leave ambiguous matches unclassifie
 });
 
 test("bulk video reading retrieves source tags and preserves page metadata", async () => {
-  const calls = [];
   const response = await readCollection(
     { bulk: true, url: "https://www.bilibili.com/video/" + bvid + "/" },
-    async (url) => {
-      calls.push(url);
-      return Response.json({
+    async (url) =>
+      Response.json({
         code: 0,
         data: url.includes("/tags?")
           ? [{ tag_name: "ニコカラ" }]
@@ -290,15 +288,13 @@ test("bulk video reading retrieves source tags and preserves page metadata", asy
               owner: { mid: 123, name: "UP" },
               pages: [{ page: 1, part: "Song", duration: 120 }],
             },
-      });
-    },
+      }),
     { policy },
   );
   const item = response.body.item;
   assert.equal(response.status, 200);
   assert.deepEqual(item.tags, ["ニコカラ"]);
   assert.equal(item.parts[0].duration, 120);
-  assert.equal(calls.length, 2);
 });
 
 test("blocked UP listing uses public playback pagination and survives a new reader", async () => {

@@ -8,123 +8,85 @@ import {
   loginUser,
 } from "../../dist/modules/accounts/service.js";
 import {
-  verifyPassword,
-  hashPassword,
-} from "../../dist/modules/accounts/credentials.js";
-import { setFavoritesBatch } from "../../dist/modules/favorites/service.js";
+  listFavoriteCollections,
+  setFavoritesBatch,
+} from "../../dist/modules/favorites/service.js";
+import { listFavoriteItems } from "../../dist/modules/favorites/repository.js";
+import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import {
   readRequestBody,
   requestLimits,
 } from "@atlas/shared/node/request-body";
 
-test("registration requires an explicit password and never modifies existing profiles", async () => {
-  const queries = [];
-  let savedHash;
-  const pool = {
-    query: async (sql, args) => {
-      queries.push(sql);
-      if (sql.startsWith("INSERT INTO profiles")) {
-        savedHash = args[2];
-        return { rows: [{ id: "new", username: "new" }] };
-      }
-      return { rows: [] };
-    },
-  };
+test("registration rejects invalid and duplicate accounts and preserves existing passwords", async (t) => {
+  const db = await openTestDatabase();
+  t.after(() => db.end());
+  await registerUser(db, "Existing", "123456");
   for (const password of [undefined, "", "x".repeat(129)])
     await assert.rejects(
-      registerUser(pool, "new", password),
+      registerUser(db, "New", password),
       (error) => error.status === 400,
     );
-  assert.equal(queries.length, 0);
-  await registerUser(pool, "new", "custom-pass");
-  assert.equal(await verifyPassword("custom-pass", savedHash), true);
-  assert.equal(await verifyPassword("123456", savedHash), false);
-  assert.ok(
-    queries.every(
-      (sql) => !/^DELETE FROM profiles|^UPDATE profiles|^TRUNCATE/.test(sql),
-    ),
-  );
+  const { rows } = await db.query("SELECT username FROM profiles");
+  assert.deepEqual(rows, [{ username: "Existing" }]);
+
+  await registerUser(db, "New", "custom-pass");
   await assert.rejects(
-    registerUser(
-      { query: async () => ({ rows: [] }) },
-      "existing",
-      "custom-pass",
-    ),
+    registerUser(db, "Existing", "replacement"),
     (error) => error.status === 409,
   );
-});
-
-test("existing accounts keep their old passwords and can still log in", async () => {
-  const profile = {
-    id: "existing-id",
-    username: "Existing",
-    password_hash: await hashPassword("123456"),
-    must_change_password: false,
-  };
-  const before = structuredClone(profile),
-    queries = [];
-  const pool = {
-    query: async (sql) => {
-      queries.push(sql);
-      return { rows: sql.startsWith("SELECT id,username") ? [profile] : [] };
-    },
-  };
   assert.equal(
-    (await loginUser(pool, "Existing", "123456")).username,
+    (await loginUser(db, "Existing", "123456")).username,
     "Existing",
   );
-  assert.deepEqual(profile, before);
-  assert.ok(
-    queries.every((sql) => !/^UPDATE profiles|^DELETE FROM profiles/.test(sql)),
+  assert.equal((await loginUser(db, "New", "custom-pass")).username, "New");
+  await assert.rejects(
+    loginUser(db, "New", "123456"),
+    (error) => error.status === 401,
   );
 });
 
-test("batch favorites validate, deduplicate and update memberships in one transaction per chunk", async () => {
-  const calls = [],
-    query = async (sql, args) => {
-      calls.push({ sql, args });
-      return {
-        rows: sql.startsWith("SELECT id,name,item_ids")
-          ? [{ id: "default", name: "默认收藏夹", item_ids: [] }]
-          : [],
-      };
-    },
-    pool = { query, connect: async () => ({ query, release() {} }) };
-  await setFavoritesBatch(pool, "owner", ["a", "a", "b"], true);
-  assert.deepEqual(
-    calls.find((call) => call.sql.startsWith("INSERT INTO user_favorites"))
-      .args,
-    ["owner", ["a", "b"]],
+test("batch favorites deduplicate items and roll back a failed collection update", async (t) => {
+  const db = await openTestDatabase();
+  t.after(() => db.end());
+  const {
+    rows: [owner],
+  } = await db.query(
+    "INSERT INTO profiles(id,username) VALUES(gen_random_uuid(),'Owner') RETURNING id",
   );
-  assert.equal(calls[0].sql, "BEGIN");
-  assert.equal(calls.at(-1).sql, "COMMIT");
-  await setFavoritesBatch(pool, "owner", ["a"], false);
-  assert(calls.some((call) => /profile_id=\$1 AND item_id=ANY/.test(call.sql)));
-  const count = calls.length;
+  const favorites = () => listFavoriteItems(db, owner.id);
+  const collections = () => listFavoriteCollections(db, owner.id);
+  await setFavoritesBatch(db, owner.id, ["a", "a", "b"], true);
+  assert.deepEqual((await favorites()).toSorted(), ["a", "b"]);
+  assert.deepEqual((await collections()).collections[0].itemIds, ["a", "b"]);
+  await setFavoritesBatch(db, owner.id, ["a"], false);
+
   await assert.rejects(
-    setFavoritesBatch(pool, "owner", Array(501).fill("x"), true),
+    setFavoritesBatch(db, owner.id, Array(501).fill("x"), true),
     (error) => error.status === 400,
   );
-  assert.equal(calls.length, count);
+  // 让数据库拒绝一条收藏夹记录，检查同批写入的总收藏和收藏夹都回滚。
+  await db.query(
+    "ALTER TABLE user_favorite_collections ADD CHECK (NOT (item_ids ? 'blocked'))",
+  );
+  await assert.rejects(
+    setFavoritesBatch(db, owner.id, ["c", "blocked"], true),
+    (error) => error.code === "23514",
+  );
+  assert.deepEqual(await favorites(), ["b"]);
+  assert.deepEqual((await collections()).collections[0].itemIds, ["b"]);
 });
 
-test("batch endpoint requires a session, derives its owner and supports credentialed allowed origins", async () => {
-  const calls = [],
-    query = async (sql, args) => {
-      calls.push({ sql, args });
-      return {
-        rows: sql.includes("JOIN profiles")
-          ? [{ id: "verified", username: "Alice" }]
-          : sql.startsWith("SELECT id,name,item_ids")
-            ? [{ id: "default", name: "默认收藏夹", item_ids: [] }]
-            : [],
-      };
-    },
-    pool = { query, connect: async () => ({ query, release() {} }) };
-  const api = createTestApp(pool, {
-    allowedOrigins: ["http://127.0.0.1:8787"],
+test("batch endpoint requires a session, derives its owner and supports credentialed allowed origins", async (t) => {
+  const db = await openTestDatabase();
+  const api = createTestApp(db, { allowedOrigins: ["http://127.0.0.1:8787"] });
+  t.after(async () => {
+    await api.close();
+    await db.end();
   });
+  const alice = await registerUser(db, "Alice", "alice-pass");
+  const other = await registerUser(db, "Other", "other-pass");
   const make = (token) => ({
     url: "https://atlas.test/api/favorites/batch",
     method: "POST",
@@ -139,12 +101,17 @@ test("batch endpoint requires a session, derives its owner and supports credenti
     }),
   });
   assert.equal((await api.inject(make(""))).statusCode, 401);
-  assert.equal((await api.inject(make("test"))).statusCode, 200);
-  assert.equal(
-    calls.find((item) => item.sql.startsWith("INSERT INTO user_favorites"))
-      .args[0],
-    "verified",
-  );
+  assert.equal((await api.inject(make(alice.access_token))).statusCode, 200);
+  const favorites = async (session) => {
+    const response = await api.inject({
+      url: "/api/favorites",
+      headers: { Authorization: "Bearer " + session.access_token },
+    });
+    assert.equal(response.statusCode, 200);
+    return response.json();
+  };
+  assert.deepEqual((await favorites(alice)).toSorted(), ["a", "b"]);
+  assert.deepEqual(await favorites(other), []);
   for (const method of ["GET", "OPTIONS"]) {
     const response = await api.inject({
       url: "https://atlas.test/api/health",

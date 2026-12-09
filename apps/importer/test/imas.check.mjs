@@ -134,5 +134,10 @@ test("本站已有的歌不再读详情，目录总数仍按全部算", async ()
     ["fujiwarahaji:music:14165"],
   );
   assert.equal(catalog.total, 3);
-  assert.equal(urls.length, 2, "目录 1 次 + 新歌 1 次");
+  const detailIds = urls
+    .map((url) => new URL(url).searchParams.get("id"))
+    .filter((id) => id !== null);
+  assert.ok(detailIds.includes("14165"));
+  assert.ok(!detailIds.includes("194"));
+  assert.ok(!detailIds.includes("3484"));
 });

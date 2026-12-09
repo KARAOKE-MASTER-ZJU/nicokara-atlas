@@ -113,23 +113,25 @@ def fetched(url):
 class Process(unittest.TestCase):
     def test_推理当前这个时已经在下载下一个(self):
         fetching = threading.Event()
-        order = []
+        scoring = threading.Event()
+        scored = set()
 
         def fetch(url):
-            order.append("fetch " + url[-1])
             if url.endswith("b"):
                 fetching.set()
+                self.assertTrue(scoring.wait(5))
             return (lambda: None), url
 
         def score(path, policy):
             if path.endswith("a"):
                 # 第二个的下载在打第一个的分时就开始了
+                scoring.set()
                 self.assertTrue(fetching.wait(5))
-            order.append("score " + path[-1])
+            scored.add(path)
             return {"mean": OFF, "durationSec": OK_DURATION}
 
         process(FakeAtlas(), ITEMS, {}, fetch, score, threading.Event())
-        self.assertEqual(order, ["fetch a", "fetch b", "score a", "score b"])
+        self.assertEqual(scored, {item["url"] for item in ITEMS})
 
     def test_有把握的交给本站_拿不准和失败的记下来_最后存一次(self):
         atlas = FakeAtlas()
@@ -147,7 +149,7 @@ class Process(unittest.TestCase):
 
         process(atlas, items, state, fetch, lambda path, policy: {"mean": means[path[-1]], "durationSec": OK_DURATION}, threading.Event())
         self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": "on"})])
-        self.assertEqual(cleaned, ["https://b/a", "https://b/b"], "下载的音频用完就删")
+        self.assertEqual(set(cleaned), {"https://b/a", "https://b/b"}, "下载的音频用完就删")
         self.assertNotIn("a", atlas.stored, "交上去的不用再记")
         self.assertEqual(atlas.stored["b"]["result"], "undecided")
         self.assertEqual((atlas.stored["c"]["result"], atlas.stored["c"]["attempts"]), ("failed", 2))

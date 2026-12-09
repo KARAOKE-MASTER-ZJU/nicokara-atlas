@@ -10,7 +10,6 @@ import type {
   UpstreamEnvelope,
   VideoView,
   VisitorFingerprint,
-  Wait,
 } from "./model.js";
 import type { AdaptiveSearchPolicy } from "./search-policy.js";
 
@@ -74,31 +73,6 @@ const SEARCH_MODIFIERS = [
 ];
 // 快速搜索：交互式查找时只用最常见的两个后缀，各取第 1 页，不读视频详情
 const QUICK_MODIFIERS = ["纯k投屏", "ニコカラ"];
-
-export async function waitForNextSearchPage(
-  signal?: AbortSignal,
-  {
-    random = Math.random,
-    sleep = (ms, signal) =>
-      new Promise<void>((resolve, reject) => {
-        signal?.throwIfAborted();
-        const onAbort = () => {
-          clearTimeout(timer);
-          reject(signal!.reason);
-        };
-        const timer = setTimeout(() => {
-          signal?.removeEventListener("abort", onAbort);
-          resolve();
-        }, ms);
-        signal?.addEventListener("abort", onAbort, { once: true });
-      }),
-  }: { random?: () => number; sleep?: Wait } = {},
-) {
-  const ms = 500 + Math.floor(random() * 1001);
-  await sleep(ms, signal);
-  signal?.throwIfAborted();
-  return ms;
-}
 
 const json = <T>(body: T, status = 200, headers: Record<string, string> = {}) =>
   jsonResult(body, status, {

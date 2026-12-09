@@ -88,32 +88,30 @@ test("multipart backup obeys size limit, retries, and publishes a verified resto
   }
 });
 test("retention paginates and removes only obsolete complete backups and their parts", async () => {
-  const rows = Array.from({ length: 35 }, (_, i) => {
+  const backups = Array.from({ length: 35 }, (_, i) => {
     const base = `atlas-${String(99 - i).padStart(3, "0")}.dump.enc`;
     return [
-      { name: base + ".manifest.json" },
-      { name: base + ".part-00000" },
-      { name: base + ".part-00001" },
+      base + ".manifest.json",
+      base + ".part-00000",
+      base + ".part-00001",
     ];
-  })
-    .flat()
+  });
+  const rows = [...backups.flat(), "unrelated.txt"]
+    .map((name) => ({ name }))
     .sort((a, b) => b.name.localeCompare(a.name));
-  rows.push({ name: "unrelated.txt" });
   const deleted = [];
-  let pages = 0;
   const request = async (route, options) => {
     const body = JSON.parse(options.body);
     if (options.method === "DELETE") {
       deleted.push(...body.prefixes);
       return new Response("{}");
     }
-    pages++;
     return Response.json(rows.slice(body.offset, body.offset + body.limit));
   };
   await pruneRemoteBackups("bucket", { request });
-  assert.equal(pages, 2);
-  assert.equal(deleted.length, 15);
-  assert.ok(
-    deleted.every((name) => /atlas-0(?:65|66|67|68|69)\.dump\.enc/.test(name)),
-  );
+  const expected = backups
+    .slice(30)
+    .flat()
+    .map((name) => "database/" + name);
+  assert.deepEqual(deleted.toSorted(), expected.toSorted());
 });
