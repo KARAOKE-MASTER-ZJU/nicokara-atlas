@@ -42,10 +42,3 @@ export async function readHistory(
     "/audit?" + new URLSearchParams({ entity, id }),
   )) as HistoryEntry[];
 }
-
-/** 撤回一条操作 */
-export async function revertChange(auditId: string) {
-  return (await apiRequest(`/audit/${auditId}/revert`, {
-    body: {},
-  })) as CatalogChangeResult;
-}

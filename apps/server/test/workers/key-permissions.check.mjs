@@ -125,13 +125,16 @@ test("Key 只能改被授予的字段：别的字段、新建、删除、撤回�
       assert.equal(response.status, 403, method + " " + url);
       assert.equal(response.body.code, "KEY_FORBIDDEN", method + " " + url);
     }
-    const [entry] = (
-      await db.query("SELECT id FROM audit_log ORDER BY id DESC LIMIT 1")
-    ).rows;
+    const [entry] = (await call("GET", "/audit?entity=video&id=v_a1")).body;
+    assert.equal((await vocal("GET", "/admin/audit")).status, 403);
     assert.equal(
-      (await vocal("POST", "/audit/" + entry.id + "/revert", {})).status,
+      (
+        await vocal("POST", "/admin/revert", {
+          auditIds: [entry.id],
+          apply: true,
+        })
+      ).status,
       403,
-      "Key 不能撤回",
     );
     assert.equal((await read("v_a1")).vocal, "unknown", "整批都没生效");
     assert.equal((await read("v_a1")).songId, null);

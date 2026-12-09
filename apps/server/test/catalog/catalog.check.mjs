@@ -219,7 +219,7 @@ test("新建资源必须带 cid，同一 BV 下的同一 cid 只能收录一次"
   }
 });
 
-test("any change can be reverted from its history, unless the record changed since", async () => {
+test("song history identifies updates and deleted songs recover their category links", async () => {
   const { db, call, save, library } = await setup();
   try {
     await save([
@@ -237,24 +237,26 @@ test("any change can be reverted from its history, unless the record changed sin
       ["update", "create"],
     );
     assert.equal(
-      (await call("POST", `/audit/${history[0].id}/revert`, {})).status,
+      (
+        await call("POST", "/admin/revert", {
+          auditIds: [history[0].id],
+          apply: true,
+        })
+      ).status,
       200,
     );
     let song = songOf(await library(), "s_c");
     assert.equal(song.title, "Before");
     assert.deepEqual(song.categoryIds, ["c_x"]);
 
-    // 撤回之后又改过，再撤回较早的那次修改应当被拒绝
-    await call("PATCH", "/songs/s_c", { note: "later" });
-    const blocked = await call("POST", `/audit/${history[0].id}/revert`, {});
-    assert.equal(blocked.status, 409);
-    assert.equal(songOf(await library(), "s_c").note, "later");
-
     // 删除也能撤回，分类一并恢复
     await call("DELETE", "/songs/s_c", {});
     const deletion = (await call("GET", "/audit?entity=song&id=s_c")).body[0];
     assert.equal(deletion.action, "delete");
-    await call("POST", `/audit/${deletion.id}/revert`, {});
+    await call("POST", "/admin/revert", {
+      auditIds: [deletion.id],
+      apply: true,
+    });
     song = songOf(await library(), "s_c");
     assert.equal(song.title, "Before");
     assert.deepEqual(song.categoryIds, ["c_x"]);
@@ -263,7 +265,7 @@ test("any change can be reverted from its history, unless the record changed sin
   }
 });
 
-test("deleting a category deletes its whole subtree and their song links; reverting that one delete restores all of it", async () => {
+test("deleting a category deletes its whole subtree and their song links", async () => {
   const { db, call, save, library } = await setup();
   try {
     await save([
@@ -297,7 +299,7 @@ test("deleting a category deletes its whole subtree and their song links; revert
     ]);
     const removed = await call("DELETE", "/categories/c_y", {});
     assert.equal(removed.status, 200, JSON.stringify(removed.body));
-    let doc = await library();
+    const doc = await library();
     assert.deepEqual(
       doc.categories.map((c) => c.id),
       ["c_z"],
@@ -312,34 +314,9 @@ test("deleting a category deletes its whole subtree and their song links; revert
       ["create"],
       "only the deleted category gets an audit entry",
     );
-    // 期间删掉的歌不再挂回去
-    assert.equal((await call("DELETE", "/songs/s_e", {})).status, 200);
-    const [entry] = (await call("GET", "/audit?entity=category&id=c_y")).body;
-    assert.equal(entry.action, "delete");
-    const reverted = await call("POST", `/audit/${entry.id}/revert`, {});
-    assert.equal(reverted.status, 200, JSON.stringify(reverted.body));
-    doc = await library();
-    const restored = (id) => {
-      const { updatedAt: _, ...rest } = doc.categories.find((c) => c.id === id);
-      return rest;
-    };
-    assert.deepEqual(restored("c_y1"), {
-      id: "c_y1",
-      name: "Y1",
-      aliases: ["y-one"],
-      parentId: "c_y",
-      position: 1,
-    });
-    assert.equal(restored("c_y2").parentId, "c_y1");
-    assert.deepEqual(songOf(doc, "s_d").categoryIds, [
-      "c_y",
-      "c_y1",
-      "c_y2",
-      "c_z",
-    ]);
     assert.equal(
-      doc.songs.find((song) => song.id === "s_e"),
-      undefined,
+      (await call("GET", "/audit?entity=category&id=c_y")).body[0].action,
+      "delete",
     );
   } finally {
     await db.end();
@@ -387,7 +364,7 @@ test("a category cannot be moved under itself or one of its descendants", async 
   }
 });
 
-test("categories go to the end of their level when created or moved; reorder sets one level's order as one revertible entry", async () => {
+test("categories go to the end of their level when created or moved; reorder records one level's order", async () => {
   const { db, call, save, library } = await setup();
   const level = async (parentId) =>
     (await library()).categories
@@ -450,14 +427,12 @@ test("categories go to the end of their level when created or moved; reorder set
       400,
     );
 
-    const revert = await call("POST", `/audit/${history[0].id}/revert`, {});
-    assert.equal(revert.status, 200, JSON.stringify(revert.body));
-    assert.deepEqual(await level(null), ["c_q", "c_r"]);
-    await save([
-      { type: "category.reorder", parentId: null, ids: ["c_q", "c_r"] },
-    ]);
-    const stale = await call("POST", `/audit/${history[0].id}/revert`, {});
-    assert.equal(stale.status, 409, "the level changed again since");
+    const result = await call("POST", "/admin/revert", {
+      auditIds: [history[0].id],
+      apply: true,
+    });
+    assert.equal(result.body.items[0].outcome, "unsupported");
+    assert.deepEqual(await level(null), ["c_r", "c_q"]);
   } finally {
     await db.end();
   }

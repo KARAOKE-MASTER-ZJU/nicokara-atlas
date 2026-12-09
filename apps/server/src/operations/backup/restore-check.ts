@@ -12,6 +12,8 @@ const comparedTables = [
   "uploaders",
   "song_categories",
   "audit_log",
+  "audit_revert_batches",
+  "audit_revert_fields",
   "profiles",
   "user_favorites",
   "user_favorite_collections",

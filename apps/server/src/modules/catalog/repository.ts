@@ -275,47 +275,6 @@ export async function replaceCategories(
     );
 }
 
-/**
- * 撤回删除分类时恢复整棵子树：根的挂载关系，以及每个下级（名字、别名、上级、位置）和它的挂载关系。
- * 已经不存在的歌曲不再挂；id 已被占用的下级跳过，它下面的改挂到顶层
- * @param id 已重新建好的根分类
- * @param usage 删除时记在操作日志里的内容
- */
-export async function restoreCategoryUsage(
-  client: PoolClient,
-  id: string,
-  usage: {
-    songIds: readonly string[];
-    descendants?: readonly SubtreeCategory[];
-  },
-) {
-  const link = (category: string, songIds: readonly string[]) =>
-    client.query(
-      `INSERT INTO song_categories(song_id,category_id) SELECT s.id,$1 FROM songs s
-        WHERE s.id=ANY($2) ON CONFLICT DO NOTHING`,
-      [category, songIds],
-    );
-  await link(id, usage.songIds);
-  const restored = new Set([id]);
-  // 上级在前，挂回去时上级已经建好
-  for (const item of usage.descendants ?? []) {
-    const inserted = await client.query(
-      `INSERT INTO categories(id,name,aliases,parent_id,position) VALUES($1,$2,$3,$4,$5)
-        ON CONFLICT (id) DO NOTHING RETURNING id`,
-      [
-        item.id,
-        item.name,
-        item.aliases,
-        item.parentId && restored.has(item.parentId) ? item.parentId : null,
-        item.position,
-      ],
-    );
-    if (!inserted.rows.length) continue;
-    restored.add(item.id);
-    await link(item.id, item.songIds);
-  }
-}
-
 const songWritable = {
   title: "title",
   artist: "artist",
@@ -347,7 +306,7 @@ const categoryWritable = {
   name: "name",
   aliases: "aliases",
   parentId: "parent_id",
-  // 只在服务器内部写（新建、换上级、撤回）；接口上的 category.update 不接受
+  // 只在服务器内部写（新建、换上级）；接口上的 category.update 不接受
   position: "position",
 } as const;
 const writable = {
@@ -361,6 +320,45 @@ function assignments(entity: keyof typeof tables, fields: Row) {
   return Object.entries(fields).flatMap(([key, value]) =>
     map[key] ? [[map[key], value] as const] : [],
   );
+}
+
+const restoreColumns = {
+  song: "'externalRef',external_ref",
+  video:
+    "'reviewedBy',reviewed_by,'checkedAt',checked_at,'unavailableReason',unavailable_reason",
+};
+function restorationSql(entity: keyof typeof restoreColumns) {
+  return `jsonb_build_object('createdBy',created_by,'createdAt',created_at,${restoreColumns[entity]})`;
+}
+
+/** 删除时保存导入身份、原始创建信息和资源复查状态。 */
+export async function restorationData(
+  db: DatabaseQuery,
+  entity: "song" | "video",
+  id: string,
+) {
+  const result = await db.query(
+    `SELECT ${restorationSql(entity)} AS data FROM ${tables[entity]} WHERE id=$1`,
+    [id],
+  );
+  return result.rows[0].data as Row;
+}
+
+/** 一次读出这一批涉及的同类记录，撤回预览和执行使用相同的快照。 */
+export async function revertSnapshots(
+  db: DatabaseQuery,
+  entity: "song" | "video",
+  ids: string[],
+) {
+  const result = await db.query(
+    `SELECT ${columns[entity]},${restorationSql(entity)} AS data
+    FROM ${tables[entity]} WHERE id=ANY($1::text[])`,
+    [ids],
+  );
+  return result.rows.map((row) => ({
+    ...mappers[entity](row),
+    ...(row.data as Row),
+  }));
 }
 
 /** 插入一条记录（不含歌曲的分类） */
@@ -487,11 +485,12 @@ export async function writeAudit(
     before: unknown;
     after: unknown;
     reverts?: string | null;
+    batchId?: string;
   },
 ) {
   const result = await client.query<{ id: string }>(
-    `INSERT INTO audit_log(actor,action,entity,entity_id,before,after,reverts)
-      VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id::text`,
+    `INSERT INTO audit_log(actor,action,entity,entity_id,before,after,reverts,revert_batch_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id::text`,
     [
       entry.actor,
       entry.action,
@@ -500,6 +499,7 @@ export async function writeAudit(
       entry.before === null ? null : JSON.stringify(entry.before),
       entry.after === null ? null : JSON.stringify(entry.after),
       entry.reverts ?? null,
+      entry.batchId ?? null,
     ],
   );
   return result.rows[0]!.id;
@@ -527,19 +527,10 @@ export async function listAudit(
   id: string,
 ) {
   const result = await db.query<AuditRow>(
-    `SELECT ${auditColumns} FROM audit_log WHERE entity=$1 AND entity_id=$2 ORDER BY id DESC LIMIT 200`,
+    `SELECT ${auditColumns} FROM audit_log WHERE entity=$1 AND entity_id=$2 ORDER BY audit_log.id DESC LIMIT 200`,
     [entity, id],
   );
   return result.rows;
-}
-
-/** 在事务中锁定一条操作日志 */
-export async function lockAudit(client: PoolClient, id: string) {
-  const result = await client.query<AuditRow>(
-    `SELECT ${auditColumns} FROM audit_log WHERE id=$1 FOR UPDATE`,
-    [id],
-  );
-  return result.rows[0] ?? null;
 }
 
 /** 当前最新的曲库修订号 */

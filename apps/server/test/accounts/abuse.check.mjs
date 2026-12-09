@@ -330,12 +330,23 @@ test("普通账号只能补充曲库，整理要受信任账号，撤回只给�
       ).status,
       200,
     );
-    for (const who of ["member", "curator"])
+    for (const who of ["member", "curator"]) {
       assert.equal(
-        (await call("POST", "/audit/1/revert", {}, who)).status,
+        (await call("GET", "/admin/audit", undefined, who)).status,
         403,
-        who + " 不能撤回",
       );
+      assert.equal(
+        (
+          await call(
+            "POST",
+            "/admin/revert",
+            { auditIds: ["1"], apply: true },
+            who,
+          )
+        ).status,
+        403,
+      );
+    }
 
     assert.equal(
       (

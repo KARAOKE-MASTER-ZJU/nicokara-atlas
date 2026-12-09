@@ -283,7 +283,8 @@ create table api_keys (
 | POST / PATCH / DELETE | `/api/categories`、`/api/categories/:id` | 分类：名字、别名、上级；同层顺序用 `/api/changes` 的 `category.reorder` |
 | POST                  | ~~`/api/review`~~                        | 没有做：审核状态随 `/api/changes` 一起改（§12 第 3 步）                 |
 | GET                   | `/api/audit?entity=&id=`                 | 查看某条的历史                                                          |
-| POST                  | `/api/audit/:id/revert`                  | 回退                                                                    |
+| GET                   | `/api/admin/audit`                       | 管理员按操作者、时间、对象或撤回批次筛选日志，见 §15                    |
+| POST                  | `/api/admin/revert`                      | 管理员按日志 ID 批量撤回。默认预览，传 `apply: true` 执行               |
 
 ### 收录
 

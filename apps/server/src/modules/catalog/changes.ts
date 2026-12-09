@@ -27,13 +27,6 @@ import { clearPreferencesForMovedVideo } from "@/modules/favorites/repository.js
 import { checkKeyChanges } from "@/modules/keys/permissions.js";
 
 type Snapshot = CatalogSong | CatalogVideo | CatalogCategory;
-// 删除分类会连同整棵子树一起删：操作日志里记下挂在哪些歌上，以及每个下级和它挂的歌，
-// 撤回这一条就恢复整棵子树（下级不单独记日志，也不需要单独撤回）
-type CategoryUsage = {
-  songIds: string[];
-  descendants?: repository.SubtreeCategory[];
-};
-type CategorySnapshot = CatalogCategory & { usage?: CategoryUsage };
 type Fields = Record<string, unknown>;
 
 interface Context {
@@ -146,17 +139,12 @@ function translateUnique(error: unknown): never {
   throw error;
 }
 
-/**
- * 新建一条记录并写日志
- * @param action 日志里的动作；撤回删除时为 revert
- */
+/** 新建一条记录并写日志。 */
 async function create(
   context: Context,
   entity: Entity,
   id: string,
   fields: Fields,
-  action: "create" | "revert" = "create",
-  reverts: string | null = null,
 ) {
   const { client, actor } = context;
   if (entity !== "category" && !id.startsWith(prefixes[entity] + "_"))
@@ -166,9 +154,8 @@ async function create(
     );
   if (await repository.readOne(client, entity, id))
     throw fail(409, "id 已被使用：" + id, "DUPLICATE");
-  const { categoryIds, usage, ...columns } = fields as Fields & {
+  const { categoryIds, ...columns } = fields as Fields & {
     categoryIds?: string[];
-    usage?: CategoryUsage;
   };
   const extra: Record<string, unknown> = {};
   if (entity === "song") {
@@ -183,8 +170,8 @@ async function create(
     }
     await checkCategories(context, categoryIds ?? []);
   } else if (entity === "video") {
-    // 新建资源走收录接口（从 B 站读真实信息）；撤回删除时照原样恢复
-    if (!context.collector && action === "create")
+    // 新建资源走收录接口（从 B 站读真实信息）
+    if (!context.collector)
       throw fail(
         403,
         "资源要通过「添加资源」收录，不能直接新建",
@@ -200,7 +187,7 @@ async function create(
   } else {
     if (typeof columns.name !== "string") throw fail(400, "分类名不能为空");
     await checkParent(context, id, columns.parentId as string | null);
-    // 新建的排到那一层最后；撤回删除时用日志里原来的位置
+    // 新建的排到那一层最后
     columns.position ??= await repository.endOfLevel(
       client,
       (columns.parentId as string | null | undefined) ?? null,
@@ -213,17 +200,14 @@ async function create(
   }
   if (entity === "song" && categoryIds?.length)
     await repository.replaceCategories(client, id, categoryIds);
-  if (entity === "category" && usage)
-    await repository.restoreCategoryUsage(client, id, usage);
   const after = (await repository.readOne(client, entity, id))!;
   await repository.writeAudit(client, {
     actor,
-    action,
+    action: "create",
     entity,
     id,
     before: null,
     after,
-    reverts,
   });
   return after;
 }
@@ -233,8 +217,6 @@ async function update(
   entity: Entity,
   current: Snapshot,
   fields: Fields,
-  action: "update" | "revert" = "update",
-  reverts: string | null = null,
 ) {
   const { client, actor } = context;
   const { categoryIds, ...columns } = fields as Fields & {
@@ -242,7 +224,7 @@ async function update(
   };
   if (entity === "category") {
     await checkParent(context, current.id, columns.parentId as string | null);
-    // 换上级时排到新一层最后；撤回时用日志里原来的位置
+    // 换上级时排到新一层最后
     const parentId = columns.parentId as string | null | undefined;
     if (
       parentId !== undefined &&
@@ -306,28 +288,21 @@ async function update(
   if (entity === "video" && extra.reviewed_by && columns.status === "rejected")
     await repository.resolveReports(client, [current.id], "resolved", actor);
   const after = (await repository.readOne(client, entity, current.id))!;
-  if (action === "update" && same(after, current)) return after;
+  if (same(after, current)) return after;
   await repository.writeAudit(client, {
     actor,
-    action,
+    action: "update",
     entity,
     id: current.id,
     before: current,
     after,
-    reverts,
   });
   return after;
 }
 
-async function remove(
-  context: Context,
-  entity: Entity,
-  current: Snapshot,
-  action: "delete" | "revert" = "delete",
-  reverts: string | null = null,
-) {
+async function remove(context: Context, entity: Entity, current: Snapshot) {
   const { client, actor } = context;
-  let before: Snapshot | CategorySnapshot = current;
+  let before: unknown = current;
   if (entity === "song") {
     // 资源是核心数据，歌曲下还有资源时必须先显式移走或删除，保证每条资源的历史完整
     if ((await repository.videosOfSong(client, current.id)).length)
@@ -347,16 +322,20 @@ async function remove(
       ...descendants.map((item) => item.id),
     ]);
   }
-  if (entity !== "category")
+  if (entity !== "category") {
+    before = {
+      ...current,
+      ...(await repository.restorationData(client, entity, current.id)),
+    };
     await repository.deleteOne(client, entity, current.id);
+  }
   await repository.writeAudit(client, {
     actor,
-    action,
+    action: "delete",
     entity,
     id: current.id,
     before,
     after: null,
-    reverts,
   });
 }
 
@@ -391,28 +370,22 @@ interface LevelOrder {
   parentId: string | null;
   positions: repository.CategoryPosition[];
 }
-const isLevelOrder = (value: unknown): value is LevelOrder =>
-  isRecord(value) && Array.isArray(value.positions);
-
 /** 写入一层的新位置并记一条日志；没有变化时什么也不做 */
 async function writeLevel(
   { client, actor }: Context,
   parentId: string | null,
   before: repository.CategoryPosition[],
   after: repository.CategoryPosition[],
-  action: "reorder" | "revert",
-  reverts: string | null = null,
 ) {
   if (JSON.stringify(before) === JSON.stringify(after)) return;
   await repository.setPositions(client, after);
   await repository.writeAudit(client, {
     actor,
-    action,
+    action: "reorder",
     entity: "category",
     id: parentId ?? "",
     before: { parentId, positions: before } satisfies LevelOrder,
     after: { parentId, positions: after } satisfies LevelOrder,
-    reverts,
   });
 }
 
@@ -442,38 +415,7 @@ async function reorder(context: Context, change: Record<string, unknown>) {
     ...ids,
     ...level.map((item) => item.id).filter((id) => !listed.has(id)),
   ].map((id, position) => ({ id, position }));
-  await writeLevel(context, parentId, level, after, "reorder");
-}
-
-/**
- * 撤回一次调顺序：这一层里仍在的分类回到原来的位置。
- * 只要求这些分类的位置之后没再变过；之后移进来的分类留在原处
- */
-async function revertLevel(
-  context: Context,
-  entry: { before: LevelOrder; after: LevelOrder },
-  auditId: string,
-) {
-  const { parentId } = entry.after;
-  const level = await repository.lockLevel(context.client, parentId);
-  const expected = new Map(
-    entry.after.positions.map((item) => [item.id, item.position]),
-  );
-  const restore = new Map(
-    entry.before.positions.map((item) => [item.id, item.position]),
-  );
-  if (
-    level.some(
-      (item) =>
-        expected.has(item.id) && expected.get(item.id) !== item.position,
-    )
-  )
-    throw fail(409, "这一层的顺序之后又改过，请先撤回更新的操作", "STALE");
-  const after = level.map((item) => ({
-    id: item.id,
-    position: restore.get(item.id) ?? item.position,
-  }));
-  await writeLevel(context, parentId, level, after, "revert", auditId);
+  await writeLevel(context, parentId, level, after);
 }
 
 async function applyOne(context: Context, change: unknown, collected: boolean) {
@@ -649,90 +591,4 @@ export async function resolveVideoReports(
     repository.resolveReports(client, ids, resolution, actorKey(actor)),
   );
   return { closed };
-}
-
-/**
- * 撤回一条操作：要求这条记录在那次操作之后没有再被修改
- * @param pool 数据库连接池
- * @param auditId 操作日志编号
- * @param actor 当前登录账号
- */
-export async function revertChange(
-  pool: Pick<Pool, "connect">,
-  auditId: unknown,
-  actor: Actor,
-): Promise<CatalogChangeResult> {
-  const key = requireEditor(actor);
-  if (!canManage(actor))
-    throw fail(403, "只有管理员可以撤回操作", "REVIEW_FORBIDDEN");
-  if (typeof auditId !== "string" || !/^[1-9]\d{0,18}$/.test(auditId))
-    throw fail(400, "操作编号不正确");
-  return transaction(pool, async (client) => {
-    const context = { client, actor: key, curator: true, collector: true };
-    const entry = await repository.lockAudit(client, auditId);
-    if (!entry) throw fail(404, "操作不存在", "NOT_FOUND");
-    if (isLevelOrder(entry.before) && isLevelOrder(entry.after)) {
-      await revertLevel(
-        context,
-        { before: entry.before, after: entry.after },
-        auditId,
-      );
-      return { version: await repository.currentVersion(client), records: [] };
-    }
-    const { entity, entity_id: id } = entry;
-    const current = await repository.lockOne(client, entity, id);
-    const after = entry.after as Snapshot | null;
-    const unchanged = after
-      ? current?.updatedAt === after.updatedAt
-      : current === null;
-    if (!unchanged)
-      throw fail(409, "这条记录之后又被修改过，请先撤回更新的操作", "STALE");
-    const before = entry.before as (Snapshot & Fields) | null;
-    let result: Snapshot | null = null;
-    if (!before) await remove(context, entity, current!, "revert", auditId);
-    else {
-      const { id: _, updatedAt: __, ...fields } = before;
-      result = current
-        ? await update(context, entity, current, fields, "revert", auditId)
-        : await create(
-            context,
-            entity,
-            id,
-            await restorable(context, entity, fields),
-            "revert",
-            auditId,
-          );
-    }
-    return {
-      version: await repository.currentVersion(client),
-      records: [{ id, updatedAt: result?.updatedAt ?? null }],
-    };
-  });
-}
-
-/** 恢复删除的记录时，丢掉已不存在的关联，避免整条撤回失败 */
-async function restorable(context: Context, entity: Entity, fields: Fields) {
-  const { client } = context;
-  if (entity === "category") {
-    const parentId = fields.parentId as string | null;
-    return parentId && !(await repository.readOne(client, "category", parentId))
-      ? { ...fields, parentId: null, position: undefined }
-      : fields;
-  }
-  if (entity === "song") {
-    const categoryIds = (fields.categoryIds as string[]) ?? [];
-    const found = await repository.existingCategories(client, categoryIds);
-    return {
-      ...fields,
-      categoryIds: categoryIds.filter((id) => found.has(id)),
-    };
-  }
-  const kept: Fields = { ...fields };
-  if (
-    entity === "video" &&
-    typeof kept.songId === "string" &&
-    !(await repository.readOne(context.client, "song", kept.songId))
-  )
-    kept.songId = null;
-  return kept;
 }

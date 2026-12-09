@@ -10,7 +10,7 @@ create table if not exists categories (
   id text primary key,
   name text not null,
   aliases text[] not null default '{}',
-  -- 上级分类，最多一个（整体是一棵树，写入时检查不能成环）；删除分类时连同整棵子树一起删（撤回见 modules/catalog/changes.ts）
+  -- 上级分类，最多一个（整体是一棵树，写入时检查不能成环）；删除分类时连同整棵子树一起删
   parent_id text references categories(id) on delete cascade,
   -- 同一个上级下的位置，越小越靠前，相同时按 id。新建和换上级时排到那一层最后，
   -- 同一层调顺序用 category.reorder（整层重新编号，只记一条日志）
@@ -233,6 +233,13 @@ create table if not exists reports (
 );
 create index if not exists reports_open on reports (video_id) where resolved_at is null;
 
+-- 管理员每次执行撤回留下一个批次，包括全部跳过的批次。
+create table if not exists audit_revert_batches (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  actor text not null
+);
+
 -- 每次写入一条；before / after 为整条记录（歌曲含 categoryIds），可据此撤回
 create table if not exists audit_log (
   id bigserial primary key,
@@ -244,11 +251,27 @@ create table if not exists audit_log (
   entity_id text not null,
   before jsonb,
   after jsonb,
-  reverts bigint references audit_log(id)
+  reverts bigint references audit_log(id),
+  revert_batch_id bigint references audit_revert_batches(id)
 );
 create index if not exists audit_log_entity on audit_log (entity, entity_id, id desc);
 -- 状态页按时间统计近 24 小时谁改了多少
 create index if not exists audit_log_at on audit_log (at);
+
+-- 一条原日志可以分几批撤回。分类操作只记整条结果，field 留空。
+create table if not exists audit_revert_fields (
+  batch_id bigint not null references audit_revert_batches(id),
+  audit_id bigint not null references audit_log(id),
+  field text,
+  outcome text not null check (outcome in ('applied','skipped','alreadyReverted','unsupported')),
+  detail jsonb not null,
+  reverse_id bigint references audit_log(id),
+  check ((field is null) = (outcome = 'unsupported')),
+  check ((reverse_id is not null) = (outcome in ('applied','alreadyReverted'))),
+  unique nulls not distinct (batch_id, audit_id, field)
+);
+create unique index if not exists audit_revert_applied on audit_revert_fields(audit_id, field) where outcome='applied';
+create index if not exists audit_revert_history on audit_revert_fields(audit_id, batch_id);
 
 -- 账户
 create table if not exists profiles (

@@ -1,6 +1,8 @@
 import type { FastifyPluginAsync } from "fastify";
-import { applyChanges, revertChange } from "@/modules/catalog/changes.js";
+import { applyChanges } from "@/modules/catalog/changes.js";
 import { readCatalog, readHistory } from "@/modules/catalog/read.js";
+import { adminAudit } from "@/modules/catalog/admin-audit.js";
+import { revertBatch } from "@/modules/catalog/revert.js";
 import { account, accountOrKey, queryValue } from "@/http/request.js";
 import type { ApiOptions, JsonRoute, QueryRoute } from "@/http/request.js";
 
@@ -76,8 +78,10 @@ export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
     ),
   );
 
-  // 撤回一条操作
-  app.post<RecordRoute>("/api/audit/:id/revert", async (request) =>
-    revertChange(pool, request.params.id, await account(pool, request)),
+  app.get<QueryRoute>("/api/admin/audit", async (request) =>
+    adminAudit(pool, request.query, await account(pool, request)),
+  );
+  app.post<JsonRoute>("/api/admin/revert", async (request) =>
+    revertBatch(pool, request.body, await account(pool, request)),
   );
 };
