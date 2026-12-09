@@ -24,10 +24,15 @@ const RETRY_UNKNOWN_HOURS = 6;
 // 每轮最多查的视频数；没查完的下一轮接着查
 const VIDEOS_PER_ROUND = 200;
 
-export type VideoState = { id: string; page: number; available: boolean };
+export type VideoState = {
+  id: string;
+  cid: string;
+  page: number;
+  available: boolean;
+};
 
 /**
- * 按一次查询结果更新同一个视频的若干分 P：可用状态变化记入操作日志，
+ * 按 cid 确认每个分 P：位置或可用状态有变化时更新资源并记入操作日志，
  * 并记下失效原因与检查时间；查不清时什么都不改
  * @returns 可用状态发生变化的分 P
  */
@@ -35,24 +40,38 @@ export async function applyAvailability(
   pool: Pool,
   rows: readonly VideoState[],
   state: Availability,
+  actor: Actor,
 ) {
   const changed: string[] = [];
   if (state.status === "unknown") return changed;
+  const pages =
+    state.status === "ok"
+      ? new Map(state.pages.map(({ cid, page }) => [cid, page]))
+      : null;
   for (const row of rows) {
-    const available = state.status === "ok" && state.pages.includes(row.page);
+    const page = pages?.get(Number(row.cid));
+    const available = page !== undefined;
+    const moved = page !== undefined && page !== row.page;
     const reason =
       state.status === "gone"
         ? state.reason
         : available
           ? null
           : "分 P 已不存在";
-    if (available !== row.available) {
+    if (moved || available !== row.available) {
       await applyChanges(
         pool,
-        [{ type: "video.update", id: row.id, data: { available } }],
-        checker,
+        [
+          {
+            type: "video.update",
+            id: row.id,
+            data: moved ? { available, page } : { available },
+          },
+        ],
+        actor,
+        { collected: true },
       );
-      changed.push(row.id);
+      if (available !== row.available) changed.push(row.id);
     }
     await pool.query(
       "UPDATE videos SET unavailable_reason=$2,checked_at=now() WHERE id=$1",
@@ -170,7 +189,7 @@ async function sweep(
     }
     // 同一个视频的分 P 一次请求就能确认，不论各自是否到期
     const rows = await pool.query<VideoState>(
-      "SELECT id,page,available FROM videos WHERE bvid=$1 AND status<>'rejected'",
+      "SELECT id,cid,page,available FROM videos WHERE bvid=$1 AND status<>'rejected'",
       [bvid],
     );
     const state = await readers.availability(bvid, signal);
@@ -198,7 +217,7 @@ async function sweep(
       continue;
     }
     unknownInRow = 0;
-    const changed = await applyAvailability(pool, rows.rows, state);
+    const changed = await applyAvailability(pool, rows.rows, state, checker);
     status = {
       ...status,
       checked: status.checked + rows.rows.length,

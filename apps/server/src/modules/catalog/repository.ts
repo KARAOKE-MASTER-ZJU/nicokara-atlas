@@ -37,7 +37,7 @@ export const toVideo = (row: Row): CatalogVideo => ({
   id: row.id as string,
   bvid: row.bvid as string,
   page: row.page as number,
-  cid: number(row.cid),
+  cid: Number(row.cid),
   songId: row.song_id as string | null,
   title: row.title as string,
   partTitle: row.part_title as string,

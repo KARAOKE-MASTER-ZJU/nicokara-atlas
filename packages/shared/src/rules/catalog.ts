@@ -61,7 +61,7 @@ export interface CatalogVideo {
   readonly bvid: string;
   readonly page: number;
   // B 站分 P 的固定编号（收录时记下；分 P 重排时 page 会变，cid 不变）
-  readonly cid: number | null;
+  readonly cid: number;
   readonly songId: string | null;
   readonly title: string;
   readonly partTitle: string;
@@ -106,6 +106,7 @@ export type SongFields = Partial<
 export type VideoFields = Partial<
   Pick<
     CatalogVideo,
+    | "page"
     | "songId"
     | "title"
     | "partTitle"
@@ -146,7 +147,6 @@ export type CatalogChange =
       readonly id?: string;
       readonly data: VideoFields & {
         bvid: string;
-        page?: number;
         cid: number;
         source?: string;
         sourceTags?: readonly string[];

@@ -54,7 +54,7 @@ function fakeBilibili() {
         if (gone.has(bvid)) return { status: "gone", reason: "视频已失效" };
         const known = videos.get(bvid);
         return known
-          ? { status: "ok", pages: known.parts.map((part) => part.page) }
+          ? { status: "ok", pages: known.parts }
           : { status: "unknown" };
       },
     },

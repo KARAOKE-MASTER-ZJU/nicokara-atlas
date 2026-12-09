@@ -419,7 +419,7 @@ const createdIds = (results: readonly PartResult[]) =>
   results.flatMap((r) => (r.status === "created" ? [r.id] : []));
 
 /**
- * 扫描一个视频的分 P：已收录的（含被排除的）跳过，新出现的分 P 收录为未审核
+ * 扫描一个视频的完整分 P 列表：按 cid 校正已有资源的序号和可用性，并收录新的分 P
  */
 async function scanVideo(
   pool: Pool,
@@ -453,16 +453,21 @@ async function scanVideo(
     else {
       // 读到了完整分 P 列表：库里这个视频的每个分 P 都按它更新可用性
       const pages = results.flatMap((r) =>
-        r.status === "failed" ? [] : [r.page],
+        r.status === "failed" ? [] : [{ cid: r.cid, page: r.page }],
       );
       // 订阅目标可能是 av 号，库里按 BV 号存，取结果里的 BV 号
       const bvid = results.find((r) => r.status !== "failed")?.bvid;
       if (bvid) {
         const rows = await pool.query<VideoState>(
-          "SELECT id,page,available FROM videos WHERE bvid=$1",
+          "SELECT id,cid,page,available FROM videos WHERE bvid=$1",
           [bvid],
         );
-        await applyAvailability(pool, rows.rows, { status: "ok", pages });
+        await applyAvailability(
+          pool,
+          rows.rows,
+          { status: "ok", pages },
+          scanner,
+        );
       }
     }
     counts.found = results.filter((r) => r.status !== "failed").length;

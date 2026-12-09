@@ -534,9 +534,14 @@ test("同一视频插入新分 P 后，新资源单独收录，原分 P 仍用�
   const source = videos.BV1cc411c7mC;
   const original = source.parts;
   const submit = async (page) => {
-    const { body } = await call("POST", "/submissions", {
-      links: [`https://www.bilibili.com/video/${source.bvid}/?p=${page}`],
-    });
+    const { body } = await call(
+      "POST",
+      "/submissions",
+      {
+        links: [`https://www.bilibili.com/video/${source.bvid}/?p=${page}`],
+      },
+      "member",
+    );
     return body.results[0];
   };
   try {
@@ -555,10 +560,13 @@ test("同一视频插入新分 P 后，新资源单独收录，原分 P 仍用�
     const moved = await submit(3);
     assert.deepEqual([moved.status, moved.id], ["exists", before.id]);
     const saved = (await library()).videos;
-    assert.deepEqual(Object.fromEntries(saved.map((v) => [v.cid, v.id])), {
-      3002: before.id,
-      3004: added.id,
-    });
+    assert.deepEqual(
+      Object.fromEntries(saved.map((v) => [v.cid, [v.id, v.page]])),
+      {
+        3002: [before.id, 3],
+        3004: [added.id, 2],
+      },
+    );
   } finally {
     source.parts = original;
     await db.end();

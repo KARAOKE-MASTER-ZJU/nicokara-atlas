@@ -34,7 +34,13 @@ export type SourceReader = (query: {
 
 /** 视频是否还在：ok 带现有分 P；gone 为确定失效；unknown 为这次没能确认（不改动） */
 export type Availability =
-  | { readonly status: "ok"; readonly pages: readonly number[] }
+  | {
+      readonly status: "ok";
+      readonly pages: readonly {
+        readonly cid: number;
+        readonly page: number;
+      }[];
+    }
   | { readonly status: "gone"; readonly reason: string }
   | { readonly status: "unknown" };
 export type AvailabilityReader = (
@@ -51,6 +57,7 @@ export interface SubmissionReaders {
 export type PartResult =
   | {
       readonly bvid: string;
+      readonly cid: number;
       readonly page: number;
       // rejected：这个分 P 之前被管理员排除过，不再收录（可在审核页撤销排除）
       readonly status: "created" | "exists" | "rejected";
@@ -75,7 +82,7 @@ const MAX_LINKS = 5;
 
 /**
  * 收录资源：读取视频详情，逐个分 P 匹配歌曲、标注人声与 LIVE，写入曲库
- * - 已收录的分 P 跳过并返回已有记录；被排除过的返回 rejected，不再收录；
+ * - 已收录的分 P 按 cid 更新序号并返回已有记录；被排除过的返回 rejected，不再收录；
  *   待入库的分 P 被人手动添加时直接放进曲库（写成已审核），按新收录返回
  * - 指定 songId 时，单 P 视频或指定了分 P 的链接直接挂到这首歌；多 P 视频仍按规则匹配
  * - 人手动添加的写成已审核（审核只用来确认机器的判断，见 docs/redesign.md §4）
@@ -184,62 +191,59 @@ export async function collectVideos(
     }
     const { rows } = await pool.query<{
       cid: string;
+      page: number;
       id: string;
       song_id: string | null;
       status: string;
-    }>("SELECT cid,id,song_id,status FROM videos WHERE bvid=$1", [video.bvid]);
+    }>("SELECT cid,page,id,song_id,status FROM videos WHERE bvid=$1", [
+      video.bvid,
+    ]);
     const existing = new Map(rows.map((row) => [Number(row.cid), row]));
     const changes: CatalogChange[] = [];
-    const created: PartResult[] = [];
+    // 需要写库的结果在整批提交成功后才返回。
+    const written: PartResult[] = [];
+    const selectedSong =
+      target.page !== null || video.parts.length === 1 ? forced : null;
     for (const part of parts) {
       const page = Number(part.page);
       const partTitle = String(part.part ?? "");
       const title = partText(video.title, partTitle, video.parts.length);
       const cid = Number(part.cid);
       const known = existing.get(cid);
-      // 订阅收进待入库的分 P 又被人手动添加：人挑过的就是卡拉 OK，直接放进曲库
-      if (known?.status === "pending" && status === "reviewed") {
-        changes.push({
-          type: "video.update",
-          id: known.id,
-          data: {
-            status: "reviewed",
-            ...(!known.song_id &&
-            forced &&
-            (target.page !== null || video.parts.length === 1)
-              ? { songId: forced.id }
-              : {}),
-          },
-        });
-        created.push({
-          bvid: video.bvid,
-          page,
-          status: "created",
-          id: known.id,
-          songId:
-            known.song_id ??
-            (forced && (target.page !== null || video.parts.length === 1)
-              ? forced.id
-              : null),
-          title,
-        });
-        continue;
-      }
       if (known) {
-        results.push({
+        // 人手动添加待入库的分 P 时直接通过审核，可以同时补挂指定的歌曲。
+        const approve = known.status === "pending" && status === "reviewed";
+        const attach = approve && !known.song_id ? selectedSong : null;
+        const result: PartResult = {
           bvid: video.bvid,
+          cid,
           page,
-          status: known.status === "rejected" ? "rejected" : "exists",
+          status: approve
+            ? "created"
+            : known.status === "rejected"
+              ? "rejected"
+              : "exists",
           id: known.id,
-          songId: known.song_id,
+          songId: known.song_id ?? attach?.id ?? null,
           title,
-        });
+        };
+        if (approve || known.page !== page) {
+          changes.push({
+            type: "video.update",
+            id: known.id,
+            data: {
+              page,
+              ...(approve ? { status: "reviewed" } : {}),
+              ...(attach ? { songId: attach.id } : {}),
+            },
+          });
+          written.push(result);
+        } else {
+          results.push(result);
+        }
         continue;
       }
-      const song =
-        forced && (target.page !== null || video.parts.length === 1)
-          ? forced
-          : matchSong(songs, title);
+      const song = selectedSong ?? matchSong(songs, title);
       const id = newId("v");
       const sourceTags = (video.tags ?? []).slice(0, 50);
       const durationSec = Number(part.duration) || null;
@@ -276,8 +280,9 @@ export async function collectVideos(
           sourceTags,
         },
       });
-      created.push({
+      written.push({
         bvid: video.bvid,
+        cid,
         page,
         status: "created",
         id,
@@ -297,10 +302,15 @@ export async function collectVideos(
       // 资源信息是刚从 B 站读来的；人手动添加待入库的同一分 P 时会把它标为通过（见 changes.ts 的 approve）
       await applyChanges(pool, changes, actor, { collected: true });
       // 刚读过视频详情，等于检查过一次可用性，失效检查不必马上再查
-      await pool.query("UPDATE videos SET checked_at=now() WHERE id=ANY($1)", [
-        created.flatMap((item) => (item.status === "created" ? [item.id] : [])),
-      ]);
-      results.push(...created);
+      const createdIds = written.flatMap((item) =>
+        item.status === "created" ? [item.id] : [],
+      );
+      if (createdIds.length)
+        await pool.query(
+          "UPDATE videos SET checked_at=now() WHERE id=ANY($1)",
+          [createdIds],
+        );
+      results.push(...written);
     } catch (error) {
       results.push({
         link: target.line,

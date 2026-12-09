@@ -188,7 +188,6 @@ export const parseVideoFields = (value: unknown) =>
   pick<
     VideoFields & {
       bvid?: string;
-      page?: number;
       cid?: number | null;
       source?: string;
       sourceTags?: string[];

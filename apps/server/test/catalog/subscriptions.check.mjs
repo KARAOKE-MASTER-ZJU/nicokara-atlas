@@ -53,7 +53,7 @@ function fakeBilibili() {
         if (gone.has(bvid)) return { status: "gone", reason: "视频已失效" };
         const known = videos.get(bvid);
         return known
-          ? { status: "ok", pages: known.parts.map((part) => part.page) }
+          ? { status: "ok", pages: known.parts }
           : { status: "unknown" };
       },
     },
@@ -239,30 +239,38 @@ test("失效检查：确定失效的标为不可用但不删除，恢复后标�
       links: ["BV1aa411c7mA", "BV1cc411c7mC"],
     });
     bilibili.gone.add("BV1aa411c7mA");
-    // 第 2 P 被 UP 主删掉了
-    bilibili.videos.get("BV1cc411c7mC").parts.pop();
+    // 插入一个新分 P，原第 1 P 占了被删除的第 2 P 的位置。
+    const multi = bilibili.videos.get("BV1cc411c7mC");
+    multi.parts = [
+      { cid: 1010, page: 1, part: "新歌", duration: 200 },
+      { ...multi.parts[0], page: 2 },
+    ];
     await ageAll(db);
     await check(db, bilibili.readers);
     const state = async () =>
       Object.fromEntries(
         (await library()).videos.map((v) => [
-          v.bvid + "#" + v.page,
-          v.available,
+          v.bvid + "#" + v.cid,
+          [v.page, v.available],
         ]),
       );
     assert.deepEqual(await state(), {
-      "BV1aa411c7mA#1": false,
-      "BV1cc411c7mC#1": true,
-      "BV1cc411c7mC#2": false,
+      "BV1aa411c7mA#1001": [1, false],
+      "BV1cc411c7mC#1001": [2, true],
+      "BV1cc411c7mC#1002": [2, false],
     });
     bilibili.gone.delete("BV1aa411c7mA");
     await ageAll(db);
     await check(db, bilibili.readers);
-    assert.equal((await state())["BV1aa411c7mA#1"], true);
+    assert.deepEqual((await state())["BV1aa411c7mA#1001"], [1, true]);
     bilibili.readers.availability = async () => ({ status: "unknown" });
     await ageAll(db);
     await check(db, bilibili.readers);
-    assert.equal((await state())["BV1aa411c7mA#1"], true, "查不清时不改");
+    assert.deepEqual(
+      (await state())["BV1aa411c7mA#1001"],
+      [1, true],
+      "查不清时不改",
+    );
   } finally {
     await db.end();
   }
@@ -503,7 +511,7 @@ test("维护设置只有管理员能改，超出范围的值被拒绝", async ()
   }
 });
 
-test("视频分 P 订阅每次扫描都按完整分 P 列表更新可用性：被删掉的分 P 标为不可用", async () => {
+test("视频订阅按 cid 更新分 P：删除中间一 P 后，后一 P 移到它的位置仍然可用", async () => {
   const { db, call, library, bilibili } = await setup();
   try {
     bilibili.videos.set(
@@ -512,19 +520,20 @@ test("视频分 P 订阅每次扫描都按完整分 P 列表更新可用性：�
     );
     await call("POST", "/subscriptions", { link: "BV1gg411c7mG" });
     await runDueSubscription(db, bilibili.readers);
-    bilibili.videos.get("BV1gg411c7mG").parts.splice(1, 1); // 删掉第 2 P
+    const multi = bilibili.videos.get("BV1gg411c7mG");
+    multi.parts = [multi.parts[0], { ...multi.parts[2], page: 2 }];
     await db.query(
       "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
     );
     await runDueSubscription(db, bilibili.readers);
     const parts = (await library()).videos
       .filter((v) => v.bvid === "BV1gg411c7mG")
-      .map((v) => [v.page, v.available])
-      .sort();
+      .sort((a, b) => a.cid - b.cid)
+      .map((v) => [v.cid, v.page, v.available]);
     assert.deepEqual(parts, [
-      [1, true],
-      [2, false],
-      [3, true],
+      [1001, 1, true],
+      [1002, 2, false],
+      [1003, 2, true],
     ]);
   } finally {
     await db.end();

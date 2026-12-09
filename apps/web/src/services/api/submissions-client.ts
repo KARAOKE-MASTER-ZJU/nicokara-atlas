@@ -3,6 +3,7 @@ import { apiRequest } from "./http.ts";
 export type PartResult =
   | {
       readonly bvid: string;
+      readonly cid: number;
       readonly page: number;
       readonly status: "created" | "exists" | "rejected";
       readonly id: string;

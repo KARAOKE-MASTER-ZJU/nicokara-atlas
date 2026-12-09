@@ -465,7 +465,7 @@ async function revertLevel(
   await writeLevel(context, parentId, level, after, "revert", auditId);
 }
 
-async function applyOne(context: Context, change: unknown) {
+async function applyOne(context: Context, change: unknown, collected: boolean) {
   if (!isRecord(change) || typeof change.type !== "string")
     throw fail(400, "修改格式不正确");
   if (change.type.startsWith("category.") && !context.curator)
@@ -485,14 +485,12 @@ async function applyOne(context: Context, change: unknown) {
   const id = checkId(change.id);
   if (verb === "update") {
     const fields = parsers[entity](change.data);
-    if (
-      entity === "video" &&
-      ("bvid" in fields ||
-        "page" in fields ||
-        "cid" in fields ||
-        "source" in fields)
-    )
-      throw fail(400, "资源的 BV 号、分 P 和来源不能修改");
+    if (entity === "video") {
+      if ("bvid" in fields || "cid" in fields || "source" in fields)
+        throw fail(400, "资源的 BV 号、cid 和来源不能修改");
+      if ("page" in fields && !collected)
+        throw fail(400, "分 P 序号由收录和失效检查更新");
+    }
     if (entity === "song" && "externalRef" in fields)
       throw fail(400, "歌曲的外部编号不能修改");
     const current = await lockExpected(context, entity, id, change.expected);
@@ -541,7 +539,7 @@ export async function applyChanges(
   pool: Pick<Pool, "connect">,
   changes: unknown,
   actor: Actor,
-  // 收录流水线（submissions）：资源信息是程序刚从 B 站读来的
+  // 收录或失效检查刚从 B 站确认的资源信息，可以据此更新分 P 序号
   { collected = false }: { collected?: boolean } = {},
 ): Promise<CatalogChangeResult> {
   const key = requireEditor(actor);
@@ -561,7 +559,7 @@ export async function applyChanges(
     const records = [];
     for (const [index, change] of changes.entries()) {
       try {
-        const result = await applyOne(context, change);
+        const result = await applyOne(context, change, collected);
         // 调顺序不对应单条记录
         if (result === undefined) continue;
         records.push({
