@@ -26,7 +26,7 @@ Windows PowerShell 的 `pnpm run deploy:check` 只在本机构建和打包。其
 
 ## 备份、恢复与检查
 
-查看 `journalctl -u nicokara-backup.service` 和 `status.json` 的 `checkedAt`、`verified`。恢复验证需要预先创建与源库不同的空库，且比较期间没有其他写入。步骤和测试命令见[备份说明](../../docs/ecs-backups.md)。其他 PostgreSQL 检查见[测试入口](../../tests/README.md)。
+查看 `journalctl -u nicokara-backup.service` 和 `status.json` 的 `checkedAt`、`verified`。恢复验证需要预先创建与源库不同的空库，且比较期间没有其他写入。步骤和测试命令见[备份说明](../../docs/ecs-backups.md)。自动化测试见[测试说明](../../tests/README.md)。
 
 ## 历史记录
 
@@ -57,8 +57,6 @@ API 服务启动及每分钟独立清理历史，按 saved_at 和 version 排序
 批量收藏通过 POST /api/favorites/batch，每批最多 500 项，由服务器会话确定所属账号，单条 SQL 保证每批原子性与幂等。客户端保留已成功批次，重试只发送剩余项。
 
 本地启动服务对 /api 请求使用固定 ECS 上游代理，将线上会话 Cookie 映射为仅限本地开发的 HttpOnly、SameSite=Strict Cookie；仅接受 localhost/127.0.0.1 的同源请求。线上 Cookie 安全属性保持不变。允许列表中的跨源响应包含凭据许可。
-
-server/http/review-fixes.pg-check.mjs 使用独立连接的 PostgreSQL 临时表，验证旧账号密码、会话、收藏不变及批量收藏隔离；不会写入真实账户表。
 
 ### 正式域名恢复（2026-10-17）
 

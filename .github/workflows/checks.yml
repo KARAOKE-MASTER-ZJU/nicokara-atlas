@@ -46,7 +46,6 @@ jobs:
     timeout-minutes: 20
     env:
       DATABASE_URL: ""
-      ATLAS_TEST_DATABASE_URL: ""
       NICOKARA_API_UPSTREAM: ""
       NICOKARA_ALLOW_REMOTE_API: "false"
     steps:

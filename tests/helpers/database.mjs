@@ -10,9 +10,26 @@ export async function openTestDatabase() {
   await db.exec(await readSchema());
   const query = async (sql, args) =>
     args ? db.query(sql, args) : ((await db.exec(sql)).at(-1) ?? { rows: [] });
+  // PGlite 只有一个数据库会话。事务持有连接时，其他请求的查询也要等它释放。
+  let available = Promise.resolve();
+  async function connect() {
+    const previous = available;
+    const { promise, resolve: release } = Promise.withResolvers();
+    available = promise;
+    await previous;
+    return { query, release };
+  }
+
   return {
-    query,
-    connect: async () => ({ query, release() {} }),
+    connect,
+    async query(sql, args) {
+      const client = await connect();
+      try {
+        return await client.query(sql, args);
+      } finally {
+        client.release();
+      }
+    },
     end: () => db.close(),
   };
 }

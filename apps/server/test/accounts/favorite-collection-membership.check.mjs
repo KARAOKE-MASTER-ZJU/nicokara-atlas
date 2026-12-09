@@ -1,85 +1,53 @@
+import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { pathToFileURL } from "node:url";
-import { createPool } from "../../dist/infra/db/database.js";
-import { temporarySchema } from "../../../../tests/helpers/schema.mjs";
 import {
   listFavoriteCollections,
   changeFavoriteCollections,
   setFavoritesBatch,
 } from "../../dist/modules/favorites/service.js";
+import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
 
-// An explicitly supplied in-memory PostgreSQL engine, or the guarded local test DB.
-let pool, close;
-if (process.env.ATLAS_PGLITE_MODULE) {
-  const { PGlite } = await import(
-      pathToFileURL(process.env.ATLAS_PGLITE_MODULE).href
-    ),
-    db = new PGlite();
-  const query = (sql, args) =>
-    args
-      ? db.query(sql, args)
-      : db.exec(sql).then((results) => results[0] || { rows: [] });
-  pool = { query, connect: async () => ({ query, release() {} }) };
-  close = () => db.close();
-} else {
-  await import("../../../../tests/helpers/test-database-env.mjs");
-  pool = createPool();
-  close = () => pool.end();
-}
-const client = await pool.connect(),
-  temporary = {
-    query: (...args) => client.query(...args),
-    connect: async () => ({
-      query: (...args) => client.query(...args),
-      release() {},
-    }),
-  };
-try {
-  await client.query(
-    await temporarySchema(
-      "profiles",
-      "user_favorites",
-      "user_favorite_collections",
-    ),
-  );
+test("collection memberships, ordering and favorites stay consistent for each account", async (t) => {
+  const db = await openTestDatabase();
+  t.after(() => db.end());
   const alice = randomUUID(),
     bob = randomUUID(),
     a = randomUUID(),
     b = randomUUID();
-  await client.query(
+  await db.query(
     "INSERT INTO profiles(id,username) VALUES($1,'alice'),($2,'bob')",
     [alice, bob],
   );
-  await client.query(
+  await db.query(
     "INSERT INTO user_favorites(profile_id,item_id,created_at) VALUES($1,'old-a','2020-01-01'),($1,'old-b','2020-01-02'),($2,'bob-song','2020-01-01')",
     [alice, bob],
   );
-  let state = await listFavoriteCollections(temporary, alice);
+  let state = await listFavoriteCollections(db, alice);
   assert.deepEqual(state.collections, [
     { id: "default", name: "默认收藏夹", itemIds: ["old-a", "old-b"] },
   ]);
   assert.deepEqual(
-    (await listFavoriteCollections(temporary, alice)).collections,
+    (await listFavoriteCollections(db, alice)).collections,
     state.collections,
   );
-  await changeFavoriteCollections(temporary, alice, {
+  await changeFavoriteCollections(db, alice, {
     action: "create",
     collectionId: a,
     name: "练歌",
   });
-  await changeFavoriteCollections(temporary, alice, {
+  await changeFavoriteCollections(db, alice, {
     action: "create",
     collectionId: b,
     name: "演出",
   });
-  await changeFavoriteCollections(temporary, alice, {
+  await changeFavoriteCollections(db, alice, {
     action: "membership",
     itemIds: ["old-a"],
     collectionIds: [a, b],
     mode: "replace",
   });
-  state = await listFavoriteCollections(temporary, alice);
+  state = await listFavoriteCollections(db, alice);
   assert.deepEqual(
     state.collections.find((collection) => collection.id === "default").itemIds,
     ["old-b"],
@@ -89,40 +57,40 @@ try {
       .filter((collection) => [a, b].includes(collection.id))
       .every((collection) => collection.itemIds.includes("old-a")),
   );
-  await changeFavoriteCollections(temporary, alice, {
+  await changeFavoriteCollections(db, alice, {
     action: "membership",
     itemIds: ["song-c", "song-d"],
     collectionIds: [a],
     mode: "add",
   });
-  await changeFavoriteCollections(temporary, alice, {
+  await changeFavoriteCollections(db, alice, {
     action: "move",
     collectionId: a,
     itemIds: ["song-d"],
     beforeItemId: "old-a",
   });
-  state = await listFavoriteCollections(temporary, alice);
+  state = await listFavoriteCollections(db, alice);
   assert.deepEqual(
     state.collections.find((collection) => collection.id === a).itemIds,
     ["song-d", "old-a", "song-c"],
   );
-  await changeFavoriteCollections(temporary, alice, {
+  await changeFavoriteCollections(db, alice, {
     action: "move",
     collectionId: a,
     itemIds: ["song-d"],
     beforeItemId: "old-a",
   });
   assert.deepEqual(
-    (await listFavoriteCollections(temporary, alice)).collections,
+    (await listFavoriteCollections(db, alice)).collections,
     state.collections,
     "replayed moves are idempotent",
   );
   const baseItemIds = ["song-d", "old-a", "song-c"],
     itemIds = ["old-a", "song-c", "song-d"];
   const reorder = { action: "reorder", collectionId: a, baseItemIds, itemIds };
-  await changeFavoriteCollections(temporary, alice, reorder);
-  await changeFavoriteCollections(temporary, alice, reorder);
-  state = await listFavoriteCollections(temporary, alice);
+  await changeFavoriteCollections(db, alice, reorder);
+  await changeFavoriteCollections(db, alice, reorder);
+  state = await listFavoriteCollections(db, alice);
   assert.deepEqual(
     state.collections.find((collection) => collection.id === a).itemIds,
     itemIds,
@@ -132,38 +100,34 @@ try {
     ["old-a"],
   );
   await assert.rejects(
-    changeFavoriteCollections(temporary, alice, {
+    changeFavoriteCollections(db, alice, {
       ...reorder,
       itemIds: baseItemIds,
     }),
     (error) => error.status === 409,
   );
   await assert.rejects(
-    changeFavoriteCollections(temporary, bob, reorder),
+    changeFavoriteCollections(db, bob, reorder),
     /合集不存在/,
   );
-  await changeFavoriteCollections(temporary, alice, {
+  await changeFavoriteCollections(db, alice, {
     action: "remove",
     collectionId: a,
     itemIds: ["old-a"],
   });
   assert(
-    (await listFavoriteCollections(temporary, alice)).favorites.includes(
-      "old-a",
-    ),
+    (await listFavoriteCollections(db, alice)).favorites.includes("old-a"),
     "other collection preserves the favorite",
   );
-  await setFavoritesBatch(temporary, alice, ["legacy-new"], true);
-  state = await listFavoriteCollections(temporary, alice);
+  await setFavoritesBatch(db, alice, ["legacy-new"], true);
+  state = await listFavoriteCollections(db, alice);
   assert(state.collections[0].itemIds.includes("legacy-new"));
-  await setFavoritesBatch(temporary, alice, ["old-a"], false);
+  await setFavoritesBatch(db, alice, ["old-a"], false);
   assert(
-    !(await listFavoriteCollections(temporary, alice)).favorites.includes(
-      "old-a",
-    ),
+    !(await listFavoriteCollections(db, alice)).favorites.includes("old-a"),
   );
   await assert.rejects(
-    changeFavoriteCollections(temporary, bob, {
+    changeFavoriteCollections(db, bob, {
       action: "membership",
       itemIds: ["private"],
       collectionIds: [a],
@@ -171,11 +135,11 @@ try {
     }),
     /合集不存在/,
   );
-  assert.deepEqual((await listFavoriteCollections(temporary, bob)).favorites, [
+  assert.deepEqual((await listFavoriteCollections(db, bob)).favorites, [
     "bob-song",
   ]);
   await assert.rejects(
-    changeFavoriteCollections(temporary, alice, {
+    changeFavoriteCollections(db, alice, {
       action: "move",
       collectionId: a,
       itemIds: ["missing"],
@@ -184,33 +148,26 @@ try {
     /内容已变化/,
   );
   await assert.rejects(
-    changeFavoriteCollections(temporary, alice, {
+    changeFavoriteCollections(db, alice, {
       action: "create",
       collectionId: randomUUID(),
       name: "练歌",
     }),
     /同名/,
   );
-  await changeFavoriteCollections(temporary, alice, {
+  await changeFavoriteCollections(db, alice, {
     action: "delete",
     collectionId: a,
   });
-  state = await listFavoriteCollections(temporary, alice);
+  state = await listFavoriteCollections(db, alice);
   assert(state.collections[0].itemIds.includes("song-c"));
   assert(state.collections[0].itemIds.includes("song-d"));
   const databaseFavorites = (
-    await client.query(
-      "SELECT item_id FROM user_favorites WHERE profile_id=$1",
-      [alice],
-    )
+    await db.query("SELECT item_id FROM user_favorites WHERE profile_id=$1", [
+      alice,
+    ])
   ).rows
     .map((row) => row.item_id)
     .sort();
   assert.deepEqual(databaseFavorites, [...state.favorites].sort());
-  console.log(
-    "Favorite collection SQL: legacy migration, multiple memberships, independent/idempotent ordering, removal, legacy writes, account isolation and preservation passed.",
-  );
-} finally {
-  client.release();
-  await close();
-}
+});

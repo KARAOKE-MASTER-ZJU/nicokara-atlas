@@ -12,15 +12,6 @@
 2. 在 ECS 解包目录运行 `node server/restore-check.mjs`，在源码仓库根目录运行 `pnpm run server:restore-check`。可通过 `PG_RESTORE` 指定兼容的 PostgreSQL 客户端。
 3. 检查结果的 `identical:true`。命令逐表比较曲库（歌曲、资源、分类及其挂载、UP 主、操作日志）与账户、收藏、管理员共九张表，只写入恢复目标，不切换应用连接。完成验证后按运维流程处理测试库。
 
-本机演练另建两个空的回环库，分别配置 `ATLAS_TEST_DATABASE_URL`（`atlas_test_...`）和 `RESTORE_DATABASE`（`atlas_restore_test_...`）。需要时指定 `PG_DUMP`、`PG_RESTORE`。
-
-```sh
-pnpm run build:server
-node --env-file=.env.test.local apps/server/test/db/backup-restore.pg-check.mjs
-```
-
-该检查使用合成数据和模拟对象存储，按 `schema.sql` 建表，执行真正的 dump、加密、恢复及九表比较，不读取继承的生产 `DATABASE_URL`。
-
 ## 保留与排查
 
 最近 30 份已完成的备份及其分片会保留；失败的残留对象不计入该数量。检查 bucket 占用时单独排查未完成上传。密钥、备份与临时输出不进 Git。旧单对象备份超过桶大小上限的故障发生于 2026 年 10 月，当前使用分片上传，无须提高对象上限或公开 bucket。

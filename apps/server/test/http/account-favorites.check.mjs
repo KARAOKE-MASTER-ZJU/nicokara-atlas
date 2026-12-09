@@ -1,8 +1,7 @@
-import "../../../../tests/helpers/test-database-env.mjs";
-// No persistent fixtures: all writes are isolated in this connection's temporary tables.
+import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createPool } from "../../dist/infra/db/database.js";
+import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
 import {
   hashPassword,
   tokenHash,
@@ -13,35 +12,29 @@ import {
 } from "../../dist/modules/accounts/service.js";
 import { setFavoritesBatch } from "../../dist/modules/favorites/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
-import { temporarySchema } from "../../../../tests/helpers/schema.mjs";
-const pool = createPool(),
-  client = await pool.connect(),
-  query = client.query.bind(client),
-  db = { query, connect: async () => ({ query, release() {} }) };
-try {
-  await query(
-    await temporarySchema(
-      "profiles",
-      "user_sessions",
-      "user_favorites",
-      "user_favorite_collections",
-    ),
-  );
+
+test("registration and batch favorites preserve existing accounts and sessions", async (t) => {
+  const db = await openTestDatabase();
+  const api = createTestApp(db, { allowedOrigins: ["http://127.0.0.1:8787"] });
+  t.after(async () => {
+    await api.close();
+    await db.end();
+  });
   const id = randomUUID(),
     passwordHash = await hashPassword("123456");
-  await query(
+  await db.query(
     "INSERT INTO profiles(id,username,password_hash,must_change_password) VALUES($1,$2,$3,false)",
     [id, "Existing User", passwordHash],
   );
-  await query(
+  await db.query(
     "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 day')",
     [tokenHash("existing-session"), id],
   );
-  await query("INSERT INTO user_favorites VALUES($1,$2)", [
+  await db.query("INSERT INTO user_favorites VALUES($1,$2)", [
     id,
     "existing-favorite",
   ]);
-  const before = (await query("SELECT * FROM profiles ORDER BY id")).rows;
+  const before = (await db.query("SELECT * FROM profiles ORDER BY id")).rows;
   await assert.rejects(
     registerUser(db, "Missing Password"),
     (e) => e.status === 400,
@@ -53,7 +46,7 @@ try {
   const oldLogin = await loginUser(db, "Existing User", "123456");
   assert.equal(oldLogin.username, "Existing User");
   assert.deepEqual(
-    (await query("SELECT * FROM profiles ORDER BY id")).rows,
+    (await db.query("SELECT * FROM profiles ORDER BY id")).rows,
     before,
   );
   const created = await registerUser(db, "New Review User", "chosen-password");
@@ -63,7 +56,9 @@ try {
     (e) => e.status === 401,
   );
   const newId = (
-    await query("SELECT id FROM profiles WHERE username=$1", [created.username])
+    await db.query("SELECT id FROM profiles WHERE username=$1", [
+      created.username,
+    ])
   ).rows[0].id;
   const ids = Array.from({ length: 500 }, (_, i) => "track-" + i);
   await setFavoritesBatch(db, newId, ids, true);
@@ -71,14 +66,14 @@ try {
   assert.equal(
     Number(
       (
-        await query("SELECT count(*) FROM user_favorites WHERE profile_id=$1", [
-          newId,
-        ])
+        await db.query(
+          "SELECT count(*) FROM user_favorites WHERE profile_id=$1",
+          [newId],
+        )
       ).rows[0].count,
     ),
     500,
   );
-  const api = createTestApp(db, { allowedOrigins: ["http://127.0.0.1:8787"] });
   const res = await api.inject({
     url: "https://test.local/api/favorites/batch",
     method: "POST",
@@ -97,39 +92,34 @@ try {
   assert.equal(
     Number(
       (
-        await query("SELECT count(*) FROM user_favorites WHERE profile_id=$1", [
-          newId,
-        ])
+        await db.query(
+          "SELECT count(*) FROM user_favorites WHERE profile_id=$1",
+          [newId],
+        )
       ).rows[0].count,
     ),
     0,
   );
   assert.equal(
     (
-      await query("SELECT item_id FROM user_favorites WHERE profile_id=$1", [
+      await db.query("SELECT item_id FROM user_favorites WHERE profile_id=$1", [
         id,
       ])
     ).rows[0].item_id,
     "existing-favorite",
   );
   assert.equal(
-    (await query("SELECT password_hash FROM profiles WHERE id=$1", [id]))
+    (await db.query("SELECT password_hash FROM profiles WHERE id=$1", [id]))
       .rows[0].password_hash,
     passwordHash,
   );
   assert.equal(
     (
-      await query(
+      await db.query(
         "SELECT count(*)::int AS n FROM user_sessions WHERE token_hash=$1",
         [tokenHash("existing-session")],
       )
     ).rows[0].n,
     1,
   );
-  console.log(
-    "PASS: temporary PostgreSQL tables verify old account/password/session/favorites preservation, chosen registration passwords, duplicate denial, 500-item idempotent batches and session owner isolation.",
-  );
-} finally {
-  client.release();
-  await pool.end();
-}
+});

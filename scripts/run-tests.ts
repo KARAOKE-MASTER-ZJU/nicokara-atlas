@@ -5,10 +5,6 @@ import { buildServer } from "./build-server.ts";
 
 // Only source directories are searched: outputs/ can contain entire old checkouts.
 const manualChecks = new Map([
-  [
-    "apps/server/test/integration.check.mjs",
-    "Dedicated PostgreSQL integration database",
-  ],
   ["tests/integration/local-start.check.mjs", "pnpm run test:local"],
 ]);
 function discover(directory: string): string[] {

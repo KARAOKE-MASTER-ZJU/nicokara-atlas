@@ -1,8 +1,7 @@
-import "../../../tests/helpers/test-database-env.mjs";
+import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { createPool } from "../dist/infra/db/database.js";
+import { openTestDatabase } from "../../../tests/helpers/database.mjs";
 import { readCatalog } from "../dist/modules/catalog/read.js";
 import { createTestApp } from "../../../tests/helpers/server-api.mjs";
 import {
@@ -14,35 +13,37 @@ import {
   encryptBackup,
   decryptBackup,
 } from "../dist/operations/backup/backup.js";
-const pool = createPool();
-const schema = process.env.ATLAS_TEST_SCHEMA;
-if (!/^atlas_test_[a-z0-9_]+$/.test(schema || ""))
-  throw new Error("ATLAS_TEST_SCHEMA must identify an isolated test schema");
-await pool.query(`CREATE SCHEMA ${schema}`);
-await pool.end();
-const isolated = createPool(
-  process.env.DATABASE_URL +
-    (process.env.DATABASE_URL.includes("?") ? "&" : "?") +
-    `options=${encodeURIComponent("-c search_path=" + schema)}`,
-);
-const api = createTestApp(isolated);
-const request = (route, method = "GET", data, headers = {}) =>
-  api.inject({
-    url: "https://test.local/api" + route,
-    method,
-    headers: { "Content-Type": "application/json", ...headers },
-    ...(data !== undefined ? { payload: JSON.stringify(data) } : {}),
+
+async function setupApi(t) {
+  const db = await openTestDatabase();
+  const api = createTestApp(db);
+  t.after(async () => {
+    await api.close();
+    await db.end();
   });
-try {
-  await isolated.query(
-    await readFile(new URL("../resources/schema.sql", import.meta.url), "utf8"),
-  );
-  const initialPassword = "first-password-local-test";
+  const request = (route, method = "GET", data, headers = {}) =>
+    api.inject({
+      url: "https://test.local/api" + route,
+      method,
+      headers: { "Content-Type": "application/json", ...headers },
+      ...(data !== undefined ? { payload: JSON.stringify(data) } : {}),
+    });
+  return { db, request };
+}
+
+const initialPassword = "first-password-local-test";
+async function registerMember(request) {
   const registration = await request("/users/register", "POST", {
     username: "测试用户",
     password: initialPassword,
   });
   assert.equal(registration.statusCode, 201);
+  return registration;
+}
+
+test("member sessions protect catalog writes, roll back an invalid batch and reject conflicting edits", async (t) => {
+  const { db, request } = await setupApi(t);
+  const registration = await registerMember(request);
   const cookieHeader = registration.headers["set-cookie"] ?? null;
   assert.match(
     cookieHeader,
@@ -56,12 +57,12 @@ try {
   const song = { type: "song.create", data: { title: "Test" } };
   // 普通用户先建歌，再把已收录的资源挂到不存在的歌，整批应回滚。
   const videoId = "v_existing";
-  await isolated.query(
+  await db.query(
     `INSERT INTO videos(id,bvid,cid,title,source)
      VALUES ($1,'BV1xx411c7mD',1001,'已收录资源','submission')`,
     [videoId],
   );
-  const before = await readCatalog(isolated);
+  const before = await readCatalog(db);
   const invalid = await request(
     "/changes",
     "POST",
@@ -75,7 +76,7 @@ try {
   );
   assert.equal(invalid.statusCode, 400);
   assert.equal(invalid.json().code, "SONG_MISSING");
-  assert.deepEqual(await readCatalog(isolated), before);
+  assert.deepEqual(await readCatalog(db), before);
   assert.equal(
     (await request("/changes", "POST", { changes: [song] })).statusCode,
     401,
@@ -112,9 +113,7 @@ try {
     edits.find((edit) => edit.statusCode === 409).json().code,
     "STALE",
   );
-  const saved = (await readCatalog(isolated)).songs.find(
-    (row) => row.id === songId,
-  );
+  const saved = (await readCatalog(db)).songs.find((row) => row.id === songId);
   assert.equal(
     saved.note,
     notes[edits.findIndex((edit) => edit.statusCode === 200)],
@@ -130,6 +129,11 @@ try {
     ).statusCode,
     403,
   );
+});
+
+test("favorites follow the session owner and old credentials expire after password changes and logout", async (t) => {
+  const { request } = await setupApi(t);
+  const registration = await registerMember(request);
   const user = await registration.json(),
     auth = { Authorization: "Bearer " + user.access_token };
   assert.equal(user.must_change_password, false);
@@ -264,6 +268,10 @@ try {
     (await request("/favorites", "GET", undefined, newAuth)).statusCode,
     401,
   );
+});
+
+test("admin sessions require valid credentials and existing bcrypt hashes still verify", async (t) => {
+  const { db, request } = await setupApi(t);
   const password = "test-only-" + randomUUID(),
     hash = await hashPassword(password);
   assert.equal(await verifyPassword(password, hash), true);
@@ -272,7 +280,7 @@ try {
     await verifyPassword(password, await bcrypt.hash(password, 10)),
     true,
   );
-  await isolated.query(
+  await db.query(
     "INSERT INTO admins(id,email,password_hash) VALUES ($1,$2,$3)",
     [randomUUID(), "test@example.invalid", hash],
   );
@@ -311,6 +319,9 @@ try {
     ).admin,
     false,
   );
+});
+
+test("encrypted backups round-trip and reject tampered ciphertext", () => {
   const plaintext = Buffer.from("test backup"),
     key = Buffer.alloc(32, 42),
     encrypted = encryptBackup(plaintext, key);
@@ -318,23 +329,4 @@ try {
   const tampered = Buffer.from(encrypted);
   tampered[tampered.length - 1] ^= 1;
   assert.throws(() => decryptBackup(tampered, key));
-  console.log(
-    JSON.stringify({
-      success: true,
-      checks: [
-        "invalid relation rejection",
-        "cross-origin rejection",
-        "authenticated library writes",
-        "concurrent edits of one record",
-        "account-scoped favorites",
-        "password and session authentication",
-        "encrypted backup integrity",
-      ],
-    }),
-  );
-} finally {
-  await isolated.end();
-  const cleanup = createPool();
-  await cleanup.query(`DROP SCHEMA ${schema} CASCADE`);
-  await cleanup.end();
-}
+});

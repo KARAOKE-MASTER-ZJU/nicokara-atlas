@@ -93,7 +93,6 @@ docker exec atlas-pg psql -U atlas_dev -c "UPDATE profiles SET role='admin' WHER
 | ---------------------------- | ------------------------- | -------------------------------------------- |
 | `.env.local.example`         | `.env.local`              | 前端开发与本地服务的代理配置（从根目录读取） |
 | `.env.server.example`        | `.env.server.local`       | 本地 Fastify 后端与 PostgreSQL 连接配置      |
-| `.env.test.example`          | `.env.test.local`         | 独立 PostgreSQL 测试库配置                   |
 | `ops/ecs/deploy.example.ps1` | `config/deploy.local.ps1` | 本机 Workbench 路径与 ECS 部署覆盖参数       |
 
 生产环境配置位于 ECS 的 `/etc/nicokara-atlas/app.env`，不进入 Git。
@@ -190,4 +189,4 @@ git switch --no-track -c refactor/my-task upstream/main
 | [企划导入](docs/importer.md)            | 导入程序、工作程序协议、目录与导入            |
 | [人声检测](apps/vocal-worker/README.md) | 人声检测工作程序、模型与运行                  |
 | [工作程序服务](ops/workers/README.md)   | 两个工作程序的 systemd 安装与升级             |
-| [测试说明](tests/README.md)             | 离线、浏览器与独立 PostgreSQL 检查入口        |
+| [测试说明](tests/README.md)             | 离线、浏览器与本地启动检查入口                |
