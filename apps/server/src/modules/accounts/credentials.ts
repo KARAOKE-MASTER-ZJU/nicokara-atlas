@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import bcrypt from "bcryptjs";
 
 // Promise 化的 scrypt 密钥派生函数
-export const scrypt = promisify(scryptCallback) as (
+const scrypt = promisify(scryptCallback) as (
   password: string,
   salt: string,
   keyLength: number,

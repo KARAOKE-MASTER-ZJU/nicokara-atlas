@@ -26,13 +26,13 @@ export type Entity = "song" | "video" | "category";
 export const fail = (status: number, message: string, code?: string) =>
   Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 
-/** 操作日志里记录的操作者，如 user:<id>、admin:<id> */
+/** 登录账号统一记为 user:<id>，后台任务和 API Key 分别用 system 和 key 前缀。 */
 export const actorKey = (actor: Actor) =>
   (actor.kind || "user") + ":" + actor.id;
 
 /**
  * 确认操作者可以编辑曲库，并返回日志里使用的操作者标识
- * 目前所有已登录账号都能编辑；用户分级（profiles.role）后只改这里
+ * 所有已登录账号都能编辑
  * @param actor 当前登录账号
  */
 export function requireEditor(actor: Actor) {
@@ -41,11 +41,10 @@ export function requireEditor(actor: Actor) {
 
 /**
  * 是否可以管理站点（订阅、企划导入、API Key、维护设置、停用账号；状态页看提交人与错误原文）：
- * 管理员账号，或分级为 admin 的普通账号
+ * 登录账号的分级为 admin 时可以管理站点
  * @param actor 当前登录账号
  */
-export const canManage = (actor: Actor) =>
-  actor.kind === "admin" || actor.role === "admin";
+export const canManage = (actor: Actor) => actor.role === "admin";
 
 /**
  * 是否可以整理曲库（docs/redesign.md §7）：受信任账号（profiles.role = 'trusted'）、管理员和

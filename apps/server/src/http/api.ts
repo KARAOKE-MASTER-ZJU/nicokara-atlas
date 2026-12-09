@@ -55,9 +55,7 @@ export function registerApi(
       rateLimit(
         request.headers,
         route,
-        route.startsWith("/api/users/") || route === "/api/admin/login"
-          ? 10
-          : 120,
+        route.startsWith("/api/users/") ? 10 : 120,
       );
     });
     // 请求体解析后执行账号级登录限流和全局只读模式拦截

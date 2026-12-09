@@ -259,7 +259,7 @@ create table if not exists profiles (
   must_change_password boolean not null default true,
   -- 用户分级（user | trusted | admin）：user 只能补充曲库，trusted 另外能整理（排除、删除、改曲名演唱者、整理分类），admin 另外能管理站点，
   -- 见 modules/catalog/model.ts 的 canCurate、canManage
-  role text not null default 'user',
+  role text not null default 'user' check (role in ('user', 'trusted', 'admin')),
   -- 管理员停用的账号：不能登录，已有会话失效
   disabled boolean not null default false
 );
@@ -267,18 +267,6 @@ create unique index if not exists profiles_username_unique on profiles (lower(us
 create table if not exists user_sessions (
   token_hash text primary key,
   profile_id uuid not null references profiles(id) on delete cascade,
-  expires_at timestamptz not null
-);
-create table if not exists admins (
-  id uuid primary key,
-  email text not null,
-  password_hash text not null,
-  enabled boolean not null default true
-);
-create unique index if not exists admins_email_unique on admins (lower(email));
-create table if not exists admin_sessions (
-  token_hash text primary key,
-  admin_id uuid not null references admins(id) on delete cascade,
   expires_at timestamptz not null
 );
 -- 收藏

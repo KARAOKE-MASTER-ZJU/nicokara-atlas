@@ -3,12 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { transaction } from "@/infra/db/database.js";
 import type { DatabaseQuery } from "@/infra/db/database.js";
-import {
-  hashPassword,
-  verifyPassword,
-  tokenHash,
-  scrypt,
-} from "./credentials.js";
+import { hashPassword, verifyPassword, tokenHash } from "./credentials.js";
 import type { Actor, UserAccount, UserSessionResponse } from "./model.js";
 import * as repository from "./repository.js";
 import { canManage } from "@/modules/catalog/model.js";
@@ -37,7 +32,7 @@ async function withPasswordHashSlot<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /**
- * 校验普通用户会话令牌并返回对应账号
+ * 校验用户会话令牌并返回对应账号
  * @param db 数据库查询对象
  * @param token 客户端传入的会话令牌
  * @param requireChanged 是否要求用户已完成初始密码修改
@@ -73,7 +68,7 @@ async function issueUserSession(
     username: row.username,
     access_token: token,
     must_change_password: row.must_change_password,
-    role: row.role ?? "user",
+    role: row.role,
   };
 }
 
@@ -96,11 +91,11 @@ export async function registerUser(
   // 用户名按 lower(username) 唯一约束插入，冲突时返回 409
   const row = await repository.insertUser(db, randomUUID(), name, hash);
   if (!row) throw fail("用户名已被使用", 409);
-  return issueUserSession(db, { ...row, must_change_password: false });
+  return issueUserSession(db, row);
 }
 
 /**
- * 校验普通用户凭证并签发登录会话
+ * 校验用户名与密码并签发登录会话
  * @param db 数据库查询对象
  * @param name 用户名
  * @param password 明文密码
@@ -164,7 +159,7 @@ export async function changePassword(
 }
 
 /**
- * 注销指定令牌对应的普通用户会话
+ * 注销指定令牌对应的用户会话
  * @param db 数据库查询对象
  * @param token 会话令牌
  */
@@ -173,48 +168,7 @@ export async function logoutUser(db: DatabaseQuery, token: string) {
 }
 
 /**
- * 校验管理员邮箱与密码并签发 8 小时会话令牌
- * @param db 数据库查询对象
- * @param email 管理员邮箱
- * @param password 明文密码
- * @returns 管理员访问令牌及过期秒数
- */
-export async function loginAdmin(
-  db: DatabaseQuery,
-  email: unknown,
-  password: unknown,
-) {
-  if (
-    typeof email !== "string" ||
-    typeof password !== "string" ||
-    password.length > 1024
-  )
-    throw fail("邮箱或密码错误");
-  const admin = await repository.findAdminForLogin(db, email.trim());
-  if (!admin || !(await verifyPassword(password, admin.password_hash))) {
-    // 管理员不存在时补做一次 scrypt 计算，避免通过耗时区分邮箱是否存在
-    if (!admin) await scrypt(password, "invalid-admin-timing", 64);
-    throw fail("邮箱或密码错误");
-  }
-  const token = randomBytes(32).toString("base64url");
-  await repository.clearExpiredAdminSessions(db);
-  await repository.insertAdminSession(db, tokenHash(token), admin.id);
-  return { access_token: token, expires_in: 28800 };
-}
-
-/**
- * 检查令牌是否对应有效的管理员会话
- * @param db 数据库查询对象
- * @param token 会话令牌
- * @returns 是否为有效管理员
- */
-export async function isAdmin(db: DatabaseQuery, token: unknown) {
-  if (!token || typeof token !== "string" || token.length > 256) return false;
-  return repository.hasAdminSession(db, tokenHash(token));
-}
-
-/**
- * 从会话令牌解析操作者身份，依次尝试普通用户与管理员
+ * 从 API Key 或登录会话解析操作者身份
  * @param db 数据库查询对象
  * @param token 会话令牌
  * @returns 带 kind 标识的操作者对象
@@ -226,17 +180,7 @@ export async function resolveActor(
   // 外部工作程序用 API Key（Authorization: Bearer atk_…）
   const key = await keyActor(db, token);
   if (key) return key;
-  try {
-    return { ...(await userSession(db, token)), kind: "user" };
-  } catch (error) {
-    // 仅在普通用户未认证（401）时回退检查管理员会话，其他错误直接透传
-    if ((error as { status?: number }).status !== 401) throw error;
-    if (await isAdmin(db, token)) {
-      const row = await repository.findAdminActor(db, tokenHash(token));
-      if (row) return { id: row.id, username: row.email, kind: "admin" };
-    }
-    throw error;
-  }
+  return { ...(await userSession(db, token)), kind: "user" };
 }
 
 /**
@@ -313,7 +257,7 @@ export async function listUsers(
       id: row.id,
       username: row.username,
       createdAt: row.created_at,
-      role: row.role === "admin" || row.role === "trusted" ? row.role : "user",
+      role: row.role,
       disabled: row.disabled,
       mustChangePassword: row.must_change_password,
       changes: row.changes,

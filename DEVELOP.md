@@ -77,13 +77,13 @@ pnpm dev:backend
 ```
 
 3. 复制 `.env.local.example` 为 `.env.local`，设置 `NICOKARA_API_UPSTREAM=http://127.0.0.1:8788`，重启 `pnpm dev` 或 `pnpm start`。
-4. 在网页上注册账号。登录用户都能编辑和审核；订阅、导入、API Key 与停用账号要管理员，把自己的账号设为管理员：
+4. 在网页上注册账号。要在本地管理订阅、导入、API Key 或其他账号，在开发数据库执行以下命令，将自己的账号设为管理员。
 
 ```bash
 docker exec atlas-pg psql -U atlas_dev -c "UPDATE profiles SET role='admin' WHERE username='你的用户名'"
 ```
 
-改完重新登录或刷新页面生效。
+已登录时刷新页面即可看到管理入口。下次仍用原用户名和密码登录。
 
 开发后端只接受回环地址的 `atlas_dev` 或 `atlas_dev_*` 数据库，调试请使用合成账号和曲库，切勿导入生产备份。只有明确需要连远程服务时，才在 `.env.local` 中同时配置远程 `NICOKARA_API_UPSTREAM` 与 `NICOKARA_ALLOW_REMOTE_API=true`（自动化测试禁用远程代理）。
 

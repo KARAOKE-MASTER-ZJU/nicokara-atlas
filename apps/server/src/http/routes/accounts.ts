@@ -3,8 +3,6 @@ import {
   changePassword,
   changeUser,
   listUsers,
-  isAdmin,
-  loginAdmin,
   loginUser,
   logoutUser,
   registerUser,
@@ -34,7 +32,7 @@ function username(value: unknown) {
 }
 
 /**
- * 注册普通用户与管理员的账号、会话及密码管理路由
+ * 注册账号、会话、改密和用户管理路由
  * @param app Fastify 实例
  * @param options 路由共享依赖（数据库连接池）
  */
@@ -63,7 +61,7 @@ export const accountRoutes: FastifyPluginAsync<ApiOptions> = async (
     return {
       username: user.username,
       must_change_password: user.must_change_password,
-      role: user.role ?? "user",
+      role: user.role,
     };
   });
   // 修改当前用户密码并刷新会话 Cookie
@@ -85,14 +83,6 @@ export const accountRoutes: FastifyPluginAsync<ApiOptions> = async (
       .header("Set-Cookie", sessionCookie(""))
       .send({ success: true });
   });
-  // 管理员登录（返回管理端凭证，不写入普通用户会话 Cookie）
-  app.post<JsonRoute>("/api/admin/login", async ({ body }) =>
-    loginAdmin(pool, body.email, body.password),
-  );
-  // 检查当前请求令牌是否具备管理员权限
-  app.get("/api/admin/session", async ({ headers }) => ({
-    admin: await isAdmin(pool, readToken(headers)),
-  }));
   // 用户管理页：?q=&filter=all|trusted|user|admin|disabled&sort=changes|excluded|oldest|newest&page=
   app.get<{ Querystring: Record<string, unknown> }>(
     "/api/admin/users",

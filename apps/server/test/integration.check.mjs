@@ -4,10 +4,6 @@ import { randomUUID } from "node:crypto";
 import { openTestDatabase } from "../../../tests/helpers/database.mjs";
 import { readCatalog } from "../dist/modules/catalog/read.js";
 import { createTestApp } from "../../../tests/helpers/server-api.mjs";
-import {
-  hashPassword,
-  verifyPassword,
-} from "../dist/modules/accounts/credentials.js";
 import bcrypt from "bcryptjs";
 import {
   encryptBackup,
@@ -270,55 +266,28 @@ test("favorites follow the session owner and old credentials expire after passwo
   );
 });
 
-test("admin sessions require valid credentials and existing bcrypt hashes still verify", async (t) => {
+test("用户名登录后只有管理员可以管理账号", async (t) => {
   const { db, request } = await setupApi(t);
-  const password = "test-only-" + randomUUID(),
-    hash = await hashPassword(password);
-  assert.equal(await verifyPassword(password, hash), true);
-  assert.equal(await verifyPassword("wrong", hash), false);
-  assert.equal(
-    await verifyPassword(password, await bcrypt.hash(password, 10)),
-    true,
-  );
+  await registerMember(request);
+  // 已有的 bcrypt 密码同样可以通过统一的登录入口校验。
   await db.query(
-    "INSERT INTO admins(id,email,password_hash) VALUES ($1,$2,$3)",
-    [randomUUID(), "test@example.invalid", hash],
+    "INSERT INTO profiles(id,username,password_hash,must_change_password,role) VALUES ($1,$2,$3,false,'admin')",
+    [randomUUID(), "站点管理员", await bcrypt.hash(initialPassword, 10)],
   );
-  assert.equal(
-    (
-      await request("/admin/login", "POST", {
-        email: "test@example.invalid",
-        password: "wrong",
-      })
-    ).statusCode,
-    401,
-  );
-  const login = await (
-    await request("/admin/login", "POST", {
-      email: "test@example.invalid",
-      password,
-    })
-  ).json();
-  assert.equal(
-    (
-      await (
-        await request("/admin/session", "GET", undefined, {
-          Authorization: "Bearer " + login.access_token,
-        })
-      ).json()
-    ).admin,
-    true,
-  );
-  assert.equal(
-    (
-      await (
-        await request("/admin/session", "GET", undefined, {
-          Authorization: "Bearer bad",
-        })
-      ).json()
-    ).admin,
-    false,
-  );
+  for (const [username, role, status] of [
+    ["测试用户", "user", 403],
+    ["站点管理员", "admin", 200],
+  ]) {
+    const login = await request("/users/login", "POST", {
+      username,
+      password: initialPassword,
+    });
+    assert.equal(login.statusCode, 200);
+    assert.equal(login.json().role, role);
+    const cookie = { Cookie: login.headers["set-cookie"].split(";")[0] };
+    const users = await request("/admin/users", "GET", undefined, cookie);
+    assert.equal(users.statusCode, status);
+  }
 });
 
 test("encrypted backups round-trip and reject tampered ciphertext", () => {

@@ -1,9 +1,9 @@
 import type { PoolClient } from "pg";
 import type { DatabaseQuery } from "@/infra/db/database.js";
-import type { AccountIdentity, UserAccount } from "./model.js";
+import type { AccountRole, UserAccount } from "./model.js";
 
 /**
- * 按令牌哈希查询未过期的普通用户会话
+ * 按令牌哈希查询未过期的用户会话
  * @param db 数据库查询对象
  * @param hash 会话令牌的 SHA-256 哈希
  * @returns 对应的用户账号信息，会话无效或已过期时返回 undefined
@@ -33,10 +33,10 @@ export async function insertUser(
   id: string,
   name: string,
   hash: string,
-): Promise<AccountIdentity | undefined> {
+): Promise<UserAccount | undefined> {
   return (
-    await db.query<AccountIdentity>(
-      "INSERT INTO profiles(id,username,password_hash,must_change_password) VALUES ($1,$2,$3,false) ON CONFLICT (lower(username)) DO NOTHING RETURNING id,username,role",
+    await db.query<UserAccount>(
+      "INSERT INTO profiles(id,username,password_hash,must_change_password) VALUES ($1,$2,$3,false) ON CONFLICT (lower(username)) DO NOTHING RETURNING id,username,must_change_password,role",
       [id, name, hash],
     )
   ).rows[0];
@@ -66,7 +66,7 @@ export async function findUserForLogin(
 }
 
 /**
- * 清理已过期的普通用户会话记录
+ * 清理已过期的用户会话记录
  * @param db 数据库查询对象
  */
 export async function clearExpiredUserSessions(db: DatabaseQuery) {
@@ -74,7 +74,7 @@ export async function clearExpiredUserSessions(db: DatabaseQuery) {
 }
 
 /**
- * 写入有效期 30 天的普通用户会话记录
+ * 写入有效期 30 天的用户会话记录
  * @param db 数据库查询对象
  * @param hash 会话令牌哈希
  * @param accountId 用户 ID
@@ -140,81 +140,12 @@ export async function deleteAccountSessions(
 }
 
 /**
- * 按令牌哈希删除单条普通用户会话
+ * 按令牌哈希删除单条用户会话
  * @param db 数据库查询对象
  * @param hash 会话令牌哈希
  */
 export async function deleteUserSession(db: DatabaseQuery, hash: string) {
   await db.query("DELETE FROM user_sessions WHERE token_hash=$1", [hash]);
-}
-
-/**
- * 按邮箱（不区分大小写）查询已启用的管理员账号
- * @param db 数据库查询对象
- * @param email 管理员邮箱
- * @returns 管理员 ID 与密码哈希，不存在或已禁用时返回 undefined
- */
-export async function findAdminForLogin(db: DatabaseQuery, email: string) {
-  return (
-    await db.query<{ id: string; password_hash: string }>(
-      "SELECT id, password_hash FROM admins WHERE lower(email) = lower($1) AND enabled",
-      [email],
-    )
-  ).rows[0];
-}
-
-/**
- * 清理已过期的管理员会话记录
- * @param db 数据库查询对象
- */
-export async function clearExpiredAdminSessions(db: DatabaseQuery) {
-  await db.query("DELETE FROM admin_sessions WHERE expires_at < now()");
-}
-
-/**
- * 写入有效期 8 小时的管理员会话记录
- * @param db 数据库查询对象
- * @param hash 会话令牌哈希
- * @param adminId 管理员 ID
- */
-export async function insertAdminSession(
-  db: DatabaseQuery,
-  hash: string,
-  adminId: string,
-) {
-  await db.query(
-    "INSERT INTO admin_sessions(token_hash, admin_id, expires_at) VALUES ($1,$2,now()+interval '8 hours')",
-    [hash, adminId],
-  );
-}
-
-/**
- * 检查令牌哈希是否对应有效且未过期的已启用管理员会话
- * @param db 数据库查询对象
- * @param hash 会话令牌哈希
- * @returns 是否具备有效管理员会话
- */
-export async function hasAdminSession(db: DatabaseQuery, hash: string) {
-  const result = await db.query(
-    "SELECT 1 FROM admin_sessions s JOIN admins a ON a.id=s.admin_id WHERE s.token_hash=$1 AND s.expires_at > now() AND a.enabled",
-    [hash],
-  );
-  return result.rows.length > 0;
-}
-
-/**
- * 按令牌哈希查询有效管理员的身份信息
- * @param db 数据库查询对象
- * @param hash 会话令牌哈希
- * @returns 管理员 ID 与邮箱，无效时返回 undefined
- */
-export async function findAdminActor(db: DatabaseQuery, hash: string) {
-  return (
-    await db.query<{ id: string; email: string }>(
-      "SELECT a.id,a.email FROM admin_sessions s JOIN admins a ON a.id=s.admin_id WHERE s.token_hash=$1 AND s.expires_at>now() AND a.enabled",
-      [hash],
-    )
-  ).rows[0];
 }
 
 /**
@@ -258,7 +189,7 @@ export interface UserRow {
   id: string;
   username: string;
   created_at: string;
-  role: string;
+  role: AccountRole;
   disabled: boolean;
   must_change_password: boolean;
   changes: number;
@@ -268,11 +199,10 @@ export interface UserRow {
   total: number;
 }
 
-// 普通账号：role 不是 trusted 或 admin 的都算（列的默认值是 user）
 const filters: Record<UserFilter, string> = {
   all: "true",
   trusted: "p.role='trusted'",
-  user: "p.role NOT IN ('trusted','admin')",
+  user: "p.role='user'",
   admin: "p.role='admin'",
   disabled: "p.disabled",
 };
@@ -335,7 +265,7 @@ export async function countUsers(db: DatabaseQuery) {
     await db.query<Record<UserFilter, number>>(
       `SELECT count(*)::int AS all,
          (count(*) FILTER (WHERE role='trusted'))::int AS trusted,
-         (count(*) FILTER (WHERE role NOT IN ('trusted','admin')))::int AS user,
+         (count(*) FILTER (WHERE role='user'))::int AS user,
          (count(*) FILTER (WHERE role='admin'))::int AS admin,
          (count(*) FILTER (WHERE disabled))::int AS disabled
          FROM profiles`,

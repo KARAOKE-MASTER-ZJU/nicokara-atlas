@@ -190,10 +190,10 @@ create table api_keys (
 
 ### 3.5 沿用的表
 
-`profiles`、`user_sessions`、`admins`、`admin_sessions`、`user_favorites`、`user_favorite_collections`、`user_resource_preferences`、`account_activity` 结构沿用，数据清空。
+`profiles`、`user_sessions`、`user_favorites`、`user_favorite_collections`、`user_resource_preferences`、`account_activity` 结构沿用，数据清空。
 
 - 收藏的 `item_id` 可以是歌曲 id，也可以是未挂歌的视频 id（靠 `s_` / `v_` 前缀区分）。
-- `profiles` 现在就加 `role text not null default 'user'`（user | trusted | admin），先不用；账户合并（`admins` 并入 `profiles`）在分级时再做。
+- 所有账号使用用户名和密码登录，会话存入 `user_sessions`。`profiles.role` 只接受 `user`、`trusted`、`admin`，新注册账号为 `user`。
 
 ## 4. 审核与可见性
 
@@ -254,7 +254,7 @@ create table api_keys (
 
 ## 7. 权限
 
-actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:subscription`。
+登录账号（含管理员）的操作日志统一记为 `user:<id>`。API Key 用 `key:<id>`，后台任务用 `system:<任务名>`。
 
 | 角色    | 能做的事                                                                                                                                              | 现在 |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
@@ -298,7 +298,7 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 ### 保留
 
-`/api/users/*`、`/api/admin/*`、`/api/favorites*`、`/api/favorite-collections`、`/api/resource-preferences`、`/api/ktv/*`、`/api/health`。
+`/api/users/*`、`/api/admin/users`、`/api/admin/users/:id`、`/api/favorites*`、`/api/favorite-collections`、`/api/resource-preferences`、`/api/ktv/*`、`/api/health`。
 
 ### 删除
 
@@ -377,7 +377,7 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 ### 第 3 步之后的调整
 
-- **审核权限**：只有管理员（`admins` 账号，或 `profiles.role = 'admin'` 的普通账号）可以改审核状态（通过、排除、撤销排除），其他人改返回 403 `REVIEW_FORBIDDEN`。（第 6 步起：人手动添加、新建的直接算已审核，见 §4；收录接口不再接受 `review` 字段，添加弹窗去掉「直接标为已审核」。）
+- **审核权限**：这一步最初只允许管理员改审核状态（通过、排除、撤销排除），其他人改返回 403 `REVIEW_FORBIDDEN`。（第 6 步起：人手动添加、新建的直接算已审核，见 §4；收录接口不再接受 `review` 字段，添加弹窗去掉「直接标为已审核」。）
 - **同名歌曲询问**：收录后没挂上的分 P 会带上曲库里同名的歌（只看曲名，最多 5 首），网页逐条询问要不要挂上。
 - **弹窗**：全部成功且没有待确认的同名歌曲时自动关闭并提示结果；有失败或待确认时保留。
 - **快速搜索**：「为这首歌找资源」默认只搜「纯k投屏」「ニコカラ」两个后缀的第 1 页、不读视频详情（`/api/bilibili-search?quick=1`），几秒内返回；「搜索更多」才走原来的完整搜索。搜索请求在全局刻意串行、相邻请求间隔 1–2 秒以上，以免触发 B 站风控，所以提速靠减少请求数，不靠并发。搜索结果和收录结果都可以点开原视频。
@@ -435,10 +435,10 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 用户本来就能直接加歌、编辑（写成已审核），审核只是确认机器的判断，所以审核也放开给所有登录用户。不做撤回界面（被破坏的记录之后又被正常编辑时，撤回要处理冲突，不值得）；防捣乱靠下面几样，让捣乱的边际效益很低：
 
-- **权限**（2026-12-09 改为分级，见 §7）：普通账号（`profiles.role = 'user'`）只能补充曲库；`canCurate`（受信任账号 `role = 'trusted'`、管理员和本站后台任务）才能排除、撤销排除、删除、改已有歌的曲名演唱者和分组、处理报错、整理分类，否则 403 `CURATE_FORBIDDEN`；撤回操作只给管理员。`canManage`（管理员账号或 `role = 'admin'`）管订阅、导入、API Key、维护设置、停用账号、设受信任（`PATCH /api/admin/users/:id {role: "user" | "trusted"}`）和状态页里的提交人与错误原文。网页按同样的分级隐藏按钮：普通账号看不到侧栏的分类编辑与拖动排序、删除、排除、处理报错和撤销排除，已有歌的歌名演唱者只读。
+- **权限**（2026-12-09 改为分级，见 §7）：普通账号（`profiles.role = 'user'`）只能补充曲库；`canCurate`（受信任账号 `role = 'trusted'`、管理员和本站后台任务）才能排除、撤销排除、删除、改已有歌的曲名演唱者和分组、处理报错、整理分类，否则 403 `CURATE_FORBIDDEN`；撤回操作只给管理员。`canManage`（`profiles.role = 'admin'`）管订阅、导入、API Key、维护设置、停用账号、设受信任（`PATCH /api/admin/users/:id {role: "user" | "trusted"}`）和状态页里的提交人与错误原文。网页按同样的分级隐藏按钮：普通账号看不到侧栏的分类编辑与拖动排序、删除、排除、处理报错和撤销排除，已有歌的歌名演唱者只读。
 - **程序读来的资源信息**（2026-12-09）：资源的标题、分 P 标题、时长、UP 主、优先级、可用由收录（从 B 站读）和失效检查写；人里只有管理员能手动改（覆盖不到的情况），受信任账号也不行，否则 403 `COLLECTED_FIELDS`。资源只能经收录接口（`POST /api/submissions`）新建，写入接口里直接 `video.create` 只给管理员和后台任务。新建歌曲时带原唱翻唱分组和改分组一样要受信任账号。
 - 曲库用 **`(bvid, cid)`** 唯一标识一个分 P（2026-12-09）。重复收录、扫描单视频订阅或做失效检查时，按 `cid` 找到原资源。分 P 换位就更新跳转用的 `page`，保留站内 ID。只有在完整分 P 目录里找不到该 `cid`，才把这条资源标为「分 P 已不存在」。
-- **用户管理页**（顶栏「用户」，只给管理员）：`GET /api/admin/users?q=&filter=all|trusted|user|admin|disabled&sort=changes|excluded|oldest|newest&page=` 每页 20 个账号，附各筛选的人数。每个账号列注册日期、累计修改条数（操作日志）、新建的歌、添加的资源和其中被排除的资源（`created_by`，加的资源被排除至少 3 个且占两成以上时标红），以及近 24 小时是否被限流过。看的是长期补了多少、补得靠不靠谱，不看速度。行尾 ⋯ 菜单里设为 / 取消受信任、停用（二次确认）、恢复；管理员行没有菜单。只有普通账号（`profiles`）会列出，`admins` 表里的管理员账号不在这里。
+- **用户管理页**（顶栏「用户」，只给管理员）：`GET /api/admin/users?q=&filter=all|trusted|user|admin|disabled&sort=changes|excluded|oldest|newest&page=` 每页 20 个账号，附各筛选的人数。每个账号列注册日期、累计修改条数（操作日志）、新建的歌、添加的资源和其中被排除的资源（`created_by`，加的资源被排除至少 3 个且占两成以上时标红），以及近 24 小时是否被限流过。看的是长期补了多少、补得靠不靠谱，不看速度。行尾 ⋯ 菜单里设为 / 取消受信任、停用（二次确认）、恢复；管理员行没有菜单。管理员也在用户列表中。
 - **按账号限流**（`modules/catalog/quota.ts`）：普通账号每小时最多改 200 条，受信任账号 1000 条（编辑、审核、收录、处理报错都算），超过的那一批整批不生效，返回 429 `EDIT_QUOTA`。计数在内存里，服务重启清零。原来按 IP 的每分钟请求数限流照旧。
 - **检测**：状态页「近 24 小时修改」（只给管理员）按账号列出改了多少条、最近一次时间、是否被限流过。
 - **停用账号**：`profiles.disabled`；`PATCH /api/admin/users/:id {disabled}`（管理员，管理员账号不能停用）。停用后不能登录，已有会话立即失效。
@@ -468,7 +468,7 @@ actor 统一记成字符串：`admin:<id>`、`user:<id>`、`key:<id>`、`system:
 
 - **标题人声规则**只认 6 个写法（off vocal、vocal off、伴奏 / on vocal、vocal on、原唱），多 P 只看分 P 标题，其余交给人声检测；不再自动标 LIVE（见第 3 步记录）。
 - **工作程序的 systemd 服务**：`ops/workers/`（企划导入、人声检测，从单独的仓库检出运行，和网站发布目录分开）。
-- **清理**：共享包里只剩在用的规则，旧导入核对、兄弟分 P 推断、时长筛选等没人调用的代码删掉；备份恢复检查改按 `schema.sql` 建表、比较九张表。
+- **清理**：共享包里只剩在用的规则，旧导入核对、兄弟分 P 推断、时长筛选等没人调用的代码删掉；恢复备份后逐表比对曲库、账号与收藏。
 
 ### 上线前还剩
 

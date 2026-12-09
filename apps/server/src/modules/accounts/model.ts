@@ -4,19 +4,19 @@ export interface AccountIdentity {
   username: string;
 }
 
-// 普通用户账号信息，包含强制改密标记
+export type AccountRole = "user" | "trusted" | "admin";
+
+// 已登录账号的信息
 export interface UserAccount extends AccountIdentity {
   must_change_password: boolean;
-  // 用户分级：user | trusted | admin（profiles.role）
-  role?: string;
+  role: AccountRole;
 }
 
 // 写入操作执行者，用于权限校验与审计日志
 export interface Actor extends AccountIdentity {
-  // 操作者类型，如 "user" 或 "admin"
-  kind?: string;
-  // 普通账号的分级（profiles.role）
-  role?: string;
+  kind?: "user" | "key" | "system";
+  // 登录账号的权限取自 profiles.role
+  role?: AccountRole;
   // API Key 能做的事（api_keys.scopes）
   scopes?: readonly string[];
 }
@@ -26,5 +26,5 @@ export interface UserSessionResponse {
   username: string;
   access_token: string;
   must_change_password: boolean;
-  role: string;
+  role: AccountRole;
 }
