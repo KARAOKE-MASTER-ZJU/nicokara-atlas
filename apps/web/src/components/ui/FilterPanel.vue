@@ -65,6 +65,56 @@ function dropPlace(event: DragEvent, label: FilterOption): DropPlace {
   if (y > 0.75 && !(label.hasChildren && isOpen(label))) return "after";
   return "inside";
 }
+// 正在拖的那一行：原位淡化，看得出拖的是哪个
+const draggingId = ref("");
+/**
+ * 开始拖一行：把整行原样抬起来当拖影（白底、浅边框、圆角，去掉箭头、引导线和编辑按钮），
+ * 从哪里抓就从哪里拎起来；不加阴影，系统会自己给拖影补一层
+ */
+function dragStart(event: DragEvent, label: FilterOption) {
+  props.editor?.start(event, label.id);
+  draggingId.value = label.id;
+  const row = (event.currentTarget as HTMLElement).closest<HTMLElement>(
+    ".filter-row",
+  );
+  if (!event.dataTransfer || !row) return;
+  const rect = row.getBoundingClientRect();
+  const ghost = row.cloneNode(true) as HTMLElement;
+  ghost
+    .querySelectorAll(
+      ".tree-guide, .branch-toggle, .branch-spacer, .row-edit, .collapsed-dot",
+    )
+    .forEach((element) => element.remove());
+  const checkbox = ghost.querySelector("input");
+  if (checkbox) checkbox.checked = props.selected.has(label.id);
+  ghost.className = "filter-row";
+  Object.assign(ghost.style, {
+    position: "fixed",
+    insetBlockStart: "-1000px",
+    insetInlineStart: "0",
+    boxSizing: "border-box",
+    inlineSize: rect.width + "px",
+    blockSize: rect.height + "px",
+    paddingInline: "8px",
+    border: "1px solid var(--field-line)",
+    borderRadius: "var(--control-radius)",
+    background: "var(--surface)",
+    color: "var(--ink)",
+    fontWeight: "400",
+  });
+  document.body.append(ghost);
+  event.dataTransfer.setDragImage(
+    ghost,
+    event.clientX - rect.left,
+    event.clientY - rect.top,
+  );
+  // 浏览器在这一刻截好图，之后就可以移除
+  setTimeout(() => ghost.remove());
+}
+function dragEnd() {
+  draggingId.value = "";
+  props.editor?.finish();
+}
 function dropOn(event: DragEvent, label: FilterOption) {
   const place = props.editor?.highlighted(label.id);
   props.editor?.drop(event, label.id);
@@ -202,12 +252,16 @@ function categoryCreated(id: string) {
           <span>{{ optionCount }} 项</span><span>曲目 / 资源</span>
         </div>
       </div>
-      <div ref="options" class="filter-options" :class="{ editing }">
+      <div
+        ref="options"
+        class="filter-options"
+        :class="{ editing, 'drag-active': !!draggingId }"
+      >
         <section
           v-for="group in groups"
           :key="group.key"
           class="filter-group"
-          :class="{ 'filter-drop': editor?.highlighted(group.key) }"
+          :class="{ 'drop-end': editor?.highlighted(group.key) }"
           :data-filter-group="group.key"
           @dragover="editor?.over($event, group.key)"
           @dragleave="editor?.leave($event, group.key)"
@@ -222,6 +276,7 @@ function categoryCreated(id: string) {
               'filter-drop': editor?.highlighted(label.id) === 'inside',
               'drop-before': editor?.highlighted(label.id) === 'before',
               'drop-after': editor?.highlighted(label.id) === 'after',
+              'drag-source': draggingId === label.id,
               'tree-row': group.key === 'category',
             }"
             :style="{ '--depth': label.depth }"
@@ -261,8 +316,8 @@ function categoryCreated(id: string) {
               :data-drag-filter="
                 editor?.draggable(label.id) ? label.id : undefined
               "
-              @dragstart="editor?.start($event, label.id)"
-              @dragend="editor?.finish()"
+              @dragstart="dragStart($event, label)"
+              @dragend="dragEnd"
             >
               <input
                 type="checkbox"
@@ -532,20 +587,94 @@ function categoryCreated(id: string) {
     border-radius: 999px;
     background: var(--accent);
   }
-  .filter-drop {
-    outline: 2px dashed var(--accent);
-    outline-offset: -2px;
+  /* 放进这一行做下级：整行实线框住 */
+  .filter-row.filter-drop {
     background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+    color: var(--accent);
+    font-weight: 600;
   }
-  /* 排在前面 / 后面：在这一行的上沿或下沿画插入线，从这一层的缩进处开始 */
+  .filter-drop .branch-toggle,
+  .filter-drop .filter-option small,
+  .filter-drop .count-sep {
+    color: var(--accent);
+  }
+  .filter-drop .row-edit {
+    visibility: hidden;
+  }
+  /* 被拖走的那一行：原位留一个浅灰空槽 */
+  .filter-row.drag-source {
+    background: var(--subtle);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .drag-source > :not(.tree-guide) {
+    opacity: 0.24;
+  }
+  .drag-source .row-edit {
+    visibility: hidden;
+  }
+  /* 拖动时不显示悬停效果：浏览器拖动期间悬停状态停在按下时的那一行，会盖住空槽 */
+  .drag-active
+    .filter-row:hover:not(.filter-drop, .drag-source, :has(input:checked)) {
+    background: transparent;
+  }
+  .drag-active .filter-row.drag-source:hover {
+    background: var(--subtle);
+  }
+  .drag-active .filter-row:hover .row-edit {
+    background: transparent;
+    box-shadow: none;
+    color: color-mix(in srgb, var(--muted) 60%, var(--surface));
+  }
+  /* 编辑时分类列表下面留一块空白：拖到这里 = 顶层最后，落点是列表底部的一条插入线 */
+  .editing .filter-group[data-filter-group="category"] {
+    --drop-tail: 28px;
+    position: relative;
+    padding-block-end: var(--drop-tail);
+  }
+  /* 顶层最后：插入线画在列表底部空白的上沿（样式见下面的插入线） */
+  .filter-group.drop-end::after {
+    inset-block-end: calc(var(--drop-tail, 0px) - 1.5px);
+  }
+  .filter-group.drop-end::before {
+    inset-block-end: calc(var(--drop-tail, 0px) - 4px);
+  }
+  /* 编辑时没有歌曲的分类照常显示（只是不能用来筛选），可以拖 */
+  .editing .filter-row:has(input:disabled) {
+    color: inherit;
+  }
+  .editing .filter-row:has(input:disabled) .filter-option small {
+    color: var(--muted);
+  }
+  .editing .filter-row .filter-option[draggable="true"] {
+    cursor: grab;
+  }
+  /* 插入线：2px 主题色横线，左端一个空心圆点对齐落下去的那一层的缩进 */
   .drop-before::after,
-  .drop-after::after {
+  .drop-after::after,
+  .filter-group.drop-end::after {
     content: "";
     position: absolute;
-    inset-inline: calc(6px + var(--depth, 0) * 16px) 8px;
+    z-index: 1;
+    inset-inline: calc(6px + var(--depth, 0) * 16px) 6px;
     block-size: 2px;
     border-radius: 1px;
     background: var(--accent);
+    pointer-events: none;
+  }
+  .drop-before::before,
+  .drop-after::before,
+  .filter-group.drop-end::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset-inline-start: calc(3px + var(--depth, 0) * 16px);
+    box-sizing: border-box;
+    inline-size: 7px;
+    block-size: 7px;
+    border: 2px solid var(--accent);
+    border-radius: 999px;
+    background: var(--surface);
     pointer-events: none;
   }
   .drop-before::after {
@@ -553,6 +682,12 @@ function categoryCreated(id: string) {
   }
   .drop-after::after {
     inset-block-end: -1.5px;
+  }
+  .drop-before::before {
+    inset-block-start: -4px;
+  }
+  .drop-after::before {
+    inset-block-end: -4px;
   }
   .filter-option input[type="checkbox"] {
     appearance: none;

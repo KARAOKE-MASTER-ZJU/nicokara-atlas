@@ -42,12 +42,14 @@ export function useSidebarCategoryEditor() {
       const id = draggedCategory();
       const anchor = categoryOfFacet(key);
       if (!id || (key !== "category" && !anchor)) return;
-      // 放到自己或自己的下级上会成环，不给落点
+      // 放到自己或自己的下级上：不给落点，也不能冒泡到分组（否则会当成放到顶层最后）
       if (
         anchor &&
         (anchor === id ||
           ancestorsOf(anchor, edit.index.categories).includes(id))
       ) {
+        event.stopPropagation();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
         target.value = null;
         return;
       }
