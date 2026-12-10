@@ -5,3 +5,4 @@
 @import "./controls.css" layer(components);
 @import "./dialogs.css" layer(components);
 @import "./batch.css" layer(components);
+@import "./skeleton.css" layer(components);

@@ -366,7 +366,43 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
           <AtlasIcon name="plus" />添加工作程序
         </button>
       </header>
-      <p v-if="loading && !loaded" class="empty">正在载入…</p>
+      <ul
+        v-if="loading && !loaded"
+        class="worker-list imp-skeleton"
+        data-skeleton
+        aria-busy="true"
+        aria-label="工作程序正在载入"
+      >
+        <li
+          v-for="[w1, w2] in [
+            ['128px', '46%'],
+            ['110px', '38%'],
+          ]"
+          :key="w1"
+          class="sk-imp-row"
+        >
+          <div class="sk-imp-main">
+            <div class="sk-imp-top">
+              <span
+                class="sk sk-round"
+                style="inline-size: 8px; block-size: 8px"
+              ></span>
+              <span
+                class="sk"
+                :style="{ inlineSize: w1, blockSize: '15px' }"
+              ></span>
+              <span class="sk sk-tag" style="inline-size: 52px"></span>
+            </div>
+            <span
+              class="sk sk-soft"
+              :style="{ inlineSize: w2, blockSize: '12px' }"
+            ></span>
+          </div>
+          <div class="sk-imp-ops">
+            <span class="sk sk-btn" style="inline-size: 54px"></span>
+          </div>
+        </li>
+      </ul>
       <p v-else-if="!loaded && error" class="empty">暂时无法载入</p>
       <p v-else-if="!workers.length" class="empty">还没有工作程序</p>
       <ul v-else class="worker-list">
@@ -416,7 +452,40 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
           </p>
         </div>
       </header>
-      <p v-if="loading && !loaded" class="empty">正在载入…</p>
+      <ul
+        v-if="loading && !loaded"
+        class="project-list imp-skeleton"
+        data-skeleton
+        aria-busy="true"
+        aria-label="企划同步正在载入"
+      >
+        <li
+          v-for="[w1, w2] in [
+            ['148px', '62%'],
+            ['132px', '54%'],
+          ]"
+          :key="w1"
+          class="sk-imp-row"
+        >
+          <div class="sk-imp-main">
+            <div class="sk-imp-top">
+              <span
+                class="sk"
+                :style="{ inlineSize: w1, blockSize: '15px' }"
+              ></span>
+              <span class="sk sk-tag" style="inline-size: 56px"></span>
+            </div>
+            <span
+              class="sk sk-soft"
+              :style="{ inlineSize: w2, blockSize: '12px' }"
+            ></span>
+          </div>
+          <div class="sk-imp-ops">
+            <span class="sk sk-btn" style="inline-size: 68px"></span>
+            <span class="sk sk-btn" style="inline-size: 74px"></span>
+          </div>
+        </li>
+      </ul>
       <p v-else-if="!loaded && error" class="empty">暂时无法载入</p>
       <ul v-else class="project-list">
         <li
@@ -1595,7 +1664,36 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
     block-size: 13px;
   }
 
+  .sk-imp-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 14px 20px;
+    border-block-end: 1px solid var(--line);
+  }
+  .sk-imp-row:last-child {
+    border-block-end: 0;
+  }
+  .sk-imp-main {
+    display: grid;
+    gap: 6px;
+    min-inline-size: 0;
+  }
+  .sk-imp-top,
+  .sk-imp-ops {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
   @media (max-width: 720px) {
+    .sk-imp-row {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 12px 14px;
+    }
+    .sk-imp-ops {
+      justify-content: flex-end;
+    }
     .proj-top,
     .proj-bar,
     .pending-head,

@@ -307,7 +307,135 @@ const songText = (video: RunVideo) =>
 
 <template>
   <section class="status-page" data-status-page>
-    <p v-if="loading && !status" class="empty">正在载入…</p>
+    <div
+      v-if="loading && !status"
+      class="status-skeleton"
+      data-skeleton
+      aria-busy="true"
+      aria-label="状态页正在载入"
+    >
+      <section class="card">
+        <header class="card-head">
+          <h2 class="card-title">运行状况</h2>
+          <div class="head-right">
+            <span class="sk" style="inline-size: 76px; block-size: 12px"></span>
+          </div>
+        </header>
+        <ul class="health-tiles">
+          <li v-for="w in ['75%', '82%', '68%']" :key="w" class="tile">
+            <div class="tile-top">
+              <span
+                class="sk"
+                style="inline-size: 68px; block-size: 13px"
+              ></span>
+              <span
+                class="sk sk-round"
+                style="inline-size: 8px; block-size: 8px"
+              ></span>
+            </div>
+            <span class="sk" style="inline-size: 84px; block-size: 20px"></span>
+            <span
+              class="sk sk-soft"
+              :style="{ inlineSize: w, blockSize: '12px' }"
+            ></span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <header class="card-head"><h2 class="card-title">曲库</h2></header>
+        <div class="stat-wrap">
+          <div class="stat-board" data-stat-group="overview">
+            <div
+              v-for="(w, index) in ['52px', '58px', '44px', '48px', '38px']"
+              :key="index"
+              class="stat"
+              :style="{ '--slot': index }"
+            >
+              <span
+                class="sk sk-soft"
+                style="inline-size: 38px; block-size: 12px"
+              ></span>
+              <span
+                class="sk"
+                :style="{ inlineSize: w, blockSize: '22px' }"
+              ></span>
+            </div>
+          </div>
+          <div class="stat-board" data-stat-group="queue">
+            <div
+              v-for="(w, index) in ['34px', '42px', '28px', '36px']"
+              :key="index"
+              class="stat"
+              :style="{ '--slot': index + 5 }"
+            >
+              <span
+                class="sk sk-soft"
+                style="inline-size: 40px; block-size: 12px"
+              ></span>
+              <span
+                class="sk"
+                :style="{ inlineSize: w, blockSize: '22px' }"
+              ></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <header class="card-head"><h2 class="card-title">后台任务</h2></header>
+        <div class="sk-jobs">
+          <div class="sk-job">
+            <span
+              class="sk sk-soft"
+              style="inline-size: 82px; block-size: 12px"
+            ></span>
+            <span class="sk" style="inline-size: 74%; block-size: 14px"></span>
+          </div>
+          <div class="sk-job">
+            <span
+              class="sk sk-soft"
+              style="inline-size: 88px; block-size: 12px"
+            ></span>
+            <span class="sk" style="inline-size: 62%; block-size: 14px"></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <header class="card-head"><h2 class="card-title">最近动态</h2></header>
+        <ul class="sk-timeline">
+          <li
+            v-for="[w1, w2] in [
+              ['52%', '36%'],
+              ['44%', '48%'],
+              ['58%', '32%'],
+            ]"
+            :key="w1"
+            class="sk-tl-row"
+          >
+            <span
+              class="sk sk-round"
+              style="inline-size: 16px; block-size: 16px"
+            ></span>
+            <div class="sk-tl-main">
+              <span
+                class="sk"
+                :style="{ inlineSize: w1, blockSize: '14px' }"
+              ></span>
+              <span
+                class="sk sk-soft"
+                :style="{ inlineSize: w2, blockSize: '12px' }"
+              ></span>
+            </div>
+            <span
+              class="sk sk-soft sk-tl-time"
+              style="inline-size: 56px; block-size: 12px"
+            ></span>
+          </li>
+        </ul>
+      </section>
+    </div>
     <div v-else-if="!status" class="card empty-state" role="alert">
       <span class="empty-icon"><AtlasIcon name="alert" /></span>
       <strong>状态载入失败</strong>
@@ -1280,7 +1408,53 @@ const songText = (video: RunVideo) =>
     }
   }
 
+  .status-skeleton {
+    display: grid;
+    gap: 20px;
+  }
+  .sk-jobs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 20px;
+    padding: 14px 20px;
+  }
+  .sk-job {
+    display: grid;
+    gap: 6px;
+  }
+  .sk-timeline {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .sk-tl-row {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 20px;
+    border-block-end: 1px solid var(--line);
+  }
+  .sk-tl-row:last-child {
+    border-block-end: 0;
+  }
+  .sk-tl-main {
+    display: grid;
+    gap: 6px;
+  }
+
   @media (max-width: 760px) {
+    .sk-jobs {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 12px 14px;
+    }
+    .sk-tl-row {
+      grid-template-columns: 18px minmax(0, 1fr);
+      padding: 11px 14px;
+    }
+    .sk-tl-time {
+      display: none;
+    }
     .health-tiles {
       grid-template-columns: minmax(0, 1fr);
     }

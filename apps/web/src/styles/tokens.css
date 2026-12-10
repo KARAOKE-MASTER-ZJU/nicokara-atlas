@@ -38,6 +38,8 @@
   --danger: #c62828;
   --danger-soft: #fef2f2;
   --success: #15803d;
+  --bone: #e8ebf1;
+  --bone-soft: #eef0f5;
   --backdrop: #0f172a;
   --drawer-overlay-opacity: 0.48;
   --filter-scroll-thumb: #98a2b3;
@@ -74,6 +76,8 @@
     --vocal-on: CanvasText;
     --vocal-off: CanvasText;
     --danger: CanvasText;
+    --bone: GrayText;
+    --bone-soft: GrayText;
   }
 }
 

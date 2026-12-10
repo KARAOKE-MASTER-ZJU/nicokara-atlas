@@ -300,7 +300,67 @@ async function decideDisable(confirmed: boolean) {
       <div class="list-head" aria-hidden="true">
         <span>账号</span><span>贡献</span>
       </div>
-      <p v-if="loading && !result" class="empty">正在载入…</p>
+      <ul
+        v-if="loading && !result"
+        class="user-list"
+        data-skeleton
+        aria-busy="true"
+        aria-label="用户列表正在载入"
+      >
+        <li
+          v-for="[nw, tag, bili, cw] in [
+            ['82px', true, true, '86px'],
+            ['96px', false, true, '74px'],
+            ['72px', true, false, '92px'],
+            ['108px', false, true, '64px'],
+            ['88px', false, false, '56px'],
+          ] as const"
+          :key="nw"
+          class="user-row sk-user-row"
+        >
+          <div class="account">
+            <div class="name-line">
+              <span
+                class="sk"
+                :style="{ inlineSize: nw, blockSize: '15px' }"
+              ></span>
+              <span
+                v-if="tag"
+                class="sk sk-tag"
+                style="inline-size: 44px"
+              ></span>
+            </div>
+            <div v-if="bili" class="bili-line">
+              <span
+                class="sk sk-soft"
+                style="inline-size: 142px; block-size: 12px"
+              ></span>
+            </div>
+            <span class="joined"
+              ><span
+                class="sk sk-soft"
+                style="inline-size: 94px; block-size: 12px"
+              ></span
+            ></span>
+          </div>
+          <div class="contribution">
+            <span
+              class="sk"
+              :style="{ inlineSize: cw, blockSize: '14px' }"
+            ></span>
+            <span
+              class="sk sk-soft sk-user-made"
+              style="inline-size: 74%; block-size: 12px"
+            ></span>
+          </div>
+          <div class="more">
+            <span
+              class="sk sk-soft"
+              style="inline-size: 22px; block-size: 22px; border-radius: 6px"
+            ></span>
+          </div>
+        </li>
+      </ul>
       <div v-else-if="error && !result" class="empty-error" role="alert">
         <AtlasIcon name="alert" />
         <span>用户列表载入失败：{{ error }}</span>
@@ -453,7 +513,14 @@ async function decideDisable(confirmed: boolean) {
       </ul>
 
       <footer class="card-foot">
-        <span>共 {{ number(result?.total ?? 0) }} 个账号{{ range }}</span>
+        <span v-if="result"
+          >共 {{ number(result.total) }} 个账号{{ range }}</span
+        >
+        <span
+          v-else-if="loading"
+          class="sk sk-soft"
+          style="inline-size: 96px; block-size: 12px"
+        ></span>
         <AtlasPager
           :page="page"
           :page-count="pageCount"
@@ -930,6 +997,9 @@ async function decideDisable(confirmed: boolean) {
     .more {
       grid-column: 2;
       grid-row: 1 / span 4;
+    }
+    .sk-user-made {
+      display: none;
     }
     .card-foot {
       padding-inline: 14px;

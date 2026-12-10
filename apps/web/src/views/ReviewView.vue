@@ -359,6 +359,12 @@ const emptyText = {
           >
             {{ item.label
             }}<span
+              v-if="loading && !loaded"
+              class="sk sk-soft tab-sk"
+              aria-hidden="true"
+            ></span
+            ><span
+              v-else
               class="tab-count"
               :data-alert="
                 item.id === 'reported' && counts.reported ? '' : undefined
@@ -457,7 +463,54 @@ const emptyText = {
         <span>刷新失败，当前显示上次载入的内容：{{ error }}</span>
         <button type="button" class="text-button" @click="load">重试</button>
       </div>
-      <p v-if="loading && !loaded" class="empty">正在载入…</p>
+      <ul
+        v-if="loading && !loaded"
+        class="review-list review-skeleton"
+        data-skeleton
+        aria-busy="true"
+        aria-label="审核列表正在载入"
+      >
+        <li
+          v-for="[w1, w2] in [
+            ['78%', '88%'],
+            ['64%', '74%'],
+            ['84%', '82%'],
+            ['70%', '66%'],
+          ]"
+          :key="w1"
+          class="sk-rev-row"
+        >
+          <span
+            class="sk sk-rev-check"
+            style="inline-size: 16px; block-size: 16px; border-radius: 4px"
+          ></span>
+          <div class="sk-rev-main">
+            <span
+              class="sk"
+              :style="{ inlineSize: w1, blockSize: '15px' }"
+            ></span>
+            <div class="sk-rev-meta">
+              <span
+                class="sk sk-soft"
+                style="inline-size: 68px; block-size: 12px"
+              ></span>
+              <span
+                class="sk sk-soft"
+                style="inline-size: 42px; block-size: 12px"
+              ></span>
+              <span class="sk sk-tag" style="inline-size: 48px"></span>
+            </div>
+          </div>
+          <span
+            class="sk"
+            :style="{ inlineSize: w2, blockSize: '30px', borderRadius: '6px' }"
+          ></span>
+          <div class="sk-rev-ops">
+            <span class="sk sk-btn" style="inline-size: 76px"></span>
+            <span class="sk sk-btn" style="inline-size: 56px"></span>
+          </div>
+        </li>
+      </ul>
       <div v-else-if="error && !loaded" class="empty-error" role="alert">
         <AtlasIcon name="alert" />
         <span>审核列表载入失败：{{ error }}</span>
@@ -982,6 +1035,46 @@ const emptyText = {
   .load-error span,
   .empty-error span {
     flex: 1;
+  }
+  .tab-sk {
+    inline-size: 18px;
+    block-size: 13px;
+    margin-inline-start: 6px;
+  }
+  .sk-rev-row {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1.4fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px 14px;
+    padding: 14px 20px;
+    border-block-end: 1px solid var(--line);
+  }
+  .sk-rev-row:last-child {
+    border-block-end: 0;
+  }
+  .sk-rev-main {
+    display: grid;
+    gap: 6px;
+    min-inline-size: 0;
+  }
+  .sk-rev-meta,
+  .sk-rev-ops {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  @media (max-width: 720px) {
+    .sk-rev-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+      padding: 13px 14px;
+    }
+    .sk-rev-check {
+      display: none;
+    }
+    .sk-rev-ops {
+      justify-content: flex-end;
+    }
   }
   .empty {
     margin: 0;

@@ -879,6 +879,10 @@ try {
   usersNextMode = "fail";
   await keepPage.locator("[data-page=users]").click();
   await keepPage.locator("[data-user=mika_ktv]").waitFor();
+  assert.equal(
+    await keepPage.locator("[data-users-page] [data-skeleton]").count(),
+    0,
+  );
   assert.equal(await keepPage.getByText("正在载入…").count(), 0);
   assert.equal(await keepPage.locator("[data-row-menu]").count(), 0);
 
@@ -913,7 +917,7 @@ try {
   await keepPage.locator("[data-page=status]").click();
   await keepPage.locator("[data-health=service]").waitFor();
   assert.equal(
-    await keepPage.locator("[data-status-page]").getByText("正在载入…").count(),
+    await keepPage.locator("[data-status-page] [data-skeleton]").count(),
     0,
   );
   holdStatus.resolve();
@@ -933,7 +937,7 @@ try {
   usersHold = holdB;
   usersNextMode = "ok-b";
   await keepPage.locator("[data-page=users]").click();
-  await keepPage.locator("[data-users-page]").getByText("正在载入…").waitFor();
+  await keepPage.locator("[data-users-page] [data-skeleton]").waitFor();
   assert.equal(await keepPage.locator("[data-user=mika_updated]").count(), 0);
   holdB.resolve();
   await keepPage.locator("[data-user=bob_user]").waitFor();

@@ -320,7 +320,13 @@ const statusTone = computed(() => {
     <div class="card">
       <header class="card-head">
         <h2 class="card-title">订阅来源</h2>
-        <span class="card-count"
+        <span
+          v-if="loading && !loaded"
+          class="sk sk-soft"
+          style="inline-size: 92px; block-size: 13px"
+          aria-hidden="true"
+        ></span>
+        <span v-else class="card-count"
           >共 {{ list.length }} 个 · {{ enabledCount }} 个启用</span
         >
       </header>
@@ -360,7 +366,46 @@ const statusTone = computed(() => {
         <span>刷新失败，当前显示上次载入的内容：{{ error }}</span>
         <button type="button" class="text-button" @click="load">重试</button>
       </div>
-      <p v-if="loading && !loaded" class="empty">正在载入…</p>
+      <ul
+        v-if="loading && !loaded"
+        class="sub-list sub-skeleton"
+        data-skeleton
+        aria-busy="true"
+        aria-label="订阅列表正在载入"
+      >
+        <li
+          v-for="[w1, w2, w3] in [
+            ['140px', '52%', '68%'],
+            ['116px', '46%', '58%'],
+            ['162px', '40%', '62%'],
+          ]"
+          :key="w1"
+          class="sk-sub-row"
+        >
+          <div class="sk-sub-main">
+            <div class="sk-sub-top">
+              <span
+                class="sk"
+                :style="{ inlineSize: w1, blockSize: '15px' }"
+              ></span>
+              <span class="sk sk-tag" style="inline-size: 46px"></span>
+            </div>
+            <span
+              class="sk sk-soft"
+              :style="{ inlineSize: w2, blockSize: '12px' }"
+            ></span>
+            <span
+              class="sk sk-soft"
+              :style="{ inlineSize: w3, blockSize: '12px' }"
+            ></span>
+          </div>
+          <div class="sk-sub-ops">
+            <span class="sk sk-btn" style="inline-size: 62px"></span>
+            <span class="sk sk-btn" style="inline-size: 48px"></span>
+            <span class="sk sk-btn" style="inline-size: 30px"></span>
+          </div>
+        </li>
+      </ul>
       <div v-else-if="error && !loaded" class="empty-state" role="alert">
         <span class="empty-icon is-error"><AtlasIcon name="alert" /></span>
         <strong>订阅列表载入失败</strong>
@@ -507,6 +552,41 @@ const statusTone = computed(() => {
         </li>
       </ul>
     </div>
+
+    <section
+      v-if="loading && !loaded && !settings"
+      class="card"
+      data-skeleton
+      aria-busy="true"
+      aria-label="扫描策略正在载入"
+    >
+      <header class="card-head">
+        <h2 class="card-title">扫描策略与失效检查</h2>
+      </header>
+      <div class="sk-policy">
+        <div
+          v-for="[w1, w2, bw] in [
+            ['128px', '65%', '76px'],
+            ['144px', '58%', '76px'],
+            ['118px', '52%', '88px'],
+          ]"
+          :key="w1"
+          class="sk-policy-row"
+        >
+          <div class="sk-policy-left">
+            <span
+              class="sk"
+              :style="{ inlineSize: w1, blockSize: '14px' }"
+            ></span>
+            <span
+              class="sk sk-soft"
+              :style="{ inlineSize: w2, blockSize: '12px' }"
+            ></span>
+          </div>
+          <span class="sk sk-btn" :style="{ inlineSize: bw }"></span>
+        </div>
+      </div>
+    </section>
 
     <form
       v-if="settings"
@@ -1155,7 +1235,55 @@ const statusTone = computed(() => {
     color: var(--secondary);
   }
 
+  .sk-sub-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 14px 20px;
+    border-block-end: 1px solid var(--line);
+  }
+  .sk-sub-row:last-child {
+    border-block-end: 0;
+  }
+  .sk-sub-main {
+    display: grid;
+    gap: 6px;
+    min-inline-size: 0;
+  }
+  .sk-sub-top,
+  .sk-sub-ops {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sk-policy {
+    display: grid;
+    gap: 14px;
+    padding: 16px 20px;
+  }
+  .sk-policy-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .sk-policy-left {
+    display: grid;
+    gap: 5px;
+    flex: 1;
+  }
   @media (max-width: 720px) {
+    .sk-sub-row {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 12px 14px;
+    }
+    .sk-sub-ops {
+      justify-content: flex-end;
+    }
+    .sk-policy {
+      padding: 14px;
+    }
     .add-tray {
       grid-template-columns: minmax(0, 1fr);
     }
