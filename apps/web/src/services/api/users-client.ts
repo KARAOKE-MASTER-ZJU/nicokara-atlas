@@ -11,6 +11,10 @@ export interface ManagedUser {
   readonly role: "user" | "trusted" | "admin";
   readonly disabled: boolean;
   readonly mustChangePassword: boolean;
+  readonly bilibiliMid: string | null;
+  readonly bilibiliName: string | null;
+  // 曾经绑过、现在不是当前绑定的 UID，去重并按最近解绑倒序
+  readonly bilibiliHistoryMids: readonly string[];
   // 操作日志里的累计修改条数
   readonly changes: number;
   // 新建的歌、添加的资源，以及其中后来被排除的资源
@@ -31,6 +35,8 @@ export interface UserPage {
 
 const count = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? value : 0;
+const optionalText = (value: unknown) =>
+  typeof value === "string" && value ? value : null;
 
 function user(value: unknown): ManagedUser {
   const item = isRecord(value) ? value : {};
@@ -41,6 +47,13 @@ function user(value: unknown): ManagedUser {
     role: item.role === "admin" || item.role === "trusted" ? item.role : "user",
     disabled: item.disabled === true,
     mustChangePassword: item.mustChangePassword === true,
+    bilibiliMid: optionalText(item.bilibiliMid),
+    bilibiliName: optionalText(item.bilibiliName),
+    bilibiliHistoryMids: Array.isArray(item.bilibiliHistoryMids)
+      ? item.bilibiliHistoryMids.filter(
+          (entry): entry is string => typeof entry === "string" && !!entry,
+        )
+      : [],
     changes: count(item.changes),
     songs: count(item.songs),
     videos: count(item.videos),
@@ -49,7 +62,7 @@ function user(value: unknown): ManagedUser {
   };
 }
 
-/** 一页账号：按用户名找、按分级或停用筛选、排序 */
+/** 一页账号：按用户名或 B 站 UID 找、按分级或停用筛选、排序 */
 export async function listUsers(params: {
   q: string;
   filter: UserFilter;

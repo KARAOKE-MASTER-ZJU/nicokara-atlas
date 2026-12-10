@@ -313,6 +313,360 @@ try {
   await linking.getByRole("button", { name: "关闭弹窗" }).click();
   await linking.waitFor({ state: "hidden" });
   assert.equal(saved.length, 1);
+  // B 站绑定界面与权限引导：未绑定不预拉报错/不显审核，点添加进绑定并在成功后接续，解绑后审核入口消失
+  const bindPage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  let sessionUser = {
+    username: "haruka",
+    must_change_password: false,
+    role: "user",
+    bilibili_mid: null,
+    bilibili_name: null,
+  };
+  let reportsRequests = 0;
+  let sessionRequests = 0;
+  let challengeMids = [];
+  let verifyAttempts = 0;
+  let verifyMode = "missing-then-ok";
+  let unbindCount = 0;
+  let forceBindRequired = false;
+
+  const sampleLibrary = {
+    version: "2",
+    categories: [],
+    uploaders: [{ mid: 12345678, name: "星野奏" }],
+    songs: [
+      {
+        id: "s_bind_01",
+        title: "星光之夜",
+        artists: ["星野奏"],
+        aliases: [],
+        keywords: [],
+        note: "",
+        categoryIds: [],
+        groupId: null,
+        status: "active",
+        updatedAt: stamp,
+      },
+    ],
+    videos: [
+      {
+        id: "v_bind_01",
+        songId: "s_bind_01",
+        bvid: "BV1xx411c7m1",
+        cid: 1,
+        page: 1,
+        title: "星光之夜 KTV",
+        partTitle: "",
+        uploaderMid: 12345678,
+        duration: 210,
+        vocal: "off",
+        available: true,
+        priority: 0,
+        status: "reviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+    ],
+  };
+
+  await bindPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/status")
+      return route.fulfill({
+        json: {
+          catalog: {
+            songs: 1,
+            videos: 1,
+            unreviewed: 0,
+            pending: 0,
+            reported: 0,
+            rejected: 0,
+          },
+          subscriptions: { total: 0, enabled: 0, failed: 0 },
+          recentRuns: [],
+        },
+      });
+    if (url.pathname === "/api/reports") {
+      reportsRequests++;
+      return route.fulfill({ json: [] });
+    }
+    if (url.pathname === "/api/users/session") {
+      sessionRequests++;
+      return route.fulfill({ json: sessionUser });
+    }
+    if (url.pathname === "/api/users/bilibili/challenge") {
+      const body = route.request().postDataJSON();
+      challengeMids.push(body?.mid);
+      return route.fulfill({
+        json: {
+          code: "nk-7f3a9c",
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        },
+      });
+    }
+    if (url.pathname === "/api/users/bilibili/verify") {
+      verifyAttempts++;
+      if (verifyMode === "missing-then-ok" && verifyAttempts === 1)
+        return route.fulfill({
+          status: 400,
+          json: {
+            code: "BILIBILI_CODE_MISSING",
+            message: "签名中未检测到验证码，请确认已保存并稍后重试",
+          },
+        });
+      if (verifyMode === "level")
+        return route.fulfill({
+          status: 403,
+          json: {
+            code: "BILIBILI_LEVEL",
+            message: "B 站账号等级不足，需达到 Lv.3",
+          },
+        });
+      if (verifyMode === "expired")
+        return route.fulfill({
+          status: 400,
+          json: {
+            code: "BILIBILI_NO_CHALLENGE",
+            message: "验证码已失效，请重新获取",
+          },
+        });
+      sessionUser = {
+        ...sessionUser,
+        bilibili_mid: "12345678",
+        bilibili_name: "星野奏",
+      };
+      return route.fulfill({
+        json: { bilibili_mid: "12345678", bilibili_name: "星野奏" },
+      });
+    }
+    if (
+      url.pathname === "/api/users/bilibili" &&
+      route.request().method() === "DELETE"
+    ) {
+      unbindCount++;
+      sessionUser = { ...sessionUser, bilibili_mid: null, bilibili_name: null };
+      return route.fulfill({
+        json: { bilibili_mid: null, bilibili_name: null },
+      });
+    }
+    if (url.pathname === "/api/submissions" && forceBindRequired) {
+      sessionUser = { ...sessionUser, bilibili_mid: null, bilibili_name: null };
+      return route.fulfill({
+        status: 403,
+        json: {
+          code: "BILIBILI_BIND_REQUIRED",
+          message: "请先绑定 B 站账号后再编辑曲库",
+        },
+      });
+    }
+    if (url.pathname === "/api/admin/users")
+      return route.fulfill({
+        json: {
+          users: [
+            {
+              id: "u-1",
+              username: "mika_ktv",
+              createdAt: "2026-11-05T00:00:00.000Z",
+              role: "user",
+              disabled: false,
+              mustChangePassword: false,
+              bilibiliMid: "38192041",
+              bilibiliName: "美嘉唱K",
+              bilibiliHistoryMids: ["10293847"],
+              changes: 12,
+              songs: 1,
+              videos: 3,
+              excluded: 0,
+              throttled: false,
+            },
+            {
+              id: "u-2",
+              username: "listener_a",
+              createdAt: "2026-12-08T00:00:00.000Z",
+              role: "user",
+              disabled: false,
+              mustChangePassword: false,
+              bilibiliMid: null,
+              bilibiliName: null,
+              bilibiliHistoryMids: [],
+              changes: 0,
+              songs: 0,
+              videos: 0,
+              excluded: 0,
+              throttled: false,
+            },
+          ],
+          total: 2,
+          page: 1,
+          pageSize: 20,
+          counts: { all: 2, trusted: 0, user: 2, admin: 0, disabled: 0 },
+        },
+      });
+    return route.continue();
+  });
+
+  await bindPage.goto(origin + "/");
+  await bindPage.locator("[data-account]").getByText("haruka").waitFor();
+  await bindPage.locator("article[data-track-id=s_bind_01]").waitFor();
+  assert.equal(await bindPage.getByText(/曲库未能载入/).count(), 0);
+  assert.equal(await bindPage.getByText(/收藏同步失败/).count(), 0);
+  assert.equal(reportsRequests, 0);
+  assert.equal(await bindPage.locator("[data-page=review]").count(), 0);
+  assert.equal(
+    await bindPage.locator("[data-find-resources=s_bind_01]").count(),
+    0,
+  );
+
+  // 未绑定点「添加」→ 弹绑定窗 → 空间链接提取 UID → 首次未见验证码保留原码 → 第二次成功 → 接续打开「添加」
+  await bindPage.locator("[data-add-resources]").click();
+  const bindDialog = bindPage.getByRole("dialog", { name: "绑定 B 站" });
+  await bindDialog.waitFor();
+  await bindDialog.getByText("绑定 B 站账号后即可添加资源").waitFor();
+  await bindDialog
+    .getByLabel("B 站 UID")
+    .fill("https://space.bilibili.com/12345678?spm_id_from=333");
+  await bindDialog.locator("[data-bind-challenge]").click();
+  assert.deepEqual(challengeMids, ["12345678"]);
+  assert.equal(
+    (await bindDialog.locator("[data-bind-code]").textContent())?.trim(),
+    "nk-7f3a9c",
+  );
+  await bindDialog.locator("[data-bind-verify]").click();
+  await bindDialog
+    .getByText("签名中未检测到验证码，请确认已保存并稍后重试")
+    .waitFor();
+  assert.equal(
+    (await bindDialog.locator("[data-bind-code]").textContent())?.trim(),
+    "nk-7f3a9c",
+  );
+  await bindDialog.locator("[data-bind-verify]").click();
+  await bindDialog.locator("[data-bind-success]").getByText("星野奏").waitFor();
+  const continueAdd = bindDialog.locator("[data-bind-done]");
+  assert.equal((await continueAdd.textContent())?.trim(), "继续添加");
+  await continueAdd.click();
+  await bindDialog.waitFor({ state: "hidden" });
+  const addDialog = bindPage.getByRole("dialog", { name: "添加" });
+  await addDialog.waitFor();
+  await bindPage.locator("[data-page=review]").waitFor();
+  await bindPage.locator("[data-find-resources=s_bind_01]").waitFor();
+  assert(reportsRequests >= 1);
+
+  // 服务端返回 BILIBILI_BIND_REQUIRED（跨标签页解绑后状态过期）→ 刷新会话并弹出绑定窗
+  forceBindRequired = true;
+  const beforeSession = sessionRequests;
+  await addDialog.getByRole("textbox").fill("BV1ab411c7m1");
+  await addDialog.getByRole("button", { name: "收录", exact: true }).click();
+  await bindDialog.waitFor();
+  assert(sessionRequests > beforeSession);
+  await bindDialog.getByRole("button", { name: "关闭弹窗" }).click();
+  await bindDialog.waitFor({ state: "hidden" });
+  await addDialog.getByRole("button", { name: "关闭弹窗" }).click();
+  await addDialog.waitFor({ state: "hidden" });
+  await bindPage.locator("[data-page=review]").waitFor({ state: "hidden" });
+  forceBindRequired = false;
+
+  // 账号弹窗绑定：验证等级不够（主按钮变「换个 UID」）与验证码过期（主按钮变「重新获取验证码」），随后成功并解绑
+  await bindPage.locator("[data-account]").click();
+  const accountDialog = bindPage.getByRole("dialog", { name: "haruka" });
+  await accountDialog.waitFor();
+  await accountDialog.locator("[data-bilibili-bind]").click();
+  await bindDialog.waitFor();
+  verifyMode = "level";
+  await bindDialog.getByLabel("B 站 UID").fill("12345678");
+  await bindDialog.locator("[data-bind-challenge]").click();
+  await bindDialog.locator("[data-bind-verify]").click();
+  await bindDialog.getByText("B 站账号等级不足，需达到 Lv.3").waitFor();
+  assert.equal(await bindDialog.locator("[data-bind-code]").count(), 0);
+  await bindDialog
+    .getByRole("button", { name: "换个 UID", exact: true })
+    .click();
+  verifyMode = "expired";
+  await bindDialog.locator("[data-bind-challenge]").click();
+  await bindDialog.locator("[data-bind-verify]").click();
+  await bindDialog.getByText("验证码已失效，请重新获取").waitFor();
+  verifyMode = "ok";
+  await bindDialog.locator("[data-bind-retry-challenge]").click();
+  await bindDialog.locator("[data-bind-verify]").click();
+  await bindDialog.locator("[data-bind-done]").click();
+  await bindDialog.waitFor({ state: "hidden" });
+  await bindPage.locator("[data-page=review]").waitFor();
+  await bindPage.locator("[data-find-resources=s_bind_01]").waitFor();
+
+  // 解绑确认 → 解绑后审核入口和「为这首歌找资源」同时消失
+  await bindPage.locator("[data-account]").click();
+  await accountDialog.waitFor();
+  await accountDialog
+    .locator("[data-bilibili-section]")
+    .getByText("星野奏")
+    .waitFor();
+  await accountDialog.locator("[data-bilibili-unbind]").click();
+  const unbindConfirm = bindPage.getByRole("dialog", { name: "解绑 B 站账号" });
+  await unbindConfirm.waitFor();
+  await unbindConfirm.getByText(/解绑后将无法编辑曲库/).waitFor();
+  await unbindConfirm
+    .getByRole("button", { name: "确认解绑", exact: true })
+    .click();
+  await unbindConfirm.waitFor({ state: "hidden" });
+  assert.equal(unbindCount, 1);
+  await bindPage.locator("[data-page=review]").waitFor({ state: "hidden" });
+  await bindPage
+    .locator("[data-find-resources=s_bind_01]")
+    .waitFor({ state: "hidden" });
+  assert.equal(await bindPage.getByText(/曲库未能载入/).count(), 0);
+  assert.equal(await bindPage.getByText(/收藏同步失败/).count(), 0);
+
+  // 管理员用户管理页：展示当前绑定与曾绑 UID、未绑定无多余行、停用弹窗用两句联动文案，390px 无横向溢出
+  sessionUser = {
+    username: "StarFX",
+    must_change_password: false,
+    role: "admin",
+    bilibili_mid: null,
+    bilibili_name: null,
+  };
+  await bindPage.goto(origin + "/");
+  await bindPage.locator("[data-page=users]").click();
+  const mikaRow = bindPage.locator("[data-user=mika_ktv]");
+  await mikaRow
+    .locator("[data-user-bilibili]")
+    .getByText("美嘉唱K（38192041）")
+    .waitFor();
+  await mikaRow.locator("[data-user-bilibili]").getByText("10293847").waitFor();
+  assert.equal(
+    await bindPage
+      .locator("[data-user=listener_a] [data-user-bilibili]")
+      .count(),
+    0,
+  );
+  await bindPage.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await bindPage.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  );
+  await mikaRow.locator("[data-user-menu=u-1]").click();
+  await bindPage.locator("[data-disable-user]").click();
+  const disableConfirm = bindPage.getByRole("dialog", { name: "停用账号" });
+  await disableConfirm.waitFor();
+  await disableConfirm
+    .getByText(/绑定过的 B 站账号也不能再绑定其他账号/)
+    .waitFor();
+  await bindPage.close();
+
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
   );

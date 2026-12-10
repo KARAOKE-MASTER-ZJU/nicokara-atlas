@@ -66,7 +66,7 @@ const edit = useEditingStore(),
   catalog = useCatalogStore(),
   submissions = useSubmissionStore();
 const canFind = computed(
-  () => !!account.profile && catalog.online && !song.value.unattached,
+  () => account.canEdit && catalog.online && !song.value.unattached,
 );
 function makeSong() {
   try {

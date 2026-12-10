@@ -17,6 +17,13 @@ export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+let bindRequiredHandler: (() => void) | null = null;
+
+/** 服务端返回 403 BILIBILI_BIND_REQUIRED 时通知界面刷新会话并打开绑定弹窗 */
+export function onBindRequired(handler: (() => void) | null) {
+  bindRequiredHandler = handler;
+}
+
 interface ApiRequestOptions {
   readonly method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   readonly body?: unknown;
@@ -89,12 +96,15 @@ export async function apiRequest(
   }
   if (!response.ok) {
     const record = isRecord(data) ? data : {};
+    const code = typeof record.code === "string" ? record.code : undefined;
+    if (response.status === 403 && code === "BILIBILI_BIND_REQUIRED")
+      bindRequiredHandler?.();
     throw new ApiError(
       typeof record.message === "string"
         ? record.message
         : "请求未成功（" + response.status + "）",
       response.status,
-      typeof record.code === "string" ? record.code : undefined,
+      code,
       typeof record.index === "number" ? record.index : undefined,
     );
   }

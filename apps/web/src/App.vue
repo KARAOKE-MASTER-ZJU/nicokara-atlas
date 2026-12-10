@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import AppHeader from "./components/AppHeader.vue";
 import ActionToast from "./components/ui/ActionToast.vue";
 import CatalogView from "./views/CatalogView.vue";
@@ -17,6 +24,7 @@ import ReportDialog from "./features/submissions/ReportDialog.vue";
 import { useSubmissionStore } from "./features/submissions/submission-store.ts";
 import { readReports } from "./services/api/submissions-client.ts";
 import { readSiteStatus } from "./services/api/status-client.ts";
+import { onBindRequired } from "./services/api/http.ts";
 import { useAccountStore } from "./features/account/account-store.ts";
 import { useCatalogStore } from "./features/catalog/catalog-store.ts";
 import { useKtvStore } from "./features/ktv/ktv-store.ts";
@@ -54,14 +62,14 @@ const view = ref<View>("library");
 const reviewTab = ref<"pending" | "unreviewed" | "reported" | "rejected">(
   "unreviewed",
 );
-// 审核页角标：待入库、待审核与被报错的资源数（去重）；没登录不显示审核入口
+// 审核页角标：待入库、待审核与被报错的资源数（去重）；无编辑权限不显示审核入口，也不预拉
 const reportedVideos = ref<readonly string[]>([]);
 // 待入库的资源不在公开曲库里，数量从状态页接口读
 const pendingCount = ref(0);
 watch(
-  () => [!!account.profile, catalog.online, catalog.saved] as const,
-  ([signedIn, online]) => {
-    if (!signedIn || !online) {
+  () => [account.canEdit, catalog.online, catalog.saved] as const,
+  ([editable, online]) => {
+    if (!editable || !online) {
       reportedVideos.value = [];
       pendingCount.value = 0;
       return;
@@ -80,7 +88,7 @@ watch(
   { immediate: true },
 );
 const reviewCount = computed(() =>
-  account.profile && catalog.online
+  account.canEdit && catalog.online
     ? new Set([
         ...catalog.saved.videos
           .filter((video) => video.status === "unreviewed")
@@ -115,6 +123,14 @@ function navigate(
       !accountDialogs.value?.requireAccount()
     )
       return;
+    if (
+      next === "review" &&
+      !accountDialogs.value?.requireEditor("review", () => {
+        reviewTab.value = tab;
+        view.value = "review";
+      })
+    )
+      return;
     reviewTab.value = tab;
     view.value = next;
   });
@@ -122,15 +138,23 @@ function navigate(
 function openReview(tab: "pending" | "unreviewed" | "reported" | "rejected") {
   navigate("review", tab);
 }
+function openAdd() {
+  if (!accountDialogs.value?.requireEditor("add", () => submissions.openAdd()))
+    return;
+  submissions.openAdd();
+}
+function enterEditing() {
+  if (!catalogReady()) return;
+  view.value = "library";
+  void coordinator.value?.enter();
+}
 function toggleEditing() {
   if (edit.active) {
     coordinator.value?.exit();
     return;
   }
-  if (!accountDialogs.value?.requireAccount()) return;
-  if (!catalogReady()) return;
-  view.value = "library";
-  void coordinator.value?.enter();
+  if (!accountDialogs.value?.requireEditor("edit", enterEditing)) return;
+  enterEditing();
 }
 function catalogReady() {
   if (catalog.state === "loading") {
@@ -148,13 +172,14 @@ function showAccount() {
 }
 
 watch(
-  () => account.profile,
-  (value) => {
+  () => [account.profile, account.canEdit] as const,
+  ([value, editable]) => {
     if (view.value === "status") return;
     if (
       !value ||
       value.mustChangePassword ||
-      (["review", "subscriptions", "import", "users"].includes(view.value) &&
+      (view.value === "review" && !editable) ||
+      (["subscriptions", "import", "users"].includes(view.value) &&
         value.role !== "admin")
     )
       view.value = "library";
@@ -168,6 +193,12 @@ watch(
 );
 
 onMounted(async () => {
+  onBindRequired(() => {
+    void account.refresh();
+    accountDialogs.value?.openBind({
+      hint: "绑定 B 站账号后即可编辑曲库",
+    });
+  });
   const config = await loadRuntimeConfig();
   const enabled = config.mode === "ecs";
   ktv.initialize(
@@ -178,6 +209,7 @@ onMounted(async () => {
   void account.initialize(enabled);
   void catalog.initialize(enabled);
 });
+onBeforeUnmount(() => onBindRequired(null));
 </script>
 
 <template>
@@ -196,7 +228,7 @@ onMounted(async () => {
     @account="showAccount"
     @edit="toggleEditing"
     :can-add="!!account.profile && catalog.online"
-    @add="account.profile && submissions.openAdd()"
+    @add="openAdd"
     @ktv="ktvDialogs?.showRoom()"
   />
   <EditCoordinator ref="coordinator" />
@@ -211,7 +243,7 @@ onMounted(async () => {
     </button>
   </div>
   <ReviewView
-    v-if="view === 'review' && account.profile"
+    v-if="view === 'review' && account.canEdit"
     :initial-tab="reviewTab"
   />
   <StatusView v-else-if="view === 'status'" @review="openReview" />

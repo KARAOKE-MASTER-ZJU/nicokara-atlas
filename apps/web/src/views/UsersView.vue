@@ -164,6 +164,21 @@ const restore = (user: ManagedUser) =>
 
 // 停用要二次确认：停用后不能登录，已登录的会话也立即失效
 const disabling = ref<ManagedUser | null>(null);
+const disableMessage = computed(() => {
+  const user = disabling.value;
+  if (!user) return "";
+  if (user.bilibiliMid || user.bilibiliHistoryMids.length)
+    return (
+      "确认停用 " +
+      user.username +
+      "？停用后无法登录，绑定过的 B 站账号也不能再绑定其他账号，恢复后一并解除。"
+    );
+  return (
+    "确认停用 " +
+    user.username +
+    "？停用后该账号将无法登录，已登录的会话也会立即失效，之后可随时恢复。"
+  );
+});
 const confirmOpen = ref(false);
 function askDisable(user: ManagedUser) {
   closeMenu();
@@ -230,8 +245,8 @@ async function decideDisable(confirmed: boolean) {
             type="text"
             name="userQuery"
             autocomplete="off"
-            placeholder="按用户名搜索…"
-            aria-label="按用户名搜索"
+            placeholder="按用户名或 B 站 UID 搜索…"
+            aria-label="按用户名或 B 站 UID 搜索"
         /></label>
         <label class="sort"
           ><span>排序</span
@@ -252,7 +267,7 @@ async function decideDisable(confirmed: boolean) {
           loading
             ? "正在载入…"
             : query.trim()
-              ? "没有找到这个用户名"
+              ? "没有找到匹配的账号"
               : "没有账号"
         }}
       </p>
@@ -279,6 +294,53 @@ async function decideDisable(confirmed: boolean) {
                 title="近 24 小时被按账号限流过"
                 >曾限流</span
               >
+            </div>
+            <div
+              v-if="user.bilibiliMid || user.bilibiliHistoryMids.length"
+              class="bili-line"
+              data-user-bilibili
+            >
+              <template v-if="user.bilibiliMid">
+                <span>B 站</span>
+                <a
+                  :href="'https://space.bilibili.com/' + user.bilibiliMid"
+                  target="_blank"
+                  rel="noreferrer"
+                  >{{
+                    user.bilibiliName
+                      ? user.bilibiliName + "（" + user.bilibiliMid + "）"
+                      : user.bilibiliMid
+                  }}</a
+                >
+                <span v-if="user.bilibiliHistoryMids.length" class="bili-past">
+                  · 曾绑
+                  <template
+                    v-for="(mid, index) in user.bilibiliHistoryMids"
+                    :key="mid"
+                    ><template v-if="index">、</template
+                    ><a
+                      :href="'https://space.bilibili.com/' + mid"
+                      target="_blank"
+                      rel="noreferrer"
+                      >{{ mid }}</a
+                    ></template
+                  >
+                </span>
+              </template>
+              <span v-else class="bili-past">
+                曾绑 B 站
+                <template
+                  v-for="(mid, index) in user.bilibiliHistoryMids"
+                  :key="mid"
+                  ><template v-if="index">、</template
+                  ><a
+                    :href="'https://space.bilibili.com/' + mid"
+                    target="_blank"
+                    rel="noreferrer"
+                    >{{ mid }}</a
+                  ></template
+                >
+              </span>
             </div>
             <span class="joined">{{ registered(user.createdAt) }}</span>
           </div>
@@ -366,11 +428,7 @@ async function decideDisable(confirmed: boolean) {
     <ConfirmDialog
       v-model="confirmOpen"
       title="停用账号"
-      :message="
-        '确认停用 ' +
-        (disabling?.username ?? '') +
-        '？停用后该账号将无法登录，已登录的会话也会立即失效，之后可随时恢复。'
-      "
+      :message="disableMessage"
       confirm-text="确认停用"
       :pending="!!busy && busy === disabling?.id"
       @decision="decideDisable"
@@ -590,6 +648,34 @@ async function decideDisable(confirmed: boolean) {
     font-size: 12px;
     font-weight: 500;
   }
+  .bili-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    color: var(--secondary);
+    font-size: 12px;
+    min-inline-size: 0;
+  }
+  .bili-line a {
+    color: var(--secondary);
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .bili-line a:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  .bili-past {
+    color: var(--muted);
+  }
+  .bili-past a {
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .bili-past a:hover {
+    color: var(--accent);
+  }
   .joined,
   .made {
     color: var(--muted);
@@ -737,9 +823,12 @@ async function decideDisable(confirmed: boolean) {
     .name-line {
       grid-row: 1;
     }
+    .bili-line {
+      grid-row: 2;
+    }
     .contribution {
       display: block;
-      grid-row: 2;
+      grid-row: 3;
       color: var(--muted);
       font-size: 12px;
     }
@@ -752,15 +841,16 @@ async function decideDisable(confirmed: boolean) {
       content: " · ";
     }
     .joined {
-      grid-row: 3;
+      grid-row: 4;
     }
     .user-row.off .name-line,
+    .user-row.off .bili-line,
     .user-row.off .joined {
       opacity: 0.56;
     }
     .more {
       grid-column: 2;
-      grid-row: 1 / span 3;
+      grid-row: 1 / span 4;
     }
     .card-foot {
       padding-inline: 14px;
