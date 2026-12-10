@@ -32,10 +32,12 @@ export const actorKey = (actor: Actor) =>
 
 /**
  * 确认操作者可以编辑曲库，并返回日志里使用的操作者标识
- * 所有已登录账号都能编辑
- * @param actor 当前登录账号
+ * 普通账号须绑定 B 站。Key 的操作范围由 checkKeyChanges 核对，后台任务按原权限写入。
+ * @param actor 当前操作者
  */
 export function requireEditor(actor: Actor) {
+  if (actor.kind !== "key" && !canCurate(actor) && !actor.bilibiliBound)
+    throw fail(403, "请先绑定 B 站账号后再编辑曲库", "BILIBILI_BIND_REQUIRED");
   return actorKey(actor);
 }
 

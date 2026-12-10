@@ -1,6 +1,14 @@
 import { PGlite } from "@electric-sql/pglite";
 import { migrateDatabase } from "#atlas-server/dist/infra/db/migrations.js";
 
+/** 让测试账号以已绑定的普通用户身份编辑曲库。 */
+export async function bindTestAccount(db, username, mid = "101") {
+  await db.query(
+    "INSERT INTO bilibili_bindings(profile_id,mid,name) SELECT id,$2,username FROM profiles WHERE username=$1",
+    [username, mid],
+  );
+}
+
 /** 建立有站内 ID 的歌曲，用于收藏与账号检查。 */
 export async function seedSongs(db, ids) {
   await db.query(

@@ -9,9 +9,12 @@ import {
 import { editQuota, forgetQuota } from "../../dist/modules/catalog/quota.js";
 import { forgetSiteStatus } from "../../dist/modules/status/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
-import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
+import {
+  bindTestAccount,
+  openTestDatabase,
+} from "../../../../tests/helpers/database.mjs";
 
-async function setup(readers = {}) {
+async function setup({ readers = {}, boundMember = true } = {}) {
   forgetQuota();
   const db = await openTestDatabase();
   const ids = {};
@@ -30,6 +33,7 @@ async function setup(readers = {}) {
       [tokenHash(name + "-token"), ids[name]],
     );
   }
+  if (boundMember) await bindTestAccount(db, "member");
   const api = createTestApp(db, { readers });
   const call = async (method, url, body, who = "admin") => {
     const response = await api.inject({
@@ -93,17 +97,19 @@ test("普通账号每小时改动条数有上限，超出的一批整批不生�
 // 设计要求：收录不占改动额度（它受 B 站限速和每次 5 个视频约束），额度留给之后的挂歌和编辑
 test("收录资源不占每小时改动额度，给收录的资源挂歌才计数", async () => {
   const { db, call, songs } = await setup({
-    async video(bvid) {
-      return {
-        bvid,
-        title: "示例合集",
-        parts: [1, 2, 3, 4].map((page) => ({
-          page,
-          cid: 1000 + page,
-          part: "第 " + page + " 首",
-          duration: 180,
-        })),
-      };
+    readers: {
+      async video(bvid) {
+        return {
+          bvid,
+          title: "示例合集",
+          parts: [1, 2, 3, 4].map((page) => ({
+            page,
+            cid: 1000 + page,
+            part: "第 " + page + " 首",
+            duration: 180,
+          })),
+        };
+      },
     },
   });
   const limit = editQuota.perHour;
@@ -177,7 +183,7 @@ test("状态页给管理员列出近 24 小时普通账号改了多少、有没�
 });
 
 test("管理员按完整 UID 查到当前及曾经的持有人，历史排除当前 UID 并按最近解绑时间去重", async (t) => {
-  const { db, ids, call } = await setup();
+  const { db, ids, call } = await setup({ boundMember: false });
   t.after(() => db.end());
   const uid = "9007199254740993";
   await db.query(

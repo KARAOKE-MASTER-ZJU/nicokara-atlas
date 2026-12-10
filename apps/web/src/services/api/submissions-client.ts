@@ -109,7 +109,7 @@ export interface SearchHit {
 }
 
 /**
- * B 站关键词搜索（公开接口，走服务端的限速与缓存）
+ * B 站关键词搜索（需要编辑权限，走服务端的限速与缓存）
  * @param quick 只搜两个常用后缀的第 1 页，几秒内返回；否则完整搜索，较慢
  */
 export async function searchBilibili(keyword: string, quick = true) {

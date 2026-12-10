@@ -6,7 +6,10 @@ import { tokenHash } from "../../dist/modules/accounts/credentials.js";
 import { runAvailability } from "../../dist/modules/subscriptions/availability.js";
 import { runDueSubscription } from "../../dist/modules/subscriptions/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
-import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
+import {
+  bindTestAccount,
+  openTestDatabase,
+} from "../../../../tests/helpers/database.mjs";
 
 const video = (bvid, title, pages = 1) => ({
   bvid,
@@ -84,6 +87,7 @@ async function setup() {
       [tokenHash(token), id],
     );
   }
+  await bindTestAccount(db, "member");
   const bilibili = fakeBilibili();
   const api = createTestApp(db, { readers: bilibili.readers });
   const call = async (method, url, body, token = "admin-token") => {
@@ -600,7 +604,7 @@ test("机器收录时不像卡拉 OK 的先待确认、不显示：要标题、�
         )
       ).status,
       200,
-      "登录用户都能确认",
+      "已绑定的普通账号可以确认",
     );
     assert.ok((await visible()).includes("BV1bb411c7mB"), "确认后显示");
     assert.equal(

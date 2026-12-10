@@ -4,6 +4,7 @@ import { createRateLimit } from "./rate-limit.js";
 import type { ApiOptions } from "./request.js";
 import { badRequest } from "./response.js";
 import { accountRoutes } from "./routes/accounts.js";
+import { bilibiliSearchRoutes } from "./routes/bilibili.js";
 import { favoriteRoutes } from "./routes/favorites.js";
 import { healthRoutes } from "./routes/health.js";
 import { ktvRoutes } from "./routes/ktv.js";
@@ -92,6 +93,7 @@ export function registerApi(
     for (const register of [
       healthRoutes,
       accountRoutes,
+      bilibiliSearchRoutes,
       favoriteRoutes,
       catalogRoutes,
       submissionRoutes,

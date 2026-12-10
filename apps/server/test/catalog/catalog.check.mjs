@@ -5,7 +5,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { tokenHash } from "../../dist/modules/accounts/credentials.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
-import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
+import {
+  bindTestAccount,
+  openTestDatabase,
+} from "../../../../tests/helpers/database.mjs";
 
 async function setup() {
   const db = await openTestDatabase();
@@ -27,6 +30,7 @@ async function setup() {
     "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
     [tokenHash("member-token"), member],
   );
+  await bindTestAccount(db, "member");
   const api = createTestApp(db);
   const call = async (method, url, body, signedIn = true) => {
     const response = await api.inject({

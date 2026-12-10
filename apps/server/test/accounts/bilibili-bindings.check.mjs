@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { bilibili } from "../../dist/infra/bilibili/runtime.js";
 import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 
@@ -46,8 +47,87 @@ async function fixture(t, options = {}) {
       session: async () => (await call("session", {}, "GET")).json(),
     };
   }
-  return { db, cards, register, send };
+  return { api, db, cards, register, send };
 }
+
+test("同一会话的编辑权限随当前绑定生效和撤销，未绑定的受信任账号仍能编辑", async (t) => {
+  const { db, cards, register } = await fixture(t);
+  const user = await register("编辑者");
+  const fullLibrary = "/api/library?all=1";
+  const searchUrl = "/api/bilibili-search?keyword=Palette";
+  const addSong = (id) => user.call("/api/songs", { id, title: "Palette" });
+  const get = (url) => user.call(url, {}, "GET");
+  function needsBinding(response) {
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().code, "BILIBILI_BIND_REQUIRED");
+  }
+  // 搜索服务已有结果时，ECS 也必须先核对请求者。
+  const results = {
+    success: true,
+    items: [{ bvid: "BV1aa411c7mA", title: "Palette" }],
+  };
+  t.mock.method(bilibili, "search", async () => ({
+    status: 200,
+    headers: {
+      "Cache-Control": "public, max-age=600",
+      "Access-Control-Allow-Origin": "*",
+    },
+    body: results,
+  }));
+
+  needsBinding(await addSong("s_palette"));
+  needsBinding(await get(fullLibrary));
+  needsBinding(await get(searchUrl));
+  assert.equal((await get("/api/library")).statusCode, 200);
+
+  const mid = "101";
+  const { code } = await user.challenge(mid);
+  cards.set(mid, { mid, name: "昵称", sign: code, level: 4 });
+  assert.equal((await user.verify()).statusCode, 200);
+  assert.equal((await addSong("s_palette")).statusCode, 201);
+  assert.deepEqual(
+    (await get(fullLibrary)).json().songs.map((song) => song.id),
+    ["s_palette"],
+  );
+  const search = await get(searchUrl);
+  assert.deepEqual(search.json(), results);
+  assert.equal(search.headers["cache-control"], "no-store");
+  assert.equal(search.headers["access-control-allow-origin"], undefined);
+
+  assert.equal((await user.call("bilibili", {}, "DELETE")).statusCode, 200);
+  needsBinding(await get(searchUrl));
+  needsBinding(await addSong("s_second"));
+  await db.query("UPDATE profiles SET role='trusted' WHERE username=$1", [
+    user.registration.username,
+  ]);
+  assert.equal((await addSong("s_second")).statusCode, 201);
+});
+
+test("ECS 搜索只对白名单来源放行跨域预检，实际搜索需要登录", async (t) => {
+  const site = "https://catalog.test";
+  const { api } = await fixture(t, { allowedOrigins: [site] });
+  const url = "/api/bilibili-search?keyword=Palette";
+  const preflight = (origin) =>
+    api.inject({
+      method: "OPTIONS",
+      url,
+      headers: {
+        origin,
+        "access-control-request-method": "GET",
+        "access-control-request-headers": "authorization",
+      },
+    });
+  const allowed = await preflight(site);
+  assert.equal(allowed.statusCode, 204);
+  assert.equal(allowed.headers["access-control-allow-origin"], site);
+  const denied = await preflight("https://other.test");
+  assert.equal(denied.statusCode, 403);
+  assert.equal(denied.headers["access-control-allow-origin"], undefined);
+  const anonymous = await api.inject({ url, headers: { origin: site } });
+  assert.equal(anonymous.statusCode, 401);
+  assert.equal(anonymous.headers["access-control-allow-origin"], site);
+  assert.equal(anonymous.headers["cache-control"], "no-store");
+});
 
 test("停用账号会解除他人的关联绑定，领码和进行中的验证都受限，关联账号全部恢复后才能再绑", async (t) => {
   const reading = Promise.withResolvers();

@@ -25,11 +25,17 @@ export interface UserAccount extends AccountIdentity {
   role: AccountRole;
 }
 
+export interface SessionAccount extends UserAccount {
+  bilibiliBound: boolean;
+}
+
 // 写入操作执行者，用于权限校验与审计日志
 export interface Actor extends AccountIdentity {
   kind?: "user" | "key" | "system";
   // 登录账号的权限取自 profiles.role
   role?: AccountRole;
+  // 登录账号本次请求的绑定状态，来自当前会话查询。
+  bilibiliBound?: boolean;
   // API Key 能做的事（api_keys.scopes）
   scopes?: readonly string[];
 }

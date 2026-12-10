@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
+  bindTestAccount,
   openTestDatabase,
   seedSongs,
 } from "../../../tests/helpers/database.mjs";
@@ -43,6 +44,7 @@ async function registerMember(request) {
 test("member sessions protect catalog writes, roll back an invalid batch and reject conflicting edits", async (t) => {
   const { db, request } = await setupApi(t);
   const registration = await registerMember(request);
+  await bindTestAccount(db, registration.json().username);
   const cookieHeader = registration.headers["set-cookie"] ?? null;
   assert.match(
     cookieHeader,

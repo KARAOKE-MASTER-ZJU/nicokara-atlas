@@ -98,7 +98,7 @@ export function createHttpApp(
     { pool, readOnly, ktv, readers, readUserCard, bilibiliMinLevel },
     allowedOrigins,
   );
-  const publicMethods = registerBilibili(app, allowedOrigins);
+  const publicMethods = registerBilibili(app);
   // 兜底路由：处理 CORS 预检、已知路径的 405/403，其余请求交给静态资源服务
   app.setNotFoundHandler(async (request, reply) => {
     if (

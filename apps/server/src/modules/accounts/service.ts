@@ -42,7 +42,7 @@ export async function userSession(
   db: DatabaseQuery,
   token: string,
   requireChanged = false,
-): Promise<UserAccount> {
+) {
   if (!token || token.length > 256) throw fail("请先登录");
   const row = await repository.findUserSession(db, tokenHash(token));
   if (!row) throw fail("登录已失效，请重新登录");

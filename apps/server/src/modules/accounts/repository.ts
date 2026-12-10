@@ -3,6 +3,7 @@ import type { DatabaseQuery } from "@/infra/db/database.js";
 import {
   normalizeBilibiliMid,
   type AccountRole,
+  type SessionAccount,
   type UserAccount,
 } from "./model.js";
 
@@ -27,10 +28,13 @@ export async function currentBilibiliBinding(
 export async function findUserSession(
   db: DatabaseQuery,
   hash: string,
-): Promise<UserAccount | undefined> {
+): Promise<SessionAccount | undefined> {
   return (
-    await db.query<UserAccount>(
-      "SELECT p.id,p.username,p.must_change_password,p.role FROM user_sessions s JOIN profiles p ON p.id=s.profile_id WHERE s.token_hash=$1 AND s.expires_at>now() AND NOT p.disabled",
+    await db.query<SessionAccount>(
+      `SELECT p.id,p.username,p.must_change_password,p.role,
+         EXISTS (SELECT 1 FROM bilibili_bindings b WHERE b.profile_id=p.id AND b.unbound_at IS NULL) AS "bilibiliBound"
+       FROM user_sessions s JOIN profiles p ON p.id=s.profile_id
+       WHERE s.token_hash=$1 AND s.expires_at>now() AND NOT p.disabled`,
       [hash],
     )
   ).rows[0];

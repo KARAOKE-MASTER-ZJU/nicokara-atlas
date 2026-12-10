@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { applyChanges } from "@/modules/catalog/changes.js";
 import { readCatalog, readHistory } from "@/modules/catalog/read.js";
+import { requireEditor } from "@/modules/catalog/model.js";
 import { adminAudit } from "@/modules/catalog/admin-audit.js";
 import { revertBatch } from "@/modules/catalog/revert.js";
 import { account, accountOrKey, queryValue } from "@/http/request.js";
@@ -17,10 +18,10 @@ export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
   app,
   { pool },
 ) => {
-  // 读取整个曲库；all=1 时包含已拒绝的记录，需要登录
+  // 公开曲库可直接读取，编辑者可以取回含待审核和已排除项的全量曲库。
   app.get<QueryRoute>("/api/library", async (request) => {
     const all = queryValue(request.query, "all") === "1";
-    if (all) await account(pool, request);
+    if (all) requireEditor(await account(pool, request));
     return readCatalog(pool, all);
   });
 
