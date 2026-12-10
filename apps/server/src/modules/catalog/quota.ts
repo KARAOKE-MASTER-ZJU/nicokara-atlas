@@ -3,7 +3,8 @@ import { actorKey, canCurate, canManage, fail } from "./model.js";
 
 /**
  * 按账号限制改动条数（docs/redesign.md §7）：普通账号与受信任账号每小时最多改这么多条
- *（编辑、审核、收录、处理报错都算），超出返回 429。管理员、API Key、后台任务不限。
+ *（编辑、审核、处理报错都算；收录资源不算，给收录的资源挂歌算），超出返回 429。
+ * 管理员、API Key、后台任务不限。
  * 只计数在内存里，服务重启后清零；限流的作用是让捣乱的人一次改不了太多
  */
 export const editQuota = { perHour: 200, trustedPerHour: 1000 };

@@ -11,7 +11,7 @@ import { forgetSiteStatus } from "../../dist/modules/status/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
 
-async function setup() {
+async function setup(readers = {}) {
   forgetQuota();
   const db = await openTestDatabase();
   const ids = {};
@@ -30,7 +30,7 @@ async function setup() {
       [tokenHash(name + "-token"), ids[name]],
     );
   }
-  const api = createTestApp(db, { readers: {} });
+  const api = createTestApp(db, { readers });
   const call = async (method, url, body, who = "admin") => {
     const response = await api.inject({
       method,
@@ -84,6 +84,70 @@ test("普通账号每小时改动条数有上限，超出的一批整批不生�
     );
     assert.equal(titles.filter((t) => t.startsWith("b")).length, 0);
     assert.equal(titles.length, 3 + 2 + 8);
+  } finally {
+    editQuota.perHour = limit;
+    await db.end();
+  }
+});
+
+// 设计要求：收录不占改动额度（它受 B 站限速和每次 5 个视频约束），额度留给之后的挂歌和编辑
+test("收录资源不占每小时改动额度，给收录的资源挂歌才计数", async () => {
+  const { db, call, songs } = await setup({
+    async video(bvid) {
+      return {
+        bvid,
+        title: "示例合集",
+        parts: [1, 2, 3, 4].map((page) => ({
+          page,
+          cid: 1000 + page,
+          part: "第 " + page + " 首",
+          duration: 180,
+        })),
+      };
+    },
+  });
+  const limit = editQuota.perHour;
+  editQuota.perHour = 4;
+  try {
+    assert.equal(
+      (
+        await call("POST", "/changes", {
+          changes: [
+            { type: "song.create", id: "s_quota", data: { title: "示例之歌" } },
+          ],
+        })
+      ).status,
+      200,
+    );
+    const submitted = await call(
+      "POST",
+      "/submissions",
+      { links: ["BV1aa411c7mA"] },
+      "member",
+    );
+    assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+    const added = submitted.body.results;
+    assert.deepEqual(
+      added.map((item) => item.status),
+      ["created", "created", "created", "created"],
+    );
+    const linked = await call(
+      "POST",
+      "/changes",
+      {
+        changes: added.map((item) => ({
+          type: "video.update",
+          id: item.id,
+          expected: item.updatedAt,
+          data: { songId: "s_quota" },
+        })),
+      },
+      "member",
+    );
+    assert.equal(linked.status, 200, "收录没有用掉额度，四个都能挂上");
+    const over = await call("POST", "/changes", songs(1, "x"), "member");
+    assert.equal(over.status, 429, "挂歌用掉了额度");
+    assert.equal(over.body.code, "EDIT_QUOTA");
   } finally {
     editQuota.perHour = limit;
     await db.end();

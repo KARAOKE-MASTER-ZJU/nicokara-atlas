@@ -511,7 +511,9 @@ export async function applyChanges(
   if (changes.length > MAX_CHANGES)
     throw fail(400, `一次最多保存 ${MAX_CHANGES} 条修改`);
   checkKeyChanges(actor, changes);
-  useQuota(actor, changes.length);
+  // 收录不占改动额度：每次最多几个视频，还要等 B 站限速，本来就刷不快；
+  // 额度留给之后的挂歌和编辑
+  if (!collected) useQuota(actor, changes.length);
   const write = async (client: PoolClient) => {
     // 分类移动和删除也会先锁行，统一先拿表锁，避免和改名、导入互相等待。
     if (changes.some(isCategoryChange)) await lockCategoryNames(client);
