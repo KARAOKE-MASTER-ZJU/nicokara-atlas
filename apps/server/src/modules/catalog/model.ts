@@ -95,7 +95,7 @@ function textList(value: unknown, label: string) {
   return value.map((item) => text(item, label, 200)).filter(Boolean);
 }
 
-function texts(value: unknown, label: string) {
+export function parseUniqueTexts(value: unknown, label: string) {
   return [...new Set(textList(value, label))];
 }
 
@@ -166,9 +166,9 @@ export const externalRefPattern = /^[a-z0-9]+(:[\w.-]+)+$/;
 export const parseSongFields = (value: unknown) =>
   pick<SongFields & { externalRef?: string }>(value, {
     title: (v) => text(v, "曲名", 200, true),
-    artist: (v) => text(v, "演唱者", 200),
-    aliases: (v) => texts(v, "别名"),
-    keywords: (v) => texts(v, "关键词"),
+    artists: (v) => parseUniqueTexts(v, "演唱者"),
+    aliases: (v) => parseUniqueTexts(v, "别名"),
+    keywords: (v) => parseUniqueTexts(v, "关键词"),
     groupId: (v) => nullableId(v, "同曲组"),
     note: (v) => text(v, "备注", 2000),
     status: songStatus,
@@ -222,7 +222,7 @@ export const parseVideoFields = (value: unknown) =>
       if (typeof v !== "boolean") throw fail(400, "可用状态不正确");
       return v;
     },
-    keywords: (v) => texts(v, "关键词"),
+    keywords: (v) => parseUniqueTexts(v, "关键词"),
     note: (v) => text(v, "备注", 2000),
     source: (v) => {
       const value = text(v, "来源", 50, true);
@@ -230,7 +230,7 @@ export const parseVideoFields = (value: unknown) =>
       return value;
     },
     // 只在收录时写入
-    sourceTags: (v) => texts(v, "B 站标签"),
+    sourceTags: (v) => parseUniqueTexts(v, "B 站标签"),
   });
 
 export const parseCategoryFields = (value: unknown) =>

@@ -43,7 +43,7 @@ export interface CatalogUploader {
 export interface CatalogSong {
   readonly id: string;
   readonly title: string;
-  readonly artist: string;
+  readonly artists: readonly string[];
   // 别名：自动匹配和搜索都用
   readonly aliases: readonly string[];
   // 关键词（作品名、类型等）：只用于搜索，不参与自动匹配
@@ -94,7 +94,7 @@ export type SongFields = Partial<
   Pick<
     CatalogSong,
     | "title"
-    | "artist"
+    | "artists"
     | "aliases"
     | "keywords"
     | "groupId"

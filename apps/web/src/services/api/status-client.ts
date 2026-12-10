@@ -80,7 +80,7 @@ export interface RunVideo {
   readonly status: "pending" | "unreviewed" | "reviewed" | "rejected";
   readonly available: boolean;
   readonly songTitle: string | null;
-  readonly songArtist: string | null;
+  readonly songArtists: readonly string[] | null;
 }
 
 export const readSiteStatus = async () =>

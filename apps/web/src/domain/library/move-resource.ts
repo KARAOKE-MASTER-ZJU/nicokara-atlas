@@ -12,15 +12,21 @@ export function searchMoveTargets(
   return data.songs.flatMap((song) => {
     if (song.id === sourceId || song.unattached) return [];
     const words = fold(
-      [song.title, ...song.aliases, ...(song.keywords ?? []), song.artist].join(
-        " ",
-      ),
+      [
+        song.title,
+        ...song.aliases,
+        ...(song.keywords ?? []),
+        ...song.artists,
+      ].join(" "),
     );
     return terms.every((term) => words.includes(term))
       ? [
           {
             id: song.id,
-            label: song.title + " · " + (song.artist || "尚未填写演唱者"),
+            label:
+              song.title +
+              " · " +
+              (song.artists.join("、") || "尚未填写演唱者"),
           },
         ]
       : [];

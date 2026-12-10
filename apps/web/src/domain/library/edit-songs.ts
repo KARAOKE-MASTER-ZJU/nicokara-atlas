@@ -3,35 +3,55 @@ import type { LibraryDraft } from "./document.ts";
 
 export interface SongNames {
   title: string;
-  artist: string;
+  artists: string;
   aliases: string;
   keywords: string;
 }
 
-/** 以「、」分隔的一串词：去掉空白、空项与重复 */
-const splitWords = (text: string) => [
-  ...new Set(
-    text
-      .split("、")
-      .map((word) => word.trim())
-      .filter(Boolean),
-  ),
-];
+/** 含顿号或引号的署名写成带引号的文字，编辑后仍能还原为同一项。 */
+function formatWords(words: readonly string[]) {
+  return words
+    .map((word) => (/[、"\r\n]/u.test(word) ? JSON.stringify(word) : word))
+    .join("、");
+}
+
+/** 读取顿号或换行分隔的输入。完整的引号项沿用搜索框的双引号和反斜杠写法。 */
+export function splitWords(input: string) {
+  const words = new Set<string>();
+  let rest = input.trim();
+  while (rest) {
+    const quoted = /^("(?:\\.|[^"\\])*")[^\S\r\n]*(?=[、\r\n]|$)/u.exec(rest);
+    const separator = quoted ? quoted[0].length : rest.search(/[、\r\n]/u);
+    const end = separator < 0 ? rest.length : separator;
+    let word = rest.slice(0, end).trim();
+    if (quoted) {
+      try {
+        word = (JSON.parse(quoted[1]!) as string).trim();
+      } catch {
+        // 手写的反斜杠也可以是名字的一部分。
+        word = quoted[1]!.slice(1, -1).trim();
+      }
+    }
+    if (word) words.add(word);
+    rest = rest.slice(end + 1).trimStart();
+  }
+  return [...words];
+}
 
 export function editableNames(data: LibraryDraft, id: string): SongNames {
   const song = data.songs.find((item) => item.id === id);
   return {
     title: song?.title ?? "",
-    artist: song?.artist ?? "",
-    aliases: song?.aliases.join("、") ?? "",
-    keywords: song?.keywords.join("、") ?? "",
+    artists: formatWords(song?.artists ?? []),
+    aliases: formatWords(song?.aliases ?? []),
+    keywords: formatWords(song?.keywords ?? []),
   };
 }
 
 /** 资源的关键词（只用于搜索），以「、」分隔 */
 export function editableKeywords(data: LibraryDraft, id: string) {
   const video = data.videos.find((item) => item.id === id);
-  return { keywords: video?.keywords.join("、") ?? "" };
+  return { keywords: formatWords(video?.keywords ?? []) };
 }
 
 export function setVideoKeywords(
@@ -44,18 +64,14 @@ export function setVideoKeywords(
   video.keywords = splitWords(values.keywords);
 }
 
-/** 修改歌名、演唱者、别名与关键词（别名、关键词以「、」分隔） */
+/** 修改歌名、演唱者、别名与关键词（多项用顿号分隔） */
 export function renameSong(data: LibraryDraft, id: string, names: SongNames) {
   const song = data.songs.find((item) => item.id === id);
   if (!song) throw new Error("歌曲已不存在，请刷新后重试");
   const title = names.title.trim();
   if (!title) throw new Error("请填写歌名");
   song.title = title;
-  song.artist = names.artist
-    .split("、")
-    .map((name) => name.trim())
-    .filter(Boolean)
-    .join("、");
+  song.artists = splitWords(names.artists);
   song.aliases = splitWords(names.aliases);
   song.keywords = splitWords(names.keywords);
 }
@@ -75,7 +91,7 @@ export function createSongFromVideo(
   const song = {
     id,
     title: (video.partTitle || video.title).trim(),
-    artist: "",
+    artists: [],
     aliases: [],
     keywords: [],
     groupId: null,

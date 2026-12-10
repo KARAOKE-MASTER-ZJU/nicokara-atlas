@@ -12,7 +12,7 @@ export type PartResult =
       readonly candidates?: readonly {
         id: string;
         title: string;
-        artist: string;
+        artists: readonly string[];
       }[];
     }
   | {

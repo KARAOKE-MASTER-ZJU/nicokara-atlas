@@ -35,19 +35,19 @@ const version = (id, artist, isOriginal, subtitle = "") => ({
 test("只收原唱：个人 Mix、TV size、纯伴奏都不另算", () => {
   const { songs: out, reviews } = toCatalog(songs);
   assert.deepEqual(
-    out.map((s) => [s.ref, s.group, s.title, s.artist]),
+    out.map((s) => [s.ref, s.group, s.title, s.artists]),
     [
       [
         "llfans:song:1:artist:1",
         "llfans:song:1",
         "僕らのLIVE 君とのLIFE",
-        "μ's",
+        ["μ's"],
       ],
       [
         "llfans:song:100:artist:3",
         "llfans:song:100",
         "乙姫心で恋宮殿",
-        "lily white",
+        ["lily white"],
       ],
     ],
   );
@@ -80,11 +80,11 @@ test("以 isOriginal 为准：翻唱版编号更小也不选它；标了多个�
     },
   ]);
   assert.deepEqual(
-    out.map((s) => [s.group, s.artist]),
+    out.map((s) => [s.group, s.artists]),
     [
-      ["llfans:song:193", "Aqours"],
-      ["llfans:song:356", "澁谷かのん"],
-      ["llfans:song:356", "嵐 千砂都"],
+      ["llfans:song:193", ["Aqours"]],
+      ["llfans:song:356", ["澁谷かのん"]],
+      ["llfans:song:356", ["嵐 千砂都"]],
     ],
   );
 });
@@ -98,13 +98,13 @@ test("没标原唱的曲目取编号最小的具名版本", () => {
       songVersions: [
         version(3001, null, false, "(Off Vocal)"),
         version(3003, ["9", "成员"], false),
-        version(3002, ["8", "组合"], false),
+        version(3002, ["8", "甲、乙・丙/D"], false),
       ],
     },
   ]);
   assert.deepEqual(
-    out.map((s) => s.artist),
-    ["组合"],
+    out.map((s) => s.artists),
+    [["甲、乙・丙/D"]],
   );
 });
 

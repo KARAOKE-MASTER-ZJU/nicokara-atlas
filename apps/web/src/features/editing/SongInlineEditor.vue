@@ -79,10 +79,10 @@ onMounted(() =>
           :readonly="identityLocked"
         />
         <FormField
-          v-model="state.values.artist"
+          v-model="state.values.artists"
           label="演唱者"
-          name="songArtist"
-          maxlength="200"
+          name="songArtists"
+          maxlength="1000"
           placeholder="多位用顿号分隔"
           :readonly="identityLocked"
         />

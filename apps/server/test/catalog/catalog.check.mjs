@@ -89,7 +89,7 @@ test("songs, videos and categories written through the API read back with their 
         id: "s_haruhikage",
         data: {
           title: "春日影",
-          artist: "MyGO!!!!!",
+          artists: [" MyGO!!!!! ", "", "Roselia", "MyGO!!!!!"],
           categoryIds: ["c_series"],
         },
       },
@@ -114,7 +114,7 @@ test("songs, videos and categories written through the API read back with their 
       {
         id: "s_haruhikage",
         title: "春日影",
-        artist: "MyGO!!!!!",
+        artists: ["MyGO!!!!!", "Roselia"],
         aliases: [],
         keywords: [],
         groupId: null,
@@ -128,6 +128,29 @@ test("songs, videos and categories written through the API read back with their 
     assert.equal(video.songId, "s_haruhikage");
     assert.equal(video.page, 2);
     assert.equal(video.vocal, "off");
+  } finally {
+    await db.end();
+  }
+});
+
+test("演唱者字段只接受长度和数量在限制内的署名数组", async () => {
+  const { db, save, library } = await setup();
+  try {
+    for (const artists of [
+      "甲",
+      ["甲".repeat(201)],
+      Array.from({ length: 51 }, (_, i) => "演唱者" + i),
+    ]) {
+      const result = await save([
+        {
+          type: "song.create",
+          id: "s_invalid",
+          data: { title: "合唱", artists },
+        },
+      ]);
+      assert.equal(result.status, 400);
+    }
+    assert.deepEqual((await library()).songs, []);
   } finally {
     await db.end();
   }
@@ -782,12 +805,12 @@ test("排除歌曲：上面还挂着资源时不行，同一批里先把资源�
       {
         type: "song.create",
         id: "s_keep",
-        data: { title: "春日影", artist: "乐队" },
+        data: { title: "春日影", artists: ["乐队"] },
       },
       {
         type: "song.create",
         id: "s_dup",
-        data: { title: "春日影", artist: "乐队 " },
+        data: { title: "春日影", artists: ["乐队 "] },
       },
       {
         type: "video.create",

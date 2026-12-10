@@ -9,7 +9,7 @@ export interface ImportSong {
   // 同一曲目的几个演唱版本共享
   group: string | null;
   title: string;
-  artist: string;
+  artists: string[];
   aliases: string[];
   // 分类路径，每条从上级到下级，如 [["偶像大师", "灰姑娘女孩"]]；本站按名字找，没有就建
   categories: string[][];

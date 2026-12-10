@@ -12,8 +12,9 @@ export type EditingCategory = Omit<Editable<Category>, "aliases"> & {
 };
 export type EditingSong = Omit<
   Editable<Song>,
-  "aliases" | "keywords" | "categoryIds"
+  "artists" | "aliases" | "keywords" | "categoryIds"
 > & {
+  artists: string[];
   aliases: string[];
   keywords: string[];
   categoryIds: string[];

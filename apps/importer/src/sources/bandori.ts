@@ -63,7 +63,8 @@ const unique = (values: string[], except: string) =>
   [...new Set(values.map(clean))].filter((value) => value && value !== except);
 
 interface Entry {
-  song: ImportSong;
+  // 两个来源都把乐队或联合署名作为一项。
+  song: ImportSong & { artists: [string] };
   kind: "original" | "cover";
 }
 
@@ -105,7 +106,8 @@ export function fromBestdori(
     if (
       title === raw &&
       out.some(
-        (entry) => entry.song.title === title && entry.song.artist === artist,
+        (entry) =>
+          entry.song.title === title && entry.song.artists[0] === artist,
       )
     ) {
       reviews.push({
@@ -122,7 +124,7 @@ export function fromBestdori(
         ref: "bestdori:music:" + id,
         group: null,
         title,
-        artist,
+        artists: [artist],
         aliases: unique(song.musicTitle.slice(1) as string[], title),
         categories: categoriesFor(kind),
         note: `${BESTDORI}/info/songs/${id}`,
@@ -134,7 +136,7 @@ export function fromBestdori(
     const base = out.find(
       (entry) =>
         entry.song.title === chart.song.title &&
-        entry.song.artist === chart.song.artist,
+        entry.song.artists[0] === chart.song.artists[0],
     );
     if (!base) out.push(chart);
   }
@@ -205,7 +207,7 @@ export function fromMoenotes(
         ref,
         group: null,
         title,
-        artist,
+        artists: [artist],
         aliases,
         categories: categoriesFor(kind),
         note: `https://bdon.moe/music/${music.id}`,
@@ -230,7 +232,7 @@ export function mergeBandori(
     const matches = merged.filter(
       (other) =>
         other.song.ref.startsWith("bestdori:") &&
-        other.song.artist === entry.song.artist &&
+        other.song.artists[0] === entry.song.artists[0] &&
         [other.song.title, ...other.song.aliases].some((t) => titles.has(t)),
     );
     if (matches.length !== 1) {

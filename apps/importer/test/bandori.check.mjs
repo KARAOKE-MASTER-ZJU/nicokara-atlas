@@ -69,13 +69,13 @@ test("Bestdori：只收日服已上线的；联动分类不当演唱者；谱面
   const reviews = [];
   const out = fromBestdori(bestdori, bands, reviews);
   assert.deepEqual(
-    out.map((e) => [e.song.ref, e.song.title, e.song.artist, e.kind]),
+    out.map((e) => [e.song.ref, e.song.title, e.song.artists, e.kind]),
     [
-      ["bestdori:music:1", "Yes! BanG_Dream!", "Poppin'Party", "original"],
-      ["bestdori:music:87", "残酷な天使のテーゼ", "Roselia", "cover"],
-      ["bestdori:music:460", "迷星叫", "MyGO!!!!!", "original"],
-      ["bestdori:music:786", "ときめき", "Poppin'Party", "original"],
-      ["bestdori:music:217", "ON YOUR MARK", "Poppin'Party", "original"],
+      ["bestdori:music:1", "Yes! BanG_Dream!", ["Poppin'Party"], "original"],
+      ["bestdori:music:87", "残酷な天使のテーゼ", ["Roselia"], "cover"],
+      ["bestdori:music:460", "迷星叫", ["MyGO!!!!!"], "original"],
+      ["bestdori:music:786", "ときめき", ["Poppin'Party"], "original"],
+      ["bestdori:music:217", "ON YOUR MARK", ["Poppin'Party"], "original"],
     ],
   );
   assert.deepEqual(out[0].song.aliases, ["Yes! BanG_Dream! (EN)"]);
@@ -92,21 +92,40 @@ test("Moenotes：オリジナル 为原创、アニメ等算翻唱、其他分�
   const reviews = [];
   const out = fromMoenotes(moenotes, reviews);
   assert.deepEqual(
-    out.map((e) => [e.song.ref, e.song.artist, e.kind, e.song.aliases]),
+    out.map((e) => [e.song.ref, e.song.artists, e.kind, e.song.aliases]),
     [
-      ["moenotes:music:100001", "MyGO!!!!!", "original", ["Mayoiuta"]],
+      ["moenotes:music:100001", ["MyGO!!!!!"], "original", ["Mayoiuta"]],
       [
         "moenotes:music:100041",
-        "Ave Mujica",
+        ["Ave Mujica"],
         "cover",
         ["A Cruel Angel's Thesis"],
       ],
-      ["moenotes:music:100060", "MyGO!!!!!", "cover", []],
+      ["moenotes:music:100060", ["MyGO!!!!!"], "cover", []],
     ],
   );
   assert.deepEqual(
     reviews.map((r) => r.kind),
     ["unknown_category"],
+  );
+});
+
+test("Moenotes 有联合署名就保留原文，仅有乐队编号时合成一项", () => {
+  const source = moenotes.music[0];
+  const entries = fromMoenotes(
+    {
+      ...moenotes,
+      music: [
+        { ...source, bandIDs: [1, 2], bandNameTextID: "credit" },
+        { ...source, id: 100002, bandIDs: [1, 2] },
+      ],
+      texts: [...moenotes.texts, text("credit", "甲・乙/丙×丁")],
+    },
+    [],
+  );
+  assert.deepEqual(
+    entries.map((entry) => entry.song.artists),
+    [["甲・乙/丙×丁"], ["MyGO!!!!!×Ave Mujica"]],
   );
 });
 

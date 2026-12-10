@@ -13,6 +13,8 @@ import {
   createSongFromVideo,
   deleteCatalogItems,
   deletionFor,
+  editableNames,
+  editableKeywords,
   excludeSongs,
   renameSong,
   setVideoKeywords,
@@ -74,7 +76,7 @@ const seed = [
   {
     type: "song.create",
     id: "s_source",
-    data: { title: "源曲", artist: "歌手", categoryIds: ["c_band"] },
+    data: { title: "源曲", artists: ["歌手"], categoryIds: ["c_band"] },
   },
   { type: "song.create", id: "s_target", data: { title: "目标曲" } },
   {
@@ -129,7 +131,7 @@ test("改歌名、演唱者、别名和关键词，资源关键词也能保存�
     const { library } = await editAndSave((draft) => {
       renameSong(draft, "s_source", {
         title: " 新名字 ",
-        artist: "甲、 乙 、",
+        artists: "甲、 乙 、甲、",
         aliases: "别名、别名、 另一个 ",
         keywords: " 某部 gal 、某部 gal",
       });
@@ -137,12 +139,60 @@ test("改歌名、演唱者、别名和关键词，资源关键词也能保存�
     });
     const song = library.songs.find((item) => item.id === "s_source");
     assert.deepEqual(
-      [song.title, song.artist, song.aliases, song.keywords],
-      ["新名字", "甲、乙", ["别名", "另一个"], ["某部 gal"]],
+      [song.title, song.artists, song.aliases, song.keywords],
+      ["新名字", ["甲", "乙"], ["别名", "另一个"], ["某部 gal"]],
     );
     assert.deepEqual(
       library.videos.find((item) => item.id === "v_one").keywords,
       ["LIVE", "和声版"],
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("联合署名在编辑时保留为一项，去掉引号才拆开", async () => {
+  const { db, submit, editAndSave } = await server();
+  try {
+    await submit(seed);
+    const credit = '甲、乙/乐队"X"';
+    await submit([
+      {
+        type: "song.update",
+        id: "s_source",
+        data: { artists: [credit, "丙"], aliases: ["别、名"] },
+      },
+      { type: "video.update", id: "v_one", data: { keywords: ["甲、乙"] } },
+    ]);
+    const saved = await editAndSave((draft) => {
+      const names = editableNames(draft, "s_source");
+      assert.equal(names.artists, JSON.stringify(credit) + "、丙");
+      assert.equal(names.aliases, '"别、名"');
+      renameSong(draft, "s_source", {
+        ...names,
+        artists: names.artists + "、丁",
+      });
+      const words = editableKeywords(draft, "v_one");
+      assert.equal(words.keywords, '"甲、乙"');
+      setVideoKeywords(draft, "v_one", { keywords: words.keywords + "、LIVE" });
+    });
+    const song = saved.library.songs.find((s) => s.id === "s_source");
+    assert.deepEqual(song.artists, [credit, "丙", "丁"]);
+    assert.deepEqual(song.aliases, ["别、名"]);
+    assert.deepEqual(
+      saved.library.videos.find((v) => v.id === "v_one").keywords,
+      ["甲、乙", "LIVE"],
+    );
+    const split = await editAndSave((draft) => {
+      const names = editableNames(draft, "s_source");
+      renameSong(draft, "s_source", {
+        ...names,
+        artists: [credit, "丙", "丁"].join("、"),
+      });
+    });
+    assert.deepEqual(
+      split.library.songs.find((s) => s.id === "s_source").artists,
+      ["甲", '乙/乐队"X"', "丙", "丁"],
     );
   } finally {
     await db.end();
@@ -511,7 +561,7 @@ test("别人先改过同一首歌时，基于旧副本的保存整批不生效",
     const draft = draftFrom(original);
     renameSong(draft, "s_target", {
       title: "我的",
-      artist: "",
+      artists: "",
       aliases: "",
       keywords: "",
     });

@@ -180,7 +180,7 @@ test("普通账号只能补充曲库，整理要受信任账号，撤回只给�
     const created = await change("member", {
       type: "song.create",
       id: "s_member",
-      data: { title: "曲", artist: "人", categoryIds: [category] },
+      data: { title: "曲", artists: ["人"], categoryIds: [category] },
     });
     assert.equal(created.status, 200, "新建歌曲");
     await denied(
@@ -201,6 +201,7 @@ test("普通账号只能补充曲库，整理要受信任账号，撤回只给�
           id: "s_member",
           data: {
             title: "曲",
+            artists: [" 人 "],
             aliases: ["别名"],
             keywords: ["词"],
             note: "备注",
@@ -208,7 +209,7 @@ test("普通账号只能补充曲库，整理要受信任账号，撤回只给�
         })
       ).status,
       200,
-      "曲名没变，改别名、关键词、备注可以",
+      "曲名和演唱者相同，允许改别名、关键词和备注",
     );
     assert.equal(
       (
@@ -233,7 +234,7 @@ test("普通账号只能补充曲库，整理要受信任账号，撤回只给�
       await change("member", {
         type: "song.update",
         id: "s_member",
-        data: { artist: "别人" },
+        data: { artists: ["别人"] },
       }),
       "改演唱者",
     );

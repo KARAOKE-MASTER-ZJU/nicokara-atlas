@@ -40,12 +40,12 @@ test("一首歌：演唱者是关联偶像，标签为偶像大师与品牌；�
     ref: "fujiwarahaji:music:194",
     group: null,
     title: "メッセージ",
-    artist: "島村卯月、渋谷凛",
+    artists: ["島村卯月", "渋谷凛"],
     aliases: [],
     categories: [["偶像大师", "シンデレラガールズ"]],
     note: "https://fujiwarahaji.me/music/cg/194",
   });
-  assert.equal(
+  assert.deepEqual(
     toSong(
       {
         ...row(560, "Advance", "cg"),
@@ -55,19 +55,19 @@ test("一首歌：演唱者是关联偶像，标签为偶像大师与品牌；�
         ],
       },
       reviews,
-    ).artist,
-    "原紗友里、青木瑠璃子",
+    ).artists,
+    ["原紗友里", "青木瑠璃子"],
     "声优名义的歌用声优名",
   );
-  assert.equal(
+  assert.deepEqual(
     toSong(
       {
         ...row(26, "お願い！シンデレラ", "cg"),
         member: Array.from({ length: 11 }, (_, i) => idol("偶像" + i)),
       },
       reviews,
-    ).artist,
-    "シンデレラガールズ",
+    ).artists,
+    ["シンデレラガールズ"],
     "超过 10 人写品牌名",
   );
   assert.equal(
@@ -77,10 +77,13 @@ test("一首歌：演唱者是关联偶像，标签为偶像大师与品牌；�
         member: Array.from({ length: 10 }, (_, i) => idol("偶像" + i)),
       },
       reviews,
-    ).artist.split("、").length,
+    ).artists.length,
     10,
   );
-  toSong({ ...row(14165, "総選挙曲", "cg"), member: [] }, reviews);
+  assert.deepEqual(
+    toSong({ ...row(14165, "総選挙曲", "cg"), member: [] }, reviews).artists,
+    [],
+  );
   assert.deepEqual(
     reviews.map((r) => r.ref),
     ["fujiwarahaji:music:14165"],

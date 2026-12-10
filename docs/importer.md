@@ -64,7 +64,7 @@ interface ImportSong {
   ref: string; // 外部编号，见 §2
   group: string | null; // 同一曲目的版本共享
   title: string;
-  artist: string; // 演唱者显示名（组合名，或成员名用「、」连接）
+  artists: string[]; // 按来源顺序填写演唱署名，每项保留原名
   aliases: string[]; // 其他语言标题、来源给的别名
   categories: string[][]; // 分类路径，每条从上级到下级，如 [["偶像大师", "シンデレラガールズ"]]；只有一层时就是一个元素
   note: string; // 来源链接等
@@ -80,19 +80,19 @@ interface ImportSong {
 - **LoveLive!**（已完成）：LL-Fans 在 2026-12 改版后不再公开 GraphQL 接口（`/api/graphql` 返回 404），改为：
   - 曲目列表：第 1 页嵌在 `/data/song` 页面里，之后用 `/data/song/pages?page=N`（JSON，每页 20 首）；采集中总数变化就整次停下。
   - 每首歌读 `/data/song/<id>` 页面里服务端嵌入的数据（系列、各版本与演唱者），页面在本地缓存 30 天，平时只需抓新歌的页面。单页失败记进 `failures` 继续；被拦截就整次停下。
-  - 只收原唱：LL-Fans 标了 `isOriginal` 的版本全收（如 Liella! 两位成员同时发行的两个版本、START:DASH!! 的 3 人版与 μ's 版），一个都没标的（较新的曲目）取编号最小的具名版本，与旧代码一致。同名演唱者合并为一首；同一曲目的几个原唱版本同组。个人 Mix、其他组合的翻唱版、TV size、Off Vocal 都不收。2026-12-04 实测 921 首曲目得到 933 首歌；与旧做法（只取编号最小）相比改正了 3 首（ホップ・ステップ・ワーイ！、Jump up HIGH!!、Eternalize Love!! 原先挑成了翻唱版）。
+  - 只收原唱：LL-Fans 标了 `isOriginal` 的版本全收（如 Liella! 两位成员同时发行的两个版本、START:DASH!! 的 3 人版与 μ's 版），一个都没标的（较新的曲目）取编号最小的具名版本，与旧代码一致。每个原唱版本的 `artistVariant.displayName` 完整存为一项，保留署名里的标点。同名演唱者合并为一首，同一曲目的几个原唱版本同组。个人 Mix、其他组合的翻唱版、TV size、Off Vocal 都不收。2026-12-04 实测 921 首曲目得到 933 首歌；与旧做法（只取编号最小）相比改正了 3 首（ホップ・ステップ・ワーイ！、Jump up HIGH!!、Eternalize Love!! 原先挑成了翻唱版）。
   - 分类：LL-Fans 的每个系列一条路径「LoveLive! › 系列名」（如「LoveLive! › ラブライブ！」）；没有系列的只挂「LoveLive!」。
   - 不收：249（人工排除）、625（广播体操），沿用旧约定。
 - **BanG Dream!**（已完成）：
-  - Bestdori（ガルパ）：`/api/songs/all.7.json` 与 `/api/bands/all.1.json`，只取日服已上线的。`normal` 为原创，`anime`（翻唱）与 `tie_up`（联动）算进翻唱区；演唱者是 `bandId` 对应的乐队，`bandId` 24「コラボレーション」只是分类，不当演唱者（交给人看）。「[FULL] …」「[超高難易度 SPECIAL] …」是同一首歌的另一张谱面，同一乐队已有这首就不另收；同一乐队的同名歌重复录入的只收第一首（交给人看）。
-  - Moenotes（BanG Dream! Our Notes 日服，`metadata.bdon.moe/jp/master/`）：读 `MasterLiveMusic`、`MasterBand`、`MasterLiveMusicCategory`、`MasterText`（缓存 1 天）。分类「オリジナル」为原创，バーチャル / J-POP / アニメ / ゲーム 算进翻唱区，其他分类（如「その他」）交给人看。目前没有角色独唱版（`anotherVocalIDs`）；按 LoveLive! 只收原唱的口径，以后出现也不收。
+  - Bestdori（ガルパ）：`/api/songs/all.7.json` 与 `/api/bands/all.1.json`，只取日服已上线的。`normal` 为原创，`anime`（翻唱）与 `tie_up`（联动）算进翻唱区；演唱者数组存入 `bandId` 对应的完整乐队名，`bandId` 24「コラボレーション」只是分类，不当演唱者（交给人看）。「[FULL] …」「[超高難易度 SPECIAL] …」是同一首歌的另一张谱面，同一乐队已有这首就不另收；同一乐队的同名歌重复录入的只收第一首（交给人看）。
+  - Moenotes（BanG Dream! Our Notes 日服，`metadata.bdon.moe/jp/master/`）：读 `MasterLiveMusic`、`MasterBand`、`MasterLiveMusicCategory`、`MasterText`（缓存 1 天）。优先取 `bandNameTextID` 的完整署名。只有乐队编号时，按来源顺序用「×」连接乐队名，整段存为一项，保留名字里的「・」和「/」。分类「オリジナル」为原创，バーチャル / J-POP / アニメ / ゲーム 算进翻唱区，其他分类（如「その他」）交给人看。目前没有角色独唱版（`anotherVocalIDs`）；按 LoveLive! 只收原唱的口径，以后出现也不收。
   - 合并：先放 Bestdori，再放 Moenotes；标题或别名完全一致（NFC、去首尾空格）且演唱者相同才算同一首，别名并入、编号沿用 Bestdori 的。命中多首、原创 / 翻唱判断不一致交给人看。不同乐队唱的同一首翻唱各算一首，不建同曲组。
   - 分类：原创「BanG Dream! › BanG Dream!原创曲」，翻唱「BanG Dream! › BanG Dream!翻唱曲」；选「BanG Dream!」时两类都有。
   - 2026-12-04 实测：Bestdori 日服 823 首、Moenotes 100 首，合并后 878 首（28 首 Moenotes 并进 Bestdori），需要人看 4 条。
 - **IDOL M@STER**（已完成）：fujiwarahaji v4 API（数据 CC BY-NC 4.0）。
   - 目录 `list?type=music` 只收 8 个品牌：876、765AS、SideM、アイマス合同、シャイニーカラーズ、シンデレラガールズ、ミリオンライブ！、学園アイドルマスター；cover、remix 不收。不收 5728（SC《Message》，保留 CG《Message》194）；已核实的重复编号 7938→3484、8065→3506 只留前者。
-  - 每首读 `music?id=`（缓存 30 天），演唱者是 `member` 里的偶像（可能跨版本），用「、」连接（超过 10 人写品牌名，见下）；声优名义的歌（电台歌曲等，只列声优）用声优名；都没有的仍收，交给人看。旧代码在没有 `member` 时还会查唱片、演出和网页，这一版先不做。
-  - 关联偶像超过 10 人的（全员曲、总主题曲，如《お願い！シンデレラ》关联 109 人），演唱者直接写品牌名：这类歌一般不会按角色找。
+  - 每首读 `music?id=`（缓存 30 天），按 `member[]` 的顺序取偶像名，每人一项并去重。只列声优时取声优名。两者都缺时用空数组，照常收录并标为待人工核对。旧代码在没有 `member` 时还会查唱片、演出和网页，这一版先不做。
+  - 关联偶像超过 10 人的（全员曲、总主题曲，如《お願い！シンデレラ》关联 109 人），演唱者数组只存品牌名。
   - 2026-12-04 实测：2039 首，没有演唱者的 20 首，写品牌名的 124 首，最长的演唱者 63 字。
   - 分类：「偶像大师 › 品牌名」（如「偶像大师 › シンデレラガールズ」）。
 

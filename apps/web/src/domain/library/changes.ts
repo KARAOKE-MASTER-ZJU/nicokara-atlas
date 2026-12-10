@@ -9,7 +9,7 @@ import type {
 
 const songFields = [
   "title",
-  "artist",
+  "artists",
   "aliases",
   "keywords",
   "groupId",

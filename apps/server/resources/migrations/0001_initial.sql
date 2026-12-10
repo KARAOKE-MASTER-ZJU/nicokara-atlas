@@ -37,7 +37,7 @@ create index categories_parent on categories (parent_id) where parent_id is not 
 create table songs (
   id text primary key check (starts_with(id, 's_')),
   title text not null,
-  artist text not null default '',
+  artists text[] not null default '{}',
   -- 别名：歌的其他叫法（译名、各服曲名），自动匹配和搜索都用；导入程序会写入
   aliases text[] not null default '{}',
   -- 关键词：作品名、类型（如 gal）等，只用于搜索，不参与自动匹配

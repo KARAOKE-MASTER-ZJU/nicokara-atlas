@@ -51,7 +51,7 @@ const song = (n) => ({
   ref: "llfans:song:" + n + ":artist:1",
   group: "llfans:song:" + n,
   title: "曲" + n,
-  artist: "组合",
+  artists: ["组合"],
   aliases: [],
   categories: [["LoveLive!"]],
   note: "",

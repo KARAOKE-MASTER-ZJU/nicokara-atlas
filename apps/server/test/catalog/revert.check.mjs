@@ -65,17 +65,21 @@ const videoData = { title: "伴奏", bvid: "BV1xx411c7mD", cid: 733, page: 2 };
 test("连续改曲名可整段撤回，另一人修正的备注能从部分撤回日志里查到", async (t) => {
   const { actors, change, run, song, batch, audit } = await setup(t);
   const id = "s_spring";
-  await change("song.create", id, { title: "春日影" });
+  await change("song.create", id, {
+    title: "春日影",
+    artists: ["原唱、组合", "嘉宾"],
+  });
   const first = await change(
     "song.update",
     id,
-    { title: "暂名", note: "误填" },
+    { title: "暂名", artists: ["误填"], note: "误填" },
     "A",
   );
   const second = await change("song.update", id, { title: "待删" }, "A");
   const fixed = await change("song.update", id, { note: "修正" }, "C");
   const result = await run([first, second], true);
   assert.equal((await song(id)).title, "春日影");
+  assert.deepEqual((await song(id)).artists, ["原唱、组合", "嘉宾"]);
   assert.equal((await song(id)).note, "修正");
   const [partial] = await batch(result.batchId, "skipped");
   assert.equal(partial.id, first);

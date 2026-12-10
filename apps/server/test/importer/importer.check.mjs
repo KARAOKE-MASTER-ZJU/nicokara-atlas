@@ -46,7 +46,7 @@ const song = (n, extra = {}) => ({
   ref: "llfans:version:" + n,
   group: "llfans:song:" + Math.ceil(n / 2),
   title: "曲" + n,
-  artist: "组合" + n,
+  artists: ["组合" + n],
   aliases: ["Song " + n],
   categories: [["LoveLive!", "虹ヶ咲"]],
   ...extra,
@@ -63,9 +63,16 @@ test("交来目录后先预览；确认导入后新歌写成已审核，同曲�
     const received = await importer(
       "POST",
       "/import/catalogs",
-      catalog([song(1), song(2), song(3)], {
-        reviews: [{ kind: "song_type_conflict", ref: "llfans:version:3" }],
-      }),
+      catalog(
+        [
+          song(1, { artists: [" 组合甲、乙 ", "成员丙", "成员丙", ""] }),
+          song(2),
+          song(3),
+        ],
+        {
+          reviews: [{ kind: "song_type_conflict", ref: "llfans:version:3" }],
+        },
+      ),
     );
     assert.equal(received.status, 200, JSON.stringify(received.body));
     assert.equal(received.body.status, "pending");
@@ -92,6 +99,10 @@ test("交来目录后先预览；确认导入后新歌写成已审核，同曲�
       ["曲1", "active"],
       ["曲2", "active"],
       ["曲3", "active"],
+    ]);
+    assert.deepEqual(songs.find((s) => s.title === "曲1").artists, [
+      "组合甲、乙",
+      "成员丙",
     ]);
     const group = (title) => songs.find((s) => s.title === title).groupId;
     assert.equal(group("曲1"), group("曲2"), "同一曲目的版本同组");

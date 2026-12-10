@@ -548,7 +548,7 @@ test("机器收录时不像卡拉 OK 的先待确认、不显示：要标题、�
         {
           type: "song.create",
           id: "s_haru",
-          data: { title: "春日影", artist: "MyGO!!!!!" },
+          data: { title: "春日影", artists: ["MyGO!!!!!"] },
         },
       ],
     });

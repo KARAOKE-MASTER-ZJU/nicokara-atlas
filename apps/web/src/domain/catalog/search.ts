@@ -24,7 +24,7 @@ interface TextTerm {
 function songTier(text: SongSearchText | undefined, { mode, value }: TextTerm) {
   if (text?.title[mode].includes(value) || text?.aliases[mode].includes(value))
     return 0;
-  if (text?.artist[mode].includes(value)) return 1;
+  if (text?.artists[mode].includes(value)) return 1;
   if (text?.categoriesAndKeywords[mode].includes(value)) return 2;
   return Infinity;
 }
@@ -57,7 +57,7 @@ function compileQuery(index: CatalogIndex, query: string) {
       const artist = foldPhrase(value);
       songs.push(
         (song) =>
-          (index.songText.get(song.id)?.artist.phrase.includes(artist) ??
+          (index.songText.get(song.id)?.artists.phrase.includes(artist) ??
             false) !== excluded,
       );
     } else if (field === "up") {

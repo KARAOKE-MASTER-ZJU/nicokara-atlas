@@ -283,10 +283,10 @@ export async function readRunVideos(
     status: string;
     available: boolean;
     songTitle: string | null;
-    songArtist: string | null;
+    songArtists: string[] | null;
   }>(
     `SELECT v.id,v.bvid,v.page,v.title,v.part_title AS "partTitle",v.status,v.available,
-        s.title AS "songTitle",s.artist AS "songArtist"
+        s.title AS "songTitle",s.artists AS "songArtists"
       FROM unnest($1::text[]) WITH ORDINALITY AS l(id,n)
       JOIN videos v ON v.id=l.id LEFT JOIN songs s ON s.id=v.song_id
       ORDER BY l.n`,

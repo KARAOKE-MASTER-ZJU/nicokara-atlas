@@ -9,10 +9,8 @@ export function songCredits(
   song: Song,
   categories: ReadonlyMap<string, Category>,
 ) {
-  const performers = song.artist
-    .split("、")
-    .map((name) => name.trim())
-    .filter(Boolean);
+  const performers = song.artists;
+  const full = performers.join("、");
   const short =
     performers.slice(0, 3).join("、") + (performers.length > 3 ? "等" : "");
   const linked = song.categoryIds.filter((id) => categories.has(id));
@@ -23,11 +21,11 @@ export function songCredits(
       linked
         .filter((id) => !parents.has(id))
         .map((id) => categories.get(id)?.name ?? "")
-        .filter((name) => name && name !== song.artist),
+        .filter((name) => name && name !== full),
     ),
   ].join(" / ");
   return {
     short: [short, series].filter(Boolean).join(" · "),
-    full: [song.artist, series].filter(Boolean).join(" · "),
+    full: [full, series].filter(Boolean).join(" · "),
   };
 }

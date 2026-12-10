@@ -143,7 +143,7 @@ export function toCatalog(songs: LlSongDetail[]): Catalog {
         ref: `llfans:song:${songId}:artist:${variant}`,
         group: `llfans:song:${songId}`,
         title,
-        artist: entry.name,
+        artists: [entry.name],
         aliases: [...entry.aliases],
         categories,
         note: `${ORIGIN}/data/song/${songId}`,

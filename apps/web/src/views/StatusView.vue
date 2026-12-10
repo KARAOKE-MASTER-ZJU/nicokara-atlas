@@ -269,7 +269,8 @@ const videoTitle = (video: RunVideo) =>
     : video.title;
 const songText = (video: RunVideo) =>
   video.songTitle
-    ? video.songTitle + (video.songArtist ? " / " + video.songArtist : "")
+    ? video.songTitle +
+      (video.songArtists?.length ? " / " + video.songArtists.join("、") : "")
     : "未关联歌曲";
 </script>
 

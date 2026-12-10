@@ -3,7 +3,7 @@ import { matchesSongTitle } from "@atlas/shared/rules/search-rules";
 export interface SongIdentity {
   readonly id: string;
   readonly title: string;
-  readonly artist: string;
+  readonly artists: readonly string[];
   readonly aliases: readonly string[];
 }
 
@@ -29,16 +29,18 @@ export function partText(videoTitle: string, partTitle: string, parts: number) {
 /**
  * 判断一首歌是否同时对上曲名和演唱者
  * - 曲名（或任一别名）按标题规则出现在文字中
- * - 演唱者（以「、」分隔的任一位）出现在文字中；没填演唱者的歌不参与自动匹配
+ * - 任一项完整的演唱署名出现在文字中；没填演唱者的歌不参与自动匹配
  */
 function matches(song: SongIdentity, text: string) {
-  const performers = song.artist
-    .split("、")
-    .map((name) => name.trim())
-    .filter(Boolean);
-  if (!performers.length) return false;
+  const performers = song.artists;
   const body = compact(text);
-  if (!performers.some((name) => body.includes(compact(name)))) return false;
+  if (
+    !performers.some((name) => {
+      const credit = compact(name);
+      return credit.length > 0 && body.includes(credit);
+    })
+  )
+    return false;
   return [song.title, ...song.aliases].some((name) =>
     matchesSongTitle(text, name, false, performers),
   );

@@ -7,6 +7,7 @@ import { useNotice } from "@/composables/notice.ts";
 import { emptyCatalog } from "@/domain/catalog/model.ts";
 import { uploaderName, uploaderNames } from "@/domain/catalog/snapshot.ts";
 import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
+import { splitWords } from "@/domain/library/edit-songs.ts";
 import { localId } from "@/domain/library/document.ts";
 import {
   excludedSongs,
@@ -51,7 +52,7 @@ const choosing = ref(""),
   query = ref(""),
   creating = ref(""),
   newTitle = ref(""),
-  newArtist = ref("");
+  newArtists = ref("");
 const searchInput = ref<HTMLInputElement[]>([]);
 const titleInput = ref<HTMLInputElement[]>([]);
 
@@ -93,7 +94,7 @@ const matches = computed(() => {
           song.title,
           ...song.aliases,
           ...(song.keywords ?? []),
-          song.artist,
+          ...song.artists,
         ].join(" "),
       );
       return terms.every((term) => words.includes(term));
@@ -219,7 +220,7 @@ async function startCreate(item: ReviewItem) {
   closeForms();
   creating.value = item.video.id;
   newTitle.value = (item.video.partTitle || item.video.title).trim();
-  newArtist.value = "";
+  newArtists.value = "";
   await nextTick();
   titleInput.value[0]?.focus();
 }
@@ -232,7 +233,7 @@ function create(item: ReviewItem) {
       {
         type: "song.create",
         id,
-        data: { title, artist: newArtist.value.trim() },
+        data: { title, artists: splitWords(newArtists.value) },
       },
       update(item, { songId: id }),
     ],
@@ -437,7 +438,7 @@ const emptyText = {
             <div class="item-main">
               <strong class="excluded-title">{{ song.title }}</strong>
               <span class="excluded-artist">{{
-                song.artist || "未填写演唱者"
+                song.artists.join("、") || "未填写演唱者"
               }}</span>
             </div>
             <div class="item-actions">
@@ -590,7 +591,9 @@ const emptyText = {
                   >
                     <span class="song-name">
                       <b>{{ song.title }}</b>
-                      <small v-if="song.artist">{{ song.artist }}</small>
+                      <small v-if="song.artists.length">{{
+                        song.artists.join("、")
+                      }}</small>
                     </span>
                     <span class="link-text">{{
                       song.id === item.song?.id ? "当前" : "关联"
@@ -633,8 +636,8 @@ const emptyText = {
                 /></label>
                 <label
                   >演唱者（多位用顿号分隔）<input
-                    v-model="newArtist"
-                    name="songArtist"
+                    v-model="newArtists"
+                    name="songArtists"
                     @keydown.esc="closeForms"
                 /></label>
               </div>
@@ -655,7 +658,9 @@ const emptyText = {
               <AtlasIcon name="music" />
               <span class="song-name inline">
                 <b>{{ item.song.title }}</b>
-                <small v-if="item.song.artist">{{ item.song.artist }}</small>
+                <small v-if="item.song.artists.length">{{
+                  item.song.artists.join("、")
+                }}</small>
               </span>
               <button
                 type="button"
@@ -707,7 +712,9 @@ const emptyText = {
                 <span class="candidate-tag">同名候选</span>
                 <span class="song-name inline">
                   <b>{{ song.title }}</b>
-                  <small v-if="song.artist">{{ song.artist }}</small>
+                  <small v-if="song.artists.length">{{
+                    song.artists.join("、")
+                  }}</small>
                 </span>
                 <button
                   type="button"

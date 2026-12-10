@@ -22,6 +22,7 @@ import { useSubmissionStore } from "./submission-store.ts";
 import { withAncestors } from "@/domain/catalog/categories.ts";
 import type { CategoryNode } from "@/domain/catalog/categories.ts";
 import { foldText, matchesTerms, searchTerms } from "@/domain/catalog/text.ts";
+import { splitWords } from "@/domain/library/edit-songs.ts";
 import { localId } from "@/domain/library/document.ts";
 import { saveChanges } from "@/services/api/catalog-client.ts";
 
@@ -34,7 +35,7 @@ const submissions = useSubmissionStore(),
 const song = submissions.adding?.song;
 // 「添加」弹窗两栏：添加资源，或单独新建一首歌（还没有资源也可以先建好）
 const mode = ref<"resources" | "song">("resources");
-const newSong = ref({ title: "", artist: "", aliases: "" });
+const newSong = ref({ title: "", artists: "", aliases: "" });
 const categoryIds = ref<string[]>([]);
 // 分类，新建时可以直接勾上
 const categoryNodes = computed(() => catalog.index.tree);
@@ -123,21 +124,22 @@ const fold = (value: string) => value.normalize("NFKC").trim().toLowerCase();
 // 曲名与演唱者都相同的歌已经有了，就不再建
 const duplicate = computed(() => {
   const title = fold(newSong.value.title),
-    artist = fold(newSong.value.artist);
+    artists = splitWords(newSong.value.artists).map(fold);
   if (!title) return null;
   return (
     catalog.saved.songs.find(
       (item) =>
         item.status !== "excluded" &&
         fold(item.title) === title &&
-        fold(item.artist) === artist,
+        item.artists.length === artists.length &&
+        item.artists.every((name, i) => fold(name) === artists[i]),
     ) ?? null
   );
 });
 const songDirty = computed(() =>
   Boolean(
     newSong.value.title ||
-    newSong.value.artist ||
+    newSong.value.artists ||
     newSong.value.aliases ||
     categoryIds.value.length,
   ),
@@ -162,11 +164,8 @@ async function createSong() {
         id: localId("s"),
         data: {
           title,
-          artist: newSong.value.artist.trim(),
-          aliases: newSong.value.aliases
-            .split(/[\n、]/)
-            .map((alias) => alias.trim())
-            .filter(Boolean),
+          artists: splitWords(newSong.value.artists),
+          aliases: splitWords(newSong.value.aliases),
           categoryIds: categoryIds.value,
         },
       },
@@ -193,7 +192,9 @@ const attached = ref(new Map<string, string>());
 const attaching = ref("");
 
 // 为指定歌曲找资源：先在 B 站搜索，勾选后提交
-const keyword = ref(song ? [song.title, song.artist].join(" ").trim() : "");
+const keyword = ref(
+  song ? [song.title, song.artists.join("、")].join(" ").trim() : "",
+);
 const hits = ref<SearchHit[] | null>(null),
   chosen = ref<string[]>([]),
   searching = ref(false),
@@ -447,8 +448,8 @@ function dismiss() {
         /></label>
         <label class="dialog-field"
           >演唱者（多位用顿号分隔）<input
-            v-model="newSong.artist"
-            name="songArtist"
+            v-model="newSong.artists"
+            name="songArtists"
             autocomplete="off"
         /></label>
       </div>
@@ -564,7 +565,9 @@ function dismiss() {
       </fieldset>
       <p v-if="duplicate" class="dialog-hint bad" data-duplicate-song>
         曲库里已有「{{ duplicate.title
-        }}{{ duplicate.artist ? " – " + duplicate.artist : "" }}」，不用再建
+        }}{{
+          duplicate.artists.length ? " – " + duplicate.artists.join("、") : ""
+        }}」，不用再建
       </p>
       <p v-else class="dialog-hint">
         原唱和翻唱按「曲名 +
@@ -712,7 +715,9 @@ function dismiss() {
             >
               <span class="choice-name"
                 >{{ choice.title
-                }}<small v-if="choice.artist">{{ choice.artist }}</small></span
+                }}<small v-if="choice.artists.length">{{
+                  choice.artists.join("、")
+                }}</small></span
               >
               <button
                 type="button"

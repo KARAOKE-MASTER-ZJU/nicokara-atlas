@@ -54,7 +54,7 @@ export function catalogChoices(index: CatalogIndex): Choices {
   }
   const artists = new Set<string>();
   for (const song of index.snapshot.songs) {
-    for (const credit of (song.artist ?? "").split("、")) {
+    for (const credit of song.artists) {
       const name = credit.trim();
       const key = exactName(name);
       if (!key || artists.has(key)) continue;

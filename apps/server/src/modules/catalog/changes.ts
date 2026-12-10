@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Pool, PoolClient } from "pg";
 import type {
   CatalogCategory,
@@ -45,7 +46,7 @@ const curateDenied = (what: string) =>
   fail(403, "受信任账号才能" + what, "CURATE_FORBIDDEN");
 
 // 普通账号不能改的歌曲字段：曲名与演唱者决定这是哪首歌，原唱翻唱分组把几首歌串起来
-const curatedSongFields = ["title", "artist", "groupId"] as const;
+const curatedSongFields = ["title", "artists", "groupId"] as const;
 
 // 资源上程序读来的信息：收录时从 B 站读标题、分 P 标题、时长、UP 主，失效检查刷新可用与优先级。
 // 人只在管理员手里改（覆盖不到的情况），受信任账号也不改
@@ -239,7 +240,7 @@ async function update(
       curatedSongFields.some(
         (name) =>
           columns[name] !== undefined &&
-          columns[name] !== (current as CatalogSong)[name],
+          !isDeepStrictEqual(columns[name], (current as CatalogSong)[name]),
       )
     )
       throw curateDenied("改已有歌曲的曲名、演唱者和分组");

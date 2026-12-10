@@ -11,6 +11,7 @@ import {
   actorKey,
   canManage,
   externalRefPattern,
+  parseUniqueTexts,
   fail,
   isRecord,
   newId,
@@ -41,7 +42,7 @@ export interface ImportSong {
   ref: string;
   group: string | null;
   title: string;
-  artist: string;
+  artists: string[];
   aliases: string[];
   // 分类路径，从上级到下级，如 [["偶像大师", "灰姑娘女孩"]]
   categories: string[][];
@@ -129,7 +130,7 @@ function parseSong(value: unknown, index: number): ImportSong {
       ref,
       group,
       title: text(value.title, "曲名", 200, true),
-      artist: text(value.artist, "演唱者", 200),
+      artists: parseUniqueTexts(value.artists, "演唱者"),
       aliases,
       categories,
       note: text(value.note, "备注", 2000),
@@ -408,7 +409,7 @@ async function importBatch(
       type: "song.create",
       data: {
         title: song.title,
-        artist: song.artist,
+        artists: song.artists,
         aliases: song.aliases,
         groupId: song.group ? groupId(song.group) : null,
         note: song.note,

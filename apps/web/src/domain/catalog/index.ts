@@ -14,7 +14,7 @@ export interface IndexedText {
 export interface SongSearchText {
   readonly title: IndexedText;
   readonly aliases: IndexedText;
-  readonly artist: IndexedText;
+  readonly artists: IndexedText;
   readonly categoriesAndKeywords: IndexedText;
 }
 
@@ -112,7 +112,7 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
           {
             title: indexText([song.title]),
             aliases: indexText(song.aliases),
-            artist: indexText([song.artist ?? ""]),
+            artists: indexText(song.artists),
             categoriesAndKeywords: indexText(
               song.keywords ?? [],
               song.categoryIds.map((id) => categoryText.get(id) ?? ""),

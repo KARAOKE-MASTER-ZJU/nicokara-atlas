@@ -43,10 +43,10 @@ const category = (id, name, parentId = null, position = 0, aliases = []) => ({
   aliases,
   updatedAt: "",
 });
-const song = (id, title, artist, categoryIds) => ({
+const song = (id, title, artists, categoryIds) => ({
   id,
   title,
-  artist,
+  artists,
   categoryIds,
   aliases: [],
   keywords: [],
@@ -80,10 +80,10 @@ const catalog = indexCatalog({
     category("project-a", "企划 A", null, 0),
   ],
   songs: [
-    song("sa", "星图", "歌手 A", ["project-a", "series-a"]),
-    song("sb", "星图续曲", "歌手 B", ["series-b"]),
-    song("sc", "练习曲", "歌手 A", ["project-a", "series-a"]),
-    song("sd", "间奏曲", "歌手 B", ["series-a"]),
+    song("sa", "星图", ["歌手 A"], ["project-a", "series-a"]),
+    song("sb", "星图续曲", ["歌手 B"], ["series-b"]),
+    song("sc", "练习曲", ["歌手 A"], ["project-a", "series-a"]),
+    song("sd", "间奏曲", ["歌手 B"], ["series-a"]),
   ],
   videos: [
     video("a1", "sa", "星图伴奏 Off Vocal", { vocal: "off", uploaderMid: 1 }),
@@ -255,8 +255,8 @@ test("关键词参与搜索：歌曲关键词找到整首歌，资源关键词�
     version: "1",
     categories: [],
     songs: [
-      { ...song("s1", "星图", "歌手 A", []), keywords: ["某部 gal"] },
-      song("s2", "练习曲", "歌手 B", []),
+      { ...song("s1", "星图", ["歌手 A"], []), keywords: ["某部 gal"] },
+      song("s2", "练习曲", ["歌手 B"], []),
     ],
     videos: [
       video("v1", "s1", "星图 伴奏"),
@@ -287,11 +287,11 @@ test("搜 Palette 和偶像大师时，曲名与分类同时命中的歌排在�
         category("cg", "灰姑娘女孩", "imas"),
       ],
       songs: [
-        song("compilation", "选集", "", []),
-        song("split", "其他版本", "", []),
-        song("channel", "Palette", "", []),
-        { ...song("singer", "现场", "Palette", []), keywords: ["偶像大师"] },
-        song("palette", "Palette", "", ["imas", "cg"]),
+        song("compilation", "选集", [], []),
+        song("split", "其他版本", [], []),
+        song("channel", "Palette", [], []),
+        { ...song("singer", "现场", ["Palette"], []), keywords: ["偶像大师"] },
+        song("palette", "Palette", [], ["imas", "cg"]),
       ],
       videos: [
         video("mention", "compilation", "Palette 偶像大师"),
@@ -382,11 +382,11 @@ test("带引号的普通词在单个字段内连续匹配，未识别的语法�
     uploaders: [],
     videos: [],
     songs: [
-      song("phrase", "Blue Sky 演出", "", []),
-      song("split", "Blue", "Sky", []),
-      song("gap", "Blue New Sky", "", []),
-      { ...song("aliases", "演出", "", []), aliases: ["Blue", "Sky"] },
-      song("literal", "-Aria- up:星 vocal:off 歌手:明", "", []),
+      song("phrase", "Blue Sky 演出", [], []),
+      song("split", "Blue", ["Sky"], []),
+      song("gap", "Blue New Sky", [], []),
+      { ...song("aliases", "演出", [], []), aliases: ["Blue", "Sky"] },
+      song("literal", "-Aria- up:星 vocal:off 歌手:明", [], []),
     ],
   });
   const ids = (query) =>
@@ -434,18 +434,40 @@ test("候选保留分类原名和上级，同名 UP 主填入各自的编号", (
   assert.deepEqual(find("不存在"), []);
 });
 
+test("演唱者候选保留联合署名，筛选可按其中的名字命中", () => {
+  const index = indexCatalog({
+    ...catalog.snapshot,
+    songs: [song("sa", "合唱", ["Roselia、MyGO!!!!!", "嘉宾"], [])],
+  });
+  const choices = catalogChoices(index);
+  const suggestions = suggestSearch(
+    choices,
+    parseSearchQuery("artist:MyGO")[0],
+  );
+  assert.deepEqual(
+    suggestions.flatMap((group) =>
+      group.items.map((item) => item.label.join("")),
+    ),
+    ["Roselia、MyGO!!!!!"],
+  );
+  const songs = (query) =>
+    searchCatalog(index, query, []).map((row) => row.song.id);
+  assert.deepEqual(songs("artist:Roselia artist:嘉宾"), ["sa"]);
+  assert.deepEqual(songs('artist:"MyGO!!!!! 嘉宾"'), []);
+});
+
 test("假名可以互搜，曲名和别名、演唱者、关键词、资源标题、来源依次排序", () => {
   const index = indexCatalog({
     version: "1",
     categories: [],
     uploaders: [],
     songs: [
-      song("tag", "甲", "", []),
-      song("part", "乙", "", []),
-      song("keyword", "丙", "", []),
-      song("artist", "丁", "らぶ", []),
-      { ...song("alias", "戊", "", []), aliases: ["ﾗﾌﾞ"] },
-      { ...song("title", "ラブ", "", []), aliases: ["キャットコール"] },
+      song("tag", "甲", [], []),
+      song("part", "乙", [], []),
+      song("keyword", "丙", [], []),
+      song("artist", "丁", ["らぶ"], []),
+      { ...song("alias", "戊", [], []), aliases: ["ﾗﾌﾞ"] },
+      { ...song("title", "ラブ", [], []), aliases: ["キャットコール"] },
     ],
     videos: [
       video("tagged", "tag", "伴奏", { sourceTags: ["ラブ"] }),
@@ -567,7 +589,7 @@ test("读曲库时补齐分类缺的字段，没有可用资源的歌是「未�
   const snapshot = parseCatalog({
     version: "1",
     categories: [{ id: "c1", name: "旧分类" }],
-    songs: [song("s1", "星图", "歌手 A", ["c1", "gone"])],
+    songs: [song("s1", "星图", ["歌手 A"], ["c1", "gone"])],
     videos: [
       {
         ...video("v1", "s1", "星图", { available: false }),
@@ -628,7 +650,7 @@ test("UP 主筛选项按资源的 UP 主编号生成，名字取 UP 主表，没
     version: "1",
     categories: [],
     uploaders: [{ mid: 7, name: "字幕组", updatedAt: "" }],
-    songs: [song("s", "星图", "歌手 A", [])],
+    songs: [song("s", "星图", ["歌手 A"], [])],
     videos: [
       video("a", "s", "星图 KTV", { uploaderMid: 7 }),
       video("b", "s", "星图 伴奏", { uploaderMid: 8 }),
@@ -657,7 +679,7 @@ test("按审核状态筛选：只看已审核时未审核的资源不出现，�
       version: "1",
       categories: [],
       uploaders: [],
-      songs: [song("s", "星图", "歌手 A", [])],
+      songs: [song("s", "星图", ["歌手 A"], [])],
       videos: [
         video("ok", "s", "星图 KTV"),
         video("new", "s", "星图 新收录", { status: "unreviewed" }),
@@ -686,7 +708,7 @@ test("人声按 vocal 字段生成筛选项：选 On Vocal 只剩人声是 on �
       version: "1",
       categories: [],
       uploaders: [],
-      songs: [song("s", "星图", "歌手 A", [])],
+      songs: [song("s", "星图", ["歌手 A"], [])],
       videos: [
         video("on", "s", "星图 原唱", { vocal: "on" }),
         video("off", "s", "星图 伴奏", { vocal: "off" }),
@@ -708,9 +730,9 @@ test("审核页每条资源只在一个分类里，未关联歌曲的资源给�
     version: "1",
     categories: [],
     songs: [
-      song("s1", "Palette", "島村卯月", []),
-      song("s2", "星图", "歌手 A", []),
-      { ...song("s3", "Palette", "重复导入", []), status: "excluded" },
+      song("s1", "Palette", ["島村卯月"], []),
+      song("s2", "星图", ["歌手 A"], []),
+      { ...song("s3", "Palette", ["重复导入"], []), status: "excluded" },
     ],
     videos: [
       { ...video("a", "s2", "星图 KTV"), status: "reviewed" },
@@ -750,7 +772,7 @@ test("规则预审：待审核按完整程度排序，缺得多的在前并写�
   const snapshot = {
     version: "1",
     categories: [],
-    songs: [song("s1", "星图", "歌手 A", [])],
+    songs: [song("s1", "星图", ["歌手 A"], [])],
     videos: [
       {
         ...video("fine", "s1", "星图 KTV"),

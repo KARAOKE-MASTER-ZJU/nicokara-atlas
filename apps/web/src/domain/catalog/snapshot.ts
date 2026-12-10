@@ -57,6 +57,7 @@ export function parseCatalog(value: unknown): CatalogSnapshot {
       (song) =>
         typeof song.id === "string" &&
         strings(song.categoryIds) &&
+        strings(song.artists) &&
         typeof song.title === "string",
     ) ||
     !list(
@@ -102,7 +103,7 @@ export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
       songs.push({
         id: video.id,
         title: video.title,
-        artist: "",
+        artists: [],
         aliases: video.partTitle ? [video.partTitle] : [],
         keywords: [],
         groupId: null,

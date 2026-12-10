@@ -68,7 +68,7 @@ export type PartResult =
       readonly candidates?: readonly {
         id: string;
         title: string;
-        artist: string;
+        artists: readonly string[];
       }[];
     }
   | {
@@ -152,7 +152,7 @@ export async function collectVideos(
 ): Promise<PartResult[]> {
   const songs = (
     await pool.query<SongIdentity>(
-      "SELECT id,title,artist,aliases FROM songs WHERE status<>'excluded'",
+      "SELECT id,title,artists,aliases FROM songs WHERE status<>'excluded'",
     )
   ).rows;
   const forced = songId ? songs.find((song) => song.id === songId) : null;
@@ -292,7 +292,7 @@ export async function collectVideos(
           ? {}
           : {
               candidates: titleCandidates(songs, title).map(
-                ({ id, title, artist }) => ({ id, title, artist }),
+                ({ id, title, artists }) => ({ id, title, artists }),
               ),
             }),
       });

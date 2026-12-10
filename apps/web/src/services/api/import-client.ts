@@ -56,7 +56,7 @@ export interface ImportSource {
 export interface ImportSong {
   readonly ref: string;
   readonly title: string;
-  readonly artist: string;
+  readonly artists: readonly string[];
   readonly aliases: readonly string[];
   // 分类路径，每条从上级到下级；旧格式的目录没有
   readonly categories?: readonly (readonly string[])[];

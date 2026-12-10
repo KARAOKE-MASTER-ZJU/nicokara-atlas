@@ -86,8 +86,7 @@ export function toSong(
   const idols = names("idol");
   const members = idols.length ? idols : names("cv");
   // 全员曲、总主题曲（关联偶像很多）一般不会按角色找，演唱者直接写品牌名
-  const artist =
-    members.length > MAX_LISTED_MEMBERS ? brand : members.join("、");
+  const artists = members.length > MAX_LISTED_MEMBERS ? [brand] : members;
   if (!members.length)
     reviews.push({
       kind: "missing_artist",
@@ -99,7 +98,7 @@ export function toSong(
     ref: REF + id,
     group: null,
     title,
-    artist,
+    artists,
     aliases: [],
     categories: [["偶像大师", brand]],
     note: `https://fujiwarahaji.me/music/${detail.music_type}/${id}`,

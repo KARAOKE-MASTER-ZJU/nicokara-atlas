@@ -4,7 +4,7 @@
     {
       "id": "s_sample_01",
       "title": "示例之歌",
-      "artist": "示例乐队",
+      "artists": ["示例乐队"],
       "aliases": ["sample song"],
       "groupId": "g_sample_01",
       "note": "",
@@ -15,7 +15,7 @@
     {
       "id": "s_sample_02",
       "title": "示例之歌",
-      "artist": "另一位歌手",
+      "artists": ["另一位歌手"],
       "aliases": [],
       "groupId": "g_sample_01",
       "note": "",
@@ -26,7 +26,7 @@
     {
       "id": "s_sample_03",
       "title": "夜空的约定",
-      "artist": "示例乐队",
+      "artists": ["示例乐队"],
       "aliases": [],
       "groupId": null,
       "note": "",
@@ -37,7 +37,7 @@
     {
       "id": "s_sample_04",
       "title": "晨光",
-      "artist": "合成歌手",
+      "artists": ["合成歌手"],
       "aliases": [],
       "groupId": null,
       "note": "",
@@ -48,7 +48,7 @@
     {
       "id": "s_sample_05",
       "title": "尚未有人打轴的歌",
-      "artist": "示例乐队",
+      "artists": ["示例乐队"],
       "aliases": [],
       "groupId": null,
       "note": "",

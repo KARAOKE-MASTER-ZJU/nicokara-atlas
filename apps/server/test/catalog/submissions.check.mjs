@@ -101,22 +101,22 @@ async function setup() {
       {
         type: "song.create",
         id: "s_haru",
-        data: { title: "春日影", artist: "MyGO!!!!!" },
+        data: { title: "春日影", artists: ["MyGO!!!!!"] },
       },
       {
         type: "song.create",
         id: "s_haru_cover",
-        data: { title: "春日影", artist: "另一位歌手" },
+        data: { title: "春日影", artists: ["另一位歌手"] },
       },
       {
         type: "song.create",
         id: "s_mei",
-        data: { title: "迷星叫", artist: "MyGO!!!!!" },
+        data: { title: "迷星叫", artists: ["MyGO!!!!!"] },
       },
       {
         type: "song.create",
         id: "s_heki",
-        data: { title: "碧天伴走", artist: "MyGO!!!!!" },
+        data: { title: "碧天伴走", artists: ["MyGO!!!!!"] },
       },
     ],
   });
@@ -128,12 +128,23 @@ async function setup() {
 
 test("自动挂歌只在曲名和演唱者都对上、且只对上一首时发生", () => {
   const songs = [
-    { id: "a", title: "春日影", artist: "MyGO!!!!!", aliases: [] },
-    { id: "b", title: "春日影", artist: "另一位歌手", aliases: [] },
-    { id: "c", title: "MASK", artist: "", aliases: [] },
+    {
+      id: "a",
+      title: "春日影",
+      artists: ["MyGO!!!!!", "合唱歌手"],
+      aliases: [],
+    },
+    { id: "b", title: "春日影", artists: ["另一位歌手"], aliases: [] },
+    { id: "c", title: "MASK", artists: [], aliases: [] },
   ];
   assert.equal(matchSong(songs, "春日影 - MyGO!!!!! Off Vocal")?.id, "a");
   assert.equal(matchSong(songs, "春日影 另一位歌手 翻唱")?.id, "b");
+  assert.equal(matchSong(songs, "春日影 合唱歌手")?.id, "a");
+  const joint = [
+    { id: "joint", title: "合唱曲", artists: ["乐队甲、乐队乙"], aliases: [] },
+  ];
+  assert.equal(matchSong(joint, "合唱曲 乐队乙"), null);
+  assert.equal(matchSong(joint, "合唱曲 乐队甲、乐队乙")?.id, "joint");
   assert.equal(matchSong(songs, "春日影 卡拉OK"), null, "只有曲名");
   assert.equal(
     matchSong(songs, "MASK 某歌手"),
@@ -144,7 +155,7 @@ test("自动挂歌只在曲名和演唱者都对上、且只对上一首时发�
     matchSong(
       [
         ...songs,
-        { id: "d", title: "春日影", artist: "MyGO!!!!!", aliases: [] },
+        { id: "d", title: "春日影", artists: ["MyGO!!!!!"], aliases: [] },
       ],
       "春日影 MyGO!!!!!",
     ),
@@ -219,7 +230,7 @@ test("关键词只用于搜索：存得下、改得了，但不参与自动挂�
           id: "s_kw",
           data: {
             title: "栞",
-            artist: "クリープハイプ",
+            artists: ["クリープハイプ"],
             keywords: ["春日影", "MyGO!!!!!", "春日影"],
           },
         },

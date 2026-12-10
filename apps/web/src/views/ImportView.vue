@@ -263,7 +263,7 @@ function visibleSongs(sourceId: string) {
   const matched = terms.length
     ? songs.filter((song) => {
         const words = fold(
-          [song.title, song.artist, ...song.aliases, song.ref].join(" "),
+          [song.title, ...song.artists, ...song.aliases, song.ref].join(" "),
         );
         return terms.every((term) => words.includes(term));
       })
@@ -723,7 +723,7 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
                         /></a>
                         <span v-else class="song-title">{{ song.title }}</span>
                         <span class="song-artist">{{
-                          song.artist || "未填写演唱者"
+                          song.artists.join("、") || "未填写演唱者"
                         }}</span>
                       </div>
                       <span class="song-tags">
