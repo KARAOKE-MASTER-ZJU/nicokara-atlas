@@ -148,7 +148,6 @@ export interface SourceItem {
   title?: string;
   sourceSignature?: string;
   unavailable?: boolean;
-  url?: string;
 }
 export interface SourcePage {
   page: number;
