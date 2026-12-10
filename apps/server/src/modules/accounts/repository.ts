@@ -1,6 +1,10 @@
 import type { PoolClient } from "pg";
 import type { DatabaseQuery } from "@/infra/db/database.js";
-import type { AccountRole, UserAccount } from "./model.js";
+import {
+  normalizeBilibiliMid,
+  type AccountRole,
+  type UserAccount,
+} from "./model.js";
 
 /** 只取当前绑定，UID 在 HTTP 和数据库之间都以无损的十进制字符串传递。 */
 export async function currentBilibiliBinding(
@@ -161,7 +165,7 @@ export async function deleteUserSession(db: DatabaseQuery, hash: string) {
 }
 
 /**
- * 停用或恢复一个普通账号；停用时一并删掉它的会话
+ * 停用时注销会话，并结束其他账号对该账号历史 UID 的绑定。恢复只解除这一个账号带来的限制。
  * @returns 账号的用户名与分级；没有这个账号时返回 undefined
  */
 export async function setUserDisabled(
@@ -175,8 +179,19 @@ export async function setUserDisabled(
       [id, disabled],
     )
   ).rows[0];
-  if (row && disabled)
-    await client.query("DELETE FROM user_sessions WHERE profile_id=$1", [id]);
+  if (row && disabled) {
+    // 先等已在写入的绑定事务结束，再用当前目录找出需要解绑的账号。
+    await client.query(
+      "LOCK TABLE bilibili_bindings IN SHARE ROW EXCLUSIVE MODE",
+    );
+    await client.query(
+      `UPDATE bilibili_bindings SET unbound_at=statement_timestamp()
+        WHERE unbound_at IS NULL AND profile_id<>$1
+          AND mid IN (SELECT mid FROM bilibili_bindings WHERE profile_id=$1)`,
+      [id],
+    );
+    await deleteAccountSessions(client, id);
+  }
   return row;
 }
 
@@ -204,6 +219,9 @@ export interface UserRow {
   role: AccountRole;
   disabled: boolean;
   must_change_password: boolean;
+  bilibili_mid: string | null;
+  bilibili_name: string | null;
+  bilibili_history_mids: string[];
   changes: number;
   songs: number;
   videos: number;
@@ -227,7 +245,7 @@ const orders: Record<UserSort, string> = {
 
 /**
  * 用户管理页的一页账号：累计修改条数（操作日志）、新建的歌与资源数、其中被排除的资源数
- * @param query 用户名里包含的文字（不区分大小写），空表示不按名字找
+ * @param query 用户名里的文字或完整 B 站 UID，UID 匹配历次绑定
  */
 export async function listUsers(
   db: DatabaseQuery,
@@ -259,14 +277,20 @@ export async function listUsers(
        )
        SELECT p.id::text,p.username,to_json(p.created_at)#>>'{}' AS created_at,p.role,p.disabled,
          p.must_change_password,coalesce(e.n,0) AS changes,coalesce(s.n,0) AS songs,
-         coalesce(v.n,0) AS videos,coalesce(v.rejected,0) AS excluded,(count(*) OVER())::int AS total
+         coalesce(v.n,0) AS videos,coalesce(v.rejected,0) AS excluded,(count(*) OVER())::int AS total,
+         current_bind.mid::text AS bilibili_mid,current_bind.name AS bilibili_name,
+         ARRAY(SELECT b.mid::text FROM bilibili_bindings b WHERE b.profile_id=p.id
+                 AND b.unbound_at IS NOT NULL AND b.mid IS DISTINCT FROM current_bind.mid
+               GROUP BY b.mid ORDER BY max(b.unbound_at) DESC, max(b.id) DESC) AS bilibili_history_mids
          FROM profiles p
+         LEFT JOIN bilibili_bindings current_bind ON current_bind.profile_id=p.id AND current_bind.unbound_at IS NULL
          LEFT JOIN edits e ON e.actor='user:'||p.id::text
          LEFT JOIN made_songs s ON s.actor='user:'||p.id::text
          LEFT JOIN made_videos v ON v.actor='user:'||p.id::text
-         WHERE ${filters[filter]} AND p.username ILIKE $1
+         WHERE ${filters[filter]} AND (p.username ILIKE $1 OR
+           p.id IN (SELECT profile_id FROM bilibili_bindings WHERE mid=$4::bigint))
          ORDER BY ${orders[sort]} LIMIT $2 OFFSET $3`,
-      [pattern, limit, offset],
+      [pattern, limit, offset, normalizeBilibiliMid(query)],
     )
   ).rows;
 }

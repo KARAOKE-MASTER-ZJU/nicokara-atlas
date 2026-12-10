@@ -6,6 +6,19 @@ export interface AccountIdentity {
 
 export type AccountRole = "user" | "trusted" | "admin";
 
+/** 校验 UID 并转成十进制字符串。数字参数须能无损表示，字符串允许使用完整的 bigint 范围。 */
+export function normalizeBilibiliMid(input: unknown): string | null {
+  const text =
+    typeof input === "string"
+      ? input.trim()
+      : Number.isSafeInteger(input)
+        ? String(input)
+        : "";
+  if (!/^\d{1,19}$/.test(text)) return null;
+  const mid = BigInt(text);
+  return mid > 0n && mid <= 9223372036854775807n ? mid.toString() : null;
+}
+
 // 已登录账号的信息
 export interface UserAccount extends AccountIdentity {
   must_change_password: boolean;

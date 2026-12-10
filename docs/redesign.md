@@ -197,6 +197,8 @@ create table api_keys (
 - 所有账号使用用户名和密码登录，会话存入 `user_sessions`。`profiles.role` 只接受 `user`、`trusted`、`admin`，新注册账号为 `user`。
 - 登录后向 `POST /api/users/bilibili/challenge` 提交 `{mid}` 领取验证码，把它放进对应 B 站账号的个人签名，再调用 `POST /api/users/bilibili/verify`。每个站内账号的验证码有效 15 分钟，重新领取会替换上一枚。签名尚未同步时可用原码再试，每个账号每分钟最多验证 5 次。最低等级由 `BILIBILI_MIN_LEVEL` 指定，默认 3，设为 0 可取消等级限制。
 - 换绑时对新 UID 重走验证流程，成功后才释放旧 UID。调用 `DELETE /api/users/bilibili` 可随时解绑。注册、登录、改密和查询本人会话都返回 `bilibili_mid`（十进制字符串）与绑定时的昵称 `bilibili_name`，未绑定时两项均为 `null`。
+- 管理员可用 `GET /api/admin/users?q=<完整 UID>` 查到曾绑定该 UID 的所有账号。每个账号的 `bilibiliMid`、`bilibiliName` 表示当前绑定，`bilibiliHistoryMids` 只列当前 UID 以外曾解绑的 UID，去重后按最近一次解绑时间倒序排列。
+- 停用账号会限制它绑过的全部 UID，同时解除这些 UID 在其他账号上的当前绑定。只要仍有一个绑过该 UID 的账号处于停用状态，领码和验证就返回 403 `BILIBILI_BLOCKED`。相关账号全部恢复后，用户可以重新发起绑定。
 
 ## 4. 审核与可见性
 

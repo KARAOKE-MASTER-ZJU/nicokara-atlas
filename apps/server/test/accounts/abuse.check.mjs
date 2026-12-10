@@ -176,6 +176,36 @@ test("状态页给管理员列出近 24 小时普通账号改了多少、有没�
   }
 });
 
+test("管理员按完整 UID 查到当前及曾经的持有人，历史排除当前 UID 并按最近解绑时间去重", async (t) => {
+  const { db, ids, call } = await setup();
+  t.after(() => db.end());
+  const uid = "9007199254740993";
+  await db.query(
+    `INSERT INTO bilibili_bindings(profile_id,mid,name,bound_at,unbound_at) VALUES
+     ($1,$3,'曾用昵称','2024-01-01','2024-01-02'),
+     ($1,123,'另一昵称','2024-02-01','2024-02-02'),
+     ($1,$3,'最近昵称','2024-03-01','2024-03-02'),
+     ($1,456,'旧昵称','2024-04-01','2024-04-02'),
+     ($1,456,'当前昵称','2024-05-01',null),
+     ($2,$3,'持有人昵称','2024-06-01',null)`,
+    [ids.member, ids.curator, uid],
+  );
+  const path = "/admin/users?q=" + uid;
+  const { status, body } = await call("GET", path);
+  assert.equal(status, 200);
+  assert.equal(body.total, 2);
+  const byName = Object.fromEntries(
+    body.users.map((user) => [user.username, user]),
+  );
+  assert.equal(byName.member.bilibiliMid, "456");
+  assert.equal(byName.member.bilibiliName, "当前昵称");
+  assert.deepEqual(byName.member.bilibiliHistoryMids, [uid, "123"]);
+  assert.equal(byName.curator.bilibiliMid, uid);
+  assert.deepEqual(byName.curator.bilibiliHistoryMids, []);
+  assert.equal((await call("GET", path.slice(0, -1))).body.total, 0);
+  assert.equal((await call("GET", path, undefined, "member")).status, 403);
+});
+
 test("管理员可以停用普通账号：停用后已有会话失效、不能登录；恢复后可以登录。管理员账号不能停用", async () => {
   const { db, ids, call, songs } = await setup();
   try {

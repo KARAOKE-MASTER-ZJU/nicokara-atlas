@@ -17,7 +17,7 @@ async function fixture(t, options = {}) {
   const send = (token, path, body = {}, method = "POST", ip = "local") =>
     api.inject({
       method,
-      url: "/api/users/" + path,
+      url: path.startsWith("/api/") ? path : "/api/users/" + path,
       headers: {
         "content-type": "application/json",
         ...(token ? { authorization: "Bearer " + token } : {}),
@@ -48,6 +48,77 @@ async function fixture(t, options = {}) {
   }
   return { db, cards, register, send };
 }
+
+test("停用账号会解除他人的关联绑定，领码和进行中的验证都受限，关联账号全部恢复后才能再绑", async (t) => {
+  const reading = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const cards = new Map();
+  let pausedMid;
+  const { db, register } = await fixture(t, {
+    readUserCard: async (mid) => {
+      if (mid === pausedMid) {
+        reading.resolve();
+        await resume.promise;
+      }
+      return cards.get(mid);
+    },
+  });
+  const admin = await register("站长");
+  const owner = await register("原账号");
+  const holder = await register("接手账号");
+  const applicant = await register("待绑定账号");
+  await db.query("UPDATE profiles SET role='admin' WHERE username=$1", [
+    admin.registration.username,
+  ]);
+  const users = (await admin.call("/api/admin/users", {}, "GET")).json().users;
+  async function setDisabled(user, disabled) {
+    const id = users.find(
+      (row) => row.username === user.registration.username,
+    ).id;
+    assert.equal(
+      (await admin.call("/api/admin/users/" + id, { disabled }, "PATCH"))
+        .statusCode,
+      200,
+    );
+  }
+  async function sign(user, mid) {
+    const { code } = await user.challenge(mid);
+    cards.set(mid, { mid, name: "昵称", sign: code, level: 4 });
+  }
+  async function bind(user, mid) {
+    await sign(user, mid);
+    assert.equal((await user.verify()).statusCode, 200);
+  }
+  function assertBlocked(response) {
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().code, "BILIBILI_BLOCKED");
+  }
+
+  await bind(owner, "101");
+  await bind(owner, "202");
+  await bind(owner, "303");
+  await bind(holder, "101");
+  await sign(applicant, "202");
+  pausedMid = "202";
+  const verification = applicant.verify();
+  await reading.promise;
+  try {
+    await setDisabled(owner, true);
+  } finally {
+    resume.resolve();
+  }
+  assertBlocked(await verification);
+  assert.equal((await applicant.session()).bilibili_mid, null);
+  assert.equal((await holder.session()).bilibili_mid, null);
+  assertBlocked(await admin.call("bilibili/challenge", { mid: "303" }));
+
+  await setDisabled(holder, true);
+  await setDisabled(owner, false);
+  assertBlocked(await applicant.call("bilibili/challenge", { mid: "101" }));
+  await setDisabled(holder, false);
+  await bind(applicant, "101");
+  assert.equal((await applicant.session()).bilibili_mid, "101");
+});
 
 test("签名和等级都通过才绑定，登录、改密与解绑后都能读到当前绑定", async (t) => {
   const { cards, register, send } = await fixture(t);

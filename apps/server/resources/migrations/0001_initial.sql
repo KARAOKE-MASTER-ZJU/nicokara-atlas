@@ -317,6 +317,9 @@ create table bilibili_bindings (
 );
 create unique index bilibili_bindings_current_profile on bilibili_bindings(profile_id) where unbound_at is null;
 create unique index bilibili_bindings_current_mid on bilibili_bindings(mid) where unbound_at is null;
+-- 停用按账号查历次绑定，领码和验证按 UID 查绑过它的停用账号。
+create index bilibili_bindings_profile_history on bilibili_bindings(profile_id, mid);
+create index bilibili_bindings_mid_history on bilibili_bindings(mid, profile_id);
 -- 收藏歌曲或某个资源，同一账号对同一目标只有一条收藏。
 create table user_favorites (
   profile_id uuid not null references profiles(id) on delete cascade,

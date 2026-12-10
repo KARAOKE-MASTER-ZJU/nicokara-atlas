@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import type { readUserCard } from "@atlas/bilibili";
 import { transaction, type DatabaseQuery } from "@/infra/db/database.js";
 import { currentBilibiliBinding } from "./repository.js";
+import { normalizeBilibiliMid } from "./model.js";
 
 export type UserCardReader = (
   mid: string,
@@ -19,27 +20,6 @@ const taken = () =>
   );
 const noChallenge = () =>
   fail(400, "BILIBILI_NO_CHALLENGE", "验证码已失效，请重新获取。");
-
-/** 只接受 PostgreSQL bigint 范围内的正整数。JSON 数字若已丢失精度，请求方须改传字符串。 */
-function parseMid(input: unknown) {
-  const text =
-    typeof input === "string"
-      ? input.trim()
-      : Number.isSafeInteger(input)
-        ? String(input)
-        : "";
-  if (
-    !/^\d{1,19}$/.test(text) ||
-    BigInt(text) === 0n ||
-    BigInt(text) > 9223372036854775807n
-  )
-    throw fail(
-      400,
-      "BILIBILI_INVALID_UID",
-      "请输入正确的 B 站 UID（纯数字）。",
-    );
-  return BigInt(text).toString();
-}
 
 /** 配置写错时在启动阶段报错，避免意外放开等级门槛。 */
 export function configuredBilibiliMinLevel() {
@@ -64,11 +44,20 @@ async function checkAvailable(
   profileId: string,
   mid: string,
 ) {
-  const result = await db.query(
-    "SELECT 1 FROM bilibili_bindings WHERE mid=$1 AND profile_id<>$2 AND unbound_at IS NULL",
+  const {
+    rows: [state],
+  } = await db.query<{ blocked: boolean; taken: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM bilibili_bindings b JOIN profiles p ON p.id=b.profile_id
+        WHERE b.mid=$1 AND p.disabled
+     ) AS blocked, EXISTS (
+       SELECT 1 FROM bilibili_bindings WHERE mid=$1 AND profile_id<>$2 AND unbound_at IS NULL
+     ) AS taken`,
     [mid, profileId],
   );
-  if (result.rows.length) throw taken();
+  if (state.blocked)
+    throw fail(403, "BILIBILI_BLOCKED", "该 B 站账号已被限制绑定");
+  if (state.taken) throw taken();
 }
 
 function endBinding(client: PoolClient, profileId: string) {
@@ -103,7 +92,13 @@ export function createBilibiliBindings(
 
   return {
     async challenge(profileId: string, input: unknown) {
-      const mid = parseMid(input);
+      const mid = normalizeBilibiliMid(input);
+      if (!mid)
+        throw fail(
+          400,
+          "BILIBILI_INVALID_UID",
+          "请输入正确的 B 站 UID（纯数字）。",
+        );
       return transaction(pool, async (client) => {
         await lockProfile(client, profileId);
         await checkAvailable(client, profileId, mid);
@@ -139,8 +134,13 @@ export function createBilibiliBindings(
       });
       return transaction(pool, async (client) => {
         await lockProfile(client, profileId);
+        // 验证之间可以并行。与停用事务互斥，避免查完限制后又写入已封的 UID。
+        await client.query(
+          "LOCK TABLE bilibili_bindings IN ROW EXCLUSIVE MODE",
+        );
         // 等待 B 站期间，用户可能重新领码、解绑，或验证码已经到期。
         if (currentChallenge(profileId) !== challenge) throw noChallenge();
+        await checkAvailable(client, profileId, mid);
         if (!card)
           throw fail(
             404,
