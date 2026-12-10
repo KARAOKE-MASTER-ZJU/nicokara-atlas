@@ -6,6 +6,7 @@ import type { SubmissionReaders } from "@/modules/submissions/service.js";
 import { resolveActor } from "@/modules/accounts/service.js";
 import { readToken } from "./session.js";
 import type { createRateLimit } from "./rate-limit.js";
+import type { UserCardReader } from "@/modules/accounts/bilibili-bindings.js";
 
 // API 路由插件共享的依赖配置
 export interface ApiOptions {
@@ -13,6 +14,8 @@ export interface ApiOptions {
   readOnly: boolean; // 全局只读模式开关
   ktv?: KtvClient; // 可选的 KTV 点歌客户端
   readers: SubmissionReaders; // 收录资源时读取 B 站视频与列表（测试可替换）
+  readUserCard: UserCardReader;
+  bilibiliMinLevel: number;
   rateLimit: ReturnType<typeof createRateLimit>; // 限流检查函数
 }
 

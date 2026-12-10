@@ -195,6 +195,8 @@ create table api_keys (
 - 收藏整首歌用歌曲 ID（`s_`），收藏某个版本或未挂歌的资源用资源 ID（`v_`）。同一条收藏可以放进多个收藏夹，各自排序。歌曲或资源删除后，对应收藏也会移除。
 - 每首歌可以单独选偏好资源。资源移到别的歌或从歌曲上摘下时，原歌的这项偏好清除。
 - 所有账号使用用户名和密码登录，会话存入 `user_sessions`。`profiles.role` 只接受 `user`、`trusted`、`admin`，新注册账号为 `user`。
+- 登录后向 `POST /api/users/bilibili/challenge` 提交 `{mid}` 领取验证码，把它放进对应 B 站账号的个人签名，再调用 `POST /api/users/bilibili/verify`。每个站内账号的验证码有效 15 分钟，重新领取会替换上一枚。签名尚未同步时可用原码再试，每个账号每分钟最多验证 5 次。最低等级由 `BILIBILI_MIN_LEVEL` 指定，默认 3，设为 0 可取消等级限制。
+- 换绑时对新 UID 重走验证流程，成功后才释放旧 UID。调用 `DELETE /api/users/bilibili` 可随时解绑。注册、登录、改密和查询本人会话都返回 `bilibili_mid`（十进制字符串）与绑定时的昵称 `bilibili_name`，未绑定时两项均为 `null`。
 
 ## 4. 审核与可见性
 

@@ -16,6 +16,7 @@ const comparedTables = [
   "audit_revert_batches",
   "audit_revert_fields",
   "profiles",
+  "bilibili_bindings",
   "user_favorites",
   "user_favorite_collections",
   "user_favorite_collection_items",

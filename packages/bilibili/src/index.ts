@@ -28,6 +28,7 @@ export {
   signSourceQuery,
 } from "./source-import.js";
 export { fetchUpstream } from "./upstream.js";
+export { readUserCard } from "./user-card.js";
 export { createVideoReader } from "./video-details.js";
 export {
   applyVideoWeight,

@@ -1,5 +1,11 @@
 import Fastify, { LogController } from "fastify";
 import { decodePayload, requestLimits } from "@atlas/shared/node/request-body";
+import { readUserCard as readPublicUserCard } from "@atlas/bilibili";
+import { bilibili } from "@/infra/bilibili/runtime.js";
+import {
+  configuredBilibiliMinLevel,
+  type UserCardReader,
+} from "@/modules/accounts/bilibili-bindings.js";
 import type { Pool } from "pg";
 import type { KtvClient } from "@/modules/ktv/client.js";
 import { resolveRuntimePaths } from "@/runtime-paths.js";
@@ -25,6 +31,9 @@ export function createHttpApp(
     allowedOrigins = [],
     ktv,
     readers = bilibiliReaders,
+    readUserCard = (mid, signal) =>
+      readPublicUserCard(mid, { policy: bilibili.policy, signal }),
+    bilibiliMinLevel = configuredBilibiliMinLevel(),
     logger = true,
     assetDirectory = resolveRuntimePaths().webDirectory,
   }: {
@@ -32,6 +41,8 @@ export function createHttpApp(
     allowedOrigins?: string[];
     ktv?: KtvClient;
     readers?: SubmissionReaders;
+    readUserCard?: UserCardReader;
+    bilibiliMinLevel?: number;
     logger?: boolean;
     assetDirectory?: string;
   } = {},
@@ -84,7 +95,7 @@ export function createHttpApp(
   // 注册业务 API 与公开 B 站路由，并记录每个路径支持的方法
   const methods = registerApi(
     app,
-    { pool, readOnly, ktv, readers },
+    { pool, readOnly, ktv, readers, readUserCard, bilibiliMinLevel },
     allowedOrigins,
   );
   const publicMethods = registerBilibili(app, allowedOrigins);

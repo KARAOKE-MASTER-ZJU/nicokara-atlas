@@ -27,4 +27,6 @@ export interface UserSessionResponse {
   access_token: string;
   must_change_password: boolean;
   role: AccountRole;
+  bilibili_mid: string | null;
+  bilibili_name: string | null;
 }

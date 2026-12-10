@@ -51,6 +51,18 @@ export async function userSession(
   return row;
 }
 
+/** 登录、注册、改密和会话查询使用同一份本人资料。 */
+export async function sessionProfile(db: DatabaseQuery, row: UserAccount) {
+  const binding = await repository.currentBilibiliBinding(db, row.id);
+  return {
+    username: row.username,
+    must_change_password: row.must_change_password,
+    role: row.role,
+    bilibili_mid: binding?.mid ?? null,
+    bilibili_name: binding?.name ?? null,
+  };
+}
+
 /**
  * 为用户签发新的随机令牌并写入会话表，数据库仅保存令牌哈希
  * @param db 数据库查询对象（可为事务连接）
@@ -64,12 +76,7 @@ async function issueUserSession(
   const token = randomBytes(32).toString("base64url");
   await repository.clearExpiredUserSessions(db);
   await repository.insertUserSession(db, tokenHash(token), row.id);
-  return {
-    username: row.username,
-    access_token: token,
-    must_change_password: row.must_change_password,
-    role: row.role,
-  };
+  return { ...(await sessionProfile(db, row)), access_token: token };
 }
 
 /**

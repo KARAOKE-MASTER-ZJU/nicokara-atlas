@@ -306,6 +306,17 @@ create table user_sessions (
   profile_id uuid not null references profiles(id) on delete cascade,
   expires_at timestamptz not null
 );
+-- 解绑只结束这段绑定，当前账号和 UID 各自只能有一条生效的记录。
+create table bilibili_bindings (
+  id bigint generated always as identity primary key,
+  profile_id uuid not null references profiles(id) on delete cascade,
+  mid bigint not null check (mid > 0),
+  name text not null,
+  bound_at timestamptz not null default statement_timestamp(),
+  unbound_at timestamptz
+);
+create unique index bilibili_bindings_current_profile on bilibili_bindings(profile_id) where unbound_at is null;
+create unique index bilibili_bindings_current_mid on bilibili_bindings(mid) where unbound_at is null;
 -- 收藏歌曲或某个资源，同一账号对同一目标只有一条收藏。
 create table user_favorites (
   profile_id uuid not null references profiles(id) on delete cascade,

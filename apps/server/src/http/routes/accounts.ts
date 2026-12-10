@@ -6,9 +6,11 @@ import {
   loginUser,
   logoutUser,
   registerUser,
+  sessionProfile,
   userSession,
 } from "@/modules/accounts/service.js";
 import { account } from "@/http/request.js";
+import { createBilibiliBindings } from "@/modules/accounts/bilibili-bindings.js";
 import type { ApiOptions, JsonRoute } from "@/http/request.js";
 import { badRequest } from "@/http/response.js";
 import { readToken, sendSession, sessionCookie } from "@/http/session.js";
@@ -38,8 +40,25 @@ function username(value: unknown) {
  */
 export const accountRoutes: FastifyPluginAsync<ApiOptions> = async (
   app,
-  { pool },
+  { pool, readUserCard, bilibiliMinLevel, rateLimit },
 ) => {
+  const bindings = createBilibiliBindings(pool, readUserCard, bilibiliMinLevel);
+  app.post<JsonRoute>("/api/users/bilibili/challenge", async (request) => {
+    const user = await account(pool, request);
+    return bindings.challenge(user.id, request.body?.mid);
+  });
+  app.post("/api/users/bilibili/verify", async (request) => {
+    const user = await account(pool, request);
+    rateLimit(request.headers, "bilibili-verify", 5, {
+      accountId: user.id,
+      message: "验证太频繁，请稍等一分钟后再试。",
+    });
+    return bindings.verify(user.id, request.signal);
+  });
+  app.delete("/api/users/bilibili", async (request) => {
+    const user = await account(pool, request);
+    return bindings.unbind(user.id);
+  });
   // 用户注册并下发会话 Cookie
   app.post<JsonRoute>("/api/users/register", async ({ body }, reply) =>
     sendSession(
@@ -58,11 +77,7 @@ export const accountRoutes: FastifyPluginAsync<ApiOptions> = async (
   // 查询当前用户登录态（允许尚未修改初始密码的会话读取）
   app.get("/api/users/session", async ({ headers }) => {
     const user = await userSession(pool, readToken(headers), false);
-    return {
-      username: user.username,
-      must_change_password: user.must_change_password,
-      role: user.role,
-    };
+    return sessionProfile(pool, user);
   });
   // 修改当前用户密码并刷新会话 Cookie
   app.post<JsonRoute>("/api/users/password", async ({ headers, body }, reply) =>

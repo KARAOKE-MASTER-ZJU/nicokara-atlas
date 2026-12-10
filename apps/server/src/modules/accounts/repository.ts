@@ -2,6 +2,18 @@ import type { PoolClient } from "pg";
 import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { AccountRole, UserAccount } from "./model.js";
 
+/** 只取当前绑定，UID 在 HTTP 和数据库之间都以无损的十进制字符串传递。 */
+export async function currentBilibiliBinding(
+  db: DatabaseQuery,
+  profileId: string,
+) {
+  const result = await db.query<{ mid: string; name: string }>(
+    "SELECT mid::text, name FROM bilibili_bindings WHERE profile_id=$1 AND unbound_at IS NULL",
+    [profileId],
+  );
+  return result.rows[0] ?? null;
+}
+
 /**
  * 按令牌哈希查询未过期的用户会话
  * @param db 数据库查询对象
