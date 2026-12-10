@@ -23,6 +23,7 @@ import {
 import type { Entity } from "./model.js";
 import * as repository from "./repository.js";
 import { useQuota } from "./quota.js";
+import { checkCategoryNames, lockCategoryNames } from "./category-names.js";
 import { clearPreferencesForMovedVideo } from "@/modules/favorites/repository.js";
 import { checkKeyChanges } from "@/modules/keys/permissions.js";
 
@@ -482,14 +483,22 @@ async function checkExcludedSongs(client: PoolClient, ids: readonly string[]) {
     );
 }
 
+function isCategoryChange(change: unknown) {
+  return (
+    isRecord(change) &&
+    typeof change.type === "string" &&
+    change.type.startsWith("category.")
+  );
+}
+
 /**
- * 在一个事务里依次执行一批修改；任何一条失败则整批不生效
- * @param pool 数据库连接池
+ * 在一个事务里依次执行一批修改，任何一条失败则整批不生效。
+ * @param db 连接池，或调用方已开启事务的连接（企划导入用同一事务查分类并写入）
  * @param changes 修改列表，格式见 CatalogChange
  * @param actor 当前登录账号
  */
 export async function applyChanges(
-  pool: Pick<Pool, "connect">,
+  db: Pick<Pool, "connect"> | PoolClient,
   changes: unknown,
   actor: Actor,
   // 收录或失效检查刚从 B 站确认的资源信息，可以据此更新分 P 序号
@@ -502,7 +511,10 @@ export async function applyChanges(
     throw fail(400, `一次最多保存 ${MAX_CHANGES} 条修改`);
   checkKeyChanges(actor, changes);
   useQuota(actor, changes.length);
-  return transaction(pool, async (client) => {
+  const write = async (client: PoolClient) => {
+    // 分类移动和删除也会先锁行，统一先拿表锁，避免和改名、导入互相等待。
+    if (changes.some(isCategoryChange)) await lockCategoryNames(client);
+    const categoryEdits = new Map<string, number>();
     const context = {
       client,
       actor: key,
@@ -515,6 +527,12 @@ export async function applyChanges(
         const result = await applyOne(context, change, collected);
         // 调顺序不对应单条记录
         if (result === undefined) continue;
+        if (
+          result &&
+          "name" in result &&
+          ("name" in change.data || "aliases" in change.data)
+        )
+          categoryEdits.set(result.id, index);
         records.push({
           id: result?.id ?? String((change as { id?: unknown }).id),
           updatedAt: result?.updatedAt ?? null,
@@ -523,12 +541,14 @@ export async function applyChanges(
         throw Object.assign(error as Error, { index });
       }
     }
+    await checkCategoryNames(client, categoryEdits);
     await checkExcludedSongs(
       client,
       records.map((record) => record.id),
     );
     return { version: await repository.currentVersion(client), records };
-  });
+  };
+  return "release" in db ? write(db) : transaction(db, write);
 }
 
 /**

@@ -89,12 +89,14 @@ function text(value: unknown, label: string, max: number, required = false) {
   return trimmed;
 }
 
-function texts(value: unknown, label: string) {
+function textList(value: unknown, label: string) {
   if (!Array.isArray(value) || value.length > 50)
     throw fail(400, label + "格式不正确");
-  return [
-    ...new Set(value.map((item) => text(item, label, 200)).filter(Boolean)),
-  ];
+  return value.map((item) => text(item, label, 200)).filter(Boolean);
+}
+
+function texts(value: unknown, label: string) {
+  return [...new Set(textList(value, label))];
 }
 
 function ids(value: unknown, label: string) {
@@ -234,7 +236,7 @@ export const parseVideoFields = (value: unknown) =>
 export const parseCategoryFields = (value: unknown) =>
   pick<CategoryFields>(value, {
     name: (v) => text(v, "分类名", 100, true),
-    aliases: (v) => texts(v, "别名"),
+    aliases: (v) => textList(v, "别名"),
     parentId: (v) => nullableId(v, "上级分类"),
   });
 

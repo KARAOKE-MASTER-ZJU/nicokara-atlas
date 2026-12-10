@@ -4,11 +4,21 @@
 -- 上线后要改已有的表时，再在对应的表后面加可重复执行的 alter。
 
 -- 曲库（见 docs/redesign.md §3）
+-- 与网页一样先做 NFKC，再去首尾空白、转小写。NFKC 后，JS trim 的空白只剩下方这些字符。
+-- ICU 根区域在 PostgreSQL 16 上也可用，转小写不受数据库默认语言影响。
+create or replace function category_name_key(label text) returns text
+  language sql immutable strict parallel safe
+  return lower(btrim(normalize(label, NFKC), U&' \0009\000A\000B\000C\000D\1680\2028\2029\FEFF')
+    collate pg_catalog."und-x-icu");
+
 -- 分类：给歌曲用的挑歌维度（企划等），可以有上下级。资源没有标签：人声是 videos.vocal，
 -- UP 主在 uploaders，LIVE 之类写进 keywords
 create table if not exists categories (
   id text primary key,
   name text not null,
+  -- 同一批编辑可以交换两个分类的名字，提交时两个名字必须各有归属。
+  name_key text generated always as (category_name_key(name)) stored,
+  constraint categories_name_unique unique (name_key) deferrable initially deferred,
   aliases text[] not null default '{}',
   -- 上级分类，最多一个（整体是一棵树，写入时检查不能成环）；删除分类时连同整棵子树一起删
   parent_id text references categories(id) on delete cascade,

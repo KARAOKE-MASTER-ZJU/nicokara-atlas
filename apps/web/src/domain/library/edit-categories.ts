@@ -35,21 +35,30 @@ function reparent(
   category.parentId = parentId;
 }
 
-/** 同一层不能有同名分类（不同上级下可以同名） */
-function checkName(
+/** 新建或改名时，分类名和所有别名在整份草稿里只能各出现一次。 */
+function checkCategoryNames(
   data: LibraryDraft,
   name: string,
-  parentId: string | null,
+  aliases: readonly string[],
   except?: string,
 ) {
   const next = name.trim();
   if (!next) throw new Error("请填写分类名称");
-  const same = siblings(data, parentId).find(
-    (item) => item.id !== except && normalized(item.name) === normalized(next),
-  );
-  if (same)
-    throw new Error("同一层已经有分类「" + same.name + "」，需要的话可以合并");
-  return next;
+  const owners = new Map<string, string>();
+  for (const category of data.categories) {
+    if (category.id === except) continue;
+    for (const label of [category.name, ...category.aliases])
+      owners.set(normalized(label), category.name);
+  }
+  const nextAliases = aliases.map((alias) => alias.trim()).filter(Boolean);
+  for (const label of [next, ...nextAliases]) {
+    const key = normalized(label);
+    const owner = owners.get(key);
+    if (owner !== undefined)
+      throw new Error(`「${label}」和分类「${owner}」的名字或别名重复`);
+    owners.set(key, next);
+  }
+  return { name: next, aliases: nextAliases };
 }
 
 /** 上级要存在，且不能是自己或自己的下级 */
@@ -70,8 +79,7 @@ export function makeCategory(
   checkParent(data, id, parentId);
   const category: EditingCategory = {
     id,
-    name: checkName(data, name, parentId),
-    aliases: [],
+    ...checkCategoryNames(data, name, []),
     parentId,
     position: endOf(data, parentId),
     updatedAt: "",
@@ -135,8 +143,6 @@ export function moveCategory(
     ? (anchor.parentId ?? null)
     : (place as { inside: string | null }).inside;
   checkParent(data, id, parentId);
-  if ((category.parentId ?? null) !== parentId)
-    checkName(data, category.name, parentId, id);
   const peers = orderedSiblings(data, parentId, id);
   const at = anchor
     ? peers.indexOf(anchor) + ("after" in place ? 1 : 0)
@@ -160,11 +166,8 @@ export function editCategory(
 ) {
   const category = find(data, id);
   checkParent(data, id, parentId);
-  category.name = checkName(data, name, parentId, id);
+  Object.assign(category, checkCategoryNames(data, name, aliases, id));
   reparent(data, category, parentId);
-  category.aliases = [
-    ...new Set(aliases.map((alias) => alias.trim()).filter(Boolean)),
-  ];
 }
 
 /**

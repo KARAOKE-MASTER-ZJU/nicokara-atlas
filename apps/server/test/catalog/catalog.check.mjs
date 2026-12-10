@@ -151,6 +151,91 @@ test("a batch either fully applies or leaves the library untouched", async () =>
   }
 });
 
+test("分类名和别名全库唯一，保存时指出重名的分类", async () => {
+  const { db, call, save, library } = await setup();
+  try {
+    const initial = await save([
+      {
+        type: "category.create",
+        id: "c_live",
+        data: { name: "Live", aliases: ["舞台", "ΟΣ", "İ"] },
+      },
+      { type: "category.create", id: "c_project", data: { name: "企划" } },
+    ]);
+    assert.equal(initial.status, 200);
+    const before = (await library()).categories;
+    const attempts = [
+      [
+        "POST",
+        "/categories",
+        { name: "　ＬＩＶＥ　", parentId: "c_project" },
+        "Live",
+      ],
+      ["POST", "/categories", { name: "舞台" }, "Live"],
+      ["POST", "/categories", { name: "ος" }, "Live"],
+      ["POST", "/categories", { name: "i\u0307" }, "Live"],
+      ["PATCH", "/categories/c_project", { aliases: ["live"] }, "Live"],
+      ["PATCH", "/categories/c_project", { aliases: ["舞台"] }, "Live"],
+      ["PATCH", "/categories/c_project", { aliases: ["企划"] }, "企划"],
+      [
+        "PATCH",
+        "/categories/c_project",
+        { aliases: ["Project", "Project"] },
+        "企划",
+      ],
+    ];
+    for (const [method, path, fields, owner] of attempts) {
+      const rejected = await call(method, path, fields);
+      assert.equal(rejected.status, 400, JSON.stringify(rejected.body));
+      assert.ok(rejected.body.message.includes(owner), rejected.body.message);
+    }
+    assert.deepEqual((await library()).categories, before);
+  } finally {
+    await db.end();
+  }
+});
+
+test("整批改名后检查归属，支持互换名字和合并时保留旧名", async () => {
+  const { db, save, library } = await setup();
+  try {
+    await save([
+      { type: "category.create", id: "c_a", data: { name: "甲" } },
+      {
+        type: "category.create",
+        id: "c_b",
+        data: { name: "乙", aliases: ["Beta"] },
+      },
+    ]);
+    const swapped = await save([
+      { type: "category.update", id: "c_a", data: { name: "乙" } },
+      { type: "category.update", id: "c_b", data: { name: "甲" } },
+    ]);
+    assert.equal(swapped.status, 200, JSON.stringify(swapped.body));
+    assert.deepEqual(
+      (await library()).categories.map(({ id, name }) => [id, name]),
+      [
+        ["c_a", "乙"],
+        ["c_b", "甲"],
+      ],
+    );
+    const merged = await save([
+      { type: "category.update", id: "c_a", data: { aliases: ["甲", "Beta"] } },
+      { type: "category.delete", id: "c_b" },
+    ]);
+    assert.equal(merged.status, 200, JSON.stringify(merged.body));
+    assert.deepEqual(
+      (await library()).categories.map(({ id, name, aliases }) => ({
+        id,
+        name,
+        aliases,
+      })),
+      [{ id: "c_a", name: "乙", aliases: ["甲", "Beta"] }],
+    );
+  } finally {
+    await db.end();
+  }
+});
+
 test("an edit based on an outdated copy is rejected and does not overwrite", async () => {
   const { db, call, library } = await setup();
   try {

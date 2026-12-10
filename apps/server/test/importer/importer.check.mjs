@@ -188,10 +188,16 @@ test("分类按名字或别名找，忽略全角半角与大小写；已有分�
               ["lovelive!", "Liella!"],
             ],
           }),
+          song(4, { categories: [["虹ヶ咲", "ＬＩＥＬＬＡ！"]] }),
         ]),
       )
     ).body;
-    await call("POST", "/import/catalogs/" + received.id + "/apply", {});
+    const applied = await call(
+      "POST",
+      "/import/catalogs/" + received.id + "/apply",
+      {},
+    );
+    assert.equal(applied.status, 200, JSON.stringify(applied.body));
     const { songs, categories } = await library();
     const of = (title) => songs.find((s) => s.title === title).categoryIds;
     assert.deepEqual([...of("曲1")].sort(), ["c_ll", "c_nijigaku"]);
@@ -204,6 +210,10 @@ test("分类按名字或别名找，忽略全角半角与大小写；已有分�
     assert.equal(liella.length, 1, "同一路径只建一次");
     assert.equal(liella[0].parentId, "c_ll");
     assert.deepEqual([...of("曲3")].sort(), ["c_ll", liella[0].id].sort());
+    assert.deepEqual(
+      [...of("曲4")].sort(),
+      ["c_nijigaku", liella[0].id].sort(),
+    );
     assert.equal(categories.length, 3);
   } finally {
     await db.end();

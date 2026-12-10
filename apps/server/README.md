@@ -11,6 +11,8 @@
 
 ## 发布与回滚
 
+首次部署前，在目标库执行 `SELECT current_setting('server_version'), current_setting('server_encoding'), to_regcollation('pg_catalog."und-x-icu"');`。分类名判重需要 UTF8 编码和 ICU 根区域排序规则。最后一列为空时，先选择支持 ICU 的 PostgreSQL 构建。
+
 Windows PowerShell 的 `pnpm run deploy:check` 只在本机构建和打包。其他平台可按[开发说明的本地打包命令](../../DEVELOP.md#本地验证-ecs-打包)生成同形态产物。独立验包在仓库和 pnpm store 外解包，使用测试数据库。Node 24.19.0 可用 `node --no-experimental-strip-types server/index.mjs` 核对编译产物，无须带 TS 编译器。
 
 获准发布后使用现有 `pnpm run deploy`。它把包解到 `/opt/nicokara-atlas/releases/`，原子切换 `/opt/nicokara-atlas/current`，检查 `/api/health`。失败时恢复旧链接与服务。常规发布不重置账户，也不覆盖环境文件或数据库。回滚代码只切版本，不恢复数据库快照。演练请使用独立 PostgreSQL、合成账号和两份已解包的版本，分别检查切换、回滚后的读写和 schema。

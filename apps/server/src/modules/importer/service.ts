@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto";
-import type { Pool } from "pg";
-import type { DatabaseQuery } from "@/infra/db/database.js";
+import type { Pool, PoolClient } from "pg";
+import { transaction, type DatabaseQuery } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
 import { applyChanges } from "@/modules/catalog/changes.js";
+import {
+  lockCategoryNames,
+  lookupCategoryNames,
+} from "@/modules/catalog/category-names.js";
 import {
   actorKey,
   canManage,
@@ -356,14 +360,70 @@ export async function readCatalogPreview(
   return { ...(await readSummary(db, id)), ...row };
 }
 
-const fold = (value: string) => value.normalize("NFKC").trim().toLowerCase();
 // 同曲组的编号换成本站的组 id（只能是字母数字）
 const groupId = (group: string) =>
   "g_" + createHash("sha256").update(group).digest("hex").slice(0, 24);
 
+/** 同一批里，同名或同一个分类的别名都指向同一条记录，包括刚刚新建的分类。 */
+async function importBatch(
+  client: PoolClient,
+  batch: ImportSong[],
+  actor: Actor,
+) {
+  const labels = new Set(
+    batch.flatMap((song) => (song.categories ?? []).flat()),
+  );
+  if (labels.size) await lockCategoryNames(client);
+  const named = await lookupCategoryNames(client, [...labels]);
+  const taken = new Set(
+    (
+      await client.query<{ ref: string }>(
+        "SELECT external_ref AS ref FROM songs WHERE external_ref=ANY($1)",
+        [batch.map((song) => song.ref)],
+      )
+    ).rows.map((row) => row.ref),
+  );
+  const changes: unknown[] = [];
+  const newCategories = new Map<string, string>();
+  const resolve = (name: string, parentId: string | null) => {
+    const match = named.get(name)!;
+    const found = match.id ?? newCategories.get(match.key);
+    if (found) return found;
+    const id = newId("c");
+    changes.push({ type: "category.create", id, data: { name, parentId } });
+    newCategories.set(match.key, id);
+    return id;
+  };
+  const fresh = batch.filter((song) => !taken.has(song.ref));
+  for (const song of fresh) {
+    const categoryIds = new Set<string>();
+    for (const path of song.categories ?? []) {
+      let parentId: string | null = null;
+      for (const name of path) {
+        parentId = resolve(name, parentId);
+        categoryIds.add(parentId);
+      }
+    }
+    changes.push({
+      type: "song.create",
+      data: {
+        title: song.title,
+        artist: song.artist,
+        aliases: song.aliases,
+        groupId: song.group ? groupId(song.group) : null,
+        note: song.note,
+        categoryIds: [...categoryIds],
+        externalRef: song.ref,
+      },
+    });
+  }
+  if (changes.length) await applyChanges(client, changes, actor);
+  return fresh.length;
+}
+
 /**
  * 导入一份待确认的目录：新歌写成已审核。分类路径逐层按名字或别名找（忽略全角半角与大小写），
- * 优先找挂在上一层下面的；找不到就新建在上一层下面。已有分类的上级不改。歌挂到路径上的每一层。
+ * 已有的分类直接复用，保留上级。找不到才建在上一层下面。歌挂到路径上的每一层。
  * 每 200 首一个事务；导入时又被别人建了同编号的，算作已有
  */
 export async function applyCatalog(pool: Pool, id: string, actor: Actor) {
@@ -381,78 +441,16 @@ async function importCatalog(pool: Pool, id: string, actor: Actor) {
     )
   ).rows[0];
   if (!claimed) throw fail(409, "这份目录已经处理过", "CATALOG_DECIDED");
-  // 名字（含别名）→ 同名的分类；同名的可能挂在不同上级下
-  const named = new Map<string, { id: string; parentId: string | null }[]>();
-  const remember = (name: string, id: string, parentId: string | null) => {
-    const list = named.get(fold(name)) ?? [];
-    if (!list.some((item) => item.id === id)) list.push({ id, parentId });
-    named.set(fold(name), list);
-  };
-  for (const row of (
-    await pool.query<{
-      id: string;
-      name: string;
-      aliases: string[];
-      parentId: string | null;
-    }>(
-      'SELECT id,name,aliases,parent_id AS "parentId" FROM categories ORDER BY id',
-    )
-  ).rows)
-    for (const name of [row.name, ...row.aliases])
-      remember(name, row.id, row.parentId);
   let created = 0,
     existing = 0;
   for (let i = 0; i < claimed.songs.length; i += SONGS_PER_BATCH) {
     const batch = claimed.songs.slice(i, i + SONGS_PER_BATCH);
-    const taken = new Set(
-      (
-        await pool.query<{ ref: string }>(
-          "SELECT external_ref AS ref FROM songs WHERE external_ref=ANY($1)",
-          [batch.map((song) => song.ref)],
-        )
-      ).rows.map((row) => row.ref),
-    );
-    const changes: unknown[] = [];
-    const resolve = (name: string, parentId: string | null) => {
-      const list = named.get(fold(name)) ?? [];
-      const found = list.find((item) => item.parentId === parentId) ?? list[0];
-      if (found) return found.id;
-      const id = newId("c");
-      changes.push({ type: "category.create", id, data: { name, parentId } });
-      remember(name, id, parentId);
-      return id;
-    };
-    let batchCreated = 0;
-    for (const song of batch) {
-      if (taken.has(song.ref)) {
-        existing++;
-        continue;
-      }
-      const categoryIds = new Set<string>();
-      // 旧格式的目录没有 categories
-      for (const path of song.categories ?? []) {
-        let parentId: string | null = null;
-        for (const name of path) {
-          parentId = resolve(name, parentId);
-          categoryIds.add(parentId);
-        }
-      }
-      changes.push({
-        type: "song.create",
-        data: {
-          title: song.title,
-          artist: song.artist,
-          aliases: song.aliases,
-          groupId: song.group ? groupId(song.group) : null,
-          note: song.note,
-          categoryIds: [...categoryIds],
-          externalRef: song.ref,
-        },
-      });
-      batchCreated++;
-    }
     try {
-      if (changes.length) await applyChanges(pool, changes, actor);
+      const added = await transaction(pool, (client) =>
+        importBatch(client, batch, actor),
+      );
+      created += added;
+      existing += batch.length - added;
     } catch (error) {
       // 已写入的批次保留；目录回到待确认，再导入时它们算作已有
       await pool.query(
@@ -461,7 +459,6 @@ async function importCatalog(pool: Pool, id: string, actor: Actor) {
       );
       throw error;
     }
-    created += batchCreated;
   }
   const result = { created, existing };
   await pool.query("UPDATE import_catalogs SET result=$2 WHERE id=$1::bigint", [

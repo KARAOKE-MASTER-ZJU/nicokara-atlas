@@ -211,6 +211,55 @@ test("加下级分类时连同上级一起挂上，之后可以单独去掉；�
   }
 });
 
+test("草稿在新建和编辑时就指出全库的重名分类，拒绝的修改不写进草稿", () => {
+  const draft = { categories: [], songs: [], videos: [] };
+  makeCategory(draft, "Live", "c_live");
+  editCategory(draft, "c_live", {
+    name: "Live",
+    aliases: ["舞台", "ΟΣ", "İ"],
+    parentId: null,
+  });
+  makeCategory(draft, "企划", "c_project");
+  const child = makeCategory(draft, "演出", "c_child", "c_project");
+  const before = structuredClone(draft);
+  for (const name of ["　ＬＩＶＥ　", "舞台", "ος", "i\u0307"]) {
+    assert.throws(
+      () => makeCategory(draft, name, "c_new", "c_project"),
+      /分类「Live」/,
+    );
+    assert.throws(
+      () =>
+        editCategory(draft, child.id, {
+          name: "新名",
+          aliases: [name],
+          parentId: null,
+        }),
+      /分类「Live」/,
+    );
+  }
+  for (const aliases of [["新名"], ["Show", "ＳＨＯＷ"]]) {
+    assert.throws(
+      () =>
+        editCategory(draft, child.id, {
+          name: "新名",
+          aliases,
+          parentId: null,
+        }),
+      /分类「新名」/,
+    );
+  }
+  assert.deepEqual(draft, before);
+  editCategory(draft, "c_live", {
+    name: "舞台",
+    aliases: ["Live"],
+    parentId: null,
+  });
+  assert.equal(
+    draft.categories.find((item) => item.id === "c_live").name,
+    "舞台",
+  );
+});
+
 test("合并分类：歌曲改挂到目标，旧名留作别名，然后删掉旧分类", async () => {
   const { db, submit, editAndSave } = await server();
   try {
