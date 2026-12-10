@@ -2,12 +2,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { toCatalog } from "../../../importer/src/sources/lovelive.ts";
 import { tokenHash } from "../../dist/modules/accounts/credentials.js";
 import { requestDueCollections } from "../../dist/modules/importer/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
 
-async function setup() {
+async function setup(readers = {}) {
   const db = await openTestDatabase();
   const id = randomUUID();
   await db.query(
@@ -18,7 +19,7 @@ async function setup() {
     "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
     [tokenHash("admin-token"), id],
   );
-  const api = createTestApp(db, { readers: {} });
+  const api = createTestApp(db, { readers });
   const call = async (method, url, body, token = "admin-token") => {
     const response = await api.inject({
       method,
@@ -413,6 +414,90 @@ test("API Key 只能调用导入程序接口：交目录、查已有编号可以
       );
     }
     assert.deepEqual((await library()).songs, [], "没有写进任何歌");
+  } finally {
+    await db.end();
+  }
+});
+
+test("LoveLive! 合唱可用一位成员挂歌，组合名和同歌的不同原唱仍能区分", async () => {
+  // LL-Fans 曲目 57、41、356 的原唱版本。
+  const version = (id, variant, displayName) => ({
+    id,
+    isOriginal: true,
+    artistVariant: { id: variant, displayName },
+  });
+  const directory = toCatalog([
+    {
+      id: "57",
+      name: "硝子の花園",
+      series: [],
+      songVersions: [version("297", "27", "絢瀬絵里、東條 希")],
+    },
+    {
+      id: "41",
+      name: "START:DASH!!",
+      series: [],
+      songVersions: [
+        version("240", "19", "高坂穂乃果、南ことり、園田海未"),
+        version("276", "1", "μ's"),
+      ],
+    },
+    {
+      id: "356",
+      name: "Memories",
+      series: [],
+      songVersions: [
+        version("1490", "97", "澁谷かのん"),
+        version("1517", "99", "嵐 千砂都"),
+      ],
+    },
+  ]);
+  const recordings = new Map([
+    ["BV1aa411c7mA", ["硝子の花園 東條 希", ["絢瀬絵里", "東條 希"]]],
+    [
+      "BV1bb411c7mB",
+      ["START:DASH!! 南ことり", ["高坂穂乃果", "南ことり", "園田海未"]],
+    ],
+    ["BV1cc411c7mC", ["START:DASH!! μ's", ["μ's"]]],
+    ["BV1dd411c7mD", ["Memories 嵐 千砂都", ["嵐 千砂都"]]],
+    ["BV1ee411c7mE", ["Memories 澁谷かのん", ["澁谷かのん"]]],
+    ["BV1ff411c7mF", ["Memories 澁谷かのん 嵐 千砂都", null]],
+  ]);
+  const { db, importer, call, library } = await setup({
+    async video(bvid) {
+      const [title] = recordings.get(bvid);
+      return {
+        bvid,
+        title,
+        parts: [{ page: 1, cid: 1001, part: "", duration: 180 }],
+      };
+    },
+  });
+  try {
+    const received = await importer("POST", "/import/catalogs", directory);
+    assert.equal(received.status, 200, JSON.stringify(received.body));
+    const applied = await call(
+      "POST",
+      "/import/catalogs/" + received.body.id + "/apply",
+      {},
+    );
+    assert.equal(applied.status, 200, JSON.stringify(applied.body));
+    for (const bvid of recordings.keys()) {
+      const submitted = await call("POST", "/submissions", { links: [bvid] });
+      assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+    }
+    const doc = await library();
+    for (const [bvid, [title, artists]] of recordings) {
+      const resource = doc.videos.find((video) => video.bvid === bvid);
+      assert.ok(resource, title);
+      if (artists === null) {
+        assert.equal(resource.songId, null, title);
+      } else {
+        const song = doc.songs.find((s) => s.id === resource.songId);
+        assert.deepEqual(song?.artists, artists, title);
+        assert.ok(title.startsWith(song.title), title);
+      }
+    }
   } finally {
     await db.end();
   }

@@ -97,7 +97,7 @@ export function toCatalog(songs: LlSongDetail[]): Catalog {
       ? series.map((name) => ["LoveLive!", name])
       : [["LoveLive!"]];
     const named = song.songVersions.filter((version) =>
-      clean(version.artistVariant?.displayName),
+      /[^、\s]/u.test(version.artistVariant?.displayName ?? ""),
     );
     const originals = named.filter((version) => version.isOriginal);
     const smallest = named.reduce<(typeof named)[number] | undefined>(
@@ -108,12 +108,20 @@ export function toCatalog(songs: LlSongDetail[]): Catalog {
     const chosen = originals.length ? originals : smallest ? [smallest] : [];
     // 按演唱者合并：同名的演唱者（LL-Fans 偶尔给同一阵容两个编号）算一首，
     // 编号用其中最小的；版本名与曲名不同的记作别名
-    const byName = new Map<string, { variant: string; aliases: Set<string> }>();
+    const byName = new Map<
+      string,
+      { variant: string; artists: string[]; aliases: Set<string> }
+    >();
     for (const version of chosen) {
       const artist = version.artistVariant!;
-      const key = clean(artist.displayName);
+      // LL-Fans 以顿号分隔具名成员，组合名和人名中的空格保留原样。
+      const artists = [
+        ...new Set(artist.displayName.split("、").map(clean).filter(Boolean)),
+      ];
+      const key = artists.join("、");
       const entry = byName.get(key) ?? {
         variant: String(artist.id),
+        artists,
         aliases: new Set<string>(),
       };
       if (Number(artist.id) < Number(entry.variant))
@@ -123,10 +131,7 @@ export function toCatalog(songs: LlSongDetail[]): Catalog {
       byName.set(key, entry);
     }
     const byArtist = new Map(
-      [...byName].map(([name, entry]) => [
-        entry.variant,
-        { name, aliases: entry.aliases },
-      ]),
+      [...byName.values()].map((entry) => [entry.variant, entry]),
     );
     if (!byArtist.size) {
       reviews.push({
@@ -143,7 +148,7 @@ export function toCatalog(songs: LlSongDetail[]): Catalog {
         ref: `llfans:song:${songId}:artist:${variant}`,
         group: `llfans:song:${songId}`,
         title,
-        artists: [entry.name],
+        artists: entry.artists,
         aliases: [...entry.aliases],
         categories,
         note: `${ORIGIN}/data/song/${songId}`,

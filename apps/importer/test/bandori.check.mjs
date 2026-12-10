@@ -110,14 +110,14 @@ test("Moenotes：オリジナル 为原创、アニメ等算翻唱、其他分�
   );
 });
 
-test("Moenotes 有联合署名就保留原文，仅有乐队编号时合成一项", () => {
+test("Moenotes 有联合署名就保留原文，仅有乐队编号时每支乐队各占一项", () => {
   const source = moenotes.music[0];
   const entries = fromMoenotes(
     {
       ...moenotes,
       music: [
         { ...source, bandIDs: [1, 2], bandNameTextID: "credit" },
-        { ...source, id: 100002, bandIDs: [1, 2] },
+        { ...source, id: 100002, bandIDs: [1, 2, 1] },
       ],
       texts: [...moenotes.texts, text("credit", "甲・乙/丙×丁")],
     },
@@ -125,7 +125,17 @@ test("Moenotes 有联合署名就保留原文，仅有乐队编号时合成一�
   );
   assert.deepEqual(
     entries.map((entry) => entry.song.artists),
-    [["甲・乙/丙×丁"], ["MyGO!!!!!×Ave Mujica"]],
+    [["甲・乙/丙×丁"], ["MyGO!!!!!", "Ave Mujica"]],
+  );
+  const versions = mergeBandori(
+    fromBestdori({ 460: bestdori[460] }, bands, []),
+    [entries[1]],
+    [],
+  );
+  assert.deepEqual(
+    versions.map((song) => song.ref),
+    ["bestdori:music:460", "moenotes:music:100002"],
+    "同名合作曲保留自己的编号",
   );
 });
 

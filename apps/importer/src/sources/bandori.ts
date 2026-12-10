@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Catalog, Collector, Http, ImportSong, Review } from "../model.ts";
 
 /**
@@ -59,12 +60,11 @@ export interface MoenotesTables {
 
 const clean = (value: unknown) =>
   typeof value === "string" ? value.normalize("NFC").trim() : "";
-const unique = (values: string[], except: string) =>
+const unique = (values: string[], except = "") =>
   [...new Set(values.map(clean))].filter((value) => value && value !== except);
 
 interface Entry {
-  // 两个来源都把乐队或联合署名作为一项。
-  song: ImportSong & { artists: [string] };
+  song: ImportSong;
   kind: "original" | "cover";
 }
 
@@ -136,7 +136,7 @@ export function fromBestdori(
     const base = out.find(
       (entry) =>
         entry.song.title === chart.song.title &&
-        entry.song.artists[0] === chart.song.artists[0],
+        isDeepStrictEqual(entry.song.artists, chart.song.artists),
     );
     if (!base) out.push(chart);
   }
@@ -181,13 +181,11 @@ export function fromMoenotes(
       });
       continue;
     }
-    const artist =
-      japanese(music.bandNameTextID) ||
-      (music.bandIDs ?? [])
-        .map((id) => bands.get(String(id)) ?? "")
-        .filter(Boolean)
-        .join("×");
-    if (!artist) {
+    const credit = japanese(music.bandNameTextID);
+    const artists = credit
+      ? [credit]
+      : unique((music.bandIDs ?? []).map((id) => bands.get(String(id)) ?? ""));
+    if (!artists.length) {
       reviews.push({ kind: "missing_artist", ref, title });
       continue;
     }
@@ -207,7 +205,7 @@ export function fromMoenotes(
         ref,
         group: null,
         title,
-        artists: [artist],
+        artists,
         aliases,
         categories: categoriesFor(kind),
         note: `https://bdon.moe/music/${music.id}`,
@@ -232,7 +230,7 @@ export function mergeBandori(
     const matches = merged.filter(
       (other) =>
         other.song.ref.startsWith("bestdori:") &&
-        other.song.artists[0] === entry.song.artists[0] &&
+        isDeepStrictEqual(other.song.artists, entry.song.artists) &&
         [other.song.title, ...other.song.aliases].some((t) => titles.has(t)),
     );
     if (matches.length !== 1) {

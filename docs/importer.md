@@ -80,12 +80,12 @@ interface ImportSong {
 - **LoveLive!**（已完成）：LL-Fans 在 2026-12 改版后不再公开 GraphQL 接口（`/api/graphql` 返回 404），改为：
   - 曲目列表：第 1 页嵌在 `/data/song` 页面里，之后用 `/data/song/pages?page=N`（JSON，每页 20 首）；采集中总数变化就整次停下。
   - 每首歌读 `/data/song/<id>` 页面里服务端嵌入的数据（系列、各版本与演唱者），页面在本地缓存 30 天，平时只需抓新歌的页面。单页失败记进 `failures` 继续；被拦截就整次停下。
-  - 只收原唱：LL-Fans 标了 `isOriginal` 的版本全收（如 Liella! 两位成员同时发行的两个版本、START:DASH!! 的 3 人版与 μ's 版），一个都没标的（较新的曲目）取编号最小的具名版本，与旧代码一致。每个原唱版本的 `artistVariant.displayName` 完整存为一项，保留署名里的标点。同名演唱者合并为一首，同一曲目的几个原唱版本同组。个人 Mix、其他组合的翻唱版、TV size、Off Vocal 都不收。2026-12-04 实测 921 首曲目得到 933 首歌；与旧做法（只取编号最小）相比改正了 3 首（ホップ・ステップ・ワーイ！、Jump up HIGH!!、Eternalize Love!! 原先挑成了翻唱版）。
+  - 只收原唱：LL-Fans 标了 `isOriginal` 的版本全收（如 Liella! 两位成员同时发行的两个版本、START:DASH!! 的 3 人版与 μ's 版），一个都没标的（较新的曲目）取编号最小的具名版本，与旧代码一致。每个原唱版本取 `artistVariant.displayName`，按来源的顿号「、」分成多项，保留人名里的空格和「・」「/」。例如「絢瀬絵里、東條 希」存两项，组合名「μ's」存一项。同名演唱者合并为一首，同一曲目的几个原唱版本同组。个人 Mix、其他组合的翻唱版、TV size、Off Vocal 都不收。2026-12-04 实测 921 首曲目得到 933 首歌；与旧做法（只取编号最小）相比改正了 3 首（ホップ・ステップ・ワーイ！、Jump up HIGH!!、Eternalize Love!! 原先挑成了翻唱版）。
   - 分类：LL-Fans 的每个系列一条路径「LoveLive! › 系列名」（如「LoveLive! › ラブライブ！」）；没有系列的只挂「LoveLive!」。
   - 不收：249（人工排除）、625（广播体操），沿用旧约定。
 - **BanG Dream!**（已完成）：
   - Bestdori（ガルパ）：`/api/songs/all.7.json` 与 `/api/bands/all.1.json`，只取日服已上线的。`normal` 为原创，`anime`（翻唱）与 `tie_up`（联动）算进翻唱区；演唱者数组存入 `bandId` 对应的完整乐队名，`bandId` 24「コラボレーション」只是分类，不当演唱者（交给人看）。「[FULL] …」「[超高難易度 SPECIAL] …」是同一首歌的另一张谱面，同一乐队已有这首就不另收；同一乐队的同名歌重复录入的只收第一首（交给人看）。
-  - Moenotes（BanG Dream! Our Notes 日服，`metadata.bdon.moe/jp/master/`）：读 `MasterLiveMusic`、`MasterBand`、`MasterLiveMusicCategory`、`MasterText`（缓存 1 天）。优先取 `bandNameTextID` 的完整署名。只有乐队编号时，按来源顺序用「×」连接乐队名，整段存为一项，保留名字里的「・」和「/」。分类「オリジナル」为原创，バーチャル / J-POP / アニメ / ゲーム 算进翻唱区，其他分类（如「その他」）交给人看。目前没有角色独唱版（`anotherVocalIDs`）；按 LoveLive! 只收原唱的口径，以后出现也不收。
+  - Moenotes（BanG Dream! Our Notes 日服，`metadata.bdon.moe/jp/master/`）：读 `MasterLiveMusic`、`MasterBand`、`MasterLiveMusicCategory`、`MasterText`（缓存 1 天）。优先取 `bandNameTextID` 的完整署名。只有乐队编号时，按来源顺序存入各支乐队的名字，每支一项。来源给出的署名原文保留为一项，包括名字里的「×」「・」和「/」。分类「オリジナル」为原创，バーチャル / J-POP / アニメ / ゲーム 算进翻唱区，其他分类（如「その他」）交给人看。目前没有角色独唱版（`anotherVocalIDs`）；按 LoveLive! 只收原唱的口径，以后出现也不收。
   - 合并：先放 Bestdori，再放 Moenotes；标题或别名完全一致（NFC、去首尾空格）且演唱者相同才算同一首，别名并入、编号沿用 Bestdori 的。命中多首、原创 / 翻唱判断不一致交给人看。不同乐队唱的同一首翻唱各算一首，不建同曲组。
   - 分类：原创「BanG Dream! › BanG Dream!原创曲」，翻唱「BanG Dream! › BanG Dream!翻唱曲」；选「BanG Dream!」时两类都有。
   - 2026-12-04 实测：Bestdori 日服 823 首、Moenotes 100 首，合并后 878 首（28 首 Moenotes 并进 Bestdori），需要人看 4 条。
