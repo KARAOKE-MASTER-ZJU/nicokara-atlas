@@ -568,6 +568,9 @@ async function decideDisable(confirmed: boolean) {
     font-size: var(--text-small);
     white-space: nowrap;
   }
+  .sort select {
+    color: var(--ink);
+  }
   .list-head,
   .user-row {
     display: grid;
