@@ -15,7 +15,6 @@ import ResourceEditControls from "@/features/editing/ResourceEditControls.vue";
 import { useFilterDrop } from "@/features/editing/use-filter-drop.ts";
 import { useEditingStore } from "@/features/editing/editing-store.ts";
 import { useCatalogStore } from "./catalog-store.ts";
-import { useSubmissionStore } from "@/features/submissions/submission-store.ts";
 import { uploaderFacet, vocalNames } from "@/domain/catalog/facets.ts";
 
 const props = defineProps<{
@@ -36,6 +35,7 @@ const emit = defineEmits<{
   copy: [text: string, complete: boolean];
   unavailable: [];
   prefer: [];
+  report: [];
   pick: [checked: boolean];
   queue: [];
 }>();
@@ -67,8 +67,7 @@ const vocal = computed(() =>
     ? []
     : [{ id: props.resource.vocal, name: vocalNames[props.resource.vocal] }],
 );
-const catalog = useCatalogStore(),
-  submissions = useSubmissionStore();
+const catalog = useCatalogStore();
 const review = computed(
   () =>
     ({
@@ -200,7 +199,7 @@ function chooseResource(event: MouseEvent) {
         :data-report-video="resource.id"
         aria-label="报错"
         title="报错：歌曲关联错误、链接失效或标签有误"
-        @click="submissions.openReport(resource)"
+        @click="emit('report')"
       >
         <AtlasIcon name="flag" />
       </button>

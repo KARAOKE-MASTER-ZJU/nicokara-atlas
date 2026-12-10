@@ -29,7 +29,9 @@ import { copyResourceText } from "@/services/browser/resource-actions.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import type FilterDrawer from "@/components/ui/FilterDrawer.vue";
 import type FavoriteDialogs from "@/features/favorites/FavoriteDialogs.vue";
+import type { Resource } from "@/domain/catalog/model.ts";
 import type { CatalogResult } from "@/domain/catalog/search.ts";
+import { useSubmissionStore } from "@/features/submissions/submission-store.ts";
 import { useEditingStore } from "@/features/editing/editing-store.ts";
 import { useEditingUi } from "@/features/editing/editing-ui.ts";
 
@@ -46,7 +48,8 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     ktv = useKtvStore();
   const notify = useNotice(),
     edit = useEditingStore(),
-    ui = useEditingUi();
+    ui = useEditingUi(),
+    submissions = useSubmissionStore();
   const order = useFavoriteOrder();
   const drag = useFavoriteDrag(order.move);
   const { draft, inputError, saveError } = order;
@@ -263,6 +266,11 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     if (size !== undefined) resizePage(size);
   }
 
+  function reportResource(resource: Resource) {
+    if (!requireAccount()) return;
+    submissions.openReport(resource);
+  }
+
   async function preferResource(track: string, resource: string) {
     if (!requireAccount()) return;
     try {
@@ -425,6 +433,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     batchFavorite,
     pickEditResources,
     resetAfterRestore,
+    reportResource,
     preferResource,
     selectCollection,
     startOrder,

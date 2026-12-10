@@ -407,6 +407,11 @@ try {
     }
     if (url.pathname === "/api/users/session") {
       sessionRequests++;
+      if (!sessionUser)
+        return route.fulfill({
+          status: 401,
+          json: { message: "请先登录" },
+        });
       return route.fulfill({ json: sessionUser });
     }
     if (url.pathname === "/api/users/bilibili/challenge") {
@@ -520,6 +525,21 @@ try {
     return route.continue();
   });
 
+  // 游客点「报错」先弹登录窗，不打开报错窗
+  const initialUser = sessionUser;
+  sessionUser = null;
+  await bindPage.goto(origin + "/");
+  await bindPage.locator("article[data-track-id=s_bind_01]").waitFor();
+  await bindPage.locator("[data-toggle-resources=s_bind_01]").click();
+  await bindPage.locator("[data-report-video=v_bind_01]").click();
+  const loginDialog = bindPage.getByRole("dialog", { name: "用户登录" });
+  await loginDialog.waitFor();
+  assert.equal(await bindPage.locator("[data-report-dialog]").count(), 0);
+  await loginDialog.getByRole("button", { name: "关闭弹窗" }).click();
+  await loginDialog.waitFor({ state: "hidden" });
+
+  // 已登录未绑定普通账号点「报错」直接打开报错窗
+  sessionUser = initialUser;
   await bindPage.goto(origin + "/");
   await bindPage.locator("[data-account]").getByText("haruka").waitFor();
   await bindPage.locator("article[data-track-id=s_bind_01]").waitFor();
@@ -531,6 +551,12 @@ try {
     await bindPage.locator("[data-find-resources=s_bind_01]").count(),
     0,
   );
+  await bindPage.locator("[data-toggle-resources=s_bind_01]").click();
+  await bindPage.locator("[data-report-video=v_bind_01]").click();
+  const reportDialog = bindPage.getByRole("dialog", { name: "报错" });
+  await reportDialog.waitFor();
+  await reportDialog.getByRole("button", { name: "关闭弹窗" }).click();
+  await reportDialog.waitFor({ state: "hidden" });
 
   // 未绑定点「添加」→ 弹绑定窗 → 空间链接提取 UID → 首次未见验证码保留原码 → 第二次成功 → 接续打开「添加」
   await bindPage.locator("[data-add-resources]").click();

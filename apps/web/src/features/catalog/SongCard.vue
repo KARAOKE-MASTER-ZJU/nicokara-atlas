@@ -2,6 +2,7 @@
 import { computed, nextTick, useTemplateRef } from "vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import { songCredits } from "@/domain/catalog/credits.ts";
+import type { Resource } from "@/domain/catalog/model.ts";
 import type { CatalogResult } from "@/domain/catalog/search.ts";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import {
@@ -54,6 +55,7 @@ const emit = defineEmits<{
   unavailable: [];
   favorite: [id: string];
   prefer: [id: string, resource: string];
+  report: [resource: Resource];
   pick: [item: CatalogPick, checked: boolean];
   queueTrack: [id: string];
   queueVideo: [id: string];
@@ -373,6 +375,7 @@ function focusEditorTrigger() {
           :editing="editing"
           @copy="(text, complete) => emit('copy', text, complete)"
           @prefer="emit('prefer', song.id, resource.id)"
+          @report="emit('report', resource)"
           @pick="
             (value) => emit('pick', { kind: 'video', id: resource.id }, value)
           "

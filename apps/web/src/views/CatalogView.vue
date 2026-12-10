@@ -87,6 +87,7 @@ const {
   batchFavorite,
   pickEditResources,
   resetAfterRestore,
+  reportResource,
   preferResource,
   selectCollection,
   startOrder,
@@ -313,6 +314,7 @@ defineExpose({ resetAfterRestore });
             @copy="copy"
             @favorite="changeFavorite"
             @prefer="preferResource"
+            @report="reportResource"
             @pick="selection.pick"
             @queue-track="queueTrack"
             @queue-video="queueVideo"
