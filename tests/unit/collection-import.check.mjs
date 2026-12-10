@@ -1,47 +1,55 @@
 import test from "node:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import assert from "node:assert/strict";
-import { calculateVideoWeight, createBilibiliClient } from "@atlas/bilibili";
+import {
+  AdaptiveSearchPolicy,
+  calculateVideoWeight,
+  createBilibiliClient,
+} from "@atlas/bilibili";
 
-const { readCollection } = createBilibiliClient();
+const { readCollection } = createBilibiliClient({
+  policy: new AdaptiveSearchPolicy({ sleep: () => Promise.resolve() }),
+});
+
+function videoFetcher(video) {
+  return async (url) => {
+    const { origin, pathname, searchParams } = new URL(url);
+    assert.equal(origin, "https://api.bilibili.com");
+    assert.equal(searchParams.get("bvid"), video.bvid);
+    if (pathname === "/x/tag/archive/tags")
+      return Response.json({ code: 0, data: [] });
+    assert.equal(pathname, "/x/web-interface/view");
+    return Response.json({ code: 0, data: video });
+  };
+}
 
 test("collection reader validates video links and preserves all parts", async () => {
-  let called = 0;
-  const fetcher = async (url) => {
-    called++;
-    assert.equal(
-      url,
-      "https://api.bilibili.com/x/web-interface/view?bvid=BV1qs411Z7KX",
-    );
-    return Response.json({
-      code: 0,
-      data: {
-        bvid: "BV1qs411Z7KX",
-        title: "合集",
-        owner: { name: "UP", mid: 123 },
-        pages: [
-          { page: 1, part: "Song", duration: 120 },
-          { page: 2, part: "Other", duration: 130 },
-        ],
-      },
-    });
-  };
+  const parts = [
+    { page: 1, cid: 101, part: "Song", duration: 120 },
+    { page: 2, cid: 102, part: "Other", duration: 130 },
+  ];
   const response = await readCollection(
     { url: "https://www.bilibili.com/video/BV1qs411Z7KX/?p=2" },
-    fetcher,
+    videoFetcher({
+      bvid: "BV1qs411Z7KX",
+      title: "合集",
+      owner: { name: "UP", mid: 123 },
+      pages: parts,
+    }),
   );
   assert.equal(response.status, 200);
-  assert.equal(response.body.item.parts.length, 2);
-  assert.equal(
-    (
-      await readCollection(
-        { url: "https://evil.com/video/BV1qs411Z7KX/" },
-        fetcher,
-      )
-    ).status,
-    400,
+  assert.deepEqual(response.body.item.parts, parts);
+
+  let fetchedInvalidLink = false;
+  const invalid = await readCollection(
+    { url: "https://evil.com/video/BV1qs411Z7KX/" },
+    async () => {
+      fetchedInvalidLink = true;
+      return Response.error();
+    },
   );
-  assert.equal(called, 1);
+  assert.equal(invalid.status, 400);
+  assert.equal(fetchedInvalidLink, false);
   assert.equal(
     (
       await readCollection(
@@ -60,17 +68,13 @@ test("shared weighting uses favorites, time and collection statistics", async ()
   assert.equal(calculateVideoWeight(1000, 50, 0, now), 0);
   const response = await readCollection(
     { url: "https://www.bilibili.com/video/BV1qs411Z7KX/" },
-    async () =>
-      Response.json({
-        code: 0,
-        data: {
-          bvid: "BV1qs411Z7KX",
-          title: "合集",
-          pubdate: published,
-          stat: { view: 1000, favorite: 50 },
-          pages: [{ page: 1, part: "Song", duration: 123 }],
-        },
-      }),
+    videoFetcher({
+      bvid: "BV1qs411Z7KX",
+      title: "合集",
+      pubdate: published,
+      stat: { view: 1000, favorite: 50 },
+      pages: [{ page: 1, part: "Song", duration: 123 }],
+    }),
   );
   const item = response.body.item;
   assert.equal(item.play, 1000);
@@ -126,7 +130,7 @@ test("blocked video details use a signed anonymous session and preserve all page
     });
   };
   const response = await readCollection(
-    { bulk: true, url: "https://www.bilibili.com/video/" + id + "/" },
+    { url: "https://www.bilibili.com/video/" + id + "/" },
     fetcher,
     { policy: { run: (operation) => admission.run(true, operation) } },
   );
@@ -157,7 +161,7 @@ test("signed video details never import incomplete or mismatched metadata and ta
       });
     };
     const result = await readCollection(
-      { bulk: true, url: "https://www.bilibili.com/video/BV1gDpu6zEDg/" },
+      { url: "https://www.bilibili.com/video/BV1gDpu6zEDg/" },
       fetcher,
       { policy: { run: (operation) => operation() } },
     );
@@ -186,39 +190,4 @@ test("signed video details never import incomplete or mismatched metadata and ta
     ),
     { name: "AbortError" },
   );
-});
-
-test("manual video reading bypasses tag discovery while keeping complete part metadata", async () => {
-  const calls = [];
-  const response = await readCollection(
-    {
-      bulk: true,
-      manual: true,
-      url: "https://www.bilibili.com/video/BV1gDpu6zEDg/",
-    },
-    async (url) => {
-      calls.push(url);
-      return Response.json({
-        code: 0,
-        data: {
-          bvid: "BV1gDpu6zEDg",
-          title: "普通视频",
-          videos: 2,
-          pages: [
-            { page: 1, part: "On Vocal", duration: 5 },
-            { page: 2, part: "Off Vocal", duration: 5 },
-          ],
-        },
-      });
-    },
-    { policy: { run: (operation) => operation() } },
-  );
-  assert.equal(response.status, 200);
-  const { item } = response.body;
-  assert.ok(
-    !calls.some((url) => new URL(url).pathname === "/x/tag/archive/tags"),
-  );
-  assert.equal(item.parts.length, 2);
-  assert.deepEqual(item.tags, []);
-  assert.equal(item.metadataComplete, true);
 });

@@ -61,8 +61,6 @@ export interface SearchQuery {
 }
 export interface CollectionQuery {
   url?: string | null;
-  bulk?: boolean;
-  manual?: boolean;
   signal?: AbortSignal;
 }
 export interface SourceQuery {
@@ -70,7 +68,6 @@ export interface SourceQuery {
   input?: string | null;
   page?: number | string | null;
   after?: string;
-  metadata?: boolean;
   signal?: AbortSignal;
 }
 
@@ -160,16 +157,7 @@ export interface SourcePage {
   total: number | null;
   nextSourceCursor?: string;
 }
-export interface SourceResult extends Partial<SourcePage>, BilibiliFailure {
-  sourceInfo?: {
-    title: string;
-    ownerName: string;
-    ownerId: string;
-    kind: SourceKind;
-    count: number | null;
-    collectedAt: string;
-  };
-}
+export type SourceResult = Partial<SourcePage> & BilibiliFailure;
 export interface VideoView {
   state?: number;
   bvid?: string;

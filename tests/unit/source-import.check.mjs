@@ -274,9 +274,9 @@ test("rules prefer part titles, use aliases, leave ambiguous matches unclassifie
   );
 });
 
-test("bulk video reading retrieves source tags and preserves page metadata", async () => {
+test("video reading retrieves source tags and preserves page metadata", async () => {
   const response = await readCollection(
-    { bulk: true, url: "https://www.bilibili.com/video/" + bvid + "/" },
+    { url: "https://www.bilibili.com/video/" + bvid + "/" },
     async (url) =>
       Response.json({
         code: 0,

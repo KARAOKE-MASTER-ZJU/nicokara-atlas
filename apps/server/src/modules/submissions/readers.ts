@@ -23,8 +23,6 @@ export const bilibiliReaders: SubmissionReaders = {
   async video(id, signal) {
     const result = await bilibili.readCollection({
       url: "https://www.bilibili.com/video/" + id + "/",
-      // 同时读 B 站视频标签（每个视频多一次请求），存下来供搜索和判断
-      bulk: true,
       signal,
     });
     if (result.status !== 200 || !result.body.item)

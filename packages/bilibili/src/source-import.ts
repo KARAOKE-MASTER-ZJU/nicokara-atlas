@@ -20,7 +20,6 @@ interface ParsedSource {
 }
 interface Owner {
   mid?: string | number;
-  name?: string;
 }
 interface SourceArchive {
   bvid?: string;
@@ -28,8 +27,6 @@ interface SourceArchive {
   id?: number | string;
   title?: string;
   upper?: Owner;
-  mid?: number | string;
-  author?: string;
   duration?: number | string;
   pubtime?: number;
   length?: string;
@@ -37,13 +34,6 @@ interface SourceArchive {
   page?: number;
   cid?: number | string;
   pubdate?: number;
-}
-interface SourceDetails {
-  upper?: Owner;
-  title?: string;
-  name?: string;
-  mid?: string | number;
-  media_count?: number;
 }
 interface SourcePageWire {
   v_voucher?: unknown;
@@ -54,10 +44,7 @@ interface SourcePageWire {
   medias?: SourceArchive[];
   archives?: SourceArchive[];
   has_more?: boolean | number;
-  info?: SourceDetails;
-  meta?: SourceDetails;
-  upper?: Owner;
-  owner?: Owner;
+  info?: { media_count?: number };
   staff?: Owner[];
 }
 import { jsonResult as json } from "./result.js";
@@ -227,10 +214,10 @@ export function parseImportSource(
 }
 
 /**
- * 读取指定 B 站来源（UP 主投稿/收藏夹/合集/视频列表）的一页视频，或仅查询来源元信息
- * @param query 来源类型、链接/ID、页码、UP 主分页游标（after）和是否仅查元信息（metadata）
+ * 读取指定 B 站来源（UP 主投稿/收藏夹/合集/视频列表）的一页视频
+ * @param query 来源类型、链接/ID、页码和 UP 主分页游标（after）
  * @param io 上游 fetcher 和限速策略
- * @returns 带 HTTP 状态码的分页结果（视频列表、总页数、游标与来源信息）
+ * @returns 带 HTTP 状态码的分页结果（视频列表、总条数、结束标记和后续游标）
  */
 export async function readSourcePage(
   {
@@ -238,7 +225,6 @@ export async function readSourcePage(
     input,
     page,
     after,
-    metadata = false,
     signal = new AbortController().signal,
   }: SourceQuery,
   {
@@ -292,7 +278,6 @@ export async function readSourcePage(
         [
           "/x/polymer/web-space/seasons_archives_list",
           "/x/series/archives",
-          "/x/series/series",
           "/x/v3/fav/resource/list",
         ].includes(path)
       ) {
@@ -335,8 +320,7 @@ export async function readSourcePage(
       return body.data;
     }, signal);
   try {
-    let data!: SourcePageWire,
-      rows: SourceArchive[] | null | undefined,
+    let rows: SourceArchive[] | null | undefined,
       total: number | null | undefined,
       hasMore: boolean | number | undefined,
       nextSourceCursor: string | undefined;
@@ -348,7 +332,7 @@ export async function readSourcePage(
       if (!fallback) {
         try {
           const nav = await get("/x/web-interface/nav", "");
-          data = await get(
+          const data = await get(
             "/x/space/wbi/arc/search",
             signSourceQuery(
               { ...source, pn, ps: 30, order: "pubdate", platform: "web" },
@@ -369,7 +353,7 @@ export async function readSourcePage(
         let oid = after || "",
           page = after ? pn : 1;
         for (; page <= pn; page++) {
-          data = await get("/x/v2/medialist/resource/list", {
+          const data = await get("/x/v2/medialist/resource/list", {
             type: 1,
             biz_id: source.mid,
             otype: 2,
@@ -428,8 +412,6 @@ export async function readSourcePage(
         rows = rows!.map((row) => ({
           bvid: row.bv_id,
           title: row.title,
-          mid: row.upper!.mid,
-          author: row.upper!.name,
           length: uploaderLength(row.duration),
           created: row.pubtime,
         }));
@@ -438,12 +420,8 @@ export async function readSourcePage(
           expiresAt: Date.now() + 30 * 60 * 1000,
         });
       }
-      if (!Array.isArray(rows)) {
-        if (total === 0) rows = [];
-        else throw Error("来源未返回视频列表，请稍后继续");
-      }
     } else if (kind === "favorite") {
-      data = await get("/x/v3/fav/resource/list", {
+      const data = await get("/x/v3/fav/resource/list", {
         ...source,
         pn,
         ps: 20,
@@ -454,7 +432,7 @@ export async function readSourcePage(
       total = Number(data.info?.media_count);
       hasMore = data.has_more;
     } else if (kind === "season") {
-      data = await get("/x/polymer/web-space/seasons_archives_list", {
+      const data = await get("/x/polymer/web-space/seasons_archives_list", {
         ...source,
         page_num: pn,
         page_size: 30,
@@ -463,7 +441,7 @@ export async function readSourcePage(
       rows = data.archives;
       total = Number(data.page?.total);
     } else {
-      data = await get("/x/series/archives", {
+      const data = await get("/x/series/archives", {
         ...source,
         pn,
         ps: 30,
@@ -472,57 +450,6 @@ export async function readSourcePage(
       });
       rows = data.archives;
       total = Number(data.page?.total);
-    }
-    if (
-      metadata &&
-      ["favorite", "season", "series", "uploader"].includes(kind!)
-    ) {
-      if (kind === "series")
-        data = {
-          ...data,
-          ...(await get("/x/series/series", { series_id: source.series_id })),
-        };
-      const info = data.info || data.meta || {},
-        upper = info.upper || data.upper || {};
-      let ownerId = String(upper.mid || info.mid || source.mid || ""),
-        ownerName = String(upper.name || "");
-      if (kind === "uploader") {
-        ownerId = source.mid!;
-        ownerName = String(
-          rows!.find((row) => String(row.mid) === ownerId && row.author)
-            ?.author || "",
-        );
-      }
-      if (!ownerName && rows?.[0]?.bvid) {
-        // The collection metadata is already valid. An optional member lookup
-        // must not turn its missing owner name into a failed collection refresh.
-        try {
-          const view = await get("/x/web-interface/view", {
-            bvid: rows[0].bvid,
-          });
-          if (!ownerId || String(view.owner?.mid) === ownerId) {
-            ownerId = String(view.owner?.mid || ownerId);
-            ownerName = String(view.owner?.name || "");
-          }
-        } catch {
-          signal.throwIfAborted();
-        }
-      }
-      const title =
-        kind === "uploader"
-          ? (ownerName || "UID " + ownerId) + " 的全部视频"
-          : String(info.title || info.name || "");
-      if (!title) throw Error("来源未返回收藏集名称，请稍后重试");
-      return json({
-        sourceInfo: {
-          title,
-          ownerName,
-          ownerId,
-          kind: kind as SourceKind,
-          count: Number.isFinite(total) ? total! : null,
-          collectedAt: new Date().toISOString(),
-        },
-      });
     }
     // An absent list is not a successful empty page.
     if (!Array.isArray(rows)) {
