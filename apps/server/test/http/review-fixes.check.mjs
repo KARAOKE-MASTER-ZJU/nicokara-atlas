@@ -84,9 +84,9 @@ test("batch favorites deduplicate items and roll back a failed collection update
   assert.deepEqual((await collections()).collections[0].itemIds, ["s_b"]);
 });
 
-test("batch endpoint requires a session, derives its owner and supports credentialed allowed origins", async (t) => {
+test("batch endpoint requires a session and derives its owner", async (t) => {
   const db = await openTestDatabase();
-  const api = createTestApp(db, { allowedOrigins: ["http://127.0.0.1:8787"] });
+  const api = createTestApp(db);
   t.after(async () => {
     await api.close();
     await db.end();
@@ -119,32 +119,38 @@ test("batch endpoint requires a session, derives its owner and supports credenti
   };
   assert.deepEqual((await favorites(alice)).toSorted(), ["s_a", "s_b"]);
   assert.deepEqual(await favorites(other), []);
-  for (const method of ["GET", "OPTIONS"]) {
-    const response = await api.inject({
-      url: "https://atlas.test/api/health",
-      method,
-      headers: {
-        host: "atlas.test",
-        "x-forwarded-proto": "https",
-        Origin: "http://127.0.0.1:8787",
-      },
-    });
-    assert.equal(
-      response.headers["access-control-allow-credentials"] ?? null,
-      "true",
-    );
-  }
-  const denied = await api.inject({
-    url: "https://atlas.test/api/health",
-    method: "OPTIONS",
-    headers: {
-      host: "atlas.test",
-      "x-forwarded-proto": "https",
-      Origin: "https://other.test",
-    },
+});
+
+test("credentialed requests and DELETE preflights respect the origin allowlist", async (t) => {
+  const db = await openTestDatabase();
+  const origin = "http://127.0.0.1:8787";
+  const api = createTestApp(db, { allowedOrigins: [origin] });
+  t.after(async () => {
+    await api.close();
+    await db.end();
   });
+  const read = await api.inject({ url: "/api/health", headers: { origin } });
+  assert.equal(read.headers["access-control-allow-credentials"], "true");
+
+  const preflight = (origin) =>
+    api.inject({
+      method: "OPTIONS",
+      url: "/api/users/bilibili",
+      headers: { origin, "access-control-request-method": "DELETE" },
+    });
+  const allowed = await preflight(origin);
+  assert.equal(allowed.statusCode, 204);
+  assert.equal(allowed.headers["access-control-allow-origin"], origin);
+  assert.equal(allowed.headers["access-control-allow-credentials"], "true");
+  assert.ok(
+    allowed.headers["access-control-allow-methods"]
+      .split(/,\s*/)
+      .includes("DELETE"),
+  );
+
+  const denied = await preflight("https://other.test");
   assert.equal(denied.statusCode, 403);
-  assert.equal(denied.headers["access-control-allow-origin"] ?? null, null);
+  assert.equal(denied.headers["access-control-allow-origin"], undefined);
 });
 
 function incoming(body, encoding = "gzip") {
