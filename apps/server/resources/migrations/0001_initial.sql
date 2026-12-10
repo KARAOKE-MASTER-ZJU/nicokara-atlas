@@ -1,19 +1,24 @@
--- 数据库结构的唯一来源：服务启动时整份执行，测试也从这里取表定义。
--- 所有语句必须可重复执行（if not exists / on conflict do nothing）。
--- 新版从空库部署，不兼容旧库：上线前改表直接改建表语句、重建本地库；
--- 上线后要改已有的表时，再在对应的表后面加可重复执行的 alter。
+-- 空库从这份基线开始，服务和离线测试按编号执行同一目录下的 SQL。
+-- 首次上线前可以修改基线并重建开发库。上线后只追加新文件，已执行的文件保留原名和内容。
+
+create table schema_migrations (
+  version integer primary key check (version > 0),
+  name text not null,
+  checksum text not null,
+  applied_at timestamptz not null default now()
+);
 
 -- 曲库（见 docs/redesign.md §3）
 -- 与网页一样先做 NFKC，再去首尾空白、转小写。NFKC 后，JS trim 的空白只剩下方这些字符。
 -- ICU 根区域在 PostgreSQL 16 上也可用，转小写不受数据库默认语言影响。
-create or replace function category_name_key(label text) returns text
+create function category_name_key(label text) returns text
   language sql immutable strict parallel safe
   return lower(btrim(normalize(label, NFKC), U&' \0009\000A\000B\000C\000D\1680\2028\2029\FEFF')
     collate pg_catalog."und-x-icu");
 
 -- 分类：给歌曲用的挑歌维度（企划等），可以有上下级。资源没有标签：人声是 videos.vocal，
 -- UP 主在 uploaders，LIVE 之类写进 keywords
-create table if not exists categories (
+create table categories (
   id text primary key,
   name text not null,
   -- 同一批编辑可以交换两个分类的名字，提交时两个名字必须各有归属。
@@ -27,9 +32,9 @@ create table if not exists categories (
   position integer not null default 0,
   updated_at timestamptz not null default now()
 );
-create index if not exists categories_parent on categories (parent_id) where parent_id is not null;
+create index categories_parent on categories (parent_id) where parent_id is not null;
 
-create table if not exists songs (
+create table songs (
   id text primary key check (starts_with(id, 's_')),
   title text not null,
   artist text not null default '',
@@ -46,10 +51,10 @@ create table if not exists songs (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index if not exists songs_title on songs (lower(title));
-create index if not exists songs_group on songs (group_id) where group_id is not null;
+create index songs_title on songs (lower(title));
+create index songs_group on songs (group_id) where group_id is not null;
 
-create table if not exists videos (
+create table videos (
   id text primary key check (starts_with(id, 'v_')),
   bvid text not null,
   page integer not null default 1 check (page >= 1),
@@ -83,28 +88,28 @@ create table if not exists videos (
   updated_at timestamptz not null default now(),
   unique (bvid, cid)
 );
-create index if not exists videos_song on videos (song_id);
-create index if not exists videos_status on videos (status);
-create index if not exists videos_checked on videos (checked_at nulls first);
+create index videos_song on videos (song_id);
+create index videos_status on videos (status);
+create index videos_checked on videos (checked_at nulls first);
 
 -- UP 主：B 站编号 → 显示名。收录时没有就新建，有就用读到的名字更新（空名字不覆盖）；
 -- 名字只来自 B 站，不能手动修改。资源只存 uploader_mid，不建外键，没有记录时网页显示「UID 编号」
-create table if not exists uploaders (
+create table uploaders (
   mid bigint primary key,
   name text not null default '',
   updated_at timestamptz not null default now()
 );
 
-create table if not exists song_categories (
+create table song_categories (
   song_id text not null references songs(id) on delete cascade,
   category_id text not null references categories(id) on delete cascade,
   primary key (song_id, category_id)
 );
-create index if not exists song_categories_category on song_categories (category_id);
+create index song_categories_category on song_categories (category_id);
 
 -- 订阅：定期扫描 UP 主投稿 / 合集 / 列表 / 收藏夹，或一个持续追加分 P 的视频，
 -- 新视频（分 P）走收录流水线（docs/redesign.md §6）
-create table if not exists subscriptions (
+create table subscriptions (
   id text primary key,
   kind text not null check (kind in ('uploader', 'season', 'series', 'favorite', 'video')),
   target text not null,
@@ -124,14 +129,14 @@ create table if not exists subscriptions (
 );
 
 -- 站点设置与后台任务状态（键值，见 modules/subscriptions/settings.ts）
-create table if not exists app_settings (
+create table app_settings (
   key text primary key,
   value jsonb not null,
   updated_at timestamptz not null default now()
 );
 
 -- 后台任务与收录的运行记录，状态页「最近动态」读它（见 modules/status/runs.ts），保留 90 天
-create table if not exists task_runs (
+create table task_runs (
   id bigserial primary key,
   -- job：外部工作程序（企划导入等）领走执行的任务，见 worker_jobs
   kind text not null check (kind in ('subscription', 'availability', 'submission', 'job')),
@@ -148,11 +153,11 @@ create table if not exists task_runs (
   updated_at timestamptz not null default now(),
   finished_at timestamptz
 );
-create index if not exists task_runs_started on task_runs (started_at desc);
+create index task_runs_started on task_runs (started_at desc);
 
 -- API Key：一个 Key 就是一个外部工作程序（企划导入、人声检测等），也是一个操作者（docs/importer.md §4.1）；
 -- 只存哈希，明文只在生成时显示一次。scopes 是授予它的权限名（import、vocal），每项允许什么见 modules/keys/permissions.ts
-create table if not exists api_keys (
+create table api_keys (
   id text primary key,
   name text not null,
   key_hash text not null unique,
@@ -168,7 +173,7 @@ create table if not exists api_keys (
 );
 
 -- 交给外部工作程序的任务（docs/importer.md §4.2）：本站建任务，工作程序来领、报进度、报结束
-create table if not exists worker_jobs (
+create table worker_jobs (
   id bigserial primary key,
   kind text not null,
   label text not null,
@@ -186,10 +191,10 @@ create table if not exists worker_jobs (
   heartbeat_at timestamptz,
   finished_at timestamptz
 );
-create index if not exists worker_jobs_queue on worker_jobs (created_at) where status in ('queued', 'running');
+create index worker_jobs_queue on worker_jobs (created_at) where status in ('queued', 'running');
 
 -- 企划导入（docs/importer.md §4.3、§4.4）：每个企划的采集计划
-create table if not exists import_sources (
+create table import_sources (
   id text primary key,
   name text not null,
   enabled boolean not null default false,
@@ -200,11 +205,10 @@ create table if not exists import_sources (
 insert into import_sources (id, name) values
   ('lovelive', 'LoveLive!'),
   ('imas', '偶像大师'),
-  ('bandori', 'BanG Dream!')
-on conflict (id) do nothing;
+  ('bandori', 'BanG Dream!');
 
 -- 导入程序交来的一次采集结果：只存其中还没导入过的新歌，等确认后导入
-create table if not exists import_catalogs (
+create table import_catalogs (
   id bigserial primary key,
   source text not null references import_sources(id) on delete cascade,
   job_id bigint,
@@ -218,10 +222,10 @@ create table if not exists import_catalogs (
   decided_at timestamptz,
   decided_by text
 );
-create index if not exists import_catalogs_source on import_catalogs (source, received_at desc);
+create index import_catalogs_source on import_catalogs (source, received_at desc);
 
 -- 每个 API Key 一块自己的存储（modules/keys/storage.ts）：外挂的工作程序存自己的状态，本站只存不看
-create table if not exists key_storage (
+create table key_storage (
   key_id text not null references api_keys(id) on delete cascade,
   name text not null,
   value jsonb not null,
@@ -230,7 +234,7 @@ create table if not exists key_storage (
 );
 
 -- 用户对资源的报错，与审核状态无关；管理员处理后标为已解决（resolved）或忽略（ignored）
-create table if not exists reports (
+create table reports (
   id bigserial primary key,
   video_id text not null references videos(id) on delete cascade,
   kind text not null check (kind in ('wrong_song', 'dead_link', 'wrong_vocal', 'other')),
@@ -241,17 +245,17 @@ create table if not exists reports (
   resolution text check (resolution in ('resolved', 'ignored')),
   resolved_by text
 );
-create index if not exists reports_open on reports (video_id) where resolved_at is null;
+create index reports_open on reports (video_id) where resolved_at is null;
 
 -- 管理员每次执行撤回留下一个批次，包括全部跳过的批次。
-create table if not exists audit_revert_batches (
+create table audit_revert_batches (
   id bigserial primary key,
   at timestamptz not null default now(),
   actor text not null
 );
 
 -- 每次写入一条；before / after 为整条记录（歌曲含 categoryIds），可据此撤回
-create table if not exists audit_log (
+create table audit_log (
   id bigserial primary key,
   at timestamptz not null default now(),
   actor text not null,
@@ -264,12 +268,12 @@ create table if not exists audit_log (
   reverts bigint references audit_log(id),
   revert_batch_id bigint references audit_revert_batches(id)
 );
-create index if not exists audit_log_entity on audit_log (entity, entity_id, id desc);
+create index audit_log_entity on audit_log (entity, entity_id, id desc);
 -- 状态页按时间统计近 24 小时谁改了多少
-create index if not exists audit_log_at on audit_log (at);
+create index audit_log_at on audit_log (at);
 
 -- 一条原日志可以分几批撤回。分类操作只记整条结果，field 留空。
-create table if not exists audit_revert_fields (
+create table audit_revert_fields (
   batch_id bigint not null references audit_revert_batches(id),
   audit_id bigint not null references audit_log(id),
   field text,
@@ -280,11 +284,11 @@ create table if not exists audit_revert_fields (
   check ((reverse_id is not null) = (outcome in ('applied','alreadyReverted'))),
   unique nulls not distinct (batch_id, audit_id, field)
 );
-create unique index if not exists audit_revert_applied on audit_revert_fields(audit_id, field) where outcome='applied';
-create index if not exists audit_revert_history on audit_revert_fields(audit_id, batch_id);
+create unique index audit_revert_applied on audit_revert_fields(audit_id, field) where outcome='applied';
+create index audit_revert_history on audit_revert_fields(audit_id, batch_id);
 
 -- 账户
-create table if not exists profiles (
+create table profiles (
   id uuid primary key,
   username text not null,
   created_at timestamptz not null default now(),
@@ -296,14 +300,14 @@ create table if not exists profiles (
   -- 管理员停用的账号：不能登录，已有会话失效
   disabled boolean not null default false
 );
-create unique index if not exists profiles_username_unique on profiles (lower(username));
-create table if not exists user_sessions (
+create unique index profiles_username_unique on profiles (lower(username));
+create table user_sessions (
   token_hash text primary key,
   profile_id uuid not null references profiles(id) on delete cascade,
   expires_at timestamptz not null
 );
 -- 收藏歌曲或某个资源，同一账号对同一目标只有一条收藏。
-create table if not exists user_favorites (
+create table user_favorites (
   profile_id uuid not null references profiles(id) on delete cascade,
   id bigint generated always as identity,
   song_id text references songs(id) on delete cascade,
@@ -314,14 +318,14 @@ create table if not exists user_favorites (
   unique (song_id, profile_id),
   unique (video_id, profile_id)
 );
-create table if not exists user_favorite_collections (
+create table user_favorite_collections (
   profile_id uuid not null references profiles(id) on delete cascade,
   id text not null,
   name text not null,
   created_at timestamptz not null default now(),
   primary key (profile_id, id)
 );
-create table if not exists user_favorite_collection_items (
+create table user_favorite_collection_items (
   profile_id uuid not null,
   collection_id text not null,
   favorite_id bigint not null,
@@ -332,21 +336,21 @@ create table if not exists user_favorite_collection_items (
   -- 允许同一事务交换两个成员的位置。
   unique (profile_id, collection_id, position) deferrable initially deferred
 );
-create table if not exists user_resource_preferences (
+create table user_resource_preferences (
   profile_id uuid not null references profiles(id) on delete cascade,
   song_id text not null references songs(id) on delete cascade,
   video_id text not null references videos(id) on delete cascade,
   primary key (profile_id, song_id)
 );
-create index if not exists user_resource_preferences_song on user_resource_preferences (song_id);
-create index if not exists user_resource_preferences_video on user_resource_preferences (video_id);
+create index user_resource_preferences_song on user_resource_preferences (song_id);
+create index user_resource_preferences_video on user_resource_preferences (video_id);
 
 -- B 站搜索限速状态与请求缓存
-create table if not exists search_runtime_state (
+create table search_runtime_state (
   id text primary key,
   data jsonb not null
 );
-create table if not exists search_request_cache (
+create table search_request_cache (
   key text primary key,
   data jsonb not null,
   updated_at timestamptz not null default now()

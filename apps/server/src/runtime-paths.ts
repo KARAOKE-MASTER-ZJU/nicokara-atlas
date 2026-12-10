@@ -26,18 +26,18 @@ function checkoutRoot() {
 
 /**
  * 解析运行时路径
- * @returns 运行时所需的项目目录、静态资源与数据库 schema 路径
+ * @returns 运行时所需的项目目录、静态资源与数据库迁移目录
  */
 export function resolveRuntimePaths() {
   const checkout = checkoutRoot();
   const root = checkout ?? dirname(serverDirectory);
-  const schemaDirectory = checkout
+  const resourceDirectory = checkout
     ? join(serverDirectory, "resources")
     : serverDirectory;
   return {
     root, // 项目根目录
     webDirectory: join(root, "dist"), // Web 静态资源目录，在root下的dist目录
     checkoutRoot: checkout, // 如果存在 checkout，则返回其路径，否则为 undefined
-    schema: join(schemaDirectory, "schema.sql"), // 数据库模式文件路径
+    migrations: join(resourceDirectory, "migrations"),
   };
 }

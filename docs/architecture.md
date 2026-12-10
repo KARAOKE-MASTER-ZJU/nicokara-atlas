@@ -27,7 +27,7 @@ docs/         开发、运维与历史记录
 | 浏览器 API 与本机偏好存储      | [前端 services](../apps/web/src/services/)                                                                                                         |
 | 本地预览示例曲库（合成数据）   | [sample-library.json](../apps/web/data/sample-library.json)                                                                                        |
 | Fastify 路由、业务与数据访问   | [HTTP 路由](../apps/server/src/http/routes/)、[业务模块](../apps/server/src/modules/)、[基础设施](../apps/server/src/infra/)                       |
-| 备份与 PostgreSQL 表结构       | [备份与恢复](../apps/server/src/operations/backup/)、[schema.sql](../apps/server/resources/schema.sql)（唯一的表结构来源）                         |
+| 备份与 PostgreSQL 表结构       | [备份与恢复](../apps/server/src/operations/backup/)、[SQL 迁移目录](../apps/server/resources/migrations/)                                          |
 | B 站搜索、来源、视频与访问策略 | [B 站包](../packages/bilibili/src/)                                                                                                                |
 | 通用业务规则和 Node 请求体处理 | [共享包](../packages/shared/README.md)                                                                                                             |
 | 云端入口、部署与运维           | [Worker](../apps/worker/README.md)、[ECS](../apps/server/README.md)、[备份说明](ecs-backups.md)                                                    |

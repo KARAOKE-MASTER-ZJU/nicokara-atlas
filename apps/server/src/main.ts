@@ -11,13 +11,14 @@ import { logFault } from "./http/logging.js";
 export async function main(_args: readonly string[]) {
   // 创建数据库连接池
   const pool = createPool();
+  const readOnly = process.env.READ_ONLY === "true";
 
   // 创建 HTTP 应用实例，传入数据库连接池和配置选项
   const app = createHttpApp(pool, {
     // 静态资源目录，使用运行时路径解析函数获取
     assetDirectory: resolveRuntimePaths().webDirectory,
     // 只读模式，允许通过环境变量配置
-    readOnly: process.env.READ_ONLY === "true",
+    readOnly,
     // 允许的跨域请求来源，使用环境变量配置，默认允许本地开发地址
     allowedOrigins: (
       process.env.ALLOWED_ORIGINS ||
@@ -32,7 +33,7 @@ export async function main(_args: readonly string[]) {
     // 检查数据库连接是否正常
     await checkDatabase(pool);
     // 初始化运行时环境，包括加载配置和资源
-    await initializeRuntime(pool);
+    await initializeRuntime(pool, readOnly);
     // 启动 HTTP 服务器，监听指定端口和地址
     await app.listen({
       port: Number(process.env.PORT || 8788),

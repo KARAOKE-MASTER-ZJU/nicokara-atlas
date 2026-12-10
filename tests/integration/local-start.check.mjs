@@ -5,6 +5,8 @@ import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import http from "node:http";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { openTestDatabase } from "../helpers/database.mjs";
 
 const configPath = "/src/runtime-config.json";
 const allowedMethods = ["GET", "POST", "PATCH", "DELETE"];
@@ -161,6 +163,17 @@ try {
   if (result.error) throw result.error;
   assert.equal(result.status, 0, result.stderr);
   const releaseRoot = await realpath(release);
+  // 用发布包自身的入口核对源码已建好的库，验证包内迁移可以完整、原样地读回。
+  const { migrateDatabase } = await import(
+    pathToFileURL(path.join(releaseRoot, "server/dist/infra/db/migrations.js"))
+      .href
+  );
+  const pool = await openTestDatabase();
+  try {
+    await migrateDatabase(pool, { readOnly: true });
+  } finally {
+    await pool.end();
+  }
   const resolve = createRequire(path.resolve(release, "package.json")).resolve;
   const { dependencies } = JSON.parse(
     await readFile(path.join(release, "package.json"), "utf8"),

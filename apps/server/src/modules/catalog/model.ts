@@ -155,7 +155,7 @@ function pick<T>(
   return result as T;
 }
 
-// 资源的来源，与 schema.sql 的约束一致：manual 网页手动新建、submission 网页提交链接、
+// 资源的来源，与数据库的来源约束一致：manual 网页手动新建、submission 网页提交链接、
 // subscription:<订阅编号> 订阅扫描、legacy 旧库回灌
 export const videoSourcePattern =
   /^(?:manual|submission|legacy|subscription:[a-z0-9][a-z0-9_-]{0,63})$/i;

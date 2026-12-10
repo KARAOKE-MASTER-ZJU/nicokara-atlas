@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import { readSchema } from "./schema.mjs";
+import { migrateDatabase } from "#atlas-server/dist/infra/db/migrations.js";
 
 /** 建立有站内 ID 的歌曲，用于收藏与账号检查。 */
 export async function seedSongs(db, ids) {
@@ -9,13 +9,9 @@ export async function seedSongs(db, ids) {
   );
 }
 
-/**
- * 打开一个内存 PostgreSQL（PGlite）并执行整份 schema.sql，
- * 返回只占一条连接的 pool 替身，供离线测试检查真实的 SQL 行为
- */
-export async function openTestDatabase() {
+/** 创建只占一个 PGlite 会话的空库，供迁移检查或曲库测试使用。 */
+export function createTestPool() {
   const db = new PGlite();
-  await db.exec(await readSchema());
   const query = async (sql, args) =>
     args ? db.query(sql, args) : ((await db.exec(sql)).at(-1) ?? { rows: [] });
   // PGlite 只有一个数据库会话。事务持有连接时，其他请求的查询也要等它释放。
@@ -40,4 +36,16 @@ export async function openTestDatabase() {
     },
     end: () => db.close(),
   };
+}
+
+/** 用服务启动时的迁移入口建好曲库，再交给领域和 API 检查。 */
+export async function openTestDatabase() {
+  const pool = createTestPool();
+  try {
+    await migrateDatabase(pool);
+    return pool;
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
 }

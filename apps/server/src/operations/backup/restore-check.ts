@@ -6,6 +6,7 @@ import { databaseEnvironment, storageRequest } from "./backup.js";
 import { withBackupDump } from "./backup-restore.js";
 
 const comparedTables = [
+  "schema_migrations",
   "songs",
   "videos",
   "categories",

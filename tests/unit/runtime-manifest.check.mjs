@@ -25,7 +25,7 @@ test("ECS projection keeps operational entrypoints and their imports without pub
     "server/index.mjs",
     "server/backup.mjs",
     "server/restore-check.mjs",
-    "server/schema.sql",
+    "server/migrations",
   ])
     assert.ok(included.has(required), required);
   const compiled = builtServer();

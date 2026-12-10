@@ -23,7 +23,7 @@ tests/                    # 跨应用集成测试、共用夹具与测试工具
 docs/                     # 架构、运维与历史文档
 ```
 
-修改后端业务时从[业务模块](apps/server/src/modules/)进入。表结构只在 [schema.sql](apps/server/resources/schema.sql) 中维护，服务启动时整份执行。
+修改后端业务时从[业务模块](apps/server/src/modules/)进入。数据库改动放在 [SQL 迁移目录](apps/server/resources/migrations/)。
 
 下文命令均在仓库根目录执行。前端构建输出至根 `dist/`，服务端编译输出至 `apps/server/dist/`，发布打包临时目录位于 `outputs/`。
 
@@ -63,7 +63,7 @@ pnpm dev
 
 需要联调账户、曲库编辑和点歌时，需准备本地 PostgreSQL 17：
 
-1. 准备本机 PostgreSQL 17 的专用角色及其拥有的 `atlas_dev` 数据库。表结构不用手动建：后端每次启动会执行 [schema.sql](apps/server/resources/schema.sql)。用 Docker 时：
+1. 准备本机 PostgreSQL 17 的专用角色及其拥有的 `atlas_dev` 数据库。可写后端首次启动会从空库建表，以后只执行新增迁移。使用 Docker 可运行下面的命令。
 
 ```bash
 docker run -d --name atlas-pg -e POSTGRES_USER=atlas_dev -e POSTGRES_PASSWORD=atlas_dev \
@@ -86,6 +86,22 @@ docker exec atlas-pg psql -U atlas_dev -c "UPDATE profiles SET role='admin' WHER
 已登录时刷新页面即可看到管理入口。下次仍用原用户名和密码登录。
 
 开发后端只接受回环地址的 `atlas_dev` 或 `atlas_dev_*` 数据库，调试请使用合成账号和曲库，切勿导入生产备份。只有明确需要连远程服务时，才在 `.env.local` 中同时配置远程 `NICOKARA_API_UPSTREAM` 与 `NICOKARA_ALLOW_REMOTE_API=true`（自动化测试禁用远程代理）。
+
+#### 重建本地开发库
+
+首次上线前若修改了基线，或旧开发库已有业务表却没有迁移记录，先停止本机后端。需要保留开发数据时，另建空库并修改 `DATABASE_URL`。确认可以清空示例中的本地 `atlas_dev` 后，运行以下命令重建。
+
+```bash
+docker exec atlas-pg dropdb -U atlas_dev atlas_dev
+docker exec atlas-pg createdb -U atlas_dev atlas_dev
+pnpm dev:backend
+```
+
+#### 新增数据库迁移
+
+在 [SQL 迁移目录](apps/server/resources/migrations/) 中取下一个连续的四位编号，后接小写英文、数字和下划线组成的名称，例如 `0002_add_song_refs.sql`。文件使用 UTF-8 和 LF。每份文件只写可在事务内执行的 SQL，建表和回填可放在一起，事务由服务统一开启和提交。上线后保持已执行文件的名称和内容，修订写入下一份迁移。
+
+写完后运行 `pnpm test`，验证从空库按顺序执行。涉及已有数据时，在留有代表性数据的本地开发库运行 `pnpm dev:backend` 并检查升级结果。运行 `pnpm build` 和 `pnpm test:local` 核对 ECS 包里的迁移。
 
 #### 配置文件速查
 

@@ -31,6 +31,18 @@ export async function transaction<T>(
 ): Promise<T> {
   const client = await pool.connect();
   try {
+    return await transactionOnClient(client, operation);
+  } finally {
+    client.release();
+  }
+}
+
+/** 在已借出的连接上运行一个事务；由调用方决定何时释放连接。 */
+export async function transactionOnClient<T>(
+  client: PoolClient,
+  operation: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  try {
     await client.query("BEGIN");
     const result = await operation(client);
     await client.query("COMMIT");
@@ -38,8 +50,6 @@ export async function transaction<T>(
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
-  } finally {
-    client.release();
   }
 }
 

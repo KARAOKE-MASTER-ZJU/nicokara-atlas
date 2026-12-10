@@ -1,6 +1,6 @@
 # ECS 后端与运维
 
-本机开发入口见[开发说明](../../DEVELOP.md#本机后端与配置)。修改 API 看 [Fastify 路由](src/http/routes/)，维护曲库写入看[曲库模块](src/modules/catalog/)，修改数据库连接或 B 站限速看[基础设施](src/infra/)。表结构只在 [schema.sql](resources/schema.sql) 中维护，服务启动时整份执行。直接用 Node 运行仓库中的服务端命令前执行 `pnpm run build:server`。仓库编译输出为 `apps/server/dist/`。ECS 保留下面的包内入口路径，发布包已编译，可直接启动。
+本机开发入口见[开发说明](../../DEVELOP.md#本机后端与配置)。修改 API 看 [Fastify 路由](src/http/routes/)，维护曲库写入看[曲库模块](src/modules/catalog/)，修改数据库连接或 B 站限速看[基础设施](src/infra/)。修改数据库请按[新增迁移步骤](../../DEVELOP.md#新增数据库迁移)操作。直接用 Node 运行仓库中的服务端命令前执行 `pnpm run build:server`。仓库编译输出为 `apps/server/dist/`。ECS 保留下面的包内入口路径，发布包已编译，可直接启动。
 
 | 运行项                            | ECS 包内入口                                    | 源码                                     |
 | --------------------------------- | ----------------------------------------------- | ---------------------------------------- |
@@ -13,9 +13,13 @@
 
 首次部署前，在目标库执行 `SELECT current_setting('server_version'), current_setting('server_encoding'), to_regcollation('pg_catalog."und-x-icu"');`。分类名判重需要 UTF8 编码和 ICU 根区域排序规则。最后一列为空时，先选择支持 ICU 的 PostgreSQL 构建。
 
+发布包随附完整的 `server/migrations/`。先启动可写实例执行尚未应用的迁移，再启动 `READ_ONLY=true` 的实例。迁移失败时，从主进程日志读取文件名和数据库错误。解决问题后重启，服务从失败的那份继续。
+
 Windows PowerShell 的 `pnpm run deploy:check` 只在本机构建和打包。其他平台可按[开发说明的本地打包命令](../../DEVELOP.md#本地验证-ecs-打包)生成同形态产物。独立验包在仓库和 pnpm store 外解包，使用测试数据库。Node 24.19.0 可用 `node --no-experimental-strip-types server/index.mjs` 核对编译产物，无须带 TS 编译器。
 
-获准发布后使用现有 `pnpm run deploy`。它把包解到 `/opt/nicokara-atlas/releases/`，原子切换 `/opt/nicokara-atlas/current`，检查 `/api/health`。失败时恢复旧链接与服务。常规发布不重置账户，也不覆盖环境文件或数据库。回滚代码只切版本，不恢复数据库快照。演练请使用独立 PostgreSQL、合成账号和两份已解包的版本，分别检查切换、回滚后的读写和 schema。
+获准发布后使用现有 `pnpm run deploy`。它把包解到 `/opt/nicokara-atlas/releases/`，原子切换 `/opt/nicokara-atlas/current`，检查 `/api/health`。切换版本时沿用现有账号、环境文件和数据库。健康检查失败时，部署脚本切回旧链接并尝试启动服务。
+
+若数据库已执行旧包缺少的迁移，旧包会拒绝启动，日志列出缺少的文件。此时部署包含这些迁移的修正版。确需退回旧结构时，先评估备份之后的写入，再按[备份与恢复说明](../../docs/ecs-backups.md)处理。演练时使用独立 PostgreSQL、合成账号和两份发布包，检查升级后的读写及旧包的启动结果。
 
 | 运维文件                   | 位置                                                                                                                           |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |

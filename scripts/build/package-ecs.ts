@@ -120,7 +120,7 @@ try {
         destination,
         `import {main} from ${JSON.stringify(specifier)};\nawait main(process.argv.slice(2));\n`,
       );
-    } else cpSync(source, destination);
+    } else cpSync(source, destination, { recursive: true });
   }
   writeFileSync(
     path.join(release, runtimePath),

@@ -1,5 +1,5 @@
 // 曲库接口的行为检查：只看接口返回与读回来的数据，不看内部怎么查库。
-// 数据库用内存 PostgreSQL（PGlite），执行的是线上同一份 schema.sql。
+// 数据库用内存 PostgreSQL（PGlite），建库走与服务启动相同的迁移入口。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";

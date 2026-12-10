@@ -32,7 +32,7 @@
     "entrypoint": "server/dist/operations/backup/restore-check.js"
   },
   {
-    "source": "apps/server/resources/schema.sql",
-    "releasePath": "server/schema.sql"
+    "source": "apps/server/resources/migrations",
+    "releasePath": "server/migrations"
   }
 ]
