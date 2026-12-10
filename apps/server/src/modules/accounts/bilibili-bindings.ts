@@ -16,10 +16,10 @@ const taken = () =>
   fail(
     409,
     "BILIBILI_TAKEN",
-    "这个 B 站账号已绑定其他站内账号，请换一个 UID 或先在原账号解绑。",
+    "该 B 站账号已绑定其他账号，请更换 UID 或先在原账号解绑",
   );
 const noChallenge = () =>
-  fail(400, "BILIBILI_NO_CHALLENGE", "验证码已失效，请重新获取。");
+  fail(400, "BILIBILI_NO_CHALLENGE", "验证码已失效，请重新获取");
 
 /** 配置写错时在启动阶段报错，避免意外放开等级门槛。 */
 export function configuredBilibiliMinLevel() {
@@ -36,7 +36,7 @@ async function lockProfile(client: PoolClient, profileId: string) {
     "SELECT id FROM profiles WHERE id=$1 AND NOT disabled FOR UPDATE",
     [profileId],
   );
-  if (!result.rows.length) throw fail(403, "ACCOUNT_DISABLED", "账号已停用。");
+  if (!result.rows.length) throw fail(403, "ACCOUNT_DISABLED", "账号已停用");
 }
 
 async function checkAvailable(
@@ -93,12 +93,7 @@ export function createBilibiliBindings(
   return {
     async challenge(profileId: string, input: unknown) {
       const mid = normalizeBilibiliMid(input);
-      if (!mid)
-        throw fail(
-          400,
-          "BILIBILI_INVALID_UID",
-          "请输入正确的 B 站 UID（纯数字）。",
-        );
+      if (!mid) throw fail(400, "BILIBILI_INVALID_UID", "B 站 UID 格式不正确");
       return transaction(pool, async (client) => {
         await lockProfile(client, profileId);
         await checkAvailable(client, profileId, mid);
@@ -129,7 +124,7 @@ export function createBilibiliBindings(
         throw fail(
           502,
           "BILIBILI_UNAVAILABLE",
-          "暂时无法读取 B 站资料，请稍后再试。",
+          "暂时无法读取 B 站资料，请稍后重试",
         );
       });
       return transaction(pool, async (client) => {
@@ -145,19 +140,19 @@ export function createBilibiliBindings(
           throw fail(
             404,
             "BILIBILI_UID_NOT_FOUND",
-            "未找到这个 B 站 UID，请检查是否填错。",
+            "B 站 UID 不存在，请核对后重试",
           );
         if (!card.sign.includes(code))
           throw fail(
             400,
             "BILIBILI_CODE_MISSING",
-            "签名里还没看到验证码，确认已保存后稍等片刻再试。",
+            "签名中未检测到验证码，请确认已保存并稍后重试",
           );
         if (card.level < minLevel)
           throw fail(
             403,
             "BILIBILI_LEVEL",
-            `B 站等级需达到 Lv.${minLevel} 才能绑定。`,
+            `B 站账号等级不足，需达到 Lv.${minLevel}`,
           );
 
         const current = await currentBilibiliBinding(client, profileId);

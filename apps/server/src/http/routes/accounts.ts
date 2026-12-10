@@ -51,7 +51,7 @@ export const accountRoutes: FastifyPluginAsync<ApiOptions> = async (
     const user = await account(pool, request);
     rateLimit(request.headers, "bilibili-verify", 5, {
       accountId: user.id,
-      message: "验证太频繁，请稍等一分钟后再试。",
+      message: "验证过于频繁，请稍后重试",
     });
     return bindings.verify(user.id, request.signal);
   });
