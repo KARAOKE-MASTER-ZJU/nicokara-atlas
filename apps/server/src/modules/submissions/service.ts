@@ -1,3 +1,4 @@
+import { transaction } from "@/infra/db/database.js";
 import type { Pool } from "pg";
 import type { DetailedVideo, SourceResult } from "@atlas/bilibili";
 import type { CatalogChange } from "@atlas/shared/rules/catalog";
@@ -14,7 +15,7 @@ import {
 } from "@/modules/catalog/model.js";
 import { karaokeDoubts } from "@atlas/shared/rules/karaoke";
 import { inferVocal } from "@atlas/shared/rules/vocal-rules";
-import { matchSong, partText, titleCandidates } from "./match.js";
+import { matchSong, partText, suggestSongs } from "./match.js";
 import type { SongIdentity } from "./match.js";
 import { parseSubmission } from "./links.js";
 
@@ -64,12 +65,13 @@ export type PartResult =
       readonly id: string;
       readonly songId: string | null;
       readonly title: string;
-      // 没挂上歌、但曲库里有同名歌曲时，列出来让用户确认要不要挂
-      readonly candidates?: readonly {
-        id: string;
-        title: string;
-        artists: readonly string[];
-      }[];
+      readonly multipart?: boolean;
+      // 手动添加时供下一步选择，songId 只表示实际已写入的关联。
+      readonly suggestedSongId?: string | null;
+      readonly updatedAt?: string;
+      readonly candidates?: ReadonlyArray<
+        Pick<SongIdentity, "id" | "title" | "artists">
+      >;
     }
   | {
       readonly link: string;
@@ -84,7 +86,7 @@ const MAX_LINKS = 5;
  * 收录资源：读取视频详情，逐个分 P 匹配歌曲、标注人声与 LIVE，写入曲库
  * - 已收录的分 P 按 cid 更新序号并返回已有记录；被排除过的返回 rejected，不再收录；
  *   待入库的分 P 被人手动添加时直接放进曲库（写成已审核），按新收录返回
- * - 指定 songId 时，单 P 视频或指定了分 P 的链接直接挂到这首歌；多 P 视频仍按规则匹配
+ * - 手动添加时一律先不挂歌；指定 songId 只改变候选顺序和默认建议。订阅仍自动挂歌
  * - 人手动添加的写成已审核（审核只用来确认机器的判断，见 docs/redesign.md §4）
  * - 一个视频失败不影响同一请求里的其他视频
  */
@@ -155,8 +157,8 @@ export async function collectVideos(
       "SELECT id,title,artists,aliases FROM songs WHERE status<>'excluded'",
     )
   ).rows;
-  const forced = songId ? songs.find((song) => song.id === songId) : null;
-  if (songId && !forced) throw fail(400, "歌曲不存在", "SONG_MISSING");
+  const targetSong = songs.find((song) => song.id === songId) ?? null;
+  if (songId && !targetSong) throw fail(400, "歌曲不存在", "SONG_MISSING");
 
   const results: PartResult[] = [];
   for (const target of targets) {
@@ -195,55 +197,71 @@ export async function collectVideos(
       id: string;
       song_id: string | null;
       status: string;
-    }>("SELECT cid,page,id,song_id,status FROM videos WHERE bvid=$1", [
-      video.bvid,
-    ]);
+      updated_at: string;
+    }>(
+      "SELECT cid,page,id,song_id,status,to_json(updated_at)#>>'{}' AS updated_at FROM videos WHERE bvid=$1",
+      [video.bvid],
+    );
     const existing = new Map(rows.map((row) => [Number(row.cid), row]));
     const changes: CatalogChange[] = [];
     // 需要写库的结果在整批提交成功后才返回。
-    const written: PartResult[] = [];
-    const selectedSong =
-      target.page !== null || video.parts.length === 1 ? forced : null;
+    const written: Exclude<PartResult, { status: "failed" }>[] = [];
+    const manual = status === "reviewed";
+    const multipart = video.parts.length > 1;
+    const preferTarget = target.page !== null || !multipart;
     for (const part of parts) {
       const page = Number(part.page);
-      const partTitle = String(part.part ?? "");
-      const title = partText(video.title, partTitle, video.parts.length);
       const cid = Number(part.cid);
+      const partTitle = String(part.part ?? "");
+      const text = partText(video.title, partTitle, video.parts.length);
+      const displayTitle =
+        multipart && partTitle && partTitle !== video.title
+          ? partTitle + " – " + video.title
+          : video.title;
+      const partInfo = {
+        bvid: video.bvid,
+        cid,
+        page,
+        ...(manual ? { title: displayTitle, multipart } : { title: text }),
+      };
       const known = existing.get(cid);
-      if (known) {
-        // 人手动添加待入库的分 P 时直接通过审核，可以同时补挂指定的歌曲。
-        const approve = known.status === "pending" && status === "reviewed";
-        const attach = approve && !known.song_id ? selectedSong : null;
+      const approve = manual && known?.status === "pending";
+      if (known && !approve) {
         const result: PartResult = {
-          bvid: video.bvid,
-          cid,
-          page,
-          status: approve
-            ? "created"
-            : known.status === "rejected"
-              ? "rejected"
-              : "exists",
+          ...partInfo,
+          status: known.status === "rejected" ? "rejected" : "exists",
           id: known.id,
-          songId: known.song_id ?? attach?.id ?? null,
-          title,
+          songId: known.song_id,
         };
-        if (approve || known.page !== page) {
-          changes.push({
-            type: "video.update",
-            id: known.id,
-            data: {
-              page,
-              ...(approve ? { status: "reviewed" } : {}),
-              ...(attach ? { songId: attach.id } : {}),
-            },
-          });
+        if (known.page !== page) {
+          changes.push({ type: "video.update", id: known.id, data: { page } });
           written.push(result);
-        } else {
-          results.push(result);
-        }
+        } else results.push(result);
         continue;
       }
-      const song = selectedSong ?? matchSong(songs, title);
+      const suggested =
+        (preferTarget ? targetSong : null) ?? matchSong(songs, text);
+      const linkedSongId = manual ? null : (suggested?.id ?? null);
+      const suggestion = manual
+        ? suggestSongs(songs, text, suggested, targetSong)
+        : {};
+      if (known) {
+        // 待入库资源可能有机器挂上的歌。人工添加先通过，关联另行确认。
+        changes.push({
+          type: "video.update",
+          id: known.id,
+          expected: known.updated_at,
+          data: { page, status: "reviewed", songId: null },
+        });
+        written.push({
+          ...partInfo,
+          status: "created",
+          id: known.id,
+          songId: null,
+          ...suggestion,
+        });
+        continue;
+      }
       const id = newId("v");
       const sourceTags = (video.tags ?? []).slice(0, 50);
       const durationSec = Number(part.duration) || null;
@@ -270,7 +288,7 @@ export async function collectVideos(
             }).length
               ? "pending"
               : status,
-          songId: song?.id ?? null,
+          songId: linkedSongId,
           // 人声：多 P 看分 P 标题，单 P 看视频标题（单 P 的分 P 名常是文件名）
           vocal: inferVocal(
             video.title,
@@ -281,36 +299,38 @@ export async function collectVideos(
         },
       });
       written.push({
-        bvid: video.bvid,
-        cid,
-        page,
+        ...partInfo,
         status: "created",
         id,
-        songId: song?.id ?? null,
-        title,
-        ...(song
-          ? {}
-          : {
-              candidates: titleCandidates(songs, title).map(
-                ({ id, title, artists }) => ({ id, title, artists }),
-              ),
-            }),
+        songId: linkedSongId,
+        ...suggestion,
       });
     }
     if (!changes.length) continue;
     try {
-      // 资源信息是刚从 B 站读来的；人手动添加待入库的同一分 P 时会把它标为通过（见 changes.ts 的 approve）
-      await applyChanges(pool, changes, actor, { collected: true });
       // 刚读过视频详情，等于检查过一次可用性，失效检查不必马上再查
       const createdIds = written.flatMap((item) =>
         item.status === "created" ? [item.id] : [],
       );
-      if (createdIds.length)
-        await pool.query(
-          "UPDATE videos SET checked_at=now() WHERE id=ANY($1)",
-          [createdIds],
-        );
-      results.push(...written);
+      const saved = await transaction(pool, async (client) => {
+        const result = await applyChanges(client, changes, actor, {
+          collected: true,
+        });
+        if (createdIds.length)
+          await client.query(
+            "UPDATE videos SET checked_at=now() WHERE id=ANY($1)",
+            [createdIds],
+          );
+        return result;
+      });
+      const stamps = new Map(
+        saved.records.map((row) => [row.id, row.updatedAt]),
+      );
+      for (const item of written) {
+        const stamp =
+          item.status === "created" && manual ? stamps.get(item.id) : null;
+        results.push(stamp ? { ...item, updatedAt: stamp } : item);
+      }
     } catch (error) {
       results.push({
         link: target.line,

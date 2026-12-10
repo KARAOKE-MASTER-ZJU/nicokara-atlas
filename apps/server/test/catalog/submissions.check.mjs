@@ -164,7 +164,7 @@ test("自动挂歌只在曲名和演唱者都对上、且只对上一首时发�
   );
 });
 
-test("收录一个视频：读详情、挂歌、标注；人手动添加的直接算已审核", async () => {
+test("手动添加后资源已审核且未挂歌，匹配结果只作为建议", async () => {
   const { db, call, video } = await setup();
   try {
     const result = await call("POST", "/submissions", {
@@ -172,11 +172,20 @@ test("收录一个视频：读详情、挂歌、标注；人手动添加的直�
     });
     assert.equal(result.status, 200, JSON.stringify(result.body));
     assert.deepEqual(
-      result.body.results.map(({ status, songId }) => [status, songId]),
-      [["created", "s_haru"]],
+      result.body.results.map(
+        ({ status, songId, suggestedSongId, candidates }) => [
+          status,
+          songId,
+          suggestedSongId,
+          candidates.map((s) => s.id),
+        ],
+      ),
+      [["created", null, "s_haru", ["s_haru", "s_haru_cover"]]],
     );
     const saved = await video("BV1aa411c7mA");
-    assert.equal(saved.songId, "s_haru");
+    assert.equal(saved.songId, null);
+    assert.equal(result.body.results[0].updatedAt, saved.updatedAt);
+    assert.equal(result.body.results[0].multipart, false);
     assert.equal(saved.status, "reviewed");
     assert.equal(saved.vocal, "off");
     assert.equal(saved.uploaderMid, 101);
@@ -238,8 +247,10 @@ test("关键词只用于搜索：存得下、改得了，但不参与自动挂�
     });
     const song = (await library()).songs.find((item) => item.id === "s_kw");
     assert.deepEqual(song.keywords, ["春日影", "MyGO!!!!!"], "去重");
-    await call("POST", "/submissions", { links: ["BV1aa411c7mA"] });
-    assert.equal((await video("BV1aa411c7mA")).songId, "s_haru");
+    const automatic = await call("POST", "/submissions", {
+      links: ["BV1aa411c7mA"],
+    });
+    assert.equal(automatic.body.results[0].suggestedSongId, "s_haru");
     const result = await call("POST", "/submissions", {
       links: ["BV1bb411c7mB"],
     });
@@ -263,27 +274,70 @@ test("关键词只用于搜索：存得下、改得了，但不参与自动挂�
 test("多 P 视频按各分 P 的标题分别匹配；带 ?p= 只收那一 P", async () => {
   const { db, call, library } = await setup();
   try {
-    await call("POST", "/submissions", {
-      links: ["https://www.bilibili.com/video/BV1cc411c7mC/?p=2"],
+    const link = "https://www.bilibili.com/video/BV1cc411c7mC/?p=2";
+    const specified = await call("POST", "/submissions", {
+      links: [link],
+      songId: "s_haru_cover",
     });
-    let parts = (await library()).videos.filter(
-      (v) => v.bvid === "BV1cc411c7mC",
+    assert.deepEqual(
+      specified.body.results.map((row) => [
+        row.page,
+        row.suggestedSongId,
+        row.candidates[0].id,
+      ]),
+      [[2, "s_haru_cover", "s_haru_cover"]],
     );
     assert.deepEqual(
-      parts.map((v) => v.page),
-      [2],
+      (await library()).videos.map((row) => [row.page, row.songId]),
+      [[2, null]],
     );
-    await call("POST", "/submissions", { links: ["BV1cc411c7mC"] });
-    parts = (await library()).videos
-      .filter((v) => v.bvid === "BV1cc411c7mC")
-      .sort((a, b) => a.page - b.page);
+
+    const result = await call("POST", "/submissions", {
+      links: ["BV1cc411c7mC"],
+      songId: "s_mei",
+    });
+    const fresh = result.body.results.filter((row) => row.status === "created");
+    assert.ok(fresh.every((row) => row.multipart));
     assert.deepEqual(
-      parts.map((v) => [v.page, v.songId, v.vocal]),
+      fresh.map((row) => [
+        row.page,
+        row.suggestedSongId,
+        row.candidates.map((s) => s.id),
+      ]),
       [
-        [1, "s_haru", "on"],
-        [2, "s_mei", "unknown"],
-        [3, null, "off"], // 分 P 标题里没有演唱者
+        [1, "s_haru", ["s_mei", "s_haru", "s_haru_cover"]],
+        [3, null, ["s_mei", "s_heki"]],
       ],
+    );
+    const before = (await library()).videos.sort((a, b) => a.page - b.page);
+    assert.deepEqual(
+      before.map((row) => [row.songId, row.vocal]),
+      [
+        [null, "on"],
+        [null, "unknown"],
+        [null, "off"],
+      ],
+    );
+    // 用户改选第 1 P，给第 3 P 另选一首歌，第 2 P 保持未关联。
+    const linked = await call(
+      "POST",
+      "/changes",
+      {
+        changes: fresh.map((row, index) => ({
+          type: "video.update",
+          id: row.id,
+          expected: row.updatedAt,
+          data: { songId: index === 0 ? "s_haru_cover" : "s_mei" },
+        })),
+      },
+      "member",
+    );
+    assert.equal(linked.status, 200, JSON.stringify(linked.body));
+    assert.deepEqual(
+      (await library()).videos
+        .sort((a, b) => a.page - b.page)
+        .map((row) => row.songId),
+      ["s_haru_cover", null, "s_mei"],
     );
   } finally {
     await db.end();
@@ -310,15 +364,21 @@ test("重复提交已收录的分 P 不会重复入库，返回已有记录", as
   }
 });
 
-test("为指定歌曲找资源：单 P 视频直接挂到这首歌", async () => {
+test("从歌曲找单 P 资源时目标歌曲排在首位，关闭后资源仍然未挂歌", async () => {
   const { db, call, video } = await setup();
   try {
-    await call("POST", "/submissions", {
+    const result = await call("POST", "/submissions", {
       links: ["BV1bb411c7mB"],
       songId: "s_haru_cover",
     });
+    const [part] = result.body.results;
+    assert.equal(part.suggestedSongId, "s_haru_cover");
+    assert.deepEqual(
+      part.candidates.map((song) => song.id),
+      ["s_haru_cover", "s_haru"],
+    );
     const saved = await video("BV1bb411c7mB");
-    assert.equal(saved.songId, "s_haru_cover");
+    assert.equal(saved.songId, null);
     assert.equal(saved.status, "reviewed");
   } finally {
     await db.end();
@@ -460,7 +520,7 @@ test("没挂上歌的资源列出曲库里的同名歌曲，供用户确认要�
       links: ["BV1bb411c7mB"],
     });
     const [part] = result.body.results;
-    assert.equal(part.songId, null);
+    assert.equal(part.suggestedSongId, null);
     assert.deepEqual(part.candidates.map((song) => song.id).sort(), [
       "s_haru",
       "s_haru_cover",
@@ -470,20 +530,32 @@ test("没挂上歌的资源列出曲库里的同名歌曲，供用户确认要�
   }
 });
 
-test("被排除过的分 P 再提交时不会重新收录，并标明此前已被排除", async () => {
+test("重复收录和排除都保留原资源，关联页始终能看到分 P 和视频标题", async () => {
   const { db, call, video } = await setup();
-  try {
-    await call("POST", "/submissions", { links: ["BV1aa411c7mA"] });
-    const { id } = await video("BV1aa411c7mA");
-    await call("PATCH", "/videos/" + id, { status: "rejected" });
-    const again = await call("POST", "/submissions", {
-      links: ["BV1aa411c7mA"],
+  const bvid = "BV1cc411c7mC";
+  const submit = async () => {
+    const result = await call("POST", "/submissions", {
+      links: [`https://www.bilibili.com/video/${bvid}/?p=3`],
     });
+    assert.equal(result.status, 200);
+    return result.body.results[0];
+  };
+  try {
+    const created = await submit();
+    const existing = await submit();
+    await call("PATCH", "/videos/" + created.id, { status: "rejected" });
+    const rejected = await submit();
+
     assert.deepEqual(
-      again.body.results.map((r) => [r.status, r.id]),
-      [["rejected", id]],
+      [created.status, existing.status, rejected.status],
+      ["created", "exists", "rejected"],
     );
-    assert.equal((await video("BV1aa411c7mA")).status, "rejected");
+    for (const part of [created, existing, rejected]) {
+      assert.equal(part.id, created.id);
+      assert.equal(part.title, "碧天伴走 Off Vocal – MyGO!!!!! 歌回合集");
+      assert.equal(part.multipart, true);
+    }
+    assert.equal((await video(bvid, 3)).status, "rejected");
   } finally {
     await db.end();
   }
@@ -514,7 +586,7 @@ test("待入库的资源被人手动添加同一链接时直接放进曲库，�
       links: ["https://www.bilibili.com/video/BV1bb411c7mB/"],
     });
     // 模拟订阅收录时判断不像卡拉 OK
-    await db.query("UPDATE videos SET status='pending'");
+    await db.query("UPDATE videos SET status='pending',song_id='s_haru'");
     const visible = async () =>
       (await call("GET", "/library", undefined, false)).body.videos.map(
         (v) => v.bvid,
@@ -535,6 +607,11 @@ test("待入库的资源被人手动添加同一链接时直接放进曲库，�
     const [video] = (await call("GET", "/library", undefined, false)).body
       .videos;
     assert.equal(video.status, "reviewed");
+    assert.equal(video.songId, null);
+    assert.deepEqual(
+      added.body.results[0].candidates.map((song) => song.id).sort(),
+      ["s_haru", "s_haru_cover"],
+    );
   } finally {
     await db.end();
   }

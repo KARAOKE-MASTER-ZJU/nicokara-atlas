@@ -1,19 +1,36 @@
 import { apiRequest } from "./http.ts";
 
+export interface SongCandidate {
+  readonly id: string;
+  readonly title: string;
+  readonly artists: readonly string[];
+}
+
 export type PartResult =
   | {
       readonly bvid: string;
       readonly cid: number;
       readonly page: number;
-      readonly status: "created" | "exists" | "rejected";
+      readonly status: "exists" | "rejected";
       readonly id: string;
-      readonly songId: string | null;
+      // 多 P 视频是「分 P 标题 – 视频标题」
       readonly title: string;
-      readonly candidates?: readonly {
-        id: string;
-        title: string;
-        artists: readonly string[];
-      }[];
+      readonly multipart: boolean;
+    }
+  | {
+      // 资源已经入库但还没挂歌；挂哪首由用户在下一步决定
+      readonly bvid: string;
+      readonly cid: number;
+      readonly page: number;
+      readonly status: "created";
+      readonly id: string;
+      // 多 P 视频是「分 P 标题 – 视频标题」
+      readonly title: string;
+      readonly multipart: boolean;
+      readonly updatedAt: string;
+      // 程序建议的歌，一定在 candidates 里
+      readonly suggestedSongId: string | null;
+      readonly candidates: readonly SongCandidate[];
     }
   | {
       readonly link: string;
@@ -21,14 +38,6 @@ export type PartResult =
       readonly status: "failed";
       readonly message: string;
     };
-
-/** 把收录后没挂上的资源挂到指定歌曲 */
-export async function attachVideo(videoId: string, songId: string) {
-  await apiRequest("/videos/" + encodeURIComponent(videoId), {
-    method: "PATCH",
-    body: { songId },
-  });
-}
 
 /** 一次最多提交的视频数，与服务端一致 */
 export const SUBMISSION_BATCH = 5;

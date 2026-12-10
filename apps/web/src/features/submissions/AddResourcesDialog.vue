@@ -7,7 +7,6 @@ import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import {
   SUBMISSION_BATCH,
-  attachVideo,
   expandLink,
   searchBilibili,
   submitLinks,
@@ -19,14 +18,13 @@ import type {
 import { useAccountStore } from "@/features/account/account-store.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import { useSubmissionStore } from "./submission-store.ts";
+import SongCandidates from "./SongCandidates.vue";
 import { withAncestors } from "@/domain/catalog/categories.ts";
 import type { CategoryNode } from "@/domain/catalog/categories.ts";
 import { foldText, matchesTerms, searchTerms } from "@/domain/catalog/text.ts";
 import { splitWords } from "@/domain/library/edit-songs.ts";
 import { localId } from "@/domain/library/document.ts";
 import { saveChanges } from "@/services/api/catalog-client.ts";
-
-type Created = Exclude<PartResult, { status: "failed" }>;
 
 const submissions = useSubmissionStore(),
   account = useAccountStore(),
@@ -181,15 +179,15 @@ async function createSong() {
 }
 const open = ref(true),
   text = ref(""),
-  // 所有人收录的默认都是未审核；只有管理员能勾选直接算已审核
   busy = ref(false),
   cancelled = ref(false),
   progress = ref(""),
   error = ref("");
+// 收录结果。有值时弹窗显示第二步「关联歌曲」：资源已经入库，都还没挂歌
 const results = ref<PartResult[] | null>(null);
-// 用户在「同名歌曲」询问里挂上的资源：资源 id → 歌曲 id
-const attached = ref(new Map<string, string>());
-const attaching = ref("");
+// 第二步里每个新收录资源选中的歌：资源 id → 歌曲 id，null 表示不挂
+const selections = ref<Record<string, string | null>>({});
+const linking = ref(false);
 
 // 为指定歌曲找资源：先在 B 站搜索，勾选后提交
 const keyword = ref(
@@ -260,43 +258,53 @@ async function expand(lines: readonly string[]) {
 }
 
 const summary = computed(() => {
-  const list = results.value ?? [];
-  const created = list.flatMap((item) =>
-    item.status === "created" ? [item] : [],
-  );
+  const rows = results.value ?? [];
   return {
-    created: created.length,
-    attached: created.filter(
-      (item) => item.songId || attached.value.has(item.id),
-    ).length,
-    exists: list.filter((item) => item.status === "exists").length,
-    rejected: list.filter((item) => item.status === "rejected").length,
-    failed: list.filter((item) => item.status === "failed"),
+    created: rows.filter((row) => row.status === "created").length,
+    exists: rows.filter((row) => row.status === "exists").length,
+    rejected: rows.filter((row) => row.status === "rejected").length,
+    failed: rows.filter((row) => row.status === "failed").length,
   };
 });
-// 没挂上、但曲库里有同名歌曲、且还没处理的资源
-const pendingCandidates = computed(() =>
-  (results.value ?? []).filter(
-    (item): item is Created =>
-      item.status === "created" &&
-      !item.songId &&
-      !attached.value.has(item.id) &&
-      !!item.candidates?.length,
-  ),
+
+const associations = computed(() =>
+  (results.value ?? []).flatMap((row) => {
+    if (row.status !== "created") return [];
+    const songId = selections.value[row.id];
+    return songId
+      ? [
+          {
+            type: "video.update" as const,
+            id: row.id,
+            expected: row.updatedAt,
+            data: { songId },
+          },
+        ]
+      : [];
+  }),
 );
 
-function summaryText() {
-  const { created, attached: linked, exists } = summary.value;
-  return (
-    "已收录 " +
-    created +
-    " 个资源" +
-    (linked ? "（已关联歌曲 " + linked + " 个）" : "") +
-    (exists ? "，另有 " + exists + " 个此前已收录" : "")
-  );
+/** 第二步的「关联」：把选了歌的资源一次写入；失败时停在这一页，选择保留 */
+async function associate() {
+  const changes = associations.value;
+  if (!changes.length || linking.value) return;
+  linking.value = true;
+  error.value = "";
+  try {
+    await saveChanges(changes);
+    await catalog.reload();
+    notify("已关联 " + changes.length + " 个资源");
+    close();
+  } catch (failure) {
+    error.value = errorMessage(failure);
+  } finally {
+    linking.value = false;
+  }
 }
 
 async function submit() {
+  if (busy.value || linking.value) return;
+  if (results.value) return associate();
   if (mode.value === "song") return createSong();
   const lines = [
     ...chosen.value,
@@ -313,7 +321,6 @@ async function submit() {
   cancelled.value = false;
   error.value = "";
   const collectedResults: PartResult[] = [];
-  results.value = collectedResults;
   try {
     const videos = await expand(lines);
     for (
@@ -332,71 +339,43 @@ async function submit() {
           songId: song?.id,
         })),
       );
-      results.value = [...collectedResults];
     }
-    progress.value = cancelled.value ? "已停止" : "";
   } catch (failure) {
     error.value = errorMessage(failure);
   } finally {
     busy.value = false;
+    progress.value = cancelled.value ? "已停止" : "";
   }
-  if (collectedResults.some((item) => item.status === "created"))
-    await catalog.reload();
-  // 全部成功、也没有要确认的同名歌曲时直接关闭，避免用户以为没加上反复点
-  if (
-    !error.value &&
-    !cancelled.value &&
-    !summary.value.failed.length &&
-    !summary.value.rejected &&
-    !pendingCandidates.value.length
-  ) {
-    notify(summaryText());
-    close();
+  if (!collectedResults.length) {
+    if (!error.value && !cancelled.value) error.value = "没有可添加的视频";
+    return;
   }
+  // 同一个分 P 可能既在合集里又被单独贴了链接：只列一行，保留新收录的那条
+  const unique = new Map<string, PartResult>();
+  for (const item of collectedResults) {
+    const key = item.status === "failed" ? "failed:" + item.link : item.id;
+    if (!unique.has(key) || item.status === "created") unique.set(key, item);
+  }
+  results.value = [...unique.values()];
+  selections.value = Object.fromEntries(
+    results.value.flatMap((item) =>
+      item.status === "created" ? [[item.id, item.suggestedSongId]] : [],
+    ),
+  );
+  if (summary.value.created) await catalog.reload();
 }
 
-async function attach(item: Created, songId: string) {
-  attaching.value = item.id;
-  error.value = "";
-  try {
-    await attachVideo(item.id, songId);
-    attached.value = new Map(attached.value).set(item.id, songId);
-    await catalog.reload();
-  } catch (failure) {
-    error.value = errorMessage(failure);
-  } finally {
-    attaching.value = "";
-  }
-}
-
-const songTitle = (id: string | null | undefined) =>
-  id ? (catalog.index.songs.get(id)?.title ?? "") : "";
-
-/** 结果页上的「继续添加」：清空本次结果，回到输入 */
+/** 第二步的「继续添加」：回到输入；没点「关联」的选择作废，资源保持不挂 */
 function again() {
   results.value = null;
-  attached.value = new Map();
+  selections.value = {};
   text.value = "";
   chosen.value = [];
   progress.value = error.value = "";
 }
 
-const statusLabel = {
-  created: "新收录",
-  exists: "已收录",
-  rejected: "已排除",
-  failed: "失败",
-};
-const linkedSong = (item: Created) =>
-  item.songId || attached.value.get(item.id) || "";
-
 function close() {
   open.value = false;
-  submissions.close();
-}
-function dismiss() {
-  if (busy.value) cancelled.value = true;
-  if (results.value && !busy.value) notify(summaryText());
   submissions.close();
 }
 </script>
@@ -404,13 +383,17 @@ function dismiss() {
 <template>
   <AppDialog
     v-model="open"
-    :title="song ? '为「' + song.title + '」找资源' : '添加'"
+    :title="
+      results ? '关联歌曲' : song ? '为「' + song.title + '」找资源' : '添加'
+    "
     form-action="#add-resources"
     wide
     :dirty="(Boolean(text || chosen.length) || songDirty) && !results"
-    :protect="busy"
+    :pending="linking || busy"
+    :protect="Boolean(results)"
+    :data-association-page="results ? '' : undefined"
     data-add-resources-dialog
-    @dismiss="dismiss"
+    @dismiss="close"
     @submit="submit"
   >
     <div
@@ -631,118 +614,106 @@ function dismiss() {
           placeholder="https://www.bilibili.com/video/BV…&#10;BV1xx411c7mD"
         ></textarea>
       </label>
-      <p class="dialog-hint">
-        {{
-          song
-            ? "单 P 视频将直接关联到本曲；多 P 视频会按各分 P 的标题分别匹配。"
-            : "收录时会按视频标题自动关联曲库中曲名与演唱者均一致的歌曲；无法确定的资源同样会收录，可通过标题搜索，并在审核时归类。"
-        }}
-      </p>
     </template>
 
     <template v-else>
       <div class="stats" data-submission-summary>
         <span
           ><b>{{ summary.created }}</b
-          >新收录</span
+          >已添加</span
         >
-        <span
-          ><b>{{ summary.attached }}</b
-          >已关联歌曲</span
-        >
-        <span
+        <span v-if="summary.exists"
           ><b>{{ summary.exists }}</b
-          >此前已收录</span
+          >已收录</span
         >
-        <span v-if="summary.rejected" class="bad"
+        <span v-if="summary.rejected"
           ><b>{{ summary.rejected }}</b
-          >此前已被排除</span
+          >已排除</span
         >
-        <span :class="{ bad: summary.failed.length }"
-          ><b>{{ summary.failed.length }}</b
-          >失败</span
+        <span v-if="summary.failed" class="bad"
+          ><b>{{ summary.failed }}</b
+          >读取失败</span
         >
       </div>
-      <StatusMessage :text="progress" tone="muted" />
-      <ul class="rows result-list">
+      <ul class="association-list">
         <li
-          v-for="(item, i) in results"
-          :key="i"
-          class="result"
+          v-for="item in results"
+          :key="item.status === 'failed' ? 'failed:' + item.link : item.id"
+          class="item-row"
+          :class="{ 'is-muted': item.status !== 'created' }"
           :data-status="item.status"
         >
-          <div class="row">
-            <span class="pill" :data-tone="item.status">{{
-              statusLabel[item.status]
-            }}</span>
-            <div class="row-main">
-              <template v-if="item.status === 'failed'">
-                <span class="row-title" :title="item.link">{{
-                  item.link
-                }}</span>
-                <span class="row-meta bad">{{ item.message }}</span>
-              </template>
-              <template v-else>
-                <a
-                  class="row-title"
-                  :href="videoLink(item.bvid, item.page)"
-                  target="_blank"
-                  rel="noreferrer"
-                  :title="item.title"
-                  >{{ item.title }}</a
-                >
-                <span v-if="item.status === 'rejected'" class="row-meta bad"
-                  >此前已被管理员排除，不会重新收录</span
-                >
-                <span v-else class="row-meta">{{
-                  linkedSong(item)
-                    ? "关联到「" + songTitle(linkedSong(item)) + "」"
-                    : "未关联歌曲"
-                }}</span>
-              </template>
+          <div class="item-top">
+            <div class="item-title-wrap">
+              <span
+                v-if="item.status !== 'failed' && item.multipart"
+                class="part-badge"
+                >P{{ item.page }}</span
+              >
+              <span
+                v-if="item.status === 'failed'"
+                class="item-title"
+                :title="item.link"
+                >{{ item.link }}</span
+              >
+              <a
+                v-else
+                class="item-title"
+                :href="videoLink(item.bvid, item.page)"
+                target="_blank"
+                rel="noreferrer"
+                :title="item.title"
+                >{{ item.title }}</a
+              >
             </div>
-          </div>
-          <div
-            v-if="pendingCandidates.some((pending) => pending === item)"
-            class="candidates"
-            data-candidates
-          >
-            <span class="candidates-label">曲库中有同名歌曲，是否关联？</span>
-            <div
-              v-for="choice in (item as Created).candidates"
-              :key="choice.id"
-              class="choice"
+            <span
+              v-if="item.status !== 'created'"
+              class="tag"
+              :class="{ 'is-danger': item.status === 'failed' }"
+              >{{
+                item.status === "failed"
+                  ? "读取失败"
+                  : item.status === "exists"
+                    ? "已收录"
+                    : "已排除"
+              }}</span
             >
-              <span class="choice-name"
-                >{{ choice.title
-                }}<small v-if="choice.artists.length">{{
-                  choice.artists.join("、")
-                }}</small></span
-              >
-              <button
-                type="button"
-                :data-attach-to="choice.id"
-                :disabled="attaching === (item as Created).id"
-                @click="attach(item as Created, choice.id)"
-              >
-                关联
-              </button>
-            </div>
           </div>
+          <span v-if="item.status === 'failed'" class="error-text">{{
+            item.message
+          }}</span>
+          <SongCandidates
+            v-else-if="item.status === 'created'"
+            :model-value="selections[item.id] ?? null"
+            :candidates="item.candidates"
+            :disabled="linking"
+            @update:model-value="selections[item.id] = $event"
+          />
         </li>
       </ul>
     </template>
+    <StatusMessage :text="progress" tone="muted" />
     <StatusMessage :text="error" tone="error" />
 
     <template #actions>
-      <template v-if="results && !busy">
-        <button type="button" data-add-again @click="again">继续添加</button>
-        <button type="button" class="primary-button" @click="dismiss">
-          完成
+      <template v-if="results">
+        <button type="button" data-add-again :disabled="linking" @click="again">
+          继续添加
+        </button>
+        <button
+          type="submit"
+          class="primary-button"
+          :disabled="linking || !associations.length"
+        >
+          关联 ({{ associations.length }})
         </button>
       </template>
       <template v-else>
-        <button type="button" @click="dismiss">
+        <button
+          type="button"
+          :disabled="busy && (mode === 'song' || cancelled)"
+          @click="busy ? (cancelled = true) : close()"
+        >
           {{ busy ? "停止" : "取消" }}
         </button>
         <button
@@ -1121,66 +1092,149 @@ function dismiss() {
     color: var(--muted);
     font-size: var(--text-small);
   }
-  .pill[data-tone="created"] {
-    color: var(--accent);
-  }
-  .pill[data-tone="failed"],
-  .pill[data-tone="rejected"] {
-    color: var(--danger);
-  }
-  .bad {
-    color: var(--danger);
-  }
   .more {
     justify-self: start;
     padding-inline: 0;
     font-size: var(--text-small);
   }
   .stats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 20px;
     color: var(--secondary);
-    font-size: var(--text-small);
+    font-size: 13px;
+    flex: none;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 16px;
   }
   .stats b {
-    margin-inline-end: 4px;
+    margin-right: 4px;
     color: var(--ink);
-    font-size: var(--text-title);
+    font-size: 14.5px;
+    font-weight: 700;
   }
-  .stats .bad b {
+  .stats .bad b,
+  .stats .bad {
     color: var(--danger);
   }
-  .candidates {
-    display: grid;
+
+  .association-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    overflow: auto;
+    min-block-size: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+  }
+  .item-row {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
     gap: 6px;
-    margin: 0 10px 10px;
-    padding: 8px 10px;
-    border: 1px dashed var(--line);
-    border-radius: var(--control-radius);
   }
-  .candidates-label {
-    color: var(--secondary);
-    font-size: var(--text-small);
+  .item-row:last-child {
+    border-bottom: 0;
   }
-  .choice {
+  .item-row.is-muted {
+    background: var(--subtle);
+  }
+
+  .item-top {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+    min-width: 0;
   }
-  .choice-name {
-    display: grid;
+
+  .item-title-wrap {
     flex: 1;
-    min-inline-size: 0;
-  }
-  .choice-name small {
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
     overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    color: var(--muted);
   }
-  .choice button {
+  .item-title {
+    text-decoration: none;
+    color: var(--ink);
+    font-size: 13.5px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .item-row.is-muted .item-title {
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .part-badge {
     flex: none;
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 500;
+    background: var(--subtle);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 0 5px;
+    line-height: 1.5;
+  }
+
+  .tag {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .tag.is-danger {
+    border-color: color-mix(in srgb, var(--danger) 30%, var(--surface));
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  a.item-title:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  .error-text {
+    color: var(--danger);
+    font-size: 12px;
+  }
+  :global([data-association-page] .dialog-body) {
+    min-block-size: 0;
+    overflow: hidden;
+    gap: 12px;
+  }
+  :global([data-association-page] .dialog-foot) {
+    background: var(--surface);
+  }
+  @media (max-width: 560px) {
+    .item-row {
+      padding: 9px 11px;
+      gap: 5px;
+    }
+    .item-title {
+      font-size: 13px;
+    }
+    :global([data-association-page] .dialog-body) {
+      padding: 12px 14px 14px;
+      gap: 10px;
+    }
+    :global([data-association-page] .dialog-head) {
+      padding: 13px 16px 11px;
+    }
+    :global([data-association-page] .dialog-foot) {
+      padding: 10px 14px;
+    }
   }
 }
 </style>

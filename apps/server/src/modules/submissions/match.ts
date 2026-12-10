@@ -68,3 +68,19 @@ export function titleCandidates(songs: readonly SongIdentity[], text: string) {
     )
     .slice(0, 5);
 }
+
+/** 候选按目标、推荐、其余同名歌曲排列；同一首歌只出现一次。 */
+export function suggestSongs(
+  songs: readonly SongIdentity[],
+  text: string,
+  suggested: SongIdentity | null,
+  target: SongIdentity | null | undefined,
+) {
+  const ordered = new Set([target, suggested, ...titleCandidates(songs, text)]);
+  return {
+    suggestedSongId: suggested?.id ?? null,
+    candidates: [...ordered].flatMap((song) =>
+      song ? [{ id: song.id, title: song.title, artists: song.artists }] : [],
+    ),
+  };
+}

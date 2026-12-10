@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { toCatalog } from "../../../importer/src/sources/lovelive.ts";
 import { tokenHash } from "../../dist/modules/accounts/credentials.js";
+import { runDueSubscription } from "../../dist/modules/subscriptions/service.js";
 import { requestDueCollections } from "../../dist/modules/importer/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
@@ -463,16 +464,24 @@ test("LoveLive! 合唱可用一位成员挂歌，组合名和同歌的不同原�
     ["BV1ee411c7mE", ["Memories 澁谷かのん", ["澁谷かのん"]]],
     ["BV1ff411c7mF", ["Memories 澁谷かのん 嵐 千砂都", null]],
   ]);
-  const { db, importer, call, library } = await setup({
+  const readers = {
+    async source() {
+      return {
+        finished: true,
+        items: [...recordings].map(([bvid, [title]]) => ({ bvid, title })),
+      };
+    },
     async video(bvid) {
       const [title] = recordings.get(bvid);
       return {
         bvid,
         title,
+        tags: ["ニコカラ"],
         parts: [{ page: 1, cid: 1001, part: "", duration: 180 }],
       };
     },
-  });
+  };
+  const { db, importer, call, library } = await setup(readers);
   try {
     const received = await importer("POST", "/import/catalogs", directory);
     assert.equal(received.status, 200, JSON.stringify(received.body));
@@ -482,14 +491,17 @@ test("LoveLive! 合唱可用一位成员挂歌，组合名和同歌的不同原�
       {},
     );
     assert.equal(applied.status, 200, JSON.stringify(applied.body));
-    for (const bvid of recordings.keys()) {
-      const submitted = await call("POST", "/submissions", { links: [bvid] });
-      assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
-    }
+    const sub = await call("POST", "/subscriptions", {
+      link: "https://space.bilibili.com/101",
+      keywordFilter: false,
+    });
+    assert.equal(sub.status, 201, JSON.stringify(sub.body));
+    await runDueSubscription(db, readers);
     const doc = await library();
     for (const [bvid, [title, artists]] of recordings) {
       const resource = doc.videos.find((video) => video.bvid === bvid);
       assert.ok(resource, title);
+      assert.equal(resource.status, "unreviewed", title);
       if (artists === null) {
         assert.equal(resource.songId, null, title);
       } else {
