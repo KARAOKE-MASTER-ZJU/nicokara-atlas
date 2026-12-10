@@ -14,7 +14,6 @@ import { sendAsset } from "./assets.js";
 import { corsPreflight, setApiCors } from "./cors.js";
 import { logFault } from "./logging.js";
 import { sendError } from "./response.js";
-import { registerBilibili } from "./routes/bilibili.js";
 import { bilibiliReaders } from "@/modules/submissions/readers.js";
 import type { SubmissionReaders } from "@/modules/submissions/service.js";
 
@@ -92,13 +91,12 @@ export function createHttpApp(
     ),
   );
 
-  // 注册业务 API 与公开 B 站路由，并记录每个路径支持的方法
+  // 注册业务 API，并记录每个路径支持的方法
   const methods = registerApi(
     app,
     { pool, readOnly, ktv, readers, readUserCard, bilibiliMinLevel },
     allowedOrigins,
   );
-  const publicMethods = registerBilibili(app);
   // 兜底路由：处理 CORS 预检、已知路径的 405/403，其余请求交给静态资源服务
   app.setNotFoundHandler(async (request, reply) => {
     if (
@@ -119,12 +117,6 @@ export function createHttpApp(
         .header("Allow", [...supported].join(", "))
         .send({ message: "Method not allowed" });
     }
-    const publicAllowed = publicMethods.get(url);
-    if (publicAllowed)
-      return reply
-        .code(405)
-        .headers({ "Cache-Control": "no-store", Allow: publicAllowed })
-        .send({ message: "Method not allowed" });
     return sendAsset(assetDirectory, request, reply);
   });
   return app;

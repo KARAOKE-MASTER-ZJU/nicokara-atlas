@@ -79,26 +79,6 @@ export function createBilibiliClient({
       const url = new URL(request.url),
         query = url.searchParams,
         { signal, method } = request;
-      if (url.pathname === "/api/bilibili-collection" && method === "GET")
-        return toResponse(
-          await collection({
-            url: query.get("url"),
-            bulk: query.get("bulk") === "1",
-            manual: query.get("manual") === "1",
-            signal,
-          }),
-        );
-      if (url.pathname === "/api/bilibili-source" && method === "GET")
-        return toResponse(
-          await source({
-            kind: query.get("kind"),
-            input: query.get("input"),
-            page: query.get("page"),
-            after: query.get("after") ?? undefined,
-            metadata: query.get("metadata") === "1",
-            signal,
-          }),
-        );
       if (url.pathname !== "/api/bilibili-search") return null;
       if (method === "OPTIONS")
         return new Response(null, {

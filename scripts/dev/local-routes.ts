@@ -9,11 +9,6 @@ import { readRequestBody } from "@atlas/shared/node/request-body";
 import { proxyLocalApi } from "./local-api-proxy.ts";
 import { publicRuntimeConfigPath, runtimeConfig } from "./runtime-config.ts";
 
-const searchRoutes = new Set([
-  "/api/bilibili-search",
-  "/api/bilibili-collection",
-  "/api/bilibili-source",
-]);
 const noStore = { "Cache-Control": "no-store" };
 const allowedHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const bilibili = createBilibiliClient();
@@ -70,7 +65,7 @@ export function localRoutes({
     });
     if (
       !upstream &&
-      searchRoutes.has(url.pathname) &&
+      url.pathname === "/api/bilibili-search" &&
       ["GET", "OPTIONS"].includes(incoming.method!)
     ) {
       return (

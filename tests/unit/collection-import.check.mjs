@@ -5,7 +5,7 @@ import { calculateVideoWeight, createBilibiliClient } from "@atlas/bilibili";
 
 const { readCollection } = createBilibiliClient();
 
-test("collection endpoint validates links and preserves pages", async () => {
+test("collection reader validates video links and preserves all parts", async () => {
   let called = 0;
   const fetcher = async (url) => {
     called++;
