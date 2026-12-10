@@ -1,4 +1,4 @@
-export function foldText(value: string) {
+export function foldPhrase(value: string) {
   // 对应的平假名码位比片假名小 0x60。先拆开浊音，「ヷ」也能和「わ゙」匹配。
   return value
     .normalize("NFKD")
@@ -6,9 +6,17 @@ export function foldText(value: string) {
       String.fromCharCode(kana.charCodeAt(0) - 0x60),
     )
     .normalize("NFC")
-    .toLowerCase()
-    .replace(/[\s·・—_\-/()（）「」『』,，.。]/g, "");
+    .toLowerCase();
 }
+
+export const compactText = (folded: string) =>
+  folded.replace(/[\s·・—_\-/()（）「」『』,，.。]/g, "");
+
+export const foldText = (value: string) => compactText(foldPhrase(value));
+
+// 精确筛选保留名字里的标点、空格和假名，并沿用分类名的 NFKC 判重规则。
+export const exactName = (value: string) =>
+  value.normalize("NFKC").trim().toLowerCase();
 
 export function searchTerms(value: string) {
   return value

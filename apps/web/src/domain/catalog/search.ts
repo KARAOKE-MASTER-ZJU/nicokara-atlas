@@ -4,7 +4,8 @@ import type {
   SongSearchText,
 } from "./index.ts";
 import type { Resource, Song } from "./model.ts";
-import { foldText, searchTerms } from "./text.ts";
+import { compactText, exactName, foldPhrase, foldText } from "./text.ts";
+import { parseSearchQuery } from "./query.ts";
 import { groupFilterSelections } from "./facets.ts";
 import type { FilterCounts } from "./facets.ts";
 import { resourceUnavailable } from "./resources.ts";
@@ -14,19 +15,70 @@ export interface CatalogResult {
   readonly resources: readonly Resource[];
 }
 
+interface TextTerm {
+  mode: "word" | "phrase";
+  value: string;
+}
+
 // 层级越小越靠前。歌曲和资源的关键词同级。
-function songTier(text: SongSearchText | undefined, term: string) {
-  if (text?.title.includes(term) || text?.aliases.includes(term)) return 0;
-  if (text?.artist.includes(term)) return 1;
-  if (text?.categoriesAndKeywords.includes(term)) return 2;
+function songTier(text: SongSearchText | undefined, { mode, value }: TextTerm) {
+  if (text?.title[mode].includes(value) || text?.aliases[mode].includes(value))
+    return 0;
+  if (text?.artist[mode].includes(value)) return 1;
+  if (text?.categoriesAndKeywords[mode].includes(value)) return 2;
   return Infinity;
 }
 
-function resourceTier(text: ResourceSearchText | undefined, term: string) {
-  if (text?.keywords.includes(term)) return 2;
-  if (text?.titles.includes(term)) return 3;
-  if (text?.uploaderAndTags.includes(term)) return 4;
+function resourceTier(
+  text: ResourceSearchText | undefined,
+  { mode, value }: TextTerm,
+) {
+  if (text?.keywords[mode].includes(value)) return 2;
+  if (text?.titles[mode].includes(value)) return 3;
+  if (text?.uploaderAndTags[mode].includes(value)) return 4;
   return Infinity;
+}
+
+/** 分类和演唱者约束歌曲，UP 主约束每个资源。普通词和引号短语参与相关度排序。 */
+function compileQuery(index: CatalogIndex, query: string) {
+  const terms: TextTerm[] = [];
+  const songs: ((song: Song) => boolean)[] = [];
+  const uploaders: ((mid: number | null) => boolean)[] = [];
+  let needsUploader = false;
+  for (const { field, value, quoted, excluded } of parseSearchQuery(query)) {
+    if (!value.trim()) continue;
+    if (field === "cat") {
+      const id = index.categoryByName.get(exactName(value));
+      songs.push(
+        (song) =>
+          (id !== undefined && song.categoryIds.includes(id)) !== excluded,
+      );
+    } else if (field === "artist") {
+      const artist = foldPhrase(value);
+      songs.push(
+        (song) =>
+          (index.songText.get(song.id)?.artist.phrase.includes(artist) ??
+            false) !== excluded,
+      );
+    } else if (field === "up") {
+      needsUploader ||= !excluded;
+      const name = exactName(value);
+      if (/^\d+$/u.test(name)) {
+        const id = Number(name);
+        uploaders.push((mid) => (mid === id) !== excluded);
+      } else {
+        uploaders.push(
+          (mid) =>
+            (mid !== null && index.uploaderByMid.get(mid) === name) !==
+            excluded,
+        );
+      }
+    } else {
+      const text = quoted ? foldPhrase(value) : foldText(value);
+      if (text) terms.push({ mode: quoted ? "phrase" : "word", value: text });
+    }
+  }
+  return { terms, songs, uploaders, needsUploader };
 }
 
 function rankTitle(
@@ -62,15 +114,19 @@ export function searchCatalog(
   query: string,
   selected: readonly string[],
 ): CatalogResult[] {
-  const terms = searchTerms(query);
-  const phrase = terms.join("");
+  const { terms, songs, uploaders, needsUploader } = compileQuery(index, query);
+  const titleTerms = terms
+    .map((term) => compactText(term.value))
+    .filter(Boolean);
+  const phrase = titleTerms.join("");
   const required = [...groupFilterSelections(index.facets, selected).values()];
   const results: CatalogResult[] = [];
   const ranked: { result: CatalogResult; rank: readonly number[] }[] = [];
 
   for (const song of index.snapshot.songs) {
+    if (!songs.every((matches) => matches(song))) continue;
     const text = index.songText.get(song.id);
-    const resourceTerms: string[] = [];
+    const resourceTerms: TextTerm[] = [];
     let score = 0;
     for (const term of terms) {
       const tier = songTier(text, term);
@@ -83,6 +139,13 @@ export function searchCatalog(
         !group.some(({ id, scope }) => scope === "song" && own.has(id)),
     );
     let resources = index.resourcesBySong.get(song.id) ?? [];
+    if (uploaders.length) {
+      const hadResources = resources.length > 0;
+      resources = resources.filter((resource) =>
+        uploaders.every((matches) => matches(resource.uploaderMid)),
+      );
+      if (!resources.length && (needsUploader || hadResources)) continue;
+    }
     if (missing.length) {
       resources = resources.filter((resource) => {
         const facets = index.resourceFacets.get(resource.id) ?? none;
@@ -110,10 +173,13 @@ export function searchCatalog(
     const result = { song, resources };
     if (!terms.length) results.push(result);
     else {
-      const title = text?.title ?? foldText(song.title);
+      const title = text?.title.word ?? foldText(song.title);
       ranked.push({
         result,
-        rank: [score, ...rankTitle(title, terms, phrase)],
+        rank: [
+          score,
+          ...(titleTerms.length ? rankTitle(title, titleTerms, phrase) : []),
+        ],
       });
     }
   }

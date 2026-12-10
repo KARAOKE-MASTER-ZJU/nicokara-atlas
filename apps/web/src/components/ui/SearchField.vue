@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
+
+defineOptions({ inheritAttrs: false });
 
 defineProps<{
   label: string;
@@ -8,6 +10,7 @@ defineProps<{
 }>();
 const model = defineModel<string>({ required: true });
 const draft = ref(model.value);
+const input = useTemplateRef("input");
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 function commit() {
@@ -16,8 +19,18 @@ function commit() {
 }
 
 function onEnter(event: KeyboardEvent) {
-  if (!event.isComposing) commit();
+  if (!event.defaultPrevented && !event.isComposing && event.keyCode !== 229)
+    commit();
 }
+
+async function fill(value: string, caret: number) {
+  draft.value = value;
+  commit();
+  await nextTick();
+  input.value?.focus({ preventScroll: true });
+  input.value?.setSelectionRange(caret, caret);
+}
+defineExpose({ fill });
 
 watch(draft, () => {
   clearTimeout(timer);
@@ -32,6 +45,8 @@ onBeforeUnmount(() => clearTimeout(timer));
 <template>
   <label class="search-box" :class="variant">
     <input
+      ref="input"
+      v-bind="$attrs"
       :id="inputId"
       v-model="draft"
       type="search"

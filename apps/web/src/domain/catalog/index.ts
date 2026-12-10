@@ -4,19 +4,24 @@ import { catalogFacets, resourceFacets, songFacets } from "./facets.ts";
 import type { Facet } from "./facets.ts";
 import type { CatalogSnapshot, Category, Resource, Song } from "./model.ts";
 import { uploaderNames } from "./snapshot.ts";
-import { foldText } from "./text.ts";
+import { compactText, exactName, foldPhrase } from "./text.ts";
+
+export interface IndexedText {
+  readonly word: string;
+  readonly phrase: string;
+}
 
 export interface SongSearchText {
-  readonly title: string;
-  readonly aliases: string;
-  readonly artist: string;
-  readonly categoriesAndKeywords: string;
+  readonly title: IndexedText;
+  readonly aliases: IndexedText;
+  readonly artist: IndexedText;
+  readonly categoriesAndKeywords: IndexedText;
 }
 
 export interface ResourceSearchText {
-  readonly keywords: string;
-  readonly titles: string;
-  readonly uploaderAndTags: string;
+  readonly keywords: IndexedText;
+  readonly titles: IndexedText;
+  readonly uploaderAndTags: IndexedText;
 }
 
 export interface CatalogIndex {
@@ -32,13 +37,22 @@ export interface CatalogIndex {
   readonly resourcesBySong: ReadonlyMap<string, readonly Resource[]>;
   // 歌曲 id 与资源 id 都映射到所在卡片的 id（未挂歌的资源即自身）
   readonly songIdByItem: ReadonlyMap<string, string>;
+  readonly categoryByName: ReadonlyMap<string, string>;
+  readonly uploaderByMid: ReadonlyMap<number, string>;
   readonly songText: ReadonlyMap<string, SongSearchText>;
   readonly resourceText: ReadonlyMap<string, ResourceSearchText>;
 }
 
-// 先分别规范化，再用空格隔开，单个搜索词只能命中同一个名字或关键词。
-const foldFields = (values: readonly string[]) =>
-  values.map(foldText).join(" ");
+// 字段间用分隔符隔开，带引号的整段查询不会从一个别名跨到另一个别名。
+function indexText(
+  values: readonly string[],
+  folded?: readonly string[],
+): IndexedText {
+  const parts = values.map(foldPhrase);
+  if (folded) parts.push(...folded);
+  const phrase = parts.join("\0");
+  return { word: compactText(phrase), phrase };
+}
 
 /** 卡片 id：挂了歌的资源归到歌曲，未挂歌的资源自成一张 */
 export const cardOf = (video: Resource) => video.songId ?? video.id;
@@ -60,16 +74,21 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
   const categories = new Map(
     snapshot.categories.map((category) => [category.id, category]),
   );
-  const categoryText = new Map(
-    snapshot.categories.map((category) => [
-      category.id,
-      foldFields([category.name, ...category.aliases]),
-    ]),
-  );
+  const categoryByName = new Map<string, string>();
+  const categoryText = new Map<string, string>();
+  for (const category of snapshot.categories) {
+    const names = [category.name, ...category.aliases];
+    categoryText.set(category.id, names.map(foldPhrase).join("\0"));
+    for (const name of names) categoryByName.set(exactName(name), category.id);
+  }
   const uploaders = uploaderNames(snapshot);
   return {
     snapshot,
     categories,
+    categoryByName,
+    uploaderByMid: new Map(
+      [...uploaders].map(([mid, name]) => [mid, exactName(name)]),
+    ),
     tree: categoryTree(snapshot.categories),
     facets: catalogFacets(snapshot),
     songFacets: new Map(
@@ -91,13 +110,13 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
         .map((song) => [
           song.id,
           {
-            title: foldText(song.title),
-            aliases: foldFields(song.aliases),
-            artist: foldText(song.artist ?? ""),
-            categoriesAndKeywords: [
-              foldFields(song.keywords ?? []),
-              ...song.categoryIds.map((id) => categoryText.get(id) ?? ""),
-            ].join(" "),
+            title: indexText([song.title]),
+            aliases: indexText(song.aliases),
+            artist: indexText([song.artist ?? ""]),
+            categoriesAndKeywords: indexText(
+              song.keywords ?? [],
+              song.categoryIds.map((id) => categoryText.get(id) ?? ""),
+            ),
           },
         ]),
     ),
@@ -105,9 +124,9 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
       snapshot.videos.map((video) => [
         video.id,
         {
-          keywords: foldFields(video.keywords ?? []),
-          titles: foldFields([video.title ?? "", video.partTitle ?? ""]),
-          uploaderAndTags: foldFields([
+          keywords: indexText(video.keywords ?? []),
+          titles: indexText([video.title ?? "", video.partTitle ?? ""]),
+          uploaderAndTags: indexText([
             ...(video.sourceTags ?? []),
             video.uploaderMid === null
               ? ""

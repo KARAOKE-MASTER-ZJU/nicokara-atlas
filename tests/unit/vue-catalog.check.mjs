@@ -1,5 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {
+  formatSearchFilter,
+  parseSearchQuery,
+} from "../../apps/web/src/domain/catalog/query.ts";
+import {
+  catalogChoices,
+  suggestSearch,
+} from "../../apps/web/src/domain/catalog/suggestions.ts";
 import { indexCatalog } from "../../apps/web/src/domain/catalog/index.ts";
 import {
   catalogForReading,
@@ -315,6 +323,115 @@ test("搜 Palette 和偶像大师时，曲名与分类同时命中的歌排在�
     searchCatalog(index, "Palette アイマス", []).map(({ song }) => song.id),
     ["palette"],
   );
+});
+
+test("只识别半角英文前缀，只有带前缀的条件可以排除", () => {
+  const input =
+    'UP:"One Two" -CaT:Live -ARTIST:Li -Aria- up：X ＵＰ:Y 歌手:明 vocal:off "two words"';
+  assert.deepEqual(
+    parseSearchQuery(input).map(({ field, excluded, value }) => [
+      field,
+      excluded,
+      value,
+    ]),
+    [
+      ["up", false, "One Two"],
+      ["cat", true, "Live"],
+      ["artist", true, "Li"],
+      [null, false, "-Aria-"],
+      [null, false, "up：X"],
+      [null, false, "ＵＰ:Y"],
+      [null, false, "歌手:明"],
+      [null, false, "vocal:off"],
+      [null, false, "two words"],
+    ],
+  );
+});
+
+test("分类、演唱者、UP 主条件逐个求交，排除 UP 主只移走他的资源", () => {
+  const rows = (query, selected = []) =>
+    searchCatalog(catalog, query, selected).map(({ song, resources }) => [
+      song.id,
+      resources.map((item) => item.id),
+    ]);
+  assert.deepEqual(
+    rows('星图 CAT:"Alias A" artist:手 up:1 -up:上传者二', ["vocal:on"]),
+    [["sa", ["a3"]]],
+  );
+  assert.deepEqual(rows('cat:"组合 A" -artist:"手 A"'), [["sd", ["d1"]]]);
+  assert.deepEqual(rows('星图 -cat:"组合 B" -up:1'), [["sa", ["a2"]]]);
+  assert.deepEqual(rows("up:上传者"), []);
+  assert.deepEqual(rows("up:1 up:2"), []);
+  assert.deepEqual(rows("cat:组合"), []);
+  assert.deepEqual(
+    rows('cat:"企划 A"').map(([id]) => id),
+    ["sa", "sc"],
+  );
+  assert.deepEqual(rows("-星图"), rows("星图"));
+});
+
+test("带引号的普通词在单个字段内连续匹配，未识别的语法仍搜原文", () => {
+  const name = 'Band "A" \\ Remix\tLive';
+  assert.equal(
+    parseSearchQuery(formatSearchFilter("cat", name, false))[0].value,
+    name,
+  );
+  const index = indexCatalog({
+    version: "1",
+    categories: [],
+    uploaders: [],
+    videos: [],
+    songs: [
+      song("phrase", "Blue Sky 演出", "", []),
+      song("split", "Blue", "Sky", []),
+      song("gap", "Blue New Sky", "", []),
+      { ...song("aliases", "演出", "", []), aliases: ["Blue", "Sky"] },
+      song("literal", "-Aria- up:星 vocal:off 歌手:明", "", []),
+    ],
+  });
+  const ids = (query) =>
+    searchCatalog(index, query, []).map((row) => row.song.id);
+  assert.deepEqual(ids('"BLUE SKY"'), ["phrase"]);
+  assert.deepEqual(
+    new Set(ids("blue sky")),
+    new Set(["phrase", "split", "gap", "aliases"]),
+  );
+  for (const query of ["-Aria-", "up：星", "vocal:off", "歌手:明"])
+    assert.deepEqual(ids(query), ["literal"]);
+  assert.deepEqual(ids("up:星"), []);
+});
+
+test("候选保留分类原名和上级，同名 UP 主填入各自的编号", () => {
+  const index = indexCatalog({
+    ...catalog.snapshot,
+    uploaders: [
+      { mid: 1, name: "同名", updatedAt: "" },
+      { mid: 2, name: "同名", updatedAt: "" },
+    ],
+  });
+  const choices = catalogChoices(index);
+  const find = (query) =>
+    suggestSearch(choices, parseSearchQuery(query)[0]).flatMap(
+      (group) => group.items,
+    );
+  const uploaders = find("-UP:同");
+  assert.deepEqual(
+    uploaders.map((item) => [item.syntax, item.detail]),
+    [
+      ["-up:1", "mid 1"],
+      ["-up:2", "mid 2"],
+    ],
+  );
+  assert.deepEqual(
+    searchCatalog(index, uploaders[0].syntax, []).flatMap((row) =>
+      row.resources.map((item) => item.id),
+    ),
+    ["a2"],
+  );
+  const [category] = find('cat:"alias a"');
+  assert.equal(category.syntax, 'cat:"组合 A"');
+  assert.equal(category.detail, "企划 A");
+  assert.deepEqual(find("不存在"), []);
 });
 
 test("假名可以互搜，曲名和别名、演唱者、关键词、资源标题、来源依次排序", () => {

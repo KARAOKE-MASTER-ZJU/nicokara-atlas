@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from "vue";
-import SearchField from "@/components/ui/SearchField.vue";
+import CatalogSearch from "@/features/catalog/CatalogSearch.vue";
 import FilterDrawer from "@/components/ui/FilterDrawer.vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import AtlasPager from "@/components/ui/AtlasPager.vue";
@@ -179,12 +179,7 @@ defineExpose({ resetAfterRestore });
               inlineFilters ? (showFilters ? "收起筛选" : "展开筛选") : "筛选"
             }}{{ selected.size ? " · " + selected.size : "" }}
           </button>
-          <SearchField
-            v-model="query"
-            label="搜索歌曲或资源"
-            input-id="search"
-            variant="catalog"
-          />
+          <CatalogSearch v-model="query" :index="edit.index" />
         </div>
         <div v-show="inlineFilters && showFilters" ref="editPanelHost"></div>
         <div v-if="chips.length" class="selected-box" aria-label="已选筛选条件">
@@ -399,6 +394,7 @@ defineExpose({ resetAfterRestore });
     border-block-end: 1px solid var(--line);
   }
   .catalog-search-row {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
