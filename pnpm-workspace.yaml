@@ -9,4 +9,3 @@ verifyDepsBeforeRun: false
 
 allowBuilds:
   esbuild: true
-  workerd: true

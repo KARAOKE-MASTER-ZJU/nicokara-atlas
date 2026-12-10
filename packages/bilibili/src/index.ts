@@ -14,7 +14,6 @@ import { AdaptiveSearchPolicy } from "./search-policy.js";
 import { readSourcePage } from "./source-import.js";
 
 export { createSearchCache } from "./cache.js";
-export { toResponse } from "./result.js";
 export { enrichVideoDuration, searchCacheKey } from "./search.js";
 export {
   AdaptiveSearchPolicy,

@@ -36,7 +36,7 @@ pnpm dev
 
 ## 参与开发
 
-项目基于 **Vue 3 + TypeScript + Vite**、**Node.js 24 + Fastify 5 + PostgreSQL** 与 **Cloudflare Workers** 构建，使用 **pnpm workspace** 管理。
+项目基于 **Vue 3 + TypeScript + Vite** 和 **Node.js 24 + Fastify 5 + PostgreSQL** 构建，使用 **pnpm workspace** 管理。
 
 工程目录、本地前后端联调、命令速查、测试、打包发布与跨电脑协作见[开发说明](DEVELOP.md)，模块分工见[架构导航](docs/architecture.md)，早期建站记录见[历史建站方案](docs/history/README-before-github.md)。
 

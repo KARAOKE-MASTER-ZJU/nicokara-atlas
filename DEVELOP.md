@@ -9,8 +9,7 @@ apps/
 ├── web/                  # Vue 3 + TypeScript + Vite 前端（源码在 src/，内置曲库在 data/）
 ├── server/               # Node.js 24 + Fastify 5 + TypeScript 主后端（含订阅、失效检查的后台循环）
 ├── importer/             # 企划导入工作程序（Node 直接跑 TS，不依赖 npm 包）
-├── vocal-worker/         # 人声检测工作程序（Python + ONNX Runtime）
-└── worker/               # Cloudflare Edge Worker（TypeScript 入口）
+└── vocal-worker/         # 人声检测工作程序（Python + ONNX Runtime）
 packages/
 ├── shared/               # 跨端纯业务规则（@atlas/shared/rules/*）与 Node 工具（@atlas/shared/node/*）
 └── bilibili/             # 运行时无关的 B 站上游查询、分页、限速与缓存库
@@ -33,7 +32,7 @@ docs/                     # 架构、运维与历史文档
 
 - **前端**：Vue 3 + Pinia + Vite，开启 strict TypeScript（`vue-tsc` 检查）。全局仅保留 `@layer`、设计 Token、双皮肤与基础基类，组件样式放在对应 SFC 中。
 - **后端**：Node.js 24 + Fastify 5 + strict TypeScript（`NodeNext`），按 `http/routes`（路由与校验）→ `modules`（业务服务与 Repository）→ `infra/db`（连接池与显式 `PoolClient` 事务）分层，保留既有 PostgreSQL 表结构。
-- **共享包与边缘端**：`packages/shared` 与 `packages/bilibili` 均为纯 TypeScript 源码，由 `tsc` 生成产物和声明；`apps/worker` 使用锁定版 Wrangler 生成绑定类型。
+- **共享包** `packages/shared` 和 `packages/bilibili` 由 `tsc` 编译，生成 JavaScript 和类型声明。
 - **运行时配置**：浏览器通过同源 `/src/runtime-config.json` 读取公开配置。静态构建默认为 `isolated`，显式本机代理和 ECS 包为 `ecs`（同源 `/api`），支持独立替换且不改变 `/assets/` 静态资源哈希。
 - **发布路径解耦**：ECS 打包器按 [ops/ecs/release-files.json](ops/ecs/release-files.json) 投影线上服务认识的稳定入口，源码搬迁不影响生产 systemd、Nginx 与回滚。
 
@@ -125,7 +124,7 @@ pnpm dev:backend
 | `pnpm build:server`                  | 仅构建共享包与服务端 TypeScript                                            |
 | `pnpm --filter=@atlas/web run build` | 仅构建前端静态产物                                                         |
 | `pnpm lint`                          | 运行全仓 ESLint 检查                                                       |
-| `pnpm typecheck`                     | 运行服务端、共享包、工具脚本、Worker 与前端 `vue-tsc` 类型检查             |
+| `pnpm typecheck`                     | 运行服务端、共享包、工具脚本、企划导入程序与前端 `vue-tsc` 类型检查        |
 | `pnpm test`                          | 运行离线契约测试（`pnpm test:list` 查看清单）                              |
 | `pnpm test:local`                    | 运行本地启动、隔离代理与发布包集成检查                                     |
 | `pnpm test:browser`                  | 运行 Chromium 根页与公共弹窗浏览器契约检查                                 |
@@ -175,7 +174,6 @@ Windows PowerShell 可直接运行 `pnpm deploy:check`。生成的发布包包�
 ### 正式发布
 
 - **ECS 发布**：获准发布时，在具备 Workbench CLI 与 ECS 权限的 Windows PowerShell 运行 `pnpm deploy`。脚本会上传 release、原子切换 `current` 并执行健康检查，失败时自动回滚至旧版本；生产配置与数据库保持原位，日常发布不传账户重置参数。详细运维、日志排查、备份与回滚见 [ECS 运维说明](apps/server/README.md)。
-- **Cloudflare Worker**：两份 Wrangler 原始配置（主站与旧站 308 跳转）的本地 dry-run 与发布见 [Worker 说明](apps/worker/README.md)。
 
 ## 跨电脑协作
 
@@ -194,15 +192,14 @@ git switch --no-track -c refactor/my-task upstream/main
 
 ## 相关文档
 
-| 文档                                    | 内容                                          |
-| --------------------------------------- | --------------------------------------------- |
-| [架构导航](docs/architecture.md)        | 全仓模块分工、依赖关系与入口定位              |
-| [重构设计](docs/redesign.md)            | 数据模型、审核、收录流水线与实施步骤          |
-| [ECS 运维说明](apps/server/README.md)   | 线上进程、日志、发布前后检查与回滚            |
-| [备份与恢复](docs/ecs-backups.md)       | 加密分片备份、定时任务与独立空库恢复演练      |
-| [Worker 说明](apps/worker/README.md)    | Cloudflare Edge 入口、Wrangler 配置与本地验证 |
-| [KTV 点歌](apps/server/KTV.md)          | 点歌平台接口、单首与分批点歌、测试说明        |
-| [企划导入](docs/importer.md)            | 导入程序、工作程序协议、目录与导入            |
-| [人声检测](apps/vocal-worker/README.md) | 人声检测工作程序、模型与运行                  |
-| [工作程序服务](ops/workers/README.md)   | 两个工作程序的 systemd 安装与升级             |
-| [测试说明](tests/README.md)             | 离线、浏览器与本地启动检查入口                |
+| 文档                                    | 内容                                     |
+| --------------------------------------- | ---------------------------------------- |
+| [架构导航](docs/architecture.md)        | 全仓模块分工、依赖关系与入口定位         |
+| [重构设计](docs/redesign.md)            | 数据模型、审核、收录流水线与实施步骤     |
+| [ECS 运维说明](apps/server/README.md)   | 线上进程、日志、发布前后检查与回滚       |
+| [备份与恢复](docs/ecs-backups.md)       | 加密分片备份、定时任务与独立空库恢复演练 |
+| [KTV 点歌](apps/server/KTV.md)          | 点歌平台接口、单首与分批点歌、测试说明   |
+| [企划导入](docs/importer.md)            | 导入程序、工作程序协议、目录与导入       |
+| [人声检测](apps/vocal-worker/README.md) | 人声检测工作程序、模型与运行             |
+| [工作程序服务](ops/workers/README.md)   | 两个工作程序的 systemd 安装与升级        |
+| [测试说明](tests/README.md)             | 离线、浏览器与本地启动检查入口           |

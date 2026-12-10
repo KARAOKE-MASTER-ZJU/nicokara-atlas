@@ -126,33 +126,29 @@ test("visitor initialization failure does not prevent a working primary search",
   }
 });
 
-for (const host of [
-  "http://localhost:8787",
-  "https://nicokara-atlas.nsh1ro.workers.dev",
-])
-  test("primary failure never uses community search: " + host, async () => {
-    const originalFetch = globalThis.fetch;
-    const bilibili = createBilibiliClient({ policy });
-    const calls = [];
-    const cache = { match: async () => null, put: async () => {} };
-    globalThis.fetch = async (url) => {
-      calls.push(String(url));
-      throw new Error("Network unavailable");
-    };
-    try {
-      const response = await bilibili.fetch(
-        new Request(host + "/api/bilibili-search?keyword=Test"),
-        { cache, waitUntil() {} },
-      );
-      assert.equal(response.status, 502);
-      assert.equal((await response.json()).success, false);
-      assert.ok(calls.length > 0);
-      for (const url of calls)
-        assert.match(new URL(url).hostname, /(^|\.)bilibili\.com$/);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  });
+test("local search never falls back to community search when Bilibili is unavailable", async () => {
+  const originalFetch = globalThis.fetch;
+  const bilibili = createBilibiliClient({ policy });
+  const calls = [];
+  const cache = { match: async () => null, put: async () => {} };
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    throw new Error("Network unavailable");
+  };
+  try {
+    const response = await bilibili.fetch(
+      new Request("http://localhost:8787/api/bilibili-search?keyword=Test"),
+      { cache, waitUntil() {} },
+    );
+    assert.equal(response.status, 502);
+    assert.equal((await response.json()).success, false);
+    assert.ok(calls.length > 0);
+    for (const url of calls)
+      assert.match(new URL(url).hostname, /(^|\.)bilibili\.com$/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 test("full search follows subsequent pages within the five-page limit for each modifier", async () => {
   const originalFetch = globalThis.fetch;
   const bilibili = createBilibiliClient({ policy });
