@@ -28,7 +28,7 @@ Windows PowerShell 的 `pnpm run deploy:check` 只在本机构建和打包。其
 | 本机加密备份、最近成功状态 | `/var/lib/nicokara-atlas/backups/`、其中的 `status.json`                                                                       |
 | 站点 Nginx 配置            | [domain-https.conf](../../ops/ecs/nginx/domain-https.conf)、[domain-top-https.conf](../../ops/ecs/nginx/domain-top-https.conf) |
 
-线上出现问题时，先用 `journalctl -u nicokara-ecs` 查主进程。检查发布后根页和实际哈希资产可达，不把环境文件打印到日志。两份 Cloudflare 入口的本地检查见 [Worker](../worker/README.md)。旧站跳转仍在，历史 Supabase 曲库不作为回滚数据库。
+线上出现问题时，先用 `journalctl -u nicokara-ecs` 查主进程。检查发布后根页和实际哈希资产可达，不把环境文件打印到日志。旧站跳转仍在，历史 Supabase 曲库不作为回滚数据库。
 
 ## 备份、恢复与检查
 
