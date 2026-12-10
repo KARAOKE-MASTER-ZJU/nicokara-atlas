@@ -130,7 +130,7 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
       "POST",
       "/reports",
       { videoId: id("BV1aa411c7mA"), kind: "dead_link" },
-      null,
+      "member-token",
     );
     await call("PATCH", "/videos/" + id("BV1bb411c7mB", 2), {
       available: false,

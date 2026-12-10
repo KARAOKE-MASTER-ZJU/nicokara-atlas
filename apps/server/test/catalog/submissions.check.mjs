@@ -60,7 +60,7 @@ const readers = {
   },
 };
 
-async function setup() {
+async function setup({ boundMember = true } = {}) {
   const db = await openTestDatabase();
   const profile = randomUUID();
   await db.query(
@@ -80,7 +80,7 @@ async function setup() {
     "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
     [tokenHash("member-token"), member],
   );
-  await bindTestAccount(db, "member");
+  if (boundMember) await bindTestAccount(db, "member");
   const api = createTestApp(db, { readers });
   const call = async (method, url, body, signedIn = true) => {
     const response = await api.inject({
@@ -127,7 +127,7 @@ async function setup() {
   const library = async () => (await call("GET", "/library?all=1")).body;
   const video = async (bvid, page = 1) =>
     (await library()).videos.find((v) => v.bvid === bvid && v.page === page);
-  return { db, call, library, video };
+  return { db, call, library, video, memberId: member };
 }
 
 test("自动挂歌只在曲名和演唱者都对上、且只对上一首时发生", () => {
@@ -443,8 +443,8 @@ test("未登录不能收录", async () => {
   }
 });
 
-test("任何人都能报错；报错不改变审核状态，登录用户都能标为已解决或忽略", async () => {
-  const { db, call, video } = await setup();
+test("报错需要登录，未绑定的普通账号也能提交。报错保留审核状态，处理需要整理权限", async () => {
+  const { db, call, video, memberId } = await setup({ boundMember: false });
   try {
     await call("POST", "/submissions", {
       links: ["BV1aa411c7mA", "BV1bb411c7mB"],
@@ -452,12 +452,20 @@ test("任何人都能报错；报错不改变审核状态，登录用户都能�
     });
     const a = (await video("BV1aa411c7mA")).id;
     const b = (await video("BV1bb411c7mB")).id;
+    const guest = await call(
+      "POST",
+      "/reports",
+      { videoId: a, kind: "dead_link" },
+      false,
+    );
+    assert.equal(guest.status, 401);
+    assert.equal(guest.body.message, "请先登录后再报错");
     for (const [videoId, kind] of [
       [a, "wrong_vocal"],
       [b, "wrong_song"],
     ])
       assert.equal(
-        (await call("POST", "/reports", { videoId, kind }, false)).status,
+        (await call("POST", "/reports", { videoId, kind }, "member")).status,
         200,
       );
     assert.equal((await video("BV1aa411c7mA")).status, "reviewed");
@@ -465,13 +473,15 @@ test("任何人都能报错；报错不改变审核状态，登录用户都能�
       (await call("GET", "/reports")).body.map((r) => r.videoId).sort(),
       [a, b].sort(),
     );
+    await bindTestAccount(db, "member");
     const byMember = await call(
       "POST",
       "/reports/resolve",
       { videoIds: [a], resolution: "resolved" },
       "member",
     );
-    assert.equal(byMember.status, 403, "处理报错要受信任账号");
+    assert.equal(byMember.status, 403);
+    assert.equal(byMember.body.code, "CURATE_FORBIDDEN");
     await call("POST", "/reports/resolve", {
       videoIds: [a],
       resolution: "resolved",
@@ -482,13 +492,16 @@ test("任何人都能报错；报错不改变审核状态，登录用户都能�
     });
     assert.deepEqual((await call("GET", "/reports")).body, []);
     const closed = await db.query(
-      "SELECT video_id,resolution FROM reports ORDER BY video_id",
+      "SELECT video_id,resolution,reporter FROM reports ORDER BY video_id",
     );
+    const reporter = "user:" + memberId;
     assert.deepEqual(
-      closed.rows.map((row) => [row.video_id, row.resolution]).sort(),
+      closed.rows
+        .map((row) => [row.video_id, row.resolution, row.reporter])
+        .sort(),
       [
-        [a, "resolved"],
-        [b, "ignored"],
+        [a, "resolved", reporter],
+        [b, "ignored", reporter],
       ].sort(),
     );
     assert.equal(

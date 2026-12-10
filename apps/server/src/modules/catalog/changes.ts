@@ -554,15 +554,15 @@ export async function applyChanges(
 }
 
 /**
- * 报错：记一条报错（未登录也可以）。报错与审核状态无关，不改动资源
+ * 以登录账号记录报错，保留资源当前的审核状态。
  * @param pool 数据库连接池
  * @param input { videoId, kind, note }
- * @param actor 当前登录账号；未登录为 null
+ * @param actor 提交报错的账号
  */
 export async function reportVideo(
   pool: Pick<Pool, "connect">,
   input: unknown,
-  actor: Actor | null,
+  actor: Actor,
 ) {
   if (!isRecord(input)) throw fail(400, "报错格式不正确");
   const videoId = checkId(input.videoId, "资源");
@@ -578,7 +578,7 @@ export async function reportVideo(
       videoId,
       kind: input.kind as string,
       note: note.trim(),
-      reporter: actor ? actorKey(actor) : "guest",
+      reporter: actorKey(actor),
     });
   });
   return { reported: true };

@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { reportVideo, resolveVideoReports } from "@/modules/catalog/changes.js";
 import { readOpenReports } from "@/modules/catalog/read.js";
+import { fail } from "@/modules/catalog/model.js";
 import { expandLink, submitLinks } from "@/modules/submissions/service.js";
 import { account } from "@/http/request.js";
 import type { ApiOptions, JsonRoute } from "@/http/request.js";
@@ -35,10 +36,11 @@ export const submissionRoutes: FastifyPluginAsync<ApiOptions> = async (
     ),
   );
 
-  // 报错：未登录也可以
+  // 所有登录账号都可以提交报错。
   app.post<JsonRoute>("/api/reports", async (request) => {
     const actor = await account(pool, request).catch((error) => {
-      if ((error as { status?: number }).status === 401) return null;
+      if ((error as { status?: number }).status === 401)
+        throw fail(401, "请先登录后再报错");
       throw error;
     });
     return reportVideo(pool, request.body, actor);
