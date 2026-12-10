@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import {
+  computed,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  reactive,
+  ref,
+} from "vue";
 import AppDialog from "@/components/ui/AppDialog.vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import { useNotice } from "@/composables/notice.ts";
@@ -35,13 +42,21 @@ const workers = ref<Worker[]>([]);
 const sources = ref<ImportSource[]>([]);
 const jobs = ref<WorkerJob[]>([]);
 const runs = ref<TaskRun[]>([]);
+const loaded = ref(false);
 const loading = ref(true);
 const error = ref("");
 const pending = ref("");
 const now = ref(Date.now());
 
+// 有采集在跑时刷新快一些；切走或页面不可见时停止轮询与监听
+let timer: ReturnType<typeof setTimeout> | undefined;
+let active = false;
+let request = 0;
+
 async function load() {
+  const ticket = ++request;
   clearTimeout(timer);
+  if (!loaded.value) loading.value = true;
   try {
     const [w, s, j, status] = await Promise.all([
       listWorkers(),
@@ -49,44 +64,51 @@ async function load() {
       listJobs(),
       readSiteStatus(),
     ]);
+    if (ticket !== request) return;
     workers.value = w;
     sources.value = [...s].sort(
       (a, b) => order.indexOf(a.id) - order.indexOf(b.id),
     );
     jobs.value = j;
     runs.value = [...status.running];
+    loaded.value = true;
     error.value = "";
   } catch (cause) {
-    error.value = errorMessage(cause);
+    if (ticket === request) error.value = errorMessage(cause);
   } finally {
-    loading.value = false;
-    now.value = Date.now();
-    schedule();
+    if (ticket === request) {
+      loading.value = false;
+      now.value = Date.now();
+      schedule();
+    }
   }
 }
 
-// 有采集在跑时刷新快一些；页面不可见时不刷新
-let timer: ReturnType<typeof setTimeout> | undefined;
-let alive = true;
 function schedule() {
   clearTimeout(timer);
-  if (!alive || document.hidden) return;
+  if (!active || document.hidden) return;
   const busy = sources.value.some((source) => activeJob(source));
   timer = setTimeout(load, busy ? 4000 : 15000);
 }
 function onVisibility() {
+  if (!active) return;
   if (document.hidden) clearTimeout(timer);
   else void load();
 }
-onMounted(() => {
-  void load();
-  document.addEventListener("visibilitychange", onVisibility);
-});
-onBeforeUnmount(() => {
-  alive = false;
+function stopPolling() {
+  active = false;
+  request++;
   clearTimeout(timer);
   document.removeEventListener("visibilitychange", onVisibility);
+  adding.value = false;
+}
+onActivated(() => {
+  active = true;
+  document.addEventListener("visibilitychange", onVisibility);
+  void load();
 });
+onDeactivated(stopPolling);
+onBeforeUnmount(stopPolling);
 
 async function act(
   id: string,
@@ -324,7 +346,11 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
   <section class="import-page" data-import-page>
     <div v-if="error && !loading" class="load-error" role="alert">
       <AtlasIcon name="alert" />
-      <span>刷新失败：{{ error }}</span>
+      <span>{{
+        loaded
+          ? "刷新失败，当前显示上次载入的内容：" + error
+          : "载入失败：" + error
+      }}</span>
       <button type="button" class="text-button" @click="load">重试</button>
     </div>
 
@@ -340,7 +366,8 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
           <AtlasIcon name="plus" />添加工作程序
         </button>
       </header>
-      <p v-if="loading" class="empty">正在载入…</p>
+      <p v-if="loading && !loaded" class="empty">正在载入…</p>
+      <p v-else-if="!loaded && error" class="empty">暂时无法载入</p>
       <p v-else-if="!workers.length" class="empty">还没有工作程序</p>
       <ul v-else class="worker-list">
         <li
@@ -389,7 +416,8 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
           </p>
         </div>
       </header>
-      <p v-if="loading" class="empty">正在载入…</p>
+      <p v-if="loading && !loaded" class="empty">正在载入…</p>
+      <p v-else-if="!loaded && error" class="empty">暂时无法载入</p>
       <ul v-else class="project-list">
         <li
           v-for="source in sources"

@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import {
+  computed,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  reactive,
+  ref,
+} from "vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import {
   ago,
@@ -31,48 +38,72 @@ const status = ref<SiteStatus | null>(null);
 const error = ref("");
 const loading = ref(true);
 const refreshing = ref(false);
+const showRefreshing = ref(false);
 // 用于「多久以前」随时间更新
 const now = ref(Date.now());
 
-// 有任务在跑时刷新快一些；页面不可见时不刷新
+// 有任务在跑时刷新快一些；切走或页面不可见时停止轮询与监听
 const FAST_MS = 5_000;
 const SLOW_MS = 30_000;
 let timer: ReturnType<typeof setTimeout> | undefined;
-let alive = true;
+let spinTimer: ReturnType<typeof setTimeout> | undefined;
+let active = false;
+let request = 0;
 
 async function load() {
+  const ticket = ++request;
   clearTimeout(timer);
+  clearTimeout(spinTimer);
   refreshing.value = true;
+  if (status.value) {
+    spinTimer = setTimeout(() => {
+      if (ticket === request && refreshing.value) showRefreshing.value = true;
+    }, 400);
+  }
   try {
-    status.value = await readSiteStatus();
+    const nextStatus = await readSiteStatus();
+    if (ticket !== request) return;
+    status.value = nextStatus;
     error.value = "";
   } catch (cause) {
-    error.value = errorMessage(cause);
+    if (ticket === request) error.value = errorMessage(cause);
   } finally {
-    loading.value = false;
-    refreshing.value = false;
-    now.value = Date.now();
-    schedule();
+    if (ticket === request) {
+      clearTimeout(spinTimer);
+      loading.value = false;
+      refreshing.value = false;
+      showRefreshing.value = false;
+      now.value = Date.now();
+      schedule();
+    }
   }
 }
 function schedule() {
   clearTimeout(timer);
-  if (!alive || document.hidden) return;
+  if (!active || document.hidden) return;
   timer = setTimeout(load, status.value?.running.length ? FAST_MS : SLOW_MS);
 }
 function onVisibility() {
+  if (!active) return;
   if (document.hidden) clearTimeout(timer);
   else void load();
 }
-onMounted(() => {
-  void load();
-  document.addEventListener("visibilitychange", onVisibility);
-});
-onBeforeUnmount(() => {
-  alive = false;
+function stopPolling() {
+  active = false;
+  request++;
   clearTimeout(timer);
+  clearTimeout(spinTimer);
+  refreshing.value = false;
+  showRefreshing.value = false;
   document.removeEventListener("visibilitychange", onVisibility);
+}
+onActivated(() => {
+  active = true;
+  document.addEventListener("visibilitychange", onVisibility);
+  void load();
 });
+onDeactivated(stopPolling);
+onBeforeUnmount(stopPolling);
 
 type Tone = "ok" | "warn" | "bad" | "off";
 const health = computed(() => {
@@ -288,7 +319,8 @@ const songText = (video: RunVideo) =>
     <template v-else>
       <div v-if="error" class="load-error" role="alert">
         <AtlasIcon name="alert" />
-        <span>刷新失败：{{ error }}</span>
+        <span>刷新失败，当前显示上次载入的内容：{{ error }}</span>
+        <button type="button" class="text-button" @click="load">重试</button>
       </div>
 
       <section class="card">
@@ -299,6 +331,7 @@ const songText = (video: RunVideo) =>
             <button
               type="button"
               class="refresh-mini"
+              :class="{ 'is-spinning': showRefreshing }"
               title="立即刷新"
               aria-label="立即刷新"
               :disabled="refreshing"
@@ -1229,6 +1262,22 @@ const songText = (video: RunVideo) =>
   .status-page .load-error > :deep(svg) {
     flex: none;
     color: var(--danger);
+  }
+  .status-page .load-error span {
+    flex: 1;
+  }
+  .refresh-mini.is-spinning :deep(svg) {
+    animation: status-spin 1.1s linear infinite;
+  }
+  @keyframes status-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .refresh-mini.is-spinning :deep(svg) {
+      animation: none;
+    }
   }
 
   @media (max-width: 760px) {

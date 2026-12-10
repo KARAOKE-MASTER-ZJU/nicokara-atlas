@@ -693,6 +693,252 @@ try {
     .waitFor();
   await bindPage.close();
 
+  // 五个管理/辅助页的 KeepAlive 保活、后台刷新、失败提示与换号清缓存
+  const keepPage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  let currentUser = {
+    username: "adminA",
+    must_change_password: false,
+    role: "admin",
+    bilibili_mid: null,
+    bilibili_name: null,
+  };
+  let usersHold = null;
+  let usersNextMode = "ok-a";
+  let statusHold = null;
+
+  const statusPayload = {
+    generatedAt: stamp,
+    service: { startedAt: stamp, readOnly: false, backgroundJobs: true },
+    bilibili: { state: "ok", intervalSeconds: [2, 4], until: null },
+    catalog: {
+      songs: 1,
+      videos: 3,
+      recent: 1,
+      pending: 1,
+      unreviewed: 1,
+      reported: 0,
+      unavailable: 0,
+      excluded: 0,
+      dueForCheck: 0,
+    },
+    running: [],
+    availability: { pausedUntil: null, nextAt: null },
+    nextSubscription: null,
+    recent: [],
+    editors: [],
+  };
+  const reviewLibrary = {
+    ...sampleLibrary,
+    videos: [
+      ...sampleLibrary.videos,
+      {
+        id: "v_unrev_1",
+        songId: "s_bind_01",
+        bvid: "BV1xx411c7m2",
+        cid: 2,
+        page: 1,
+        title: "待审核 KTV",
+        partTitle: "",
+        uploaderMid: 12345678,
+        duration: 180,
+        vocal: "off",
+        available: true,
+        priority: 0,
+        status: "unreviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+      {
+        id: "v_pend_1",
+        songId: null,
+        bvid: "BV1xx411c7m3",
+        cid: 3,
+        page: 1,
+        title: "待入库视频",
+        partTitle: "",
+        uploaderMid: 12345678,
+        duration: 180,
+        vocal: "unknown",
+        available: true,
+        priority: 0,
+        status: "pending",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+    ],
+  };
+
+  const makeUsersPage = (username) => ({
+    users: [
+      {
+        id: "u-" + username,
+        username,
+        createdAt: "2026-11-05T00:00:00.000Z",
+        role: "user",
+        disabled: false,
+        mustChangePassword: false,
+        bilibiliMid: null,
+        bilibiliName: null,
+        bilibiliHistoryMids: [],
+        changes: 3,
+        songs: 1,
+        videos: 1,
+        excluded: 0,
+        throttled: false,
+      },
+    ],
+    total: 1,
+    page: 1,
+    pageSize: 20,
+    counts: { all: 1, trusted: 0, user: 1, admin: 0, disabled: 0 },
+  });
+
+  await keepPage.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: reviewLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/users/session")
+      return currentUser
+        ? route.fulfill({ json: currentUser })
+        : route.fulfill({ status: 401, json: { message: "请先登录" } });
+    if (url.pathname === "/api/users/logout") {
+      currentUser = null;
+      return route.fulfill({ json: { success: true } });
+    }
+    if (url.pathname === "/api/users/login") {
+      const body = route.request().postDataJSON();
+      currentUser = {
+        username: body?.username || "adminB",
+        must_change_password: false,
+        role: "admin",
+        bilibili_mid: null,
+        bilibili_name: null,
+      };
+      return route.fulfill({ json: currentUser });
+    }
+    if (url.pathname === "/api/status") {
+      if (statusHold) {
+        const wait = statusHold;
+        statusHold = null;
+        await wait.promise;
+      }
+      return route.fulfill({ json: statusPayload });
+    }
+    if (url.pathname === "/api/admin/users") {
+      if (usersHold) {
+        const wait = usersHold;
+        usersHold = null;
+        await wait.promise;
+      }
+      if (usersNextMode === "fail")
+        return route.fulfill({ status: 500, json: { message: "数据库繁忙" } });
+      if (usersNextMode === "ok-updated")
+        return route.fulfill({ json: makeUsersPage("mika_updated") });
+      if (usersNextMode === "ok-b")
+        return route.fulfill({ json: makeUsersPage("bob_user") });
+      return route.fulfill({ json: makeUsersPage("mika_ktv") });
+    }
+    return route.continue();
+  });
+
+  const defer = () => {
+    let resolve;
+    const promise = new Promise((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+
+  await keepPage.goto(origin + "/");
+  await keepPage.locator("[data-account]").getByText("adminA").waitFor();
+
+  // 1. 首次进用户页载入 mika_ktv，打开行菜单，切走后按住刷新请求再切回：旧内容立刻可见、无「正在载入…」、原菜单已关闭
+  await keepPage.locator("[data-page=users]").click();
+  await keepPage.locator("[data-user=mika_ktv]").waitFor();
+  await keepPage.locator("[data-user-menu=u-mika_ktv]").click();
+  await keepPage.locator("[data-row-menu]").waitFor();
+  await keepPage.locator("nav [data-page=library]").click();
+
+  const holdFail = defer();
+  usersHold = holdFail;
+  usersNextMode = "fail";
+  await keepPage.locator("[data-page=users]").click();
+  await keepPage.locator("[data-user=mika_ktv]").waitFor();
+  assert.equal(await keepPage.getByText("正在载入…").count(), 0);
+  assert.equal(await keepPage.locator("[data-row-menu]").count(), 0);
+
+  // 2. 后台刷新失败：旧内容保留，顶部显示失败横条和重试；点重试后更新为新数据且横条消失
+  holdFail.resolve();
+  const usersError = keepPage
+    .locator("[data-users-page] .load-error")
+    .getByText(/刷新失败，当前显示上次载入的内容：数据库繁忙/);
+  await usersError.waitFor();
+  await keepPage.locator("[data-user=mika_ktv]").waitFor();
+  usersNextMode = "ok-updated";
+  await keepPage.locator("[data-users-page] .load-error button").click();
+  await keepPage.locator("[data-user=mika_updated]").waitFor();
+  assert.equal(
+    await keepPage.locator("[data-users-page] .load-error").count(),
+    0,
+  );
+
+  // 3. 审核页被 KeepAlive 保活后，从状态页点「待入库」仍切到待入库分类；切回状态页按住刷新时旧内容立刻可见
+  await keepPage.locator("[data-page=review]").click();
+  await keepPage
+    .locator("[data-review-tab=unreviewed][aria-current=page]")
+    .waitFor();
+  await keepPage.locator("[data-page=status]").click();
+  await keepPage.locator("[data-review-link=pending]").waitFor();
+  await keepPage.locator("[data-review-link=pending]").click();
+  await keepPage
+    .locator("[data-review-tab=pending][aria-current=page]")
+    .waitFor();
+  const holdStatus = defer();
+  statusHold = holdStatus;
+  await keepPage.locator("[data-page=status]").click();
+  await keepPage.locator("[data-health=service]").waitFor();
+  assert.equal(
+    await keepPage.locator("[data-status-page]").getByText("正在载入…").count(),
+    0,
+  );
+  holdStatus.resolve();
+
+  // 4. 退出并切换账号后清空 KeepAlive 缓存，新账号切进用户页时看不到上一个账号的 mika_updated
+  await keepPage.locator("[data-account]").click();
+  await keepPage.locator("[data-logout]").click();
+  await keepPage.locator("[data-account]").getByText("登录").waitFor();
+  await keepPage.locator("[data-account]").click();
+  const loginDlg = keepPage.getByRole("dialog", { name: "用户登录" });
+  await loginDlg.getByLabel("用户名").fill("adminB");
+  await loginDlg.getByLabel("密码").fill("secret");
+  await loginDlg.getByRole("button", { name: "登录", exact: true }).click();
+  await keepPage.locator("[data-account]").getByText("adminB").waitFor();
+
+  const holdB = defer();
+  usersHold = holdB;
+  usersNextMode = "ok-b";
+  await keepPage.locator("[data-page=users]").click();
+  await keepPage.locator("[data-users-page]").getByText("正在载入…").waitFor();
+  assert.equal(await keepPage.locator("[data-user=mika_updated]").count(), 0);
+  holdB.resolve();
+  await keepPage.locator("[data-user=bob_user]").waitFor();
+  await keepPage.close();
+
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
   );

@@ -2,15 +2,15 @@
 import {
   computed,
   nextTick,
+  onActivated,
   onBeforeUnmount,
-  onMounted,
+  onDeactivated,
   ref,
   watch,
 } from "vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import AtlasPager from "@/components/ui/AtlasPager.vue";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
-import StatusMessage from "@/components/ui/StatusMessage.vue";
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import { setUserDisabled } from "@/services/api/status-client.ts";
@@ -43,13 +43,24 @@ const query = ref("");
 const page = ref(1);
 const result = ref<UserPage | null>(null);
 const loading = ref(true);
+const refreshing = ref(false);
+const showRefreshing = ref(false);
 const error = ref("");
 const busy = ref("");
 
+let active = false;
 let request = 0;
+let spinTimer: ReturnType<typeof setTimeout> | undefined;
 async function load() {
   const ticket = ++request;
-  loading.value = true;
+  clearTimeout(spinTimer);
+  if (!result.value) loading.value = true;
+  else {
+    refreshing.value = true;
+    spinTimer = setTimeout(() => {
+      if (ticket === request && refreshing.value) showRefreshing.value = true;
+    }, 400);
+  }
   try {
     const next = await listUsers({
       q: query.value.trim(),
@@ -66,25 +77,33 @@ async function load() {
   } catch (cause) {
     if (ticket === request) error.value = errorMessage(cause);
   } finally {
-    if (ticket === request) loading.value = false;
+    if (ticket === request) {
+      clearTimeout(spinTimer);
+      loading.value = false;
+      refreshing.value = false;
+      showRefreshing.value = false;
+    }
   }
 }
-onMounted(load);
 watch([filter, sort], () => {
+  if (!active) return;
   page.value = 1;
   void load();
 });
-watch(page, () => void load());
+watch(page, () => {
+  if (!active) return;
+  void load();
+});
 // 输入用户名时稍等一下再查，免得每个字都发一次请求
 let typing: ReturnType<typeof setTimeout> | undefined;
 watch(query, () => {
+  if (!active) return;
   clearTimeout(typing);
   typing = setTimeout(() => {
     page.value = 1;
     void load();
   }, 250);
 });
-onBeforeUnmount(() => clearTimeout(typing));
 
 const users = computed(() => result.value?.users ?? []);
 const pageCount = computed(() =>
@@ -125,10 +144,24 @@ function pressedOutside(event: PointerEvent) {
   if (event.target.closest("[data-row-menu], [data-user-menu]")) return;
   closeMenu();
 }
-onMounted(() => document.addEventListener("pointerdown", pressedOutside));
-onBeforeUnmount(() =>
-  document.removeEventListener("pointerdown", pressedOutside),
-);
+function leave() {
+  active = false;
+  request++;
+  clearTimeout(typing);
+  clearTimeout(spinTimer);
+  refreshing.value = false;
+  showRefreshing.value = false;
+  document.removeEventListener("pointerdown", pressedOutside);
+  closeMenu();
+  confirmOpen.value = false;
+}
+onActivated(() => {
+  active = true;
+  document.addEventListener("pointerdown", pressedOutside);
+  void load();
+});
+onDeactivated(leave);
+onBeforeUnmount(leave);
 
 async function run(
   user: ManagedUser,
@@ -229,9 +262,10 @@ async function decideDisable(confirmed: boolean) {
         <button
           type="button"
           class="refresh"
+          :class="{ 'is-spinning': showRefreshing }"
           aria-label="刷新"
           title="刷新"
-          :disabled="loading"
+          :disabled="loading || refreshing"
           @click="load"
         >
           <AtlasIcon name="refresh" />
@@ -258,18 +292,22 @@ async function decideDisable(confirmed: boolean) {
         >
       </div>
 
-      <StatusMessage :text="error" tone="error" />
+      <div v-if="error && result" class="load-error" role="alert">
+        <AtlasIcon name="alert" />
+        <span>刷新失败，当前显示上次载入的内容：{{ error }}</span>
+        <button type="button" class="text-button" @click="load">重试</button>
+      </div>
       <div class="list-head" aria-hidden="true">
         <span>账号</span><span>贡献</span>
       </div>
-      <p v-if="!users.length" class="empty">
-        {{
-          loading
-            ? "正在载入…"
-            : query.trim()
-              ? "没有找到匹配的账号"
-              : "没有账号"
-        }}
+      <p v-if="loading && !result" class="empty">正在载入…</p>
+      <div v-else-if="error && !result" class="empty-error" role="alert">
+        <AtlasIcon name="alert" />
+        <span>用户列表载入失败：{{ error }}</span>
+        <button type="button" class="text-button" @click="load">重试</button>
+      </div>
+      <p v-else-if="!users.length" class="empty">
+        {{ query.trim() ? "没有找到匹配的账号" : "没有账号" }}
       </p>
       <ul v-else class="user-list">
         <li
@@ -532,6 +570,19 @@ async function decideDisable(confirmed: boolean) {
     inline-size: 15px;
     block-size: 15px;
   }
+  .refresh.is-spinning svg {
+    animation: users-spin 1.1s linear infinite;
+  }
+  @keyframes users-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .refresh.is-spinning svg {
+      animation: none;
+    }
+  }
   .toolbar {
     display: flex;
     align-items: center;
@@ -761,6 +812,31 @@ async function decideDisable(confirmed: boolean) {
     margin: 4px 6px;
     border: 0;
     border-block-start: 1px solid var(--line);
+  }
+  .load-error,
+  .empty-error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 22px 0;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .empty-error {
+    margin-block-end: 14px;
+  }
+  .load-error > :deep(svg),
+  .empty-error > :deep(svg) {
+    flex: none;
+    color: var(--danger);
+  }
+  .load-error span,
+  .empty-error span {
+    flex: 1;
   }
   .empty {
     margin: 0;

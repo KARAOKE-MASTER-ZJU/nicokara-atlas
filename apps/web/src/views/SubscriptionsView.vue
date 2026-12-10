@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import {
+  computed,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  ref,
+} from "vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
@@ -25,7 +31,8 @@ import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 const catalog = useCatalogStore(),
   notify = useNotice();
 const list = ref<Subscription[]>([]);
-const loading = ref(true),
+const loaded = ref(false),
+  loading = ref(true),
   error = ref(""),
   link = ref(""),
   name = ref(""),
@@ -78,8 +85,13 @@ const anyRunning = computed(
   () => list.value.some((item) => item.running) || checking.value,
 );
 
+let active = false;
+let request = 0;
+
 async function load() {
+  const ticket = ++request;
   clearTimeout(timer);
+  if (!loaded.value) loading.value = true;
   try {
     const before = new Set(
       list.value.filter((item) => item.running).map((item) => item.id),
@@ -88,25 +100,38 @@ async function load() {
       listSubscriptions(),
       readMaintenance(),
     ]);
+    if (ticket !== request) return;
     list.value = subscriptions;
     status.value = maintenance.status;
     if (!settings.value || !settingsDirty.value)
       form.value = { ...maintenance.settings };
     settings.value = maintenance.settings;
+    loaded.value = true;
     error.value = "";
     // 刚扫完的订阅可能收录了新资源，刷新曲库（审核角标随之更新）
     if (list.value.some((item) => before.has(item.id) && !item.running))
       void catalog.reload();
   } catch (cause) {
-    error.value = errorMessage(cause);
+    if (ticket === request) error.value = errorMessage(cause);
   } finally {
-    loading.value = false;
-    // 有订阅在扫描时每几秒看一次结果
-    if (anyRunning.value) timer = setTimeout(load, 4000);
+    if (ticket === request) {
+      loading.value = false;
+      // 有订阅在扫描时每几秒看一次结果；切走后停止轮询
+      if (active && anyRunning.value) timer = setTimeout(load, 4000);
+    }
   }
 }
-onMounted(load);
-onBeforeUnmount(() => clearTimeout(timer));
+function stopPolling() {
+  active = false;
+  request++;
+  clearTimeout(timer);
+}
+onActivated(() => {
+  active = true;
+  void load();
+});
+onDeactivated(stopPolling);
+onBeforeUnmount(stopPolling);
 
 async function add() {
   if (!link.value.trim() || adding.value) return;
@@ -330,13 +355,13 @@ const statusTone = computed(() => {
         </p>
       </form>
 
-      <div v-if="error && list.length" class="load-error" role="alert">
+      <div v-if="error && loaded" class="load-error" role="alert">
         <AtlasIcon name="alert" />
-        <span>刷新失败：{{ error }}</span>
+        <span>刷新失败，当前显示上次载入的内容：{{ error }}</span>
         <button type="button" class="text-button" @click="load">重试</button>
       </div>
-      <p v-if="loading && !list.length" class="empty">正在载入…</p>
-      <div v-else-if="error && !list.length" class="empty-state" role="alert">
+      <p v-if="loading && !loaded" class="empty">正在载入…</p>
+      <div v-else-if="error && !loaded" class="empty-state" role="alert">
         <span class="empty-icon is-error"><AtlasIcon name="alert" /></span>
         <strong>订阅列表载入失败</strong>
         <p>{{ error }}</p>

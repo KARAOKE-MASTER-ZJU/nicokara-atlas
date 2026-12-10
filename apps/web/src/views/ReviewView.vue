@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onActivated,
+  onDeactivated,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 import type { CatalogChange, Vocal } from "@atlas/shared/rules/catalog";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
-import StatusMessage from "@/components/ui/StatusMessage.vue";
 import { useNotice } from "@/composables/notice.ts";
 import { emptyCatalog } from "@/domain/catalog/model.ts";
 import { uploaderName, uploaderNames } from "@/domain/catalog/snapshot.ts";
@@ -35,13 +42,14 @@ import type {
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import { useAccountStore } from "@/features/account/account-store.ts";
 
-const props = defineProps<{ initialTab?: ReviewTab }>();
+const props = defineProps<{ initialTab?: ReviewTab; tabRequest?: number }>();
 const catalog = useCatalogStore(),
   notify = useNotice();
 const snapshot = shallowRef<CatalogSnapshot>(emptyCatalog);
 const uploaders = computed(() => uploaderNames(snapshot.value));
 const reports = shallowRef<readonly OpenReport[]>([]);
-const loading = ref(true),
+const loaded = ref(false),
+  loading = ref(true),
   busy = ref(false),
   error = ref("");
 const tab = ref<ReviewTab>(props.initialTab ?? "unreviewed");
@@ -107,25 +115,48 @@ watch(tab, () => {
   limit.value = 100;
   closeForms();
 });
+watch(
+  () => props.tabRequest,
+  () => {
+    if (props.initialTab) tab.value = props.initialTab;
+  },
+);
 
+let request = 0;
 async function load() {
+  const ticket = ++request;
+  if (!loaded.value) loading.value = true;
   try {
     const [library, open] = await Promise.all([
       readCatalog(true),
       readReports(),
     ]);
+    if (ticket !== request) return;
     snapshot.value = library;
     reports.value = open;
+    loaded.value = true;
     error.value = "";
     const ids = new Set(library.videos.map((video) => video.id));
     selected.value = new Set([...selected.value].filter((id) => ids.has(id)));
+    if (choosing.value && !ids.has(choosing.value)) {
+      choosing.value = "";
+      query.value = "";
+    }
+    if (creating.value && !ids.has(creating.value)) creating.value = "";
   } catch (cause) {
-    error.value = errorMessage(cause);
+    if (ticket === request) error.value = errorMessage(cause);
   } finally {
-    loading.value = false;
+    if (ticket === request) loading.value = false;
   }
 }
-onMounted(load);
+onActivated(() => {
+  void load();
+});
+onDeactivated(() => {
+  request++;
+  choosing.value = "";
+  query.value = "";
+});
 
 /** 立即执行一个操作，然后刷新审核页与曲库 */
 async function act(operation: () => Promise<unknown>, done: string) {
@@ -421,8 +452,17 @@ const emptyText = {
           />全选</label
         >
       </div>
-      <StatusMessage :text="error" tone="error" />
-      <p v-if="loading" class="empty">正在载入…</p>
+      <div v-if="error && loaded" class="load-error" role="alert">
+        <AtlasIcon name="alert" />
+        <span>刷新失败，当前显示上次载入的内容：{{ error }}</span>
+        <button type="button" class="text-button" @click="load">重试</button>
+      </div>
+      <p v-if="loading && !loaded" class="empty">正在载入…</p>
+      <div v-else-if="error && !loaded" class="empty-error" role="alert">
+        <AtlasIcon name="alert" />
+        <span>审核列表载入失败：{{ error }}</span>
+        <button type="button" class="text-button" @click="load">重试</button>
+      </div>
       <p v-else-if="!items.length && !songsOut.length" class="empty">
         {{ emptyText[tab] }}
       </p>
@@ -917,6 +957,31 @@ const emptyText = {
   }
   .narrow-only {
     display: none;
+  }
+  .load-error,
+  .empty-error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 18px 0;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .empty-error {
+    margin-block-end: 14px;
+  }
+  .load-error > :deep(svg),
+  .empty-error > :deep(svg) {
+    flex: none;
+    color: var(--danger);
+  }
+  .load-error span,
+  .empty-error span {
+    flex: 1;
   }
   .empty {
     margin: 0;

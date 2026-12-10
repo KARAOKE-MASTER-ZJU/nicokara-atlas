@@ -58,9 +58,14 @@ type View =
   | "import"
   | "users";
 const view = ref<View>("library");
-// 从状态页点数字进审核页时，直接打开对应分类
+// 从状态页点数字进审核页时，直接打开对应分类（递增令牌让 KeepAlive 下的审核页也能切换）
 const reviewTab = ref<"pending" | "unreviewed" | "reported" | "rejected">(
   "unreviewed",
+);
+const reviewTabRequest = ref(0);
+// 退出登录、切换账号或角色变化时整组丢弃 KeepAlive 缓存，避免串号
+const panelCacheKey = computed(
+  () => account.epoch + ":" + (account.profile?.role ?? "guest"),
 );
 // 审核页角标：待入库、待审核与被报错的资源数（去重）；无编辑权限不显示审核入口，也不预拉
 const reportedVideos = ref<readonly string[]>([]);
@@ -113,7 +118,7 @@ function leaveEditing(next: () => void) {
 }
 function navigate(
   next: View,
-  tab: "pending" | "unreviewed" | "reported" | "rejected" = "unreviewed",
+  tab?: "pending" | "unreviewed" | "reported" | "rejected",
 ) {
   leaveEditing(() => {
     // 曲库和状态页不用登录
@@ -123,16 +128,20 @@ function navigate(
       !accountDialogs.value?.requireAccount()
     )
       return;
+    const enterReview = () => {
+      if (tab) {
+        reviewTab.value = tab;
+        reviewTabRequest.value++;
+      }
+      view.value = "review";
+    };
     if (
       next === "review" &&
-      !accountDialogs.value?.requireEditor("review", () => {
-        reviewTab.value = tab;
-        view.value = "review";
-      })
+      !accountDialogs.value?.requireEditor("review", enterReview)
     )
       return;
-    reviewTab.value = tab;
-    view.value = next;
+    if (next === "review") enterReview();
+    else view.value = next;
   });
 }
 function openReview(tab: "pending" | "unreviewed" | "reported" | "rejected") {
@@ -242,14 +251,19 @@ onBeforeUnmount(() => onBindRequired(null));
       继续点歌
     </button>
   </div>
-  <ReviewView
-    v-if="view === 'review' && account.canEdit"
-    :initial-tab="reviewTab"
-  />
-  <StatusView v-else-if="view === 'status'" @review="openReview" />
-  <SubscriptionsView v-else-if="view === 'subscriptions' && account.isAdmin" />
-  <ImportView v-else-if="view === 'import' && account.isAdmin" />
-  <UsersView v-else-if="view === 'users' && account.isAdmin" />
+  <KeepAlive :key="panelCacheKey">
+    <ReviewView
+      v-if="view === 'review' && account.canEdit"
+      :initial-tab="reviewTab"
+      :tab-request="reviewTabRequest"
+    />
+    <StatusView v-else-if="view === 'status'" @review="openReview" />
+    <SubscriptionsView
+      v-else-if="view === 'subscriptions' && account.isAdmin"
+    />
+    <ImportView v-else-if="view === 'import' && account.isAdmin" />
+    <UsersView v-else-if="view === 'users' && account.isAdmin" />
+  </KeepAlive>
   <CatalogView
     v-show="view === 'library' || view === 'favorites'"
     :active="view === 'library' || view === 'favorites'"
