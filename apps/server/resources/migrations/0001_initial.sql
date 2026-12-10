@@ -19,7 +19,7 @@ create function category_name_key(label text) returns text
 -- 分类：给歌曲用的挑歌维度（企划等），可以有上下级。资源没有标签：人声是 videos.vocal，
 -- UP 主在 uploaders，LIVE 之类写进 keywords
 create table categories (
-  id text primary key,
+  id text primary key check (starts_with(id, 'c_')),
   name text not null,
   -- 同一批编辑可以交换两个分类的名字，提交时两个名字必须各有归属。
   name_key text generated always as (category_name_key(name)) stored,

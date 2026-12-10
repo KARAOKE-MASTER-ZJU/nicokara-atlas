@@ -557,7 +557,7 @@ test("rejected records are hidden from the public library but visible to editors
   }
 });
 
-test("歌曲和资源的站内 ID 各用自己的前缀", async (t) => {
+test("歌曲、资源和分类的站内 ID 各用自己的前缀", async (t) => {
   const { db, save, library } = await setup();
   t.after(() => db.end());
   const video = { title: "伴奏", bvid: "BV1pp411c7mD", cid: 1001 };
@@ -573,9 +573,18 @@ test("歌曲和资源的站内 ID 各用自己的前缀", async (t) => {
     (await save([{ type: "video.create", id: "s_tune", data: video }])).status,
     400,
   );
+  assert.equal(
+    (
+      await save([
+        { type: "category.create", id: "s_group", data: { name: "企划" } },
+      ])
+    ).status,
+    400,
+  );
   const catalog = await library();
   assert.deepEqual(catalog.songs, []);
   assert.deepEqual(catalog.videos, []);
+  assert.deepEqual(catalog.categories, []);
 });
 
 test("整首歌和单个版本可以一起收藏，删除目标会清掉各个收藏夹里的对应项", async (t) => {

@@ -84,6 +84,7 @@ function initialStatus(
 }
 
 const prefixes = { song: "s", video: "v", category: "c" } as const;
+const labels = { song: "歌曲", video: "资源", category: "分类" } as const;
 const MAX_CHANGES = 1000;
 
 /** 记录与快照中可比较的业务字段（不含 updatedAt） */
@@ -149,11 +150,9 @@ async function create(
   fields: Fields,
 ) {
   const { client, actor } = context;
-  if (entity !== "category" && !id.startsWith(prefixes[entity] + "_"))
-    throw fail(
-      400,
-      (entity === "song" ? "歌曲 ID 必须以 s_" : "资源 ID 必须以 v_") + " 开头",
-    );
+  const prefix = prefixes[entity] + "_";
+  if (!id.startsWith(prefix))
+    throw fail(400, labels[entity] + " ID 必须以 " + prefix + " 开头");
   if (await repository.readOne(client, entity, id))
     throw fail(409, "id 已被使用：" + id, "DUPLICATE");
   const { categoryIds, ...columns } = fields as Fields & {
