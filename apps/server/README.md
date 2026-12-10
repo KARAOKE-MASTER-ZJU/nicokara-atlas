@@ -79,3 +79,5 @@ ICP备案和公安备案已通过，主入口恢复为 https://nicokara-atlas.co
 按用户要求停用 nicokara-atlas.nsh1ro.workers.dev 和直接 IP 访问。两个 Wrangler 配置均设置 workers_dev=false、preview_urls=false，保留 Worker 代码供回滚。Nginx 对直接 IP 的 HTTP/HTTPS 应用请求返回 410，且不含 Location；仅 nshiro.umi-cv.com 的 Host 保留到正式域名的 308 跳转。保留 ACME 路径以维护临时域名代理使用的源站证书。此节取代前述 IP/Worker 跳转状态。
 
 2026-12-11 已从仓库删除 Worker 代码和配置，需要时从 Git 历史取回。
+
+2026-12-11 已移除 Supabase 迁移 SQL、旧库导出、DNS 配置、安全组放行和主域名切换脚本，需要复查时可从 Git 历史取回。

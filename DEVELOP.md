@@ -15,8 +15,7 @@ packages/
 └── bilibili/             # 运行时无关的 B 站上游查询、分页、限速与缓存库
 ops/
 ├── ecs/                  # ECS 发布文件映射、Nginx 与部署配置示例
-├── workers/              # 两个工作程序的 systemd 服务与安装说明
-└── supabase/             # 历史建库、冻结与回退 SQL
+└── workers/              # 两个工作程序的 systemd 服务与安装说明
 scripts/                  # 构建、打包、本地开发与部署脚本
 tests/                    # 跨应用集成测试、共用夹具与测试工具
 docs/                     # 架构、运维与历史文档

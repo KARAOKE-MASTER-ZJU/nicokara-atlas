@@ -14,7 +14,6 @@ packages/
 ops/
   ecs/        发布映射、Nginx
   workers/    工作程序的 systemd 服务
-  supabase/   历史建库、冻结与回退 SQL
 scripts/      本机启动、构建、部署及专项工具
 tests/        跨应用契约、夹具与共用工具
 docs/         开发、运维与历史记录
