@@ -58,7 +58,7 @@ async function setup(t) {
   const library = () => call("GET", "/library?all=1");
   const song = async (id) =>
     (await library()).songs.find((item) => item.id === id);
-  return { actors, call, change, audit, batch, run, library, song };
+  return { db, actors, call, change, audit, batch, run, library, song };
 }
 const videoData = { title: "伴奏", bvid: "BV1xx411c7mD", cid: 733, page: 2 };
 
@@ -501,4 +501,40 @@ test("同批撤掉重建和重新挂歌，资源重新指向用原 ID 恢复的�
   assert.equal(doc.songs[0].title, "原歌");
   assert.equal(doc.videos[0].songId, "s_reused");
   assert.deepEqual(await batch(result.batchId, "skipped"), []);
+});
+
+test("旧快照中已经停用的字段可按批次查到，同批曲名照常撤回", async (t) => {
+  const { db, change, run, song, batch } = await setup(t);
+  const id = "s_history";
+  await change("song.create", id, { title: "原名" });
+  const log = await change("song.update", id, { title: "改名" });
+  await db.query(
+    "UPDATE audit_log SET before=before||$2::jsonb, after=after||$3::jsonb WHERE id=$1",
+    [
+      log,
+      JSON.stringify({ formerName: null, formerGroup: "旧组合" }),
+      JSON.stringify({ formerName: "旧名", formerGroup: null }),
+    ],
+  );
+  for (const apply of [false, true]) {
+    const result = await run([log], apply);
+    const [item] = result.items;
+    assert.equal(item.outcome, "partial");
+    for (const name of ["formerName", "formerGroup"]) {
+      const field = item.fields.find((f) => f.field === name);
+      assert.equal(field.outcome, "skipped");
+      assert.ok(field.reason.includes(name));
+    }
+    const title = item.fields.find((field) => field.field === "title");
+    assert.equal(title.outcome, apply ? "applied" : "wouldRevert");
+    assert.equal(title.target, "原名");
+    assert.equal((await song(id)).title, apply ? "原名" : "改名");
+    if (apply) {
+      const [skipped] = await batch(result.batchId, "skipped");
+      assert.deepEqual(skipped.fields.map((f) => f.field).sort(), [
+        "formerGroup",
+        "formerName",
+      ]);
+    }
+  }
 });

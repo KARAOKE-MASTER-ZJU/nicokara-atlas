@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { isSnapshotField } from "./repository.js";
 import type { HistoryRow } from "./admin-audit.js";
 
 export type Entity = "song" | "video";
@@ -12,6 +13,7 @@ interface Difference {
   field: string;
   before: unknown;
   after: unknown;
+  reason?: string;
 }
 interface Blocker {
   auditId: string;
@@ -29,7 +31,6 @@ export interface Field extends Difference {
   current: unknown;
   target: unknown;
   outcome: "wouldRevert" | "applied" | "alreadyReverted" | "skipped";
-  reason?: string;
   blockedBy?: Blocker;
   references?: string[];
   previousBatchId?: string;
@@ -69,28 +70,55 @@ function fieldValue(state: State, field: string): unknown {
   }
   if (field.startsWith(catPrefix))
     return categories(state).includes(field.slice(catPrefix.length));
-  return state?.[field] ?? null;
+  return state && Object.hasOwn(state, field) ? (state[field] ?? null) : null;
 }
 
 /** 分类逐对比较。删除歌曲时将恢复歌曲和挂回每个分类分开，分类缺失只影响那一对。 */
-function differences(row: HistoryRow): Difference[] {
+function differences(row: HistoryRow, entity: Entity): Difference[] {
   const { before, after } = row;
   const fields: Difference[] = [];
-  if (!before || !after) {
+  const wholeRecord = !before || !after;
+  if (wholeRecord) {
+    const snapshot = before ?? after!;
+    const data = Object.fromEntries(
+      Object.entries(snapshot).filter(
+        ([key]) => key !== "updatedAt" && isSnapshotField(entity, key),
+      ),
+    );
     fields.push({
       field: recordField,
-      before: fieldValue(before, recordField),
-      after: fieldValue(after, recordField),
+      before: before ? data : null,
+      after: after ? data : null,
     });
-    if (!before) return fields;
-  } else {
-    for (const key of Object.keys(after)) {
-      if (key === "id" || key === "updatedAt" || key === "categoryIds")
-        continue;
-      if (!isDeepStrictEqual(before[key], after[key]))
-        fields.push({ field: key, before: before[key], after: after[key] });
-    }
   }
+  for (const key of new Set([
+    ...Object.keys(before ?? {}),
+    ...Object.keys(after ?? {}),
+  ])) {
+    const supported = isSnapshotField(entity, key);
+    if (
+      supported &&
+      (wholeRecord ||
+        key === "id" ||
+        key === "updatedAt" ||
+        key === "categoryIds")
+    )
+      continue;
+    if (!wholeRecord && isDeepStrictEqual(before?.[key], after?.[key]))
+      continue;
+    // 旧字段若恰好与整条记录或分类挂载同名，批次记录仍可分别标记它们。
+    const reserved =
+      key === recordField ||
+      key.startsWith(catPrefix) ||
+      key.startsWith("snapshot:");
+    fields.push({
+      field: !supported && reserved ? "snapshot:" + key : key,
+      before: before?.[key] ?? null,
+      after: after?.[key] ?? null,
+      ...(!supported && { reason: "当前版本不支持快照字段 " + key }),
+    });
+  }
+  if (!before || entity !== "song") return fields;
   const oldIds = new Set(categories(before)),
     newIds = new Set(categories(after));
   for (const id of new Set([...oldIds, ...newIds])) {
@@ -143,8 +171,8 @@ function conflictFor(
     };
   if (blocker) return { reason: "有后续修改需要保留", blockedBy: blocker };
   if (change.field === recordField) {
+    const snapshot = (change.after ?? change.before) as Snapshot;
     if (!row.after) {
-      const snapshot = row.before!;
       if (
         (row.entity === "song" && !Object.hasOwn(snapshot, "externalRef")) ||
         (row.entity === "video" && (!snapshot.bvid || !snapshot.cid))
@@ -152,17 +180,15 @@ function conflictFor(
         return { reason: "删除快照缺少恢复身份所需的标识" };
     } else if (
       !record.value ||
-      Object.keys(row.after).some(
-        (key) =>
-          key !== "updatedAt" &&
-          (key === "categoryIds"
-            ? !isDeepStrictEqual(
-                [...categories(record.value)].sort(),
-                categories(row.after)
-                  .filter((id) => present.has(id))
-                  .sort(),
-              )
-            : !isDeepStrictEqual(record.value?.[key], row.after?.[key])),
+      Object.entries(snapshot).some(([key, value]) =>
+        key === "categoryIds"
+          ? !isDeepStrictEqual(
+              [...categories(record.value)].sort(),
+              categories(snapshot)
+                .filter((id) => present.has(id))
+                .sort(),
+            )
+          : !isDeepStrictEqual(record.value?.[key], value),
       )
     ) {
       return { reason: "当前记录与新建快照不符" };
@@ -183,8 +209,11 @@ function rewind(
 ) {
   if (change.field === recordField) {
     if (record.initial && !row.before) record.removedBy ??= key;
-    record.value = row.before
-      ? { ...row.before, ...(row.entity === "song" ? { categoryIds: [] } : {}) }
+    record.value = change.before
+      ? {
+          ...(change.before as Snapshot),
+          ...(row.entity === "song" ? { categoryIds: [] } : {}),
+        }
       : null;
     record.writers.clear();
   } else if (change.field.startsWith(catPrefix)) {
@@ -244,7 +273,17 @@ export function planHistory(
     if (picked && row.action === "delete")
       item.warning = "删除时连带清掉的收藏、资源偏好和报错无法从曲库快照恢复。";
     let structuralConflict: Conflict | undefined;
-    for (const delta of differences(row)) {
+    for (const delta of differences(row, record.entity)) {
+      if (delta.reason) {
+        if (picked)
+          item.fields.push({
+            ...delta,
+            current: null,
+            target: null,
+            outcome: "skipped",
+          });
+        continue;
+      }
       const prior = row.applied[delta.field];
       if (!picked) {
         if (!prior) stop(record, delta, row);

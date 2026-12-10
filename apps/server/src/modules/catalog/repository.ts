@@ -322,13 +322,36 @@ function assignments(entity: keyof typeof tables, fields: Row) {
   );
 }
 
+const createdColumns = { createdBy: "created_by", createdAt: "created_at" };
 const restoreColumns = {
-  song: "'externalRef',external_ref",
-  video:
-    "'reviewedBy',reviewed_by,'checkedAt',checked_at,'unavailableReason',unavailable_reason",
+  song: { ...createdColumns, externalRef: "external_ref" },
+  video: {
+    ...createdColumns,
+    reviewedBy: "reviewed_by",
+    checkedAt: "checked_at",
+    unavailableReason: "unavailable_reason",
+  },
 };
+
+/** 撤回只处理当前曲库能读写的字段，以及整条记录恢复时保存的元数据。 */
+export function isSnapshotField(
+  entity: keyof typeof restoreColumns,
+  field: string,
+) {
+  return (
+    field === "id" ||
+    field === "updatedAt" ||
+    (entity === "song" && field === "categoryIds") ||
+    Object.hasOwn(writable[entity], field) ||
+    Object.hasOwn(restoreColumns[entity], field)
+  );
+}
+
 function restorationSql(entity: keyof typeof restoreColumns) {
-  return `jsonb_build_object('createdBy',created_by,'createdAt',created_at,${restoreColumns[entity]})`;
+  const pairs = Object.entries(restoreColumns[entity]).map(
+    ([key, column]) => "'" + key + "'," + column,
+  );
+  return `jsonb_build_object(${pairs.join(",")})`;
 }
 
 /** 删除时保存导入身份、原始创建信息和资源复查状态。 */
