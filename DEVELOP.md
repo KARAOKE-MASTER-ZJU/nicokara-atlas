@@ -53,7 +53,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开 <http://127.0.0.1:8787>。`pnpm dev` 启动 Vite 热更新与本地 B 站代理，不需要预先编译服务端。Windows 也可直接双击 `start-local.bat`（日志在 `outputs/local-server/`）。
+打开 <http://127.0.0.1:8787>。`pnpm dev` 启动 Vite 热更新与本地 B 站代理，不需要预先编译服务端。
 
 默认模式只读加载示例曲库（`apps/web/data/sample-library.json`），不连接生产后端或数据库，也不能编辑。
 
