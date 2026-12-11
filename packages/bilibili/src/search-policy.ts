@@ -48,8 +48,6 @@ export class AdaptiveSearchPolicy implements SearchAdmission {
   declare private save: (state: SearchPolicySnapshot) => Promise<void>;
   declare private state: SearchPolicyState;
   declare private tail: Promise<void>;
-  declare private inFlight: Set<Promise<void>>;
-  declare private lastStartedAt: number;
   declare private recordTail: Promise<void>;
   constructor({
     now = Date.now,
@@ -72,8 +70,6 @@ export class AdaptiveSearchPolicy implements SearchAdmission {
       ...state,
     };
     this.tail = Promise.resolve();
-    this.inFlight = new Set();
-    this.lastStartedAt = 0;
     this.recordTail = Promise.resolve();
   }
   snapshot(): SearchPolicySnapshot {
@@ -88,31 +84,12 @@ export class AdaptiveSearchPolicy implements SearchAdmission {
         : 0,
     };
   }
-  async resetFailures() {
-    const previous = this.tail;
-    let release!: () => void;
-    this.tail = new Promise((resolve) => (release = resolve));
-    await previous;
-    try {
-      await Promise.all(this.inFlight);
-      Object.assign(this.state, {
-        recent: [],
-        tier: 0,
-        successStreak: 0,
-        rejectionStreak: 0,
-      });
-      await this.save(this.snapshot());
-    } finally {
-      release();
-    }
-  }
   async run<T>(operation: () => T | Promise<T>, signal?: AbortSignal) {
     const previous = this.tail;
     let release!: () => void;
     this.tail = new Promise((resolve) => (release = resolve));
     await previous;
     try {
-      await Promise.all(this.inFlight);
       signal?.throwIfAborted();
       const s = this.state,
         [min, max] = SEARCH_INTERVALS[s.tier];
@@ -123,7 +100,6 @@ export class AdaptiveSearchPolicy implements SearchAdmission {
       );
       if (until > this.now()) await this.sleep(until - this.now(), signal);
       signal?.throwIfAborted();
-      this.lastStartedAt = this.now();
       try {
         const result = await operation();
         await this.record(true);
@@ -137,64 +113,6 @@ export class AdaptiveSearchPolicy implements SearchAdmission {
       }
     } finally {
       release();
-    }
-  }
-  // Scan requests may overlap, but share admission, spacing and cooldown with
-  // ordinary searches. Any rejection tier restricts new admissions to one.
-  async runConcurrent<T>(
-    operation: () => T | Promise<T>,
-    signal?: AbortSignal,
-    { maxConcurrency = 2 } = {},
-  ) {
-    const previous = this.tail;
-    let release!: () => void;
-    this.tail = new Promise((resolve) => (release = resolve));
-    await previous;
-    let finished!: () => void, slot!: Promise<void>;
-    try {
-      while (true) {
-        signal?.throwIfAborted();
-        const s = this.state,
-          limit = s.tier === 0 ? Math.min(2, Math.max(1, maxConcurrency)) : 1;
-        if (this.inFlight.size >= limit) {
-          await Promise.race(this.inFlight);
-          continue;
-        }
-        const [min, max] = SEARCH_INTERVALS[s.tier],
-          gap = min + Math.floor(this.random() * (max - min + 1));
-        const until = Math.max(
-          s.cooldownUntil,
-          this.lastStartedAt ? this.lastStartedAt + gap : 0,
-          s.lastFinishedAt && (!this.lastStartedAt || s.tier > 0)
-            ? s.lastFinishedAt + gap
-            : 0,
-        );
-        if (until > this.now()) {
-          await this.sleep(until - this.now(), signal);
-          continue;
-        }
-        signal?.throwIfAborted();
-        this.lastStartedAt = this.now();
-        slot = new Promise((resolve) => (finished = resolve));
-        this.inFlight.add(slot);
-        break;
-      }
-    } finally {
-      release();
-    }
-    try {
-      const result = await operation();
-      await this.record(true);
-      return result;
-    } catch (error) {
-      if (!signal?.aborted)
-        await this.record(
-          (error as BilibiliFailure).searchRejected ? false : null,
-        );
-      throw error;
-    } finally {
-      this.inFlight.delete(slot);
-      finished();
     }
   }
   async record(success: boolean | null) {

@@ -27,11 +27,6 @@ export interface SearchPolicyOptions {
 }
 export interface SearchAdmission {
   run<T>(operation: () => T | Promise<T>, signal?: AbortSignal): Promise<T>;
-  runConcurrent?<T>(
-    operation: () => T | Promise<T>,
-    signal?: AbortSignal,
-    options?: { maxConcurrency?: number },
-  ): Promise<T>;
 }
 export interface SearchStorage {
   get(key: string): Promise<unknown>;
