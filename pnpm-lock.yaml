@@ -97,6 +97,9 @@ importers:
         specifier: 3.5.46
         version: 3.5.46(typescript@6.0.3)
     devDependencies:
+      '@atlas/bilibili':
+        specifier: workspace:*
+        version: link:../../packages/bilibili
       '@types/node':
         specifier: 26.6.3
         version: 26.6.3

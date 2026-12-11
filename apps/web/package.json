@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node ../../scripts/dev/start-vite.ts",
-    "build": "pnpm --filter=@atlas/shared run build && vite build",
-    "typecheck": "pnpm --filter=@atlas/shared run build && vue-tsc --noEmit -p tsconfig.app.json"
+    "dev": "pnpm -w run dev",
+    "build": "vue-tsc -b && vite build",
+    "typecheck": "vue-tsc -b"
   },
   "dependencies": {
     "@atlas/shared": "workspace:*",
@@ -15,6 +15,7 @@
     "vue": "3.5.46"
   },
   "devDependencies": {
+    "@atlas/bilibili": "workspace:*",
     "@types/node": "26.6.3",
     "@vitejs/plugin-vue": "6.1.0",
     "eslint": "10.11.0",

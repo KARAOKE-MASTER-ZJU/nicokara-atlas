@@ -14,5 +14,6 @@
     "skipLibCheck": true,
     "types": ["vite/client"]
   },
+  "references": [{ "path": "../../packages/shared" }],
   "include": ["src/vite-env.d.ts", "src/**/*.ts", "src/**/*.vue"]
 }

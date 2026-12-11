@@ -11,5 +11,6 @@
     "strict": true,
     "rootDir": "../.."
   },
+  "references": [{ "path": "../../packages/bilibili" }],
   "include": ["vite.config.ts", "../../scripts/dev/**/*.ts"]
 }

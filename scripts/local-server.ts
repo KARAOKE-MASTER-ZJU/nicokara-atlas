@@ -5,11 +5,11 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { localPort, localUpstream } from "./dev/local-config.ts";
-import { buildSharedPackages } from "./dev/build-packages.ts";
-
-buildSharedPackages();
-const { localRouteError, localRoutes, sendLocalResponse } =
-  await import("./dev/local-routes.ts");
+import {
+  localRouteError,
+  localRoutes,
+  sendLocalResponse,
+} from "./dev/local-routes.ts";
 
 const root = fileURLToPath(new URL("../dist/", import.meta.url));
 const route = localRoutes({ upstream: localUpstream, serving: "build" });

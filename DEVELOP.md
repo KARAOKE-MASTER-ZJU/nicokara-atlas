@@ -116,9 +116,9 @@ pnpm dev:backend
 | `pnpm start`                         | 构建前端并启动本地静态与代理服务（`127.0.0.1:8787`）                       |
 | `pnpm start:server`                  | 跳过构建，直接启动已有 `dist/` 的本地服务                                  |
 | `pnpm dev:backend`                   | 编译并启动本地 Fastify 5 后端（`127.0.0.1:8788`）                          |
-| `pnpm build`                         | 按依赖顺序构建共享包、前端（根 `dist/`）与服务端（`apps/server/dist/`）    |
+| `pnpm build`                         | 按工作区依赖顺序运行各包的构建，生成根 `dist/` 和 `apps/server/dist/`      |
 | `pnpm build:server`                  | 仅构建共享包与服务端 TypeScript                                            |
-| `pnpm --filter=@atlas/web run build` | 仅构建前端静态产物                                                         |
+| `pnpm --filter=@atlas/web run build` | 检查前端类型并构建网页及所需的共享包                                       |
 | `pnpm lint`                          | 运行全仓 ESLint 检查                                                       |
 | `pnpm typecheck`                     | 运行服务端、共享包、工具脚本、企划导入程序与前端 `vue-tsc` 类型检查        |
 | `pnpm test`                          | 运行离线契约测试（`pnpm test:list` 查看清单）                              |

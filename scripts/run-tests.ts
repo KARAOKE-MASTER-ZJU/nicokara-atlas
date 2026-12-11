@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { execSync, spawnSync } from "node:child_process";
 import path from "node:path";
-import { buildServer } from "./build-server.ts";
 
 // Only source directories are searched: outputs/ can contain entire old checkouts.
 const manualChecks = new Map([
@@ -40,7 +39,7 @@ console.log(
 );
 if (process.argv.includes("--list")) console.log(files.join("\n"));
 else {
-  buildServer();
+  execSync("pnpm run build:server", { stdio: "inherit" });
   const result = spawnSync(
     process.execPath,
     [
