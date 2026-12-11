@@ -157,10 +157,9 @@ function pick<T>(
   return result as T;
 }
 
-// 资源的来源，与数据库的来源约束一致：manual 网页手动新建、submission 网页提交链接、
-// subscription:<订阅编号> 订阅扫描、legacy 旧库回灌
+// 资源来源：manual 手动新建，submission 提交链接，subscription:<订阅编号> 订阅扫描。
 export const videoSourcePattern =
-  /^(?:manual|submission|legacy|subscription:[a-z0-9][a-z0-9_-]{0,63})$/i;
+  /^(?:manual|submission|subscription:[a-z0-9][a-z0-9_-]{0,63})$/i;
 
 // 外部数据库里的编号：来源:类型:编号，如 llfans:version:123（docs/importer.md §2）
 export const externalRefPattern = /^[a-z0-9]+(:[\w.-]+)+$/;

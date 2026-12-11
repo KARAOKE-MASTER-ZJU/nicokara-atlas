@@ -75,8 +75,8 @@ create table videos (
   available boolean not null default true,
   checked_at timestamptz,
   unavailable_reason text,
-  -- manual 网页手动新建；submission 网页提交链接；subscription:<订阅编号> 订阅扫描；legacy 旧库回灌
-  source text not null check (source in ('manual', 'submission', 'legacy') or source like 'subscription:%'),
+  -- manual 手动新建，submission 提交链接，subscription:<订阅编号> 订阅扫描
+  source text not null check (source in ('manual', 'submission') or source like 'subscription:%'),
   -- 收录时读到的 B 站视频标签，原样保存，参与搜索
   source_tags text[] not null default '{}',
   -- 关键词：LIVE、整活、和声版等，只用于搜索
