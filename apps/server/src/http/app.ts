@@ -1,6 +1,5 @@
 import Fastify, { LogController } from "fastify";
 import { decodePayload, requestLimits } from "@atlas/shared/node/request-body";
-import { readUserCard as readPublicUserCard } from "@atlas/bilibili";
 import { bilibili } from "@/infra/bilibili/runtime.js";
 import {
   configuredBilibiliMinLevel,
@@ -30,8 +29,7 @@ export function createHttpApp(
     allowedOrigins = [],
     ktv,
     readers = bilibiliReaders,
-    readUserCard = (mid, signal) =>
-      readPublicUserCard(mid, { policy: bilibili.policy, signal }),
+    readUserCard = (mid, signal) => bilibili.readUserCard(mid, signal),
     bilibiliMinLevel = configuredBilibiliMinLevel(),
     logger = true,
     assetDirectory = resolveRuntimePaths().webDirectory,

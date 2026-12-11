@@ -1,4 +1,3 @@
-import { createVideoReader } from "@atlas/bilibili";
 import { bilibili } from "@/infra/bilibili/runtime.js";
 import type { SubmissionReaders } from "./service.js";
 
@@ -35,13 +34,12 @@ export const bilibiliReaders: SubmissionReaders = {
     return result.body.item;
   },
   async availability(bvid, signal) {
-    const reader = createVideoReader({
-      signal,
-      run: (operation, url) => bilibili.policy.run(operation, signal, url),
-    });
     let body;
     try {
-      body = await reader.details(bvid, { allowUnavailable: true });
+      body = await bilibili.videoDetails(bvid, {
+        allowUnavailable: true,
+        signal,
+      });
     } catch {
       signal?.throwIfAborted();
       return { status: "unknown" };

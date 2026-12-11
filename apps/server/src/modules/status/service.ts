@@ -102,21 +102,13 @@ const iso = (ms: number) => new Date(ms).toISOString();
 interface BilibiliFeature {
   name: string;
   paths: string[];
-  alternatives?: boolean;
 }
 
 const otherFeature: BilibiliFeature = { name: "其他接口", paths: [] };
 // 功能顺序也是同档、同恢复时间时的显示顺序。
 const bilibiliFeatures: BilibiliFeature[] = [
   { name: "搜索", paths: ["api.bilibili.com/x/web-interface/search/type"] },
-  {
-    name: "视频详情",
-    paths: [
-      "api.bilibili.com/x/web-interface/view",
-      "api.bilibili.com/x/web-interface/wbi/view",
-    ],
-    alternatives: true,
-  },
+  { name: "视频详情", paths: ["api.bilibili.com/x/web-interface/wbi/view"] },
   {
     name: "UP 主投稿列表",
     paths: [
@@ -156,8 +148,7 @@ function bilibiliStatus(now: number): SiteStatus["bilibili"] {
       bilibiliFeatures.find(({ paths }) => paths.includes(key)) ?? otherFeature;
     const current = grouped.get(feature);
     const rank = current && severity(path, current, now);
-    if (rank === undefined || (feature.alternatives ? rank < 0 : rank > 0))
-      grouped.set(feature, path);
+    if (rank === undefined || rank > 0) grouped.set(feature, path);
   }
   const affected = bilibiliFeatures
     .flatMap((feature) => {

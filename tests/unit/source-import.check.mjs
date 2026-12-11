@@ -7,15 +7,21 @@ import {
   signSourceQuery,
 } from "@atlas/bilibili";
 import { planSourceImport } from "@atlas/shared/rules/new-resource-rules";
-const { readCollection, readSourcePage } = createBilibiliClient();
+import { withVisitor } from "../helpers/bilibili-visitor.mjs";
 
 const bvid = "BV1fpv6BaEHD";
 const policy = {
   run: async (operation, signal) => {
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     return operation();
   },
 };
+const client = (fetcher) =>
+  createBilibiliClient({ policy, fetcher: withVisitor(fetcher) });
+const readSourcePage = (input, { fetcher }) =>
+  client(fetcher).readSourcePage(input);
+const readCollection = (input, fetcher) =>
+  client(fetcher).readCollection(input);
 
 test("links automatically identify source and ambiguous collections are rejected", () => {
   for (const [input, kind] of [
@@ -82,33 +88,20 @@ test("source input accepts UID and current/legacy collection and favorite links,
   assert.throws(() => parseImportSource("season", "456"));
 });
 
-test("UP video pages use signed parameters and an anonymous nav response", async () => {
+test("UP video pages use signed parameters", async () => {
   const urls = [];
   const response = await readSourcePage(
     { kind: "uploader", input: "123", page: 2 },
     {
-      policy,
       fetcher: async (url) => {
         urls.push(url);
-        return Response.json(
-          url.includes("/nav?")
-            ? {
-                code: -101,
-                data: {
-                  wbi_img: {
-                    img_url: "https://i.example/" + "a".repeat(32) + ".png",
-                    sub_url: "https://i.example/" + "b".repeat(32) + ".png",
-                  },
-                },
-              }
-            : {
-                code: 0,
-                data: {
-                  list: { vlist: [{ bvid, title: "video" }] },
-                  page: { count: 31 },
-                },
-              },
-        );
+        return Response.json({
+          code: 0,
+          data: {
+            list: { vlist: [{ bvid, title: "video" }] },
+            page: { count: 31 },
+          },
+        });
       },
     },
   );
@@ -116,7 +109,7 @@ test("UP video pages use signed parameters and an anonymous nav response", async
   assert.equal(response.status, 200);
   assert.equal(body.finished, true);
   assert.equal(body.items[0].bvid, bvid);
-  const query = new URL(urls[1]).searchParams;
+  const query = new URL(urls[0]).searchParams;
   assert.equal(query.get("pn"), "2");
   assert.equal(query.get("mid"), "123");
   assert.match(query.get("w_rid"), /^[0-9a-f]{32}$/);
@@ -149,29 +142,16 @@ test("UP pagination covers all uploads and fingerprints include upload duration 
     const response = await readSourcePage(
       { kind: "uploader", input: "123", page },
       {
-        policy,
-        fetcher: async (url) =>
-          Response.json(
-            url.includes("/nav?")
-              ? {
-                  code: 0,
-                  data: {
-                    wbi_img: {
-                      img_url: "https://i.example/" + "a".repeat(32) + ".png",
-                      sub_url: "https://i.example/" + "b".repeat(32) + ".png",
-                    },
-                  },
-                }
-              : {
-                  code: 0,
-                  data: {
-                    list: {
-                      vlist: [{ bvid, title: "普通标题", length, created }],
-                    },
-                    page: { count: 31 },
-                  },
-                },
-          ),
+        fetcher: async () =>
+          Response.json({
+            code: 0,
+            data: {
+              list: {
+                vlist: [{ bvid, title: "普通标题", length, created }],
+              },
+              page: { count: 31 },
+            },
+          }),
       },
     );
     assert.equal(response.status, 200);
@@ -198,7 +178,7 @@ test("rejected and malformed source pages are errors, never successful empty imp
   ]) {
     const response = await readSourcePage(
       { kind: "season", input: "https://space.bilibili.com/123/lists/456" },
-      { policy, fetcher: async () => Response.json(data) },
+      { fetcher: async () => Response.json(data) },
     );
     assert.equal(response.status, 502);
     assert.ok(response.body.message);
@@ -211,7 +191,6 @@ test("deleted collections return a structured terminal error; temporary errors s
     input: "https://space.bilibili.com/123/lists/456",
   });
   const missing = await readSourcePage(request(), {
-    policy,
     fetcher: async () => Response.json({ code: -404, message: "啥都木有" }),
   });
   assert.equal(missing.status, 410);
@@ -230,7 +209,6 @@ test("deleted collections return a structured terminal error; temporary errors s
     [{}, 503],
   ]) {
     const response = await readSourcePage(request(), {
-        policy,
         fetcher: async () => Response.json(body, { status }),
       }),
       result = response.body;
@@ -244,7 +222,6 @@ function favoritePage(list, folder) {
   return readSourcePage(
     { kind: "favorite", input: "789" },
     {
-      policy,
       fetcher: async (url) => {
         const path = new URL(url).pathname;
         if (path === "/x/v3/fav/resource/list")
@@ -382,7 +359,6 @@ test("video reading retrieves source tags and preserves page metadata", async ()
               pages: [{ page: 1, part: "Song", duration: 120 }],
             },
       }),
-    { policy },
   );
   const item = response.body.item;
   assert.equal(response.status, 200);
@@ -390,21 +366,11 @@ test("video reading retrieves source tags and preserves page metadata", async ()
   assert.equal(item.parts[0].duration, 120);
 });
 
-test("blocked UP listing uses public playback pagination and survives a new reader", async () => {
+test("blocked UP listing uses public playback pagination and is remembered by the client", async () => {
   const calls = [];
   const fetcher = async (url, options) => {
     calls.push({ url, headers: options.headers });
     const path = new URL(url).pathname;
-    if (path === "/x/web-interface/nav")
-      return Response.json({
-        code: -101,
-        data: {
-          wbi_img: {
-            img_url: "https://x/" + "a".repeat(32) + ".png",
-            sub_url: "https://x/" + "b".repeat(32) + ".png",
-          },
-        },
-      });
     if (path === "/x/space/wbi/arc/search")
       return new Response("blocked", { status: 412 });
     assert.equal(path, "/x/v2/medialist/resource/list");
@@ -430,11 +396,14 @@ test("blocked UP listing uses public playback pagination and survives a new read
       },
     });
   };
-  const read = async (page, after, reader = fetcher) => {
-    const response = await readSourcePage(
-      { kind: "uploader", input: "123", page, after: after ?? undefined },
-      { policy, fetcher: reader },
-    );
+  const shared = client(fetcher);
+  const read = async (page, after) => {
+    const response = await shared.readSourcePage({
+      kind: "uploader",
+      input: "123",
+      page,
+      after: after ?? undefined,
+    });
     assert.equal(response.status, 200);
     return response.body;
   };
@@ -442,9 +411,7 @@ test("blocked UP listing uses public playback pagination and survives a new read
   assert.equal(first.finished, false);
   assert.equal(first.nextSourceCursor, "30");
   assert.equal(first.items.length, 30);
-  const second = await read(2, first.nextSourceCursor, (url) =>
-    fetcher(url, { headers: {} }),
-  );
+  const second = await read(2, first.nextSourceCursor);
   assert.equal(second.finished, false);
   assert.equal(second.total, null);
   assert.equal(second.items.length, 1);
@@ -474,7 +441,6 @@ test("UP ordinary upstream errors and cancellation do not trigger alternate requ
   const response = await readSourcePage(
     { kind: "uploader", input: "123" },
     {
-      policy,
       fetcher: async () => {
         calls++;
         return new Response("down", { status: 503 });
@@ -488,7 +454,6 @@ test("UP ordinary upstream errors and cancellation do not trigger alternate requ
     readSourcePage(
       { kind: "uploader", input: "123", signal: controller.signal },
       {
-        policy,
         fetcher: async () => {
           controller.abort();
           throw Error("cancelled");
@@ -505,7 +470,6 @@ test("UP ordinary upstream errors and cancellation do not trigger alternate requ
     const invalid = await readSourcePage(
       { kind: "uploader", input: "123", ...query },
       {
-        policy,
         fetcher: () => {
           throw Error("invalid cursor must not fetch");
         },
@@ -520,9 +484,9 @@ test("UP short public pages include verified collaborations and stop only at exp
   const fetcher = async (url) => {
     const u = new URL(url);
     calls.push(u);
-    if (u.pathname === "/x/web-interface/nav")
+    if (u.pathname === "/x/space/wbi/arc/search")
       return Response.json({ code: -352 });
-    if (u.pathname === "/x/web-interface/view")
+    if (u.pathname === "/x/web-interface/wbi/view")
       return Response.json({ code: 0, data: { staff: [{ mid: 123 }] } });
     const after = u.searchParams.get("oid");
     const ids =
@@ -552,7 +516,7 @@ test("UP short public pages include verified collaborations and stop only at exp
   ]) {
     const response = await readSourcePage(
       { kind: "uploader", input: "123", page, after: after ?? undefined },
-      { policy, fetcher },
+      { fetcher },
     );
     assert.equal(response.status, 200);
     const body = response.body;
@@ -561,7 +525,7 @@ test("UP short public pages include verified collaborations and stop only at exp
     assert.equal(body.total, null);
   }
   assert.equal(
-    calls.filter((u) => u.pathname === "/x/web-interface/view").length,
+    calls.filter((u) => u.pathname === "/x/web-interface/wbi/view").length,
     1,
   );
 });
@@ -574,17 +538,16 @@ test("UP empty end is explicit; missing lists and verification failures remain e
   ]) {
     const response = await readSourcePage(
       { kind: "uploader", input: "123", page: 2, after: "8" },
-      { policy, fetcher: async () => Response.json({ code: 0, data }) },
+      { fetcher: async () => Response.json({ code: 0, data }) },
     );
     assert.equal(response.status, 502);
   }
   const response = await readSourcePage(
     { kind: "uploader", input: "123" },
     {
-      policy,
       fetcher: async (url) =>
         Response.json(
-          new URL(url).pathname === "/x/web-interface/nav"
+          new URL(url).pathname === "/x/space/wbi/arc/search"
             ? { code: -352 }
             : {
                 code: 0,

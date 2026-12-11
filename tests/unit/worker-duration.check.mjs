@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BilibiliRequestPolicy, createBilibiliClient } from "@atlas/bilibili";
+import { withVisitor } from "../helpers/bilibili-visitor.mjs";
 let policyClock = 1000;
 const policy = new BilibiliRequestPolicy({
   now: () => policyClock,
@@ -8,36 +9,6 @@ const policy = new BilibiliRequestPolicy({
   sleep: async (ms) => {
     policyClock += ms;
   },
-});
-
-test("visitor initialization failure does not prevent a working primary search", async () => {
-  const originalFetch = globalThis.fetch;
-  const bilibili = createBilibiliClient({ policy });
-  const paths = [];
-  const cache = { match: async () => null, put: async () => {} };
-  globalThis.fetch = async (url) => {
-    const path = new URL(url).pathname;
-    paths.push(path);
-    if (path === "/") return new Response("");
-    if (path === "/x/frontend/finger/spi")
-      return new Response("", { status: 412 });
-    if (path === "/x/web-interface/search/type")
-      return Response.json({ code: 0, data: { result: [] } });
-    throw new Error(`Unexpected request: ${path}`);
-  };
-  try {
-    const response = await bilibili.fetch(
-      new Request("http://127.0.0.1:8787/api/bilibili-search?keyword=Test"),
-      { cache, waitUntil() {} },
-    );
-    const result = await response.json();
-    assert.equal(result.source, "bilibili");
-    assert.equal(result.success, true);
-    assert.ok(paths.includes("/x/web-interface/search/type"));
-    assert.equal(paths.includes("/x/web-interface/nav"), false);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
 });
 
 test("local search never falls back to community search when Bilibili is unavailable", async () => {
@@ -69,12 +40,8 @@ test("full search follows subsequent pages within the five-page limit for each m
   const laterPageId = "BV1bb411c7mB";
   const pagesByKeyword = new Map();
   const cache = { match: async () => null, put: async () => {} };
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = withVisitor(async (url) => {
     const parsed = new URL(url);
-    if (parsed.pathname === "/")
-      return new Response("", { headers: { "set-cookie": "buvid3=test" } });
-    if (parsed.pathname === "/x/frontend/finger/spi")
-      return Response.json({ code: 0, data: { b_3: "test", b_4: "four" } });
     if (parsed.pathname.includes("/search/type")) {
       const keyword = parsed.searchParams.get("keyword");
       const page = Number(parsed.searchParams.get("page"));
@@ -100,7 +67,7 @@ test("full search follows subsequent pages within the five-page limit for each m
         data: { pages: [{ page: 1, duration: 180 }] },
       });
     throw new Error("Unexpected " + url);
-  };
+  });
   try {
     const response = await bilibili.fetch(
       new Request("http://localhost/api/bilibili-search?keyword=Test"),

@@ -2,10 +2,6 @@ import type { BilibiliRequestPolicy } from "./request-policy.js";
 
 export type Fetcher = typeof fetch;
 export type Wait = (ms: number, signal?: AbortSignal) => Promise<void>;
-export type Admission = <T>(
-  operation: () => T | Promise<T>,
-  url: string,
-) => T | Promise<T>;
 
 export interface SearchPolicyState {
   recent: boolean[];
@@ -126,7 +122,6 @@ export interface SearchResult {
   searchStrategy?: SearchPolicySnapshot;
 }
 export interface BilibiliFailure {
-  apiCode?: number;
   hasVoucher?: boolean;
   message?: string;
   code?: string;
@@ -167,6 +162,7 @@ export interface VideoView {
   duration?: number;
   desc?: string;
   owner?: { mid?: string | number; name?: string };
+  staff?: { mid?: string | number }[];
   title?: string;
   pubdate?: number;
   stat?: { favorite?: number | null; view?: number };
@@ -176,12 +172,18 @@ export interface VideoResponse {
   code: number;
   data?: VideoView | null;
 }
-export interface ReaderOptions {
-  fetcher?: Fetcher;
+export interface VideoDetailsOptions {
+  allowUnavailable?: boolean;
   signal?: AbortSignal;
-  run?: Admission;
+  /** false：不排队、不计入按路径限速 */
+  limited?: boolean;
   timeoutMs?: number;
-  now?: () => number;
+}
+export interface UserCard {
+  mid: string;
+  name: string;
+  sign: string;
+  level: number;
 }
 export interface BilibiliClient {
   policy: BilibiliRequestPolicy;
@@ -191,18 +193,13 @@ export interface BilibiliClient {
   ): Promise<BilibiliResult<SearchResult>>;
   readCollection(
     input: CollectionQuery,
-    fetcher?: Fetcher,
-    options?: { policy?: SearchAdmission },
   ): Promise<BilibiliResult<CollectionResult>>;
-  readSourcePage(
-    input: SourceQuery,
-    options?: { fetcher?: Fetcher; policy?: SearchAdmission },
-  ): Promise<BilibiliResult<SourceResult>>;
-  enrichSearchCandidate(
-    item: BilibiliVideo,
-    cookie?: string,
-    signal?: AbortSignal,
-  ): Promise<BilibiliVideo>;
+  readSourcePage(input: SourceQuery): Promise<BilibiliResult<SourceResult>>;
+  videoDetails(
+    id: string,
+    options?: VideoDetailsOptions,
+  ): Promise<VideoResponse>;
+  readUserCard(mid: string, signal?: AbortSignal): Promise<UserCard | null>;
   fetch(request: Request, io: SearchIo): Promise<Response | null>;
 }
 export type BilibiliError = Error & BilibiliFailure;

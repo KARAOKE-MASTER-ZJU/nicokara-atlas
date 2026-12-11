@@ -1,15 +1,14 @@
 import type {
   BilibiliError,
   BilibiliResult,
-  Fetcher,
-  SearchAdmission,
   SourceInput,
   SourceKind,
   SourceQuery,
   SourceResult,
   UpstreamEnvelope,
-  WbiImages,
 } from "./model.js";
+import type { BilibiliGateway } from "./gateway.js";
+import { readVideoDetails } from "./video-details.js";
 
 interface ParsedSource {
   url?: string;
@@ -36,8 +35,6 @@ interface SourceArchive {
   pubdate?: number;
 }
 interface SourcePageWire {
-  v_voucher?: unknown;
-  wbi_img?: WbiImages;
   list?: { vlist?: SourceArchive[] };
   page?: { count?: number; total?: number };
   media_list?: SourceArchive[] | null;
@@ -45,69 +42,20 @@ interface SourcePageWire {
   archives?: SourceArchive[];
   has_more?: boolean | number;
   info?: { media_count?: number } | null;
-  staff?: Owner[];
 }
 import { jsonResult as json } from "./result.js";
-import { createHash } from "node:crypto";
-import { fetchUpstream } from "./upstream.js";
 
 const uploaderSessions = new WeakMap<
-  Fetcher,
+  BilibiliGateway,
   { mid?: string; expiresAt: number }
 >();
 const favoriteListPath = "/x/v3/fav/resource/list";
 const favoriteInfoPath = "/x/v3/fav/folder/info";
-const sourceUserAgent =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36";
 function uploaderLength(seconds: unknown) {
   const n = Math.max(0, Math.floor(Number(seconds) || 0));
   return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
 }
 
-const mixin = [
-  46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49,
-  33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13, 37, 48, 7, 16, 24, 55, 40, 61,
-  26, 17, 0, 1, 60, 51, 30, 4, 22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36,
-  20, 34, 44, 52,
-];
-export function signSourceQuery(
-  params: Record<string, unknown>,
-  images: WbiImages | undefined,
-  now = Date.now(),
-) {
-  const keys = (["img_url", "sub_url"] as const)
-    .map(
-      (k) =>
-        String(images?.[k] || "")
-          .split("/")
-          .at(-1)
-          ?.split(".")[0],
-    )
-    .join("");
-  if (keys.length !== 64) throw Error("无法取得 UP 主视频接口签名，请稍后继续");
-  const salt = mixin
-    .map((i) => keys[i])
-    .join("")
-    .slice(0, 32);
-  const input: Record<string, unknown> = {
-    ...params,
-    wts: Math.floor(now / 1000),
-  };
-  const query = Object.keys(input)
-    .sort()
-    .map(
-      (k) =>
-        `${encodeURIComponent(k)}=${encodeURIComponent(String(input[k]).replace(/[!'()*]/g, ""))}`,
-    )
-    .join("&");
-  return (
-    query +
-    "&w_rid=" +
-    createHash("md5")
-      .update(query + salt)
-      .digest("hex")
-  );
-}
 export function detectImportSource(input: string): SourceInput {
   const text = String(input || "").trim();
   if (/^[1-9]\d*$/.test(text)) return { kind: "uploader", input: text };
@@ -218,7 +166,7 @@ export function parseImportSource(
 /**
  * 读取指定 B 站来源（UP 主投稿/收藏夹/合集/视频列表）的一页视频
  * @param query 来源类型、链接/ID、页码和 UP 主分页游标（after）
- * @param io 上游 fetcher 和限速策略
+ * @param gateway B 站请求出口
  * @returns 带 HTTP 状态码的分页结果（视频列表、总条数、结束标记和后续游标）
  */
 export async function readSourcePage(
@@ -229,10 +177,7 @@ export async function readSourcePage(
     after,
     signal = new AbortController().signal,
   }: SourceQuery,
-  {
-    fetcher = fetchUpstream,
-    policy,
-  }: { fetcher?: Fetcher; policy: SearchAdmission },
+  gateway: BilibiliGateway,
 ): Promise<BilibiliResult<SourceResult>> {
   const pn = Number(page || 1);
   let source;
@@ -247,14 +192,10 @@ export async function readSourcePage(
     (kind !== "uploader" || pn === 1 || !/^[1-9]\d{0,19}$/.test(after))
   )
     return json({ message: "来源分页游标无效" }, 400);
-  const headers = {
-    Referer:
-      kind === "uploader"
-        ? `https://space.bilibili.com/${source.mid}/upload/video`
-        : "https://www.bilibili.com/",
-    "User-Agent": sourceUserAgent,
-    Accept: "application/json, text/plain, */*",
-  };
+  const referer =
+    kind === "uploader"
+      ? `https://space.bilibili.com/${source.mid}/upload/video`
+      : undefined;
   const sourceNotFound = (upstreamCode: number) => {
     const label =
       kind === "favorite" ? "收藏夹" : kind === "series" ? "视频列表" : "合集";
@@ -267,65 +208,37 @@ export async function readSourcePage(
       },
     );
   };
-  const get = async <T extends SourcePageWire | null = SourcePageWire>(
-    path: string,
-    params: string | Record<string, unknown>,
-  ) => {
-    const query =
-      typeof params === "string"
-        ? params
-        : new URLSearchParams(params as Record<string, string>);
-    const url = "https://api.bilibili.com" + path + "?" + query;
-    const request = async () => {
-      const response = await fetcher(url, { signal, headers });
-      if (!response.ok)
-        throw Object.assign(
-          Error("来源读取失败：HTTP " + response.status + "；请稍后继续"),
-          { searchRejected: [412, 429].includes(response.status) },
-        );
-      const raw: unknown = await response.json();
-      const body = raw as UpstreamEnvelope<T>;
-      const voucherHeader = response.headers.get("x-bili-gaia-vvoucher");
-      // 只有来源本身消失才返回失效标记。列表里的单个视频删除，并不代表来源已失效。
-      const missing =
-        (body.code === -404 &&
-          [
+  // 只有来源本身消失才返回失效标记。列表里的单个视频删除，并不代表来源已失效。
+  const missingCodes = (path: string) =>
+    path === favoriteInfoPath
+      ? [-404, 11010]
+      : [
             "/x/polymer/web-space/seasons_archives_list",
             "/x/series/archives",
             favoriteListPath,
-            favoriteInfoPath,
-          ].includes(path)) ||
-        (path === favoriteInfoPath && body.code === 11010);
-      if (missing && !body.data?.v_voucher && !voucherHeader)
-        throw sourceNotFound(body.code);
-      if (
-        !response.ok ||
-        (body.code !== 0 &&
-          !(
-            path === "/x/web-interface/nav" &&
-            body.code === -101 &&
-            body.data?.wbi_img
-          )) ||
-        body.data?.v_voucher ||
-        voucherHeader
-      )
-        throw Object.assign(
-          Error(
-            "来源读取失败：" +
-              (body.message || response.status) +
-              "；请确认来源公开后稍后继续",
-          ),
-          {
-            searchRejected:
-              [412, 429].includes(response.status) ||
-              [-352, -412].includes(body.code) ||
-              !!body.data?.v_voucher ||
-              !!voucherHeader,
-          },
-        );
-      return body.data;
-    };
-    return policy.run(request, signal, url);
+          ].includes(path)
+        ? [-404]
+        : [];
+  const get = async <T extends SourcePageWire | null = SourcePageWire>(
+    path: string,
+    params: Record<string, unknown>,
+    { signed = false } = {},
+  ) => {
+    const url = "https://api.bilibili.com" + path;
+    const body = await gateway.get<UpstreamEnvelope<T>>(
+      signed
+        ? url
+        : url + "?" + new URLSearchParams(params as Record<string, string>),
+      {
+        label: "来源",
+        signal,
+        referer,
+        sign: signed ? params : undefined,
+        allowedCodes: missingCodes(path),
+      },
+    );
+    if (body.code !== 0) throw sourceNotFound(body.code);
+    return body.data;
   };
   try {
     let rows: SourceArchive[] | null | undefined,
@@ -333,19 +246,16 @@ export async function readSourcePage(
       hasMore: boolean | number | undefined,
       nextSourceCursor: string | undefined;
     if (kind === "uploader") {
-      const session = uploaderSessions.get(fetcher);
+      const session = uploaderSessions.get(gateway);
       let fallback =
         !!after ||
         (session?.mid === source.mid && session!.expiresAt > Date.now());
       if (!fallback) {
         try {
-          const nav = await get("/x/web-interface/nav", "");
           const data = await get(
             "/x/space/wbi/arc/search",
-            signSourceQuery(
-              { ...source, pn, ps: 30, order: "pubdate", platform: "web" },
-              nav.wbi_img,
-            ),
+            { ...source, pn, ps: 30, order: "pubdate", platform: "web" },
+            { signed: true },
           );
           rows = data.list?.vlist;
           total = Number(data.page?.count);
@@ -397,11 +307,13 @@ export async function readSourcePage(
           for (const row of rows) {
             if (String(row.upper!.mid) === source.mid) continue;
             // Collaborations appear in a participant's space under the lead UP's ID.
-            const view = await get("/x/web-interface/view", {
-              bvid: row.bv_id,
+            const view = await readVideoDetails(gateway, row.bv_id!, {
+              signal,
             });
             if (
-              !view.staff?.some((member) => String(member.mid) === source.mid)
+              !view.data?.staff?.some(
+                (member) => String(member.mid) === source.mid,
+              )
             )
               throw Error(
                 "UP 主备用视频列表包含非本人或联合投稿的视频，请稍后继续",
@@ -423,7 +335,7 @@ export async function readSourcePage(
           length: uploaderLength(row.duration),
           created: row.pubtime,
         }));
-        uploaderSessions.set(fetcher, {
+        uploaderSessions.set(gateway, {
           mid: source.mid,
           expiresAt: Date.now() + 30 * 60 * 1000,
         });

@@ -2,8 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createKtvClient } from "../../dist/modules/ktv/client.js";
 import { createKaralive } from "../../dist/modules/ktv/karalive.js";
-import { createKtvResourceVerifier } from "../../dist/modules/ktv/resource-verifier.js";
+import { createKtvResourceVerifier as createVerifier } from "../../dist/modules/ktv/resource-verifier.js";
+import { createBilibiliClient } from "@atlas/bilibili";
 import { normalizeKtvTitle as normalize } from "@atlas/shared/rules/ktv-title";
+import { withVisitor } from "../../../../tests/helpers/bilibili-visitor.mjs";
+
+/** 资源校验用一个只连到假上游的 B 站客户端；fixture 自己处理访客请求时不再包一层。 */
+const createKtvResourceVerifier = (fetcher, { visitor = true } = {}) =>
+  createVerifier(
+    createBilibiliClient({ fetcher: visitor ? withVisitor(fetcher) : fetcher })
+      .videoDetails,
+  );
 test("risk-control responses never trigger invalid-resource fallback", async () => {
   for (const status of [412, 429, 503])
     await assert.rejects(
@@ -56,18 +65,12 @@ test("video validity requires a successful Bilibili response and the requested P
   );
 });
 function signedVerifierFixture({
-  primaryStatus = 412,
-  primaryCode = -352,
   signedStatus = 200,
   signedCode = 0,
   pages = [{ page: 3, cid: 300 }],
 } = {}) {
   const fetcher = async (raw, options) => {
     const url = new URL(raw);
-    if (url.pathname === "/x/web-interface/view")
-      return primaryStatus === 200
-        ? Response.json({ code: primaryCode })
-        : new Response("HTML verification page", { status: primaryStatus });
     if (url.hostname === "www.bilibili.com")
       return new Response("", {
         headers: { "set-cookie": "buvid3=visitor; Path=/" },
@@ -94,34 +97,33 @@ function signedVerifierFixture({
   };
   return { fetcher };
 }
-test("KTV recovers from HTTP 412 and API risk-control codes through signed video details", async () => {
-  for (const primaryStatus of [412, 200]) {
-    const fixture = signedVerifierFixture({ primaryStatus });
-    await createKtvResourceVerifier(fixture.fetcher)(input().song.url);
-  }
+const verifyWith = (fixture) =>
+  createKtvResourceVerifier(fixture.fetcher, { visitor: false });
+test("KTV verifies through signed video details with the visitor session", async () => {
+  await verifyWith(signedVerifierFixture())(input().song.url);
 });
-test("signed fallback still rejects genuine unavailable videos and missing parts", async () => {
+test("signed details still reject genuine unavailable videos and missing parts", async () => {
   for (const signedCode of [-404, 62002, 62004, 62012]) {
     const fixture = signedVerifierFixture({ signedCode });
     await assert.rejects(
-      createKtvResourceVerifier(fixture.fetcher)(input().song.url),
+      verifyWith(fixture)(input().song.url),
       (error) => error.code === "KTV_RESOURCE_INVALID",
     );
   }
   const fixture = signedVerifierFixture({ pages: [{ page: 1, cid: 100 }] });
   await assert.rejects(
-    createKtvResourceVerifier(fixture.fetcher)(input().song.url),
+    verifyWith(fixture)(input().song.url),
     (error) => error.code === "KTV_RESOURCE_INVALID",
   );
 });
 test("a rejected signed endpoint remains unverified and preserves diagnostic context", async () => {
   const fixture = signedVerifierFixture({ signedStatus: 412 });
   await assert.rejects(
-    createKtvResourceVerifier(fixture.fetcher)(input().song.url),
+    verifyWith(fixture)(input().song.url),
     (error) =>
       error.code === "KTV_RESOURCE_UNVERIFIED" &&
       error.httpStatus === 412 &&
-      error.stage === "签名视频详情",
+      error.stage === "视频详情",
   );
 });
 test("platform title normalization removes bracketed karaoke labels and sharing suffixes", () => {

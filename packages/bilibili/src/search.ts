@@ -8,19 +8,14 @@ import type {
   SearchResult,
   SearchStorage,
   UpstreamEnvelope,
-  VideoView,
-  VisitorFingerprint,
 } from "./model.js";
 import type { BilibiliRequestPolicy } from "./request-policy.js";
+import type { BilibiliGateway } from "./gateway.js";
 
-interface VisitorSession {
-  cookie: string;
-  expiresAt: number;
-}
-interface SearchRuntime {
+export interface SearchRuntime {
   searchPolicy: BilibiliRequestPolicy;
   searchStorage: SearchStorage;
-  visitor: { session: VisitorSession | null };
+  gateway: BilibiliGateway;
 }
 interface SearchRow {
   bvid: string;
@@ -50,9 +45,8 @@ import {
   songSearchVariants,
 } from "@atlas/shared/rules/search-rules";
 import { calculateVideoWeight, applyVideoWeight } from "./video-weight.js";
-import { buildVisitorCookie } from "./visitor-session.js";
 import { readSearchPage } from "./search-results.js";
-import { fetchUpstream } from "./upstream.js";
+import { readVideoDetails } from "./video-details.js";
 import { planSourceImport } from "@atlas/shared/rules/new-resource-rules";
 
 function normalizeUploaderId(value: unknown) {
@@ -60,11 +54,7 @@ function normalizeUploaderId(value: unknown) {
   return /^[1-9][0-9]*$/.test(text) ? text : null;
 }
 
-const API_BASE = "https://api.bilibili.com";
-const searchUrl = API_BASE + "/x/web-interface/search/type";
-const REFERER = "https://www.bilibili.com/";
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36";
+const searchUrl = "https://api.bilibili.com/x/web-interface/search/type";
 const SEARCH_MODIFIERS = [
   "纯k投屏",
   "ニコカラ",
@@ -111,101 +101,12 @@ function formatDuration(value: unknown) {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-async function fetchJson<T>(url: string, cookie = "", signal?: AbortSignal) {
-  signal?.throwIfAborted();
-  const response = await fetchUpstream(url, {
-    signal,
-    headers: {
-      "User-Agent": USER_AGENT,
-      Referer: REFERER,
-      Accept: "application/json, text/plain, */*",
-      ...(cookie ? { Cookie: cookie } : {}),
-    },
-  });
-  const raw: unknown = await response.json().catch(() => null);
-  const body = raw as UpstreamEnvelope<T & { v_voucher?: unknown }> | null;
-  signal?.throwIfAborted();
-  const rejected =
-    [412, 429].includes(response.status) ||
-    !!(body?.data?.v_voucher || response.headers.get("x-bili-gaia-vvoucher")) ||
-    body?.code === -352 ||
-    body?.code === -412;
-  if (rejected)
-    throw Object.assign(
-      new Error(
-        body?.data?.v_voucher
-          ? "搜索接口返回验证凭据，未取得结果"
-          : `搜索请求被拒绝：HTTP ${response.status} / code ${body?.code}`,
-      ),
-      {
-        searchRejected: true,
-        httpStatus: response.status,
-        apiCode: body?.code,
-        hasVoucher: !!(
-          body?.data?.v_voucher || response.headers.get("x-bili-gaia-vvoucher")
-        ),
-      },
-    );
-  if (!response.ok || !body)
-    throw new Error(
-      `Bilibili HTTP ${response.status} (${new URL(url).pathname})`,
-    );
-  if (body.code !== 0)
-    throw new Error(body.message || `Bilibili code ${body.code}`);
-  if (body.data?.v_voucher) throw new Error("Bilibili 风控，请稍后重试");
-  return body;
-}
-
-async function getSession(
-  signal: AbortSignal | undefined,
-  visitor: SearchRuntime["visitor"],
-) {
-  if (visitor.session && visitor.session.expiresAt > Date.now())
-    return visitor.session;
-  const home = await fetchUpstream(REFERER, {
-    signal,
-    headers: { "User-Agent": USER_AGENT, Referer: REFERER },
-  });
-  const setCookies =
-    typeof home.headers.getSetCookie === "function"
-      ? home.headers.getSetCookie()
-      : [home.headers.get("set-cookie") || ""];
-  const cookie = await buildVisitorCookie(
-    setCookies,
-    async (existingCookie) => {
-      try {
-        const finger = await fetchJson<VisitorFingerprint>(
-          `${API_BASE}/x/frontend/finger/spi`,
-          existingCookie,
-          signal,
-        );
-        return finger.data;
-      } catch (error) {
-        signal?.throwIfAborted();
-        console.warn(
-          "Bilibili visitor initialization unavailable; trying search:",
-          (error as Error).message,
-        );
-        return null;
-      }
-    },
-  );
-  const complete =
-    /(?:^|; )buvid3=[^;]+/.test(cookie) && /(?:^|; )buvid4=[^;]+/.test(cookie);
-  visitor.session = {
-    cookie,
-    expiresAt: Date.now() + (complete ? 30 * 60 * 1000 : 60 * 1000),
-  };
-  return visitor.session;
-}
-
 async function searchPage(
   keyword: string,
-  session: VisitorSession,
   order: string,
   page: number,
   signal: AbortSignal | undefined,
-  searchPolicy: BilibiliRequestPolicy,
+  gateway: BilibiliGateway,
 ) {
   const query = new URLSearchParams({
     search_type: "video",
@@ -214,41 +115,40 @@ async function searchPage(
     page: String(page),
     page_size: "20",
   });
-  const url = searchUrl + "?" + query;
-  const request = async () => {
-    const started = Date.now();
-    try {
-      const body = await fetchJson<SearchPageWire>(url, session.cookie, signal);
-      const result = readSearchPage(body.data, page);
-      console.info(
-        "Search page:",
-        JSON.stringify({
-          keyword,
-          page,
-          rows: result.rows.length,
-          elapsedMs: Date.now() - started,
-        }),
-      );
-      return Object.assign(result.rows, {
-        searchPageFinished: result.finished,
-      });
-    } catch (cause) {
-      const error = cause as BilibiliError;
-      console.warn(
-        "Search request:",
-        JSON.stringify({
-          keyword,
-          page,
-          httpStatus: error.httpStatus,
-          apiCode: error.apiCode,
-          hasVoucher: error.hasVoucher,
-          message: error.message,
-        }),
-      );
-      throw error;
-    }
-  };
-  return searchPolicy.run(request, signal, url);
+  const started = Date.now();
+  try {
+    const body = await gateway.get<UpstreamEnvelope<SearchPageWire>>(
+      searchUrl + "?" + query,
+      { label: "搜索", signal },
+    );
+    const result = readSearchPage(body.data, page);
+    console.info(
+      "Search page:",
+      JSON.stringify({
+        keyword,
+        page,
+        rows: result.rows.length,
+        elapsedMs: Date.now() - started,
+      }),
+    );
+    return Object.assign(result.rows, {
+      searchPageFinished: result.finished,
+    });
+  } catch (cause) {
+    const error = cause as BilibiliError;
+    console.warn(
+      "Search request:",
+      JSON.stringify({
+        keyword,
+        page,
+        httpStatus: error.httpStatus,
+        upstreamCode: error.upstreamCode,
+        hasVoucher: error.hasVoucher,
+        message: error.message,
+      }),
+    );
+    throw error;
+  }
 }
 
 async function enrichCandidates<T, U>(
@@ -271,10 +171,9 @@ async function enrichCandidates<T, U>(
 async function searchBilibili(
   keyword: string,
   signal: AbortSignal | undefined,
-  { searchPolicy, searchStorage, visitor }: SearchRuntime,
+  { searchStorage, gateway }: SearchRuntime,
   quick = false,
 ) {
-  const session = await getSession(signal, visitor);
   const modifiers = quick ? QUICK_MODIFIERS : SEARCH_MODIFIERS;
   const lastPage = quick ? 1 : 5;
   const checkpointKey = "pages-v7-attribution:" + keyword;
@@ -293,11 +192,10 @@ async function searchBilibili(
       ) {
         const rows = await searchPage(
           `${keyword} ${modifier}`,
-          session,
           order,
           page,
           signal,
-          searchPolicy,
+          gateway,
         );
         for (const row of rows)
           if (row?.bvid && !found.has(row.bvid)) found.set(row.bvid, row);
@@ -356,7 +254,7 @@ async function searchBilibili(
       ++collections <= 20,
   );
   const expanded = await enrichCandidates(bounded, (item) =>
-    enrichSearchCandidate(item, session.cookie, signal, searchStorage),
+    enrichSearchCandidate(item, signal, searchStorage, gateway),
   );
   if (expanded.every((item) => item.metadataComplete !== false))
     await searchStorage.delete(checkpointKey);
@@ -377,9 +275,9 @@ async function searchBilibili(
 
 async function enrichSearchCandidate(
   item: BilibiliVideo,
-  cookie: string,
   signal: AbortSignal | undefined,
   searchStorage: SearchStorage,
+  gateway: BilibiliGateway,
 ): Promise<BilibiliVideo> {
   signal?.throwIfAborted();
   const key = "video-metadata-v1:" + item.bvid;
@@ -392,16 +290,16 @@ async function enrichSearchCandidate(
       completeVideoDirectory(cached.metadata?.parts)
     )
       return { ...item, ...cached.metadata, metadataComplete: true };
-    const view = await fetchJson<VideoView>(
-      API_BASE + "/x/web-interface/view?bvid=" + encodeURIComponent(item.bvid),
-      cookie,
+    // 补详情不排队：并发 4 条，和搜索页共用访客会话。
+    const view = await readVideoDetails(gateway, item.bvid, {
       signal,
-    );
+      limited: false,
+    });
     const pages = Array.isArray(view.data?.pages) ? view.data.pages : [];
     if (
       !completeVideoDirectory(pages) ||
       (Number(view.data?.videos) > 0 &&
-        Number(view.data.videos) !== pages.length)
+        Number(view.data?.videos) !== pages.length)
     )
       throw Error("视频分P目录不完整");
     const metadata = {
@@ -571,24 +469,6 @@ async function handleSearch(
   }
 }
 
-export function createSearch({
-  policy,
-  storage,
-}: {
-  policy: BilibiliRequestPolicy;
-  storage: SearchStorage;
-}) {
-  const runtime: SearchRuntime = {
-    searchPolicy: policy,
-    searchStorage: storage,
-    visitor: { session: null },
-  };
-  return {
-    run: (input: SearchQuery, io: SearchIo) => handleSearch(input, io, runtime),
-    enrichSearchCandidate: (
-      item: BilibiliVideo,
-      cookie = "",
-      signal?: AbortSignal,
-    ) => enrichSearchCandidate(item, cookie, signal, storage),
-  };
+export function createSearch(runtime: SearchRuntime) {
+  return (input: SearchQuery, io: SearchIo) => handleSearch(input, io, runtime);
 }

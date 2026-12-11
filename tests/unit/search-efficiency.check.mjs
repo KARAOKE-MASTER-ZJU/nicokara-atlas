@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createBilibiliClient, fetchUpstream } from "@atlas/bilibili";
+import {
+  BilibiliRequestPolicy,
+  createBilibiliClient,
+  fetchUpstream,
+} from "@atlas/bilibili";
+import { withVisitor } from "../helpers/bilibili-visitor.mjs";
 
 test("stalled upstream requests time out and caller cancellation is preserved", async () => {
   const original = globalThis.fetch;
@@ -29,109 +34,126 @@ test("stalled upstream requests time out and caller cancellation is preserved", 
   }
 });
 
-test("same video in different song searches reuses metadata without replacing search fields", async () => {
-  const original = globalThis.fetch,
-    storage = new Map();
-  let calls = 0;
-  const { enrichSearchCandidate } = createBilibiliClient({
+// 搜索结果里的每条候选都会补读视频详情（分 P 和时长），这里经由完整搜索来测。
+function searchClient(view) {
+  const storage = new Map(),
+    details = [];
+  let clock = 1000;
+  const client = createBilibiliClient({
+    policy: new BilibiliRequestPolicy({
+      now: () => clock,
+      random: () => 0,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    }),
     storage: {
       get: async (key) => storage.get(key),
-      put: async (key, data) => storage.set(key, data),
-      delete: async (key) => storage.delete(key),
+      put: async (key, data) => void storage.set(key, data),
+      delete: async (key) => void storage.delete(key),
     },
   });
-  globalThis.fetch = async () => {
-    calls++;
-    return Response.json({
+  const upstream = withVisitor(async (raw, init) => {
+    const url = new URL(raw);
+    if (url.pathname === "/x/web-interface/search/type") {
+      const song = url.searchParams.get("keyword").split(" ")[0];
+      return Response.json({
+        code: 0,
+        data: {
+          numPages: 1,
+          result: [
+            { bvid: "BVshared", title: song + " ニコカラ", tag: "ニコカラ" },
+          ],
+        },
+      });
+    }
+    assert.equal(url.pathname, "/x/web-interface/wbi/view");
+    details.push(url);
+    return view(url, init);
+  });
+  const search = async (keyword, { refresh = false, signal } = {}) => {
+    const original = globalThis.fetch;
+    globalThis.fetch = upstream;
+    try {
+      const response = await client.fetch(
+        new Request(
+          "http://localhost/api/bilibili-search?keyword=" +
+            encodeURIComponent(keyword) +
+            (refresh ? "&refresh=1" : ""),
+          { signal },
+        ),
+        {
+          cache: { match: async () => null, put: async () => {} },
+          waitUntil(promise) {
+            promise.catch(() => {});
+          },
+        },
+      );
+      return (await response.json()).items[0];
+    } finally {
+      globalThis.fetch = original;
+    }
+  };
+  return { storage, details, search };
+}
+
+test("same video in different song searches reuses metadata without replacing search fields", async () => {
+  const { storage, details, search } = searchClient(() =>
+    Response.json({
       code: 0,
       data: {
         owner: { mid: 123 },
         pages: [{ page: 1, part: "On Vocal", duration: 200 }],
       },
-    });
-  };
-  try {
-    const first = await enrichSearchCandidate({
-      bvid: "BVshared",
-      title: "First",
-      videoWeight: 10,
-    });
-    const second = await enrichSearchCandidate({
-      bvid: "BVshared",
-      title: "Second",
-      videoWeight: 20,
-    });
-    assert.equal(calls, 1);
-    assert.equal(second.title, "Second");
-    assert.equal(second.videoWeight, 20);
-    assert.deepEqual(second.parts, first.parts);
-    storage.get("video-metadata-v1:BVshared").expires = 0;
-    await enrichSearchCandidate({ bvid: "BVshared" });
-    assert.equal(calls, 2);
-  } finally {
-    globalThis.fetch = original;
-  }
+    }),
+  );
+  const first = await search("First");
+  const second = await search("Second");
+  assert.equal(details.length, 1);
+  assert.equal(details[0].searchParams.get("bvid"), "BVshared");
+  assert.equal(first.title, "First ニコカラ");
+  assert.equal(second.title, "Second ニコカラ");
+  assert.deepEqual(second.parts, first.parts);
+  storage.get("video-metadata-v1:BVshared").expires = 0;
+  await search("Second", { refresh: true });
+  assert.equal(details.length, 2);
 });
 
 test("failed video metadata is not cached and cancellation is not swallowed", async () => {
-  const original = globalThis.fetch,
-    storage = new Map();
-  let calls = 0;
-  const { enrichSearchCandidate } = createBilibiliClient({
-    storage: {
-      get: async (key) => storage.get(key),
-      put: async (key, data) => storage.set(key, data),
-      delete: async (key) => storage.delete(key),
-    },
-  });
-  globalThis.fetch = async () => {
-    calls++;
-    return new Response("", { status: 503 });
+  let respond = () => new Response("", { status: 503 });
+  const { storage, details, search } = searchClient((...args) =>
+    respond(...args),
+  );
+  const failed = await search("Failed");
+  assert.equal(failed.metadataComplete, false);
+  assert.deepEqual(failed.parts, []);
+  await search("Failed", { refresh: true });
+  assert.equal(details.length, 2);
+  assert.equal(storage.has("video-metadata-v1:BVshared"), false);
+  const controller = new AbortController();
+  respond = () => {
+    controller.abort();
+    throw controller.signal.reason;
   };
-  try {
-    const item = { bvid: "BVfailed", duration: "3:00" };
-    const failed = await enrichSearchCandidate(item);
-    assert.equal(failed.metadataComplete, false);
-    assert.deepEqual(failed.parts, []);
-    await enrichSearchCandidate(item);
-    assert.equal(calls, 2);
-    assert.equal(storage.size, 0);
-    const controller = new AbortController();
-    globalThis.fetch = async () => {
-      controller.abort();
-      throw controller.signal.reason;
-    };
-    await assert.rejects(enrichSearchCandidate(item, "", controller.signal), {
-      name: "AbortError",
-    });
-  } finally {
-    globalThis.fetch = original;
-  }
+  await assert.rejects(
+    search("Failed", { refresh: true, signal: controller.signal }),
+    { name: "AbortError" },
+  );
 });
 
 test("empty, truncated or duplicate page directories are incomplete and not cached", async () => {
-  const original = globalThis.fetch,
-    storage = new Map();
-  const { enrichSearchCandidate } = createBilibiliClient({
-    storage: {
-      get: async (key) => storage.get(key),
-      put: async (key, data) => storage.set(key, data),
-      delete: async (key) => storage.delete(key),
-    },
-  });
-  try {
-    for (const data of [
-      { pages: [] },
-      { videos: 20, pages: [{ page: 1, duration: 180 }] },
-      { pages: [{ page: 1 }, { page: 1 }] },
-    ]) {
-      globalThis.fetch = async () => Response.json({ code: 0, data });
-      const result = await enrichSearchCandidate({ bvid: "BVpartial" });
-      assert.equal(result.metadataComplete, false);
-      assert.deepEqual(result.parts, []);
-      assert.equal(storage.size, 0);
-    }
-  } finally {
-    globalThis.fetch = original;
+  let data;
+  const { storage, search } = searchClient(() =>
+    Response.json({ code: 0, data }),
+  );
+  for (data of [
+    { pages: [] },
+    { videos: 20, pages: [{ page: 1, duration: 180 }] },
+    { pages: [{ page: 1 }, { page: 1 }] },
+  ]) {
+    const result = await search("Partial", { refresh: true });
+    assert.equal(result.metadataComplete, false);
+    assert.deepEqual(result.parts, []);
+    assert.equal(storage.has("video-metadata-v1:BVshared"), false);
   }
 });

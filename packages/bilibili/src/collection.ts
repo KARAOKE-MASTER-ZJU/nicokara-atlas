@@ -3,20 +3,17 @@ import type {
   BilibiliResult,
   CollectionQuery,
   CollectionResult,
-  Fetcher,
-  SearchAdmission,
   UpstreamEnvelope,
 } from "./model.js";
+import type { BilibiliGateway } from "./gateway.js";
 import { applyVideoWeight } from "./video-weight.js";
-import { fetchUpstream } from "./upstream.js";
-import { createVideoReader } from "./video-details.js";
+import { readVideoDetails } from "./video-details.js";
 import { jsonResult as response } from "./result.js";
 
 /** 按各接口路径的限速读取视频详情、全部分 P 和视频标签。 */
 export async function readCollection(
   { url: input, signal = new AbortController().signal }: CollectionQuery,
-  fetcher: Fetcher = fetchUpstream,
-  { policy }: { policy: SearchAdmission },
+  gateway: BilibiliGateway,
 ): Promise<BilibiliResult<CollectionResult>> {
   let link;
   try {
@@ -33,15 +30,10 @@ export async function readCollection(
     !id
   )
     return response({ message: "请输入有效的 Bilibili 视频链接" }, 400);
-  const { get, details } = createVideoReader({
-    fetcher,
-    signal,
-    run: (operation, url) => policy.run(operation, signal, url),
-  });
   try {
     const key = /^av/i.test(id) ? "aid" : "bvid",
       params = { [key]: key === "aid" ? id.slice(2) : id };
-    const result = await details(id);
+    const result = await readVideoDetails(gateway, id, { signal });
     const data = result.data;
     if (
       !data?.pages?.length ||
@@ -65,10 +57,12 @@ export async function readCollection(
         stage: "视频详情",
         retryable: true,
       });
-    const { data: tags } = await get<UpstreamEnvelope<{ tag_name: string }[]>>(
+    const { data: tags } = await gateway.get<
+      UpstreamEnvelope<{ tag_name: string }[]>
+    >(
       "https://api.bilibili.com/x/tag/archive/tags?bvid=" +
         encodeURIComponent(data.bvid!),
-      "视频标签",
+      { label: "视频标签", signal },
     );
     if (
       !Array.isArray(tags) ||

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BilibiliRequestPolicy, createBilibiliClient } from "@atlas/bilibili";
+import { withVisitor } from "../helpers/bilibili-visitor.mjs";
 test("voucher is failure, successful pages persist and resume, only complete results are cached", async () => {
   const originalFetch = globalThis.fetch;
   const storage = new Map(),
@@ -25,12 +26,8 @@ test("voucher is failure, successful pages persist and resume, only complete res
   };
   const client = createBilibiliClient({ policy, storage: store });
   const cache = { match: async () => null, put: async () => {} };
-  globalThis.fetch = async (value) => {
+  globalThis.fetch = withVisitor(async (value) => {
     const url = new URL(value);
-    if (url.pathname === "/")
-      return new Response("", { headers: { "set-cookie": "buvid3=test" } });
-    if (url.pathname === "/x/frontend/finger/spi")
-      return Response.json({ code: 0, data: { b_3: "test", b_4: "four" } });
     if (url.pathname.endsWith("/view"))
       return Response.json({
         code: 0,
@@ -54,7 +51,7 @@ test("voucher is failure, successful pages persist and resume, only complete res
             : [],
       },
     });
-  };
+  });
   const request = () =>
     new Request("http://localhost/api/bilibili-search?keyword=Resume");
   const io = {
