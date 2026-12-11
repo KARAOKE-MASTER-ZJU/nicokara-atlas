@@ -121,7 +121,7 @@ pnpm dev:backend
 | `pnpm --filter=@atlas/web run build` | 检查前端类型并构建网页及所需的共享包                                       |
 | `pnpm lint`                          | 运行全仓 ESLint 检查                                                       |
 | `pnpm typecheck`                     | 运行服务端、共享包、工具脚本、企划导入程序与前端 `vue-tsc` 类型检查        |
-| `pnpm test`                          | 运行离线契约测试（`pnpm test:list` 查看清单）                              |
+| `pnpm test`                          | 先编译服务端，再运行离线测试                                               |
 | `pnpm test:local`                    | 验证本地隔离模式、显式代理与构建产物的运行配置                             |
 | `pnpm test:browser`                  | 运行 Chromium 根页与公共弹窗浏览器契约检查                                 |
 | `pnpm check:repository`              | 检查工作区与暂存区的仓库安全与隐私规范                                     |
