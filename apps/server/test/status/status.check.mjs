@@ -110,6 +110,7 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
     bilibili.upload("BV1dd411c7mD", "今天的 vlog");
     await call("POST", "/submissions", {
       links: ["BV1aa411c7mA", "BV1bb411c7mB", "BV1cc411c7mC"],
+      reviewed: true,
     });
     await call("POST", "/submissions", { links: ["BV1dd411c7mD"] });
     const { videos } = (await call("GET", "/library?all=1")).body;

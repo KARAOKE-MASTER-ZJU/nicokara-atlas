@@ -172,6 +172,7 @@ test("手动添加后资源已审核且未挂歌，匹配结果只作为建议",
   const { db, call, video } = await setup();
   try {
     const result = await call("POST", "/submissions", {
+      reviewed: true,
       links: ["https://www.bilibili.com/video/BV1aa411c7mA/"],
     });
     assert.equal(result.status, 200, JSON.stringify(result.body));
@@ -252,10 +253,12 @@ test("关键词只用于搜索：存得下、改得了，但不参与自动挂�
     const song = (await library()).songs.find((item) => item.id === "s_kw");
     assert.deepEqual(song.keywords, ["春日影", "MyGO!!!!!"], "去重");
     const automatic = await call("POST", "/submissions", {
+      reviewed: true,
       links: ["BV1aa411c7mA"],
     });
     assert.equal(automatic.body.results[0].suggestedSongId, "s_haru");
     const result = await call("POST", "/submissions", {
+      reviewed: true,
       links: ["BV1bb411c7mB"],
     });
     const [part] = result.body.results;
@@ -280,6 +283,7 @@ test("多 P 视频按各分 P 的标题分别匹配；带 ?p= 只收那一 P", a
   try {
     const link = "https://www.bilibili.com/video/BV1cc411c7mC/?p=2";
     const specified = await call("POST", "/submissions", {
+      reviewed: true,
       links: [link],
       songId: "s_haru_cover",
     });
@@ -297,6 +301,7 @@ test("多 P 视频按各分 P 的标题分别匹配；带 ?p= 只收那一 P", a
     );
 
     const result = await call("POST", "/submissions", {
+      reviewed: true,
       links: ["BV1cc411c7mC"],
       songId: "s_mei",
     });
@@ -372,6 +377,7 @@ test("从歌曲找单 P 资源时目标歌曲排在首位，关闭后资源仍�
   const { db, call, video } = await setup();
   try {
     const result = await call("POST", "/submissions", {
+      reviewed: true,
       links: ["BV1bb411c7mB"],
       songId: "s_haru_cover",
     });
@@ -448,7 +454,7 @@ test("报错需要登录，未绑定的普通账号也能提交。报错保留�
   try {
     await call("POST", "/submissions", {
       links: ["BV1aa411c7mA", "BV1bb411c7mB"],
-      status: "reviewed",
+      reviewed: true,
     });
     const a = (await video("BV1aa411c7mA")).id;
     const b = (await video("BV1bb411c7mB")).id;
@@ -514,13 +520,13 @@ test("报错需要登录，未绑定的普通账号也能提交。报错保留�
   }
 });
 
-test("普通账号手动添加的也直接算已审核；请求里的审核状态被忽略", async () => {
+test("普通账号传 reviewed: true 收录的也直接算已审核", async () => {
   const { db, call, video } = await setup();
   try {
     const result = await call(
       "POST",
       "/submissions",
-      { links: ["BV1aa411c7mA"], status: "unreviewed" },
+      { links: ["BV1aa411c7mA"], reviewed: true },
       "member",
     );
     assert.equal(result.status, 200);
@@ -530,10 +536,70 @@ test("普通账号手动添加的也直接算已审核；请求里的审核状�
   }
 });
 
+test("机器收录按标题匹配，指定歌曲只覆盖单 P 或链接指定的分 P", async () => {
+  const { db, call, library } = await setup();
+  try {
+    const automatic = await call(
+      "POST",
+      "/submissions",
+      {
+        links: ["BV1aa411c7mA"],
+      },
+      "member",
+    );
+    assert.equal(automatic.status, 200);
+    const specified = await call(
+      "POST",
+      "/submissions",
+      {
+        links: [
+          "BV1bb411c7mB",
+          "https://www.bilibili.com/video/BV1cc411c7mC/?p=3",
+          "BV1cc411c7mC",
+        ],
+        songId: "s_haru_cover",
+        reviewed: false,
+      },
+      "member",
+    );
+    assert.equal(specified.status, 200);
+    const saved = (await library()).videos;
+    assert.deepEqual(
+      saved.map((v) => [v.bvid, v.page, v.songId, v.status]).sort(),
+      [
+        ["BV1aa411c7mA", 1, "s_haru", "unreviewed"],
+        ["BV1bb411c7mB", 1, "s_haru_cover", "unreviewed"],
+        ["BV1cc411c7mC", 1, "s_haru", "pending"],
+        ["BV1cc411c7mC", 2, "s_mei", "pending"],
+        ["BV1cc411c7mC", 3, "s_haru_cover", "pending"],
+      ],
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("reviewed 只接受布尔值，无效请求不收录资源", async () => {
+  const { db, call, library } = await setup();
+  try {
+    for (const reviewed of ["false", null, 1]) {
+      const result = await call("POST", "/submissions", {
+        links: ["BV1aa411c7mA"],
+        reviewed,
+      });
+      assert.equal(result.status, 400);
+    }
+    assert.deepEqual((await library()).videos, []);
+  } finally {
+    await db.end();
+  }
+});
+
 test("没挂上歌的资源列出曲库里的同名歌曲，供用户确认要不要挂", async () => {
   const { db, call } = await setup();
   try {
     const result = await call("POST", "/submissions", {
+      reviewed: true,
       links: ["BV1bb411c7mB"],
     });
     const [part] = result.body.results;
@@ -552,6 +618,7 @@ test("重复收录和排除都保留原资源，关联页始终能看到分 P �
   const bvid = "BV1cc411c7mC";
   const submit = async () => {
     const result = await call("POST", "/submissions", {
+      reviewed: true,
       links: [`https://www.bilibili.com/video/${bvid}/?p=3`],
     });
     assert.equal(result.status, 200);
@@ -583,6 +650,7 @@ test("人手动添加的不看卡拉 OK 关键词，直接显示；B 站视频�
   try {
     videos.BV1cc411c7mC.tags = ["MyGO!!!!!", "歌回"];
     await call("POST", "/submissions", {
+      reviewed: true,
       links: ["https://www.bilibili.com/video/BV1cc411c7mC/?p=3"],
     });
     const shown = (await call("GET", "/library", undefined, null)).body.videos;
@@ -600,6 +668,7 @@ test("待入库的资源被人手动添加同一链接时直接放进曲库，�
   const { db, call } = await setup();
   try {
     await call("POST", "/submissions", {
+      reviewed: true,
       links: ["https://www.bilibili.com/video/BV1bb411c7mB/"],
     });
     // 模拟订阅收录时判断不像卡拉 OK
@@ -613,7 +682,10 @@ test("待入库的资源被人手动添加同一链接时直接放进曲库，�
     const added = await call(
       "POST",
       "/submissions",
-      { links: ["https://www.bilibili.com/video/BV1bb411c7mB/"] },
+      {
+        reviewed: true,
+        links: ["https://www.bilibili.com/video/BV1bb411c7mB/"],
+      },
       "member",
     );
     assert.deepEqual(
@@ -643,6 +715,7 @@ test("同一视频插入新分 P 后，新资源单独收录，原分 P 仍用�
       "POST",
       "/submissions",
       {
+        reviewed: true,
         links: [`https://www.bilibili.com/video/${source.bvid}/?p=${page}`],
       },
       "member",

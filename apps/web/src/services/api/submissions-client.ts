@@ -48,7 +48,7 @@ export async function submitLinks(
 ) {
   return (
     (await apiRequest("/submissions", {
-      body: { links, ...options },
+      body: { links, ...options, reviewed: true },
       timeout: 60000,
     })) as { results: PartResult[] }
   ).results;

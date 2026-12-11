@@ -212,9 +212,10 @@ try {
     { link: "BV1ab411c7m5", status: "failed", message: "视频不存在或已下架" },
   ];
   const saved = [];
-  await page.route("**/api/submissions", (route) =>
-    route.fulfill({ json: { results: collected } }),
-  );
+  await page.route("**/api/submissions", (route) => {
+    assert.equal(route.request().postDataJSON().reviewed, true);
+    return route.fulfill({ json: { results: collected } });
+  });
   await page.route("**/api/changes", (route) => {
     saved.push(route.request().postDataJSON());
     return route.fulfill({ json: { records: [] } });

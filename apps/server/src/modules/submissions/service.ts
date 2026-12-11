@@ -86,8 +86,7 @@ const MAX_LINKS = 5;
  * 收录资源：读取视频详情，逐个分 P 匹配歌曲、标注人声与 LIVE，写入曲库
  * - 已收录的分 P 按 cid 更新序号并返回已有记录；被排除过的返回 rejected，不再收录；
  *   待入库的分 P 被人手动添加时直接放进曲库（写成已审核），按新收录返回
- * - 手动添加时一律先不挂歌；指定 songId 只改变候选顺序和默认建议。订阅仍自动挂歌
- * - 人手动添加的写成已审核（审核只用来确认机器的判断，见 docs/redesign.md §4）
+ * - reviewed 为 true 时先不挂歌，返回候选供确认；省略或传 false 时走机器匹配和卡拉 OK 预审
  * - 一个视频失败不影响同一请求里的其他视频
  */
 export async function submitLinks(
@@ -102,6 +101,8 @@ export async function submitLinks(
     throw fail(400, "请粘贴要收录的视频链接");
   if (input.links.length > MAX_LINKS)
     throw fail(400, `一次最多提交 ${MAX_LINKS} 个视频`);
+  const { reviewed = false } = input;
+  if (typeof reviewed !== "boolean") throw fail(400, "reviewed 必须是布尔值");
   const songId =
     input.songId === undefined || input.songId === null
       ? null
@@ -117,8 +118,7 @@ export async function submitLinks(
   const results = await collectVideos(pool, targets, {
     actor,
     readers,
-    // 人手动添加的直接算已审核；订阅扫描收录的才等人确认（docs/redesign.md §4）
-    status: "reviewed",
+    status: reviewed ? "reviewed" : "unreviewed",
     songId,
     source: "submission",
     signal,

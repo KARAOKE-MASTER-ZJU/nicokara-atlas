@@ -235,7 +235,11 @@ create table api_keys (
 
 ## 5. 收录流水线
 
-手动添加走 `POST /api/submissions`，每次最多提交 5 个视频。合集、收藏夹和 UP 主列表先按页展开。服务端读取视频详情，按 `(bvid, cid)` 判重，登记 UP 主并标注人声。新资源和本次通过的待入库资源都以已审核、未挂歌的状态保存。已收录和已排除的分 P 只返回原记录。
+`POST /api/submissions` 每次最多收录 5 个视频。合集、收藏夹和 UP 主列表先按页展开。服务端读取视频详情，按 `(bvid, cid)` 判重，登记 UP 主并标注人声。
+
+省略 `reviewed` 或传 `false` 时，新资源按订阅的规则自动挂歌，符合 §4 卡拉 OK 条件的记为未审核，其余进待入库。如果传了 `songId`，单 P 视频或链接明确指定的分 P 直接挂到该歌；整段多 P 链接仍逐 P 匹配。
+
+网页手动添加时传 `reviewed: true`。新资源和本次通过的待入库资源都以已审核、未挂歌的状态保存，`songId` 只用于推荐。已收录和已排除的分 P 返回原记录。
 
 打开「关联歌曲」后，每个分 P 可以接受推荐、改选同名候选、搜索其他歌曲，或留空。点「关联」才通过 `POST /api/changes` 批量保存选中的 `video.update`。关闭或继续添加都会保留已入库的资源并丢弃本页选择。
 
@@ -292,7 +296,7 @@ create table api_keys (
 
 | 方法                        | 路径                         | 说明                                                          |
 | --------------------------- | ---------------------------- | ------------------------------------------------------------- |
-| POST                        | `/api/submissions`           | `{links: string[]}`，见 §5                                    |
+| POST                        | `/api/submissions`           | `{links: string[], songId?, reviewed?: boolean}`，见 §5       |
 | GET                         | `/api/bilibili/search?q=`    | 管理员单曲重新检索，同步返回候选，勾选后调 `/api/submissions` |
 | POST                        | `/api/reports`               | `{videoId, kind, note}`，登录账号即可提交                     |
 | GET / POST / PATCH / DELETE | `/api/subscriptions[/:id]`   | 管理员                                                        |
