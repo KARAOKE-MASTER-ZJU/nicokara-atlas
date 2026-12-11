@@ -62,3 +62,18 @@ services:
     command: ["node", "server/dist/operations/backup/backup.js"]
     environment:
       DATABASE_URL: *database-url
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_KEY: ${SUPABASE_SERVICE_KEY:-}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-nicokara-ecs-backups}
+    volumes:
+      - type: bind
+        source: ${BACKUP_DIR:-/var/lib/nicokara-atlas/backups}
+        target: /var/lib/nicokara-atlas/backups
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BACKUP_KEY_FILE:-/etc/nicokara-atlas/backup.key}
+        target: /etc/nicokara-atlas/backup.key
+        read_only: true
+        bind:
+          create_host_path: false

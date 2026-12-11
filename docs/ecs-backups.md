@@ -4,6 +4,53 @@
 
 成功状态的 `checkedAt` 应对应本次备份。`verified:true` 表示本机解密可验证，远端分片和清单已下载并校验，不代表已恢复数据库。
 
+## Docker Compose
+
+在 ECS 的 `/opt/nicokara-atlas/compose` 目录运行本节命令。在 `.env` 填写 `SUPABASE_URL`、`SUPABASE_SERVICE_KEY`，私有存储桶默认为 `nicokara-ecs-backups`，可通过 `BACKUP_BUCKET` 更改。
+
+`BACKUP_DIR` 和 `BACKUP_KEY_FILE` 分别指定主机上的备份目录和密钥文件。容器用户（UID 1000）需要能写入目录、读取密钥。已有备份的主机请沿用原密钥。新机器可按默认路径创建目录和密钥，并将密钥另存一份供恢复使用。
+
+```sh
+sudo install -d -m 700 -o 1000 -g 1000 /var/lib/nicokara-atlas/backups
+sudo mkdir -p /etc/nicokara-atlas
+sudo sh -c 'set -C; umask 077; openssl rand -hex 32 > /etc/nicokara-atlas/backup.key'
+sudo chown 1000:1000 /etc/nicokara-atlas/backup.key
+sudo chmod 400 /etc/nicokara-atlas/backup.key
+```
+
+手动备份运行 `docker compose run --rm -T backup`，再核对备份目录中的 `status.json`。
+
+### 切换旧定时器
+
+保留 `nicokara-backup.timer` 原有的执行时间。运行 `sudo systemctl edit nicokara-backup.service`，填入以下内容。服务账号需要能读取 Compose 目录的 `.env` 并运行 Docker。
+
+```ini
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/nicokara-atlas/compose
+EnvironmentFile=
+ExecStart=
+ExecStart=/usr/bin/docker compose run --rm -T backup
+```
+
+运行 `sudo systemctl daemon-reload` 和 `sudo systemctl start nicokara-backup.service`。通过 `journalctl -u nicokara-backup.service` 核对结果后，执行 `sudo systemctl enable --now nicokara-backup.timer`。
+
+### 恢复到空库
+
+在维护窗口暂停其他对源库的写入。以下命令停掉站点并做一份新备份，在同一个 PostgreSQL 实例创建演练库，再用站点镜像恢复和比对。命令结束时重新启动站点。
+
+```sh
+(
+  set -e
+  restore=atlas_restore_$(date +%Y%m%d_%H%M%S)
+  docker compose stop web
+  trap 'docker compose up -d --wait web' EXIT
+  docker compose run --rm -T backup
+  docker compose exec -T db createdb -U postgres -O atlas "$restore"
+  docker compose run --rm -T -e RESTORE_DATABASE="$restore" backup node server/dist/operations/backup/restore-check.js
+)
+```
+
 ## 验证恢复
 
 [server/restore-check.mjs](../apps/server/src/operations/backup/restore-check.ts) 会用 `status.json` 找到备份，验证清单顺序、大小、SHA-256 和 NKA1 加密认证，再调用 `pg_restore`。支持分片清单和旧单对象备份。临时密文和明文不留在恢复目录。

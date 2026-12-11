@@ -25,6 +25,8 @@
    done
    ```
 
+   使用旧备份定时器的主机，切换站点时先执行 `sudo systemctl stop nicokara-backup.timer`。已有备份任务结束后，按[容器备份说明](../../docs/ecs-backups.md#docker-compose)切换服务并重新启用定时器。
+
    安装 [Nginx 示例](nginx.conf)，将 `atlas.example.org` 换成实际域名，再让 Certbot 配置 HTTPS。主机上每个对外服务的域名都照此处理。已有站点直接替换其生效的配置文件。
 
    ```sh
