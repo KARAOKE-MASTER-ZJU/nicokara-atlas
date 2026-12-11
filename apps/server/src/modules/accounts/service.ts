@@ -79,19 +79,6 @@ async function issueUserSession(
   return { ...(await sessionProfile(db, row)), access_token: token };
 }
 
-/** 仅在成功创建 admin 时返回初始密码。 */
-export async function createInitialAdmin(db: DatabaseQuery) {
-  const username = "admin";
-  if (await repository.findUserForLogin(db, username)) return;
-  const password = randomBytes(24).toString("base64url");
-  const hash = await hashPassword(password);
-  const user = await repository.insertUser(db, randomUUID(), username, hash, {
-    role: "admin",
-    mustChangePassword: true,
-  });
-  if (user) return { username, password };
-}
-
 /**
  * 注册新普通用户并立即签发登录会话
  * @param db 数据库查询对象
