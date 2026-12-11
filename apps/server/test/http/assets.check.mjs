@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
+
+test("static responses cache built assets, revalidate pages and keep runtime settings and errors out of caches", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "atlas-assets-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, "assets"));
+  await mkdir(path.join(root, "src"));
+  for (const [file, body] of [
+    ["index.html", "<title>Atlas</title>"],
+    ["robots.txt", "User-agent: *"],
+    ["assets/index-12345678.js", "export {};"],
+    ["src/runtime-config.json", "{}"],
+  ]) {
+    await writeFile(path.join(root, file), body);
+  }
+
+  const app = createTestApp(null, { assetDirectory: root });
+  t.after(() => app.close());
+  for (const method of ["GET", "HEAD"]) {
+    for (const [url, status, cacheControl] of [
+      ["/", 200, "no-cache"],
+      ["/robots.txt", 200, "no-cache"],
+      ["/assets/index-12345678.js", 200, "max-age=2592000"],
+      ["/src/runtime-config.json", 200, "no-store"],
+      ["/assets/removed.js", 404, "no-store"],
+      ["/assets/", 404, "no-store"],
+    ]) {
+      const response = await app.inject({ method, url });
+      assert.equal(response.statusCode, status, `${method} ${url}`);
+      assert.equal(
+        response.headers["cache-control"],
+        cacheControl,
+        `${method} ${url}`,
+      );
+    }
+  }
+});

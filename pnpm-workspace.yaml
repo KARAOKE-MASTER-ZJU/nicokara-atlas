@@ -2,16 +2,9 @@ packages:
   - apps/*
   - packages/*
 
-injectWorkspacePackages: true
-syncInjectedDepsAfterScripts: [build]
 saveExact: true
-verifyDepsBeforeRun: false
+verifyDepsBeforeRun: install
+frozenLockfile: true
 
 allowBuilds:
   esbuild: true
-  workerd: true
-
-# Retain the existing lock's exact dev-tool versions during pnpm's release-age window.
-minimumReleaseAgeExclude:
-  - '@vitejs/plugin-vue@6.1.0'
-  - vue-eslint-parser@10.5.1

@@ -5,7 +5,6 @@ dist
 *.local
 *.local.*
 .cache/
-.wrangler/
 .tools/
 archives/
 outputs/

@@ -1,0 +1,34 @@
+# 人声检测工作程序（apps/vocal-worker）。要放在国内机器上（B 站音频 CDN 拒绝境外 IP）。
+# 安装与升级见同目录 README.md
+[Unit]
+Description=Nicokara vocal detection (worker)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=nicokara
+Group=nicokara
+WorkingDirectory=/opt/nicokara-workers/apps/vocal-worker
+# ATLAS_URL、ATLAS_API_KEY（勾「人声检测」的 Key），可选 BILIBILI_COOKIES
+EnvironmentFile=/etc/nicokara-atlas/vocal-worker.env
+# yt-dlp 的缓存；下载的音频放在私有 /tmp，打完分就删
+StateDirectory=nicokara-vocal
+Environment=XDG_CACHE_HOME=/var/lib/nicokara-vocal/cache
+Environment=VOCAL_THREADS=2
+ExecStart=/opt/nicokara-workers/apps/vocal-worker/.venv/bin/python worker.py
+Restart=on-failure
+RestartSec=30
+# 收到 SIGTERM 做完手上这一首就停（一首几秒），没做完的资源回到队列
+TimeoutStopSec=120
+Nice=10
+CPUQuota=200%
+# 实测常驻约 150 MB，FFmpeg 解码另算
+MemoryMax=600M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

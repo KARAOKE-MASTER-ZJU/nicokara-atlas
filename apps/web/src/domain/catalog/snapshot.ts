@@ -1,106 +1,125 @@
-import type {CatalogSnapshot, Resource, Song, SongVersion, Tag} from './model.ts'
-
-const tagScopes = new Set(['track', 'songVersion', 'video', 'custom'])
-const vocalTags = [
-  {id: 'live', name: 'LIVE', category: '视频类型', scope: 'video'},
-  {id: 'on', name: 'On Vocal', category: '人声', scope: 'video'},
-  {id: 'off', name: 'Off Vocal', category: '人声', scope: 'video'},
-  {id: 'vocal-unmarked', name: '未标注Vocal', category: '人声', scope: 'video'},
-  {id: 'vocal-pending-confirmation', name: 'Vocal待确认', category: '人声', scope: 'video'},
-  {id: 'custom-time-anomaly', name: '时间异常', scope: 'video'},
-] as const satisfies readonly Tag[]
+import { videoUrl } from "@atlas/shared/rules/catalog";
+import type {
+  CatalogDocument,
+  CatalogUploader,
+  CatalogVideo,
+} from "@atlas/shared/rules/catalog";
+import type { CatalogSnapshot, Category, Resource, Song } from "./model.ts";
 
 const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const list = (
+  value: unknown,
+  check: (item: Record<string, unknown>) => boolean,
+) => Array.isArray(value) && value.every((item) => object(item) && check(item));
+const strings = (value: unknown) =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+const named = (item: Record<string, unknown>) =>
+  typeof item.id === "string" && typeof item.name === "string";
 
-const strings = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every(entry => typeof entry === 'string')
+/**
+ * 分类按接口的格式补齐：本地示例曲库或旧数据可能缺少上级、位置、别名
+ * @param item 已确认有 id 和 name 的分类
+ */
+const readCategory = (item: Record<string, unknown>): Category => ({
+  id: item.id as string,
+  name: item.name as string,
+  aliases: strings(item.aliases) ? (item.aliases as string[]) : [],
+  parentId:
+    typeof item.parentId === "string" && item.parentId !== item.id
+      ? item.parentId
+      : null,
+  position: Number.isInteger(item.position) ? (item.position as number) : 0,
+  updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : "",
+});
 
-function records(value: unknown): value is (Record<string, unknown> & {id: string})[] {
-  const ids = new Set<string>()
-  return Array.isArray(value) && value.every(entry => {
-    if (!object(entry) || typeof entry.id !== 'string' || !entry.id || ids.has(entry.id)) return false
-    ids.add(entry.id)
-    return true
-  })
-}
-
-export function parseCatalog(value: unknown, source: 'library' | 'seed' = 'library'): CatalogSnapshot {
-  if (!object(value)) throw new Error('未读取到曲库数据')
-  const seed = source === 'seed'
-  const {tracks, versions, videos} = value
-  const tags = seed ? value.performerTags : value.tags
-  if (!records(tags) || !tags.every(tag => typeof tag.name === 'string' && tagScopes.has(String(tag.scope))) ||
-      !records(tracks) || !tracks.every(track => typeof track.title === 'string' && strings(track.aliases) && strings(track.tagIds)) ||
-      !records(versions) || !versions.every(version => typeof version.trackId === 'string' && typeof version.displayName === 'string' && strings(version.tagIds)) ||
-      !records(videos) || !videos.every(video => typeof video.songVersionId === 'string' && typeof video.title === 'string' &&
-        typeof video.url === 'string' && strings(video.tagIds))) throw new Error('曲库数据格式不正确')
-  const trackIds = new Set(tracks.map(track => track.id)), versionIds = new Set(versions.map(version => version.id))
-  if (versions.some(version => !trackIds.has(String(version.trackId))) ||
-      videos.some(video => !versionIds.has(String(video.songVersionId)))) throw new Error('曲库记录的关联不完整')
-  return catalogForReading({
-    tags: tags as unknown as Tag[],
-    tracks: tracks as unknown as Song[],
-    versions: versions as unknown as SongVersion[],
-    videos: videos as unknown as Resource[],
-  }, seed)
-}
-
-// Display derived labels without mutating the source snapshot or browser storage.
-export function catalogForReading(snapshot: CatalogSnapshot, seed = false): CatalogSnapshot {
-  const tags = new Map(snapshot.tags.map(tag => [tag.id, tag]))
-  for (const tag of vocalTags) {
-    if (tags.has(tag.id)) continue
-    if (seed || (tag.id !== 'live' && tag.id !== 'custom-time-anomaly')) tags.set(tag.id, tag)
-  }
-  const unrecorded = tags.get('unrecorded')
-  tags.set('unrecorded', {
-    ...unrecorded,
-    id: 'unrecorded',
-    scope: 'track',
-    name: unrecorded?.userEdited ? unrecorded.name : '未收录',
-    category: unrecorded?.userEdited ? unrecorded.category : '收录状态',
-  })
-  const project = tags.get('metadata-project:idolmaster')
-  if (project && !project.userEdited) tags.set(project.id, {...project, name: 'アイドルマスター', aliases: []})
-
-  const redirects = new Map([...tags.values()].flatMap(tag => tag.mergedInto ? [[tag.id, tag.mergedInto] as const] : []))
-  const recordedVersions = new Set(snapshot.videos.map(video => video.songVersionId))
-  const recordedSongs = new Set(snapshot.versions.filter(version => recordedVersions.has(version.id)).map(version => version.trackId))
-
-  function canonicalId(id: string) {
-    const seen = new Set<string>()
-    for (let to = redirects.get(id); to && !seen.has(id); to = redirects.get(id)) {
-      seen.add(id)
-      id = to
-    }
-    return id
-  }
-
-  function labels(ids: readonly string[]) {
-    return [...new Set(ids.map(canonicalId))]
-  }
-
-  const videos = snapshot.videos.map(video => {
-    const uid = String(video.uploaderId ?? '')
-    const ids = labels(video.tagIds)
-    if (/^[1-9]\d*$/.test(uid)) {
-      const id = 'uploader-' + uid
-      if (!tags.has(id)) tags.set(id, {id, name: video.uploader || 'UID ' + uid, scope: 'video', category: 'UP主'})
-      const canonical = canonicalId(id)
-      if (!ids.includes(canonical)) ids.push(canonical)
-    }
-    return {...video, tagIds: ids}
-  })
-
+/**
+ * 校验接口返回的曲库并补上视频链接
+ * @param value GET /api/library 的响应
+ */
+export function parseCatalog(value: unknown): CatalogSnapshot {
+  if (!object(value) || typeof value.version !== "string")
+    throw new Error("未读取到曲库数据");
+  const { songs, videos, categories } = value as unknown as CatalogDocument;
+  // 本地示例曲库可能没有 UP 主表；格式不对的条目丢掉，不影响曲库读取
+  const uploaders = Array.isArray(value.uploaders)
+    ? (value.uploaders as unknown[]).filter(
+        (item): item is CatalogUploader =>
+          object(item) &&
+          typeof item.mid === "number" &&
+          typeof item.name === "string",
+      )
+    : [];
+  if (
+    !list(categories, named) ||
+    !list(
+      songs,
+      (song) =>
+        typeof song.id === "string" &&
+        strings(song.categoryIds) &&
+        strings(song.artists) &&
+        typeof song.title === "string",
+    ) ||
+    !list(
+      videos,
+      (video) =>
+        typeof video.id === "string" &&
+        typeof video.bvid === "string" &&
+        typeof video.page === "number",
+    )
+  )
+    throw new Error("曲库数据格式不正确");
   return {
-    tags: [...tags.values()],
-    tracks: snapshot.tracks.map(track => {
-      const ids = track.tagIds.filter(id => id !== 'unrecorded')
-      if (!recordedSongs.has(track.id)) ids.push('unrecorded')
-      return {...track, tagIds: labels(ids)}
-    }),
-    versions: snapshot.versions.map(version => ({...version, tagIds: labels(version.tagIds)})),
-    videos,
-  }
+    version: value.version,
+    categories: (categories as unknown as Record<string, unknown>[]).map(
+      readCategory,
+    ),
+    songs: songs.map((song) => ({
+      ...song,
+      // 本地示例曲库可能没有关键词
+      keywords: song.keywords ?? [],
+    })),
+    videos: videos.map(withUrl),
+    uploaders,
+  };
 }
+
+export const withUrl = (video: CatalogVideo): Resource => ({
+  ...video,
+  // 本地示例曲库没有 B 站标签
+  sourceTags: video.sourceTags ?? [],
+  keywords: video.keywords ?? [],
+  url: videoUrl(video.bvid, video.page),
+});
+
+/**
+ * 补上展示用的卡片，不修改原快照：没挂到歌曲的资源各自生成一张卡片
+ * （侧栏的人声、UP 主、审核状态、未收录都按字段现算，见 facets.ts）
+ */
+export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
+  const songs: Song[] = [...snapshot.songs];
+  for (const video of snapshot.videos)
+    if (!video.songId)
+      songs.push({
+        id: video.id,
+        title: video.title,
+        artists: [],
+        aliases: video.partTitle ? [video.partTitle] : [],
+        keywords: [],
+        groupId: null,
+        note: "",
+        status: video.status === "rejected" ? "excluded" : "active",
+        categoryIds: [],
+        updatedAt: video.updatedAt,
+        unattached: true,
+      });
+  return { ...snapshot, songs };
+}
+
+/** UP 主编号 → 显示名 */
+export const uploaderNames = (snapshot: Pick<CatalogSnapshot, "uploaders">) =>
+  new Map(snapshot.uploaders.map((item) => [item.mid, item.name]));
+
+/** UP 主的显示名；没有记录或名字为空时显示「UID 编号」 */
+export const uploaderName = (names: ReadonlyMap<number, string>, mid: number) =>
+  names.get(mid) || "UID " + mid;

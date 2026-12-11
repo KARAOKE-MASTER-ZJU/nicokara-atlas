@@ -1,0 +1,229 @@
+"""人声检测工作程序：外挂在本站之外，自己读曲库、挑人声还没判断（vocal = unknown）的资源、下载音频打分、判定，
+把有把握的 On / Off 通过本站统一的写入接口设好；拿不准和失败的记在本站给这个 Key 的存储里（换机器不丢）。
+
+  ATLAS_URL=https://… ATLAS_API_KEY=atk_… python worker.py
+
+API Key 要在本站「导入」页添加工作程序时勾上「人声检测」。只主动连本站，不开端口。环境变量见 README.md。
+"""
+import json
+import os
+import signal
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+from scoring import POLICY, classify
+
+VERSION = "0.3.0"
+HEARTBEAT_SECONDS = 60
+RETRY_SECONDS = 30
+STATE = "checks"
+# 下载或推理失败的隔多久再试、最多试几次
+RETRY_AFTER = timedelta(hours=24)
+MAX_ATTEMPTS = 3
+SAVE_EVERY = 10
+
+
+class Atlas:
+    """调本站接口（Authorization: Bearer atk_…）。"""
+
+    def __init__(self, url, key):
+        self.url = url.rstrip("/")
+        self.key = key
+
+    def call(self, method, path, body=None, timeout=60):
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(
+            self.url + path,
+            data=data,
+            method=method,
+            headers={
+                "Authorization": "Bearer " + self.key,
+                "User-Agent": "atlas-vocal-worker/" + VERSION,
+                **({"Content-Type": "application/json"} if data else {}),
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                text = response.read().decode()
+                return response.status, (json.loads(text) if text else None)
+        except urllib.error.HTTPError as error:
+            text = error.read().decode("utf-8", "replace")
+            try:
+                return error.code, json.loads(text)
+            except ValueError:
+                return error.code, {"message": text[:300]}
+
+
+def check(status, body, what):
+    if status >= 300:
+        raise RuntimeError(f"{what}失败：HTTP {status} {(body or {}).get('message', '')}")
+    return body
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def load_state(atlas):
+    """{资源 id: {result: undecided | failed, model, attempts, at}}；第一次运行时为空"""
+    status, body = atlas.call("GET", "/api/workers/storage/" + STATE)
+    if status == 404:
+        return {}
+    return check(status, body, "读状态")["value"]
+
+
+def save_state(atlas, state):
+    check(*atlas.call("PUT", "/api/workers/storage/" + STATE, {"value": state}), "存状态")
+
+
+def pick(videos, state, at=None):
+    """挑要检测的资源，并清掉状态里已经不需要的记录（资源已不在、或人声已经判断过）。"""
+    at = at or now()
+    unmarked = {}
+    for video in videos:
+        if video.get("vocal") != "unknown" or not video.get("available", True):
+            continue
+        duration = video.get("durationSec")
+        if duration is not None and not POLICY["minDuration"] <= duration <= POLICY["maxDuration"]:
+            continue
+        unmarked[video["id"]] = video
+    for key in [key for key in state if key not in unmarked]:
+        del state[key]
+    todo = []
+    for key, video in unmarked.items():
+        seen = state.get(key)
+        if seen and seen.get("model") == POLICY["model"]:
+            if seen["result"] == "undecided":
+                continue  # 拿不准的留给人，不再重查
+            if seen.get("attempts", 0) >= MAX_ATTEMPTS:
+                continue
+            if at - datetime.fromisoformat(seen["at"]) < RETRY_AFTER:
+                continue
+        page = video.get("page", 1)
+        todo.append({
+            "id": key,
+            "url": f"https://www.bilibili.com/video/{video['bvid']}/" + (f"?p={page}" if page > 1 else ""),
+        })
+    return todo
+
+
+def process(atlas, todo, state, fetch, score, stop, tick=lambda: None):
+    """逐个下载、打分、判定；推理这一个时已在下载下一个（下载只用一个线程）。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    done = 0
+    with ThreadPoolExecutor(1) as downloads:
+        pending = downloads.submit(fetch, todo[0]["url"]) if todo else None
+        for index, item in enumerate(todo):
+            if stop.is_set():
+                break
+            tick()
+            started = time.time()
+            current = pending
+            pending = downloads.submit(fetch, todo[index + 1]["url"]) if index + 1 < len(todo) else None
+            cleanup = None
+            try:
+                cleanup, audio = current.result()
+                result = score(audio, POLICY)
+                label = classify(result.get("mean"), result.get("durationSec"))
+                if label:
+                    check(*atlas.call("PATCH", "/api/videos/" + item["id"], {"vocal": label}), "改人声")
+                    state.pop(item["id"], None)
+                    note = label
+                else:
+                    state[item["id"]] = {"result": "undecided", "model": POLICY["model"], "at": now().isoformat(), "mean": result.get("mean")}
+                    note = "拿不准，留给人"
+            except Exception as error:  # 下载或推理失败：记下来，隔天再试
+                seen = state.get(item["id"]) or {}
+                attempts = seen.get("attempts", 0) + 1 if seen.get("result") == "failed" else 1
+                state[item["id"]] = {"result": "failed", "model": POLICY["model"], "at": now().isoformat(), "attempts": attempts, "error": str(error)[:200]}
+                note = "失败：" + (str(error)[:120] or type(error).__name__)
+            finally:
+                if cleanup:
+                    cleanup()
+            done += 1
+            if done % SAVE_EVERY == 0:
+                save_state(atlas, state)
+            print(f"[{done}/{len(todo)}] {item['url']} {note} ({time.time() - started:.1f}s)", flush=True)
+        if pending:  # 停下时预取的那个不用了
+            try:
+                cleanup, _ = pending.result()
+                cleanup()
+            except Exception:
+                pass
+    save_state(atlas, state)
+    return done
+
+
+def run(atlas, fetch, score, stop, poll_seconds=900):
+    """常驻：心跳；每隔一段时间读一次曲库，有要检测的就做；连不上本站就过一会儿再试。"""
+    last_beat = [0.0]
+
+    def beat():
+        if time.time() - last_beat[0] >= HEARTBEAT_SECONDS:
+            check(*atlas.call("POST", "/api/workers/heartbeat", {"version": VERSION, "capabilities": []}), "心跳")
+            last_beat[0] = time.time()
+
+    while not stop.is_set():
+        try:
+            beat()
+            library = check(*atlas.call("GET", "/api/library", timeout=120), "读曲库")
+            state = load_state(atlas)
+            todo = pick(library.get("videos", []), state)
+            if todo:
+                print(f"要检测 {len(todo)} 个资源", flush=True)
+                process(atlas, todo, state, fetch, score, stop, beat)
+            else:
+                save_state(atlas, state)
+        except (OSError, RuntimeError) as error:
+            print(f"连接本站失败：{error}；{RETRY_SECONDS} 秒后重试", flush=True)
+            stop.wait(RETRY_SECONDS)
+            continue
+        # 等下一轮，期间照常心跳
+        deadline = time.time() + poll_seconds
+        while not stop.is_set() and time.time() < deadline:
+            try:
+                beat()
+            except (OSError, RuntimeError):
+                pass
+            stop.wait(min(HEARTBEAT_SECONDS, max(0, deadline - time.time())))
+
+
+def main():
+    url, key = os.environ.get("ATLAS_URL"), os.environ.get("ATLAS_API_KEY")
+    if not url or not key:
+        sys.exit("请设置 ATLAS_URL 和 ATLAS_API_KEY")
+    from analyze import Analyzer
+    from download import download_audio
+
+    analyzer = Analyzer(threads=int(os.environ.get("VOCAL_THREADS", "2")))
+    # 两次下载开始之间至少隔几秒，别给 B 站太大压力
+    interval = float(os.environ.get("VOCAL_INTERVAL_SECONDS", "2"))
+    last = [0.0]
+
+    def fetch(url):
+        wait = last[0] + interval - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        last[0] = time.time()
+        directory = tempfile.TemporaryDirectory(prefix="atlas-vocal-")
+        try:
+            return directory.cleanup, download_audio(url, directory.name)
+        except BaseException:
+            directory.cleanup()
+            raise
+
+    stop = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stop.set())
+    print(f"人声检测工作程序 {VERSION} 已启动，连接 {url}", flush=True)
+    run(Atlas(url, key), fetch, analyzer.analyze, stop, float(os.environ.get("VOCAL_POLL_SECONDS", "900")))
+
+
+if __name__ == "__main__":
+    main()

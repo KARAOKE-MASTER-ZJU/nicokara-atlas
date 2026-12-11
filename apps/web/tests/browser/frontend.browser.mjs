@@ -1,76 +1,1000 @@
-import assert from 'node:assert/strict';
-import {createServer} from 'vite';
-import {chromium} from 'playwright';
-import {fileURLToPath} from 'node:url';
+import assert from "node:assert/strict";
+import { createServer } from "vite";
+import { chromium } from "playwright";
+import { fileURLToPath } from "node:url";
 
-const root=fileURLToPath(new URL('../../',import.meta.url));
-process.env.NICOKARA_API_UPSTREAM='';
-process.env.NICOKARA_ALLOW_REMOTE_API='false';
-const vite=await createServer({root,server:{host:'127.0.0.1',port:0}});
+const root = fileURLToPath(new URL("../../", import.meta.url));
+process.env.NICOKARA_API_UPSTREAM = "";
+process.env.NICOKARA_ALLOW_REMOTE_API = "false";
+const vite = await createServer({
+  root,
+  server: { host: "127.0.0.1", port: 0 },
+});
 
 await vite.listen();
 let browser;
-try{
-  browser=await chromium.launch();
-  const origin='http://127.0.0.1:'+vite.httpServer.address().port;
-  const page=await browser.newPage({viewport:{width:960,height:844},reducedMotion:'reduce'});
-  await page.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-  await page.goto(origin+'/');
-  const query=page.getByRole('searchbox',{name:'搜索歌曲或资源'});
-  const song=await page.locator('article[data-track-id] h2').first().textContent();
+try {
+  browser = await chromium.launch();
+  const origin = "http://127.0.0.1:" + vite.httpServer.address().port;
+  const page = await browser.newPage({
+    viewport: { width: 960, height: 844 },
+    reducedMotion: "reduce",
+  });
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).origin === origin
+      ? route.continue()
+      : route.abort(),
+  );
+  await page.goto(origin + "/");
+  const query = page.getByRole("combobox", { name: "搜索歌曲或资源" });
+  const song = await page
+    .locator("article[data-track-id] h2")
+    .first()
+    .textContent();
   assert(song);
   await query.fill(song.trim());
-  await page.getByRole('heading',{name:song.trim(),exact:true}).first().waitFor();
+  await page
+    .getByRole("heading", { name: song.trim(), exact: true })
+    .first()
+    .waitFor();
+  await query.fill("示例");
+  const popup = page.getByRole("listbox", { name: "搜索候选" });
+  await popup.waitFor();
+  assert.equal(await query.getAttribute("aria-activedescendant"), null);
+  await query.press("Enter");
+  await popup.waitFor({ state: "hidden" });
+  assert.equal(await query.inputValue(), "示例");
+  await page.locator("[data-track-id=s_sample_02]").waitFor();
+
+  await query.press("ArrowDown");
+  assert(await query.evaluate((el) => document.activeElement === el));
+  await query.press("ArrowUp");
+  assert.equal(await query.getAttribute("aria-activedescendant"), null);
+  await query.press("ArrowDown");
+  await query.press("Enter");
+  await popup.waitFor({ state: "hidden" });
+  assert.equal(await query.inputValue(), "up:示例UP主 ");
+  await page
+    .locator("[data-track-id=s_sample_02]")
+    .waitFor({ state: "hidden" });
+  await page.locator("[data-track-id=s_sample_01]").waitFor();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await query.fill("夜空 企划 约定");
+  await query.evaluate((input) => input.setSelectionRange(4, 4));
+  const choice = popup.getByRole("option", { name: "示例企划 A", exact: true });
+  await choice.waitFor();
+  const row = await page.locator(".catalog-search-row:visible").boundingBox();
+  const panel = await popup.boundingBox();
+  assert(
+    row &&
+      panel &&
+      Math.abs(row.x - panel.x) < 1 &&
+      Math.abs(row.width - panel.width) < 1,
+  );
+  await choice.click();
+  assert.equal(await query.inputValue(), '夜空 cat:"示例企划 A" 约定');
+  assert(
+    await query.evaluate(
+      (el) =>
+        document.activeElement === el &&
+        el.selectionStart === el.value.indexOf("约定"),
+    ),
+  );
+  await query.fill("企划");
+  await popup.waitFor();
+  await query.press("Escape");
+  await popup.waitFor({ state: "hidden" });
+  assert.equal(await query.inputValue(), "企划");
   await query.clear();
-  const trigger=page.locator('[data-open-filters=catalog]');
+  await page.setViewportSize({ width: 960, height: 844 });
+  const trigger = page.locator("[data-open-filters=catalog]");
   await trigger.click();
-  const drawer=page.getByRole('dialog',{name:'曲库筛选'});
-  const sidebar=page.getByRole('complementary',{name:'曲库筛选'});
+  const drawer = page.getByRole("dialog", { name: "曲库筛选" });
+  const sidebar = page.getByRole("complementary", { name: "曲库筛选" });
   await drawer.waitFor();
-  await sidebar.getByRole('tab',{name:/歌手/}).click();
-  const first=sidebar.getByRole('checkbox').first();
-  const label=await first.getAttribute('data-tag');
+  await sidebar.getByRole("tab", { name: /分类/ }).click();
+  const first = sidebar.getByRole("checkbox").first();
+  const label = await first.getAttribute("data-filter");
   await first.check();
-  await page.setViewportSize({width:961,height:844});
-  await drawer.waitFor({state:'hidden'});
-  const check=sidebar.locator('[data-tag='+JSON.stringify(label)+']');
-  assert(await check.isVisible()&&await check.isChecked());
-  await page.setViewportSize({width:960,height:844});
+  await page.setViewportSize({ width: 961, height: 844 });
+  await drawer.waitFor({ state: "hidden" });
+  const check = sidebar.locator("[data-filter=" + JSON.stringify(label) + "]");
+  assert((await check.isVisible()) && (await check.isChecked()));
+  await page.setViewportSize({ width: 960, height: 844 });
   await trigger.click();
   assert(await check.isChecked());
-  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  );
 
-  await page.setViewportSize({width:800,height:600});
-  await page.goto(origin+'/tests/fixtures/vue-dialog.html');
-  const opener=page.getByRole('button',{name:'打开普通弹窗'});
-  const modal=page.getByRole('dialog',{name:'编辑面板'});
-  const close=modal.getByRole('button',{name:'关闭弹窗'});
-  await opener.click();await modal.waitFor();
-  await page.keyboard.press('Escape');await modal.waitFor({state:'hidden'});
-  assert(await opener.evaluate(el=>document.activeElement===el));
-  await opener.click();await modal.waitFor();
-  await page.mouse.click(5,5);await modal.waitFor({state:'hidden'});
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto(origin + "/tests/fixtures/vue-dialog.html");
+  const opener = page.getByRole("button", { name: "打开普通弹窗" });
+  const modal = page.getByRole("dialog", { name: "编辑面板" });
+  const close = modal.getByRole("button", { name: "关闭弹窗" });
   await opener.click();
-  await modal.getByRole('textbox',{name:'草稿'}).fill('未保存的内容');
-  await page.mouse.click(5,5);await page.keyboard.press('Escape');
-  assert.equal(await modal.getByRole('textbox',{name:'草稿'}).inputValue(),'未保存的内容');
-  await modal.getByRole('button',{name:'开始提交'}).click();
+  await modal.waitFor();
+  await page.keyboard.press("Escape");
+  await modal.waitFor({ state: "hidden" });
+  assert(await opener.evaluate((el) => document.activeElement === el));
+  await opener.click();
+  await modal.waitFor();
+  await page.mouse.click(5, 5);
+  await modal.waitFor({ state: "hidden" });
+  await opener.click();
+  await modal.getByRole("textbox", { name: "草稿" }).fill("未保存的内容");
+  await page.mouse.click(5, 5);
+  await page.keyboard.press("Escape");
+  assert.equal(
+    await modal.getByRole("textbox", { name: "草稿" }).inputValue(),
+    "未保存的内容",
+  );
+  await modal.getByRole("button", { name: "开始提交" }).click();
   assert(await close.isDisabled());
-  await page.keyboard.press('Escape');
+  await page.keyboard.press("Escape");
   assert(await modal.isVisible());
-  await modal.getByRole('button',{name:'结束提交'}).click();
-  await close.click();await modal.waitFor({state:'hidden'});
-  const ask=page.getByRole('button',{name:'打开删除确认'});
-  const confirm=page.getByRole('dialog',{name:'删除确认'});
-  const cancel=confirm.getByRole('button',{name:'取消',exact:true});
-  await ask.click();await confirm.waitFor();
-  assert(await cancel.evaluate(el=>document.activeElement===el));
-  await page.keyboard.press('Escape');await page.mouse.click(5,5);
+  await modal.getByRole("button", { name: "结束提交" }).click();
+  await close.click();
+  await modal.waitFor({ state: "hidden" });
+  const ask = page.getByRole("button", { name: "打开删除确认" });
+  const confirm = page.getByRole("dialog", { name: "删除确认" });
+  const cancel = confirm.getByRole("button", { name: "取消", exact: true });
+  await ask.click();
+  await confirm.waitFor();
+  assert(await cancel.evaluate((el) => document.activeElement === el));
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 5);
   assert(await confirm.isVisible());
-  assert.equal(await page.getByRole('status').textContent(),'');
-  await cancel.click();await confirm.waitFor({state:'hidden'});
-  await page.getByText('已取消',{exact:true}).waitFor();
-  await ask.click();await confirm.getByRole('button',{name:'删除',exact:true}).click();
-  await page.getByText('已删除',{exact:true}).waitFor();
-  console.log('Root catalog and dialog contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation.');
-}finally{await browser?.close();await vite.close();}
+  assert.equal(await page.getByRole("status").textContent(), "");
+  await cancel.click();
+  await confirm.waitFor({ state: "hidden" });
+  await page.getByText("已取消", { exact: true }).waitFor();
+  await ask.click();
+  await confirm.getByRole("button", { name: "删除", exact: true }).click();
+  await page.getByText("已删除", { exact: true }).waitFor();
+
+  // 添加资源分两步：收录后资源已入库但都不挂歌，第二步由用户决定挂哪首
+  const stamp = "2026-01-01T00:00:00.000Z";
+  const sampleSong = (id, artist) => ({
+    id,
+    title: "示例之歌",
+    artists: [artist],
+  });
+  const collected = [
+    {
+      bvid: "BV1ab411c7m1",
+      cid: 101,
+      page: 2,
+      status: "created",
+      id: "v_new_01",
+      title: "示例之歌 Off Vocal – 示例合集",
+      multipart: true,
+      updatedAt: stamp,
+      suggestedSongId: "s_sample_01",
+      candidates: [
+        sampleSong("s_sample_01", "示例乐队"),
+        sampleSong("s_sample_02", "另一位歌手"),
+      ],
+    },
+    {
+      bvid: "BV1ab411c7m2",
+      cid: 102,
+      page: 1,
+      status: "created",
+      id: "v_new_02",
+      title: "曲库里搜不到标题的卡拉OK",
+      multipart: false,
+      updatedAt: stamp,
+      suggestedSongId: null,
+      candidates: [],
+    },
+    {
+      bvid: "BV1ab411c7m3",
+      cid: 103,
+      page: 1,
+      status: "exists",
+      id: "v_new_03",
+      title: "晨光 KTV",
+      multipart: false,
+    },
+    {
+      bvid: "BV1ab411c7m4",
+      cid: 104,
+      page: 1,
+      status: "rejected",
+      id: "v_new_04",
+      title: "游戏实况",
+      multipart: false,
+    },
+    { link: "BV1ab411c7m5", status: "failed", message: "视频不存在或已下架" },
+  ];
+  const saved = [];
+  await page.route("**/api/submissions", (route) => {
+    assert.equal(route.request().postDataJSON().reviewed, true);
+    return route.fulfill({ json: { results: collected } });
+  });
+  await page.route("**/api/changes", (route) => {
+    saved.push(route.request().postDataJSON());
+    return route.fulfill({ json: { records: [] } });
+  });
+  await page.setViewportSize({ width: 960, height: 844 });
+  await page.goto(origin + "/tests/fixtures/add-resources.html");
+  const linking = page.getByRole("dialog", { name: "关联歌曲" });
+  const collect = async () => {
+    await page.getByRole("button", { name: "打开添加" }).click();
+    const adding = page.getByRole("dialog", { name: "添加" });
+    await adding.getByRole("textbox").fill("BV1ab411c7m1");
+    await adding.getByRole("button", { name: "收录", exact: true }).click();
+    await linking.waitFor();
+  };
+  await collect();
+  const added = linking.locator("[data-status=created]");
+  const matched = added.nth(0),
+    unmatched = added.nth(1);
+  const chosen = (row) => row.getByRole("button", { pressed: true });
+  await matched.getByText("P2", { exact: true }).waitFor();
+  // 程序建议的歌只是预先选中
+  assert.match(await chosen(matched).textContent(), /示例乐队/);
+  assert.equal(await chosen(unmatched).count(), 0);
+  for (const status of ["exists", "rejected", "failed"])
+    assert.equal(
+      await linking
+        .locator("[data-status=" + status + "]")
+        .getByRole("button")
+        .count(),
+      0,
+    );
+  const link = linking.getByRole("button", { name: /^关联/ });
+  assert.equal((await link.textContent()).trim(), "关联 (1)");
+  // 再点一次已选中的候选就是不挂
+  await chosen(matched).click();
+  assert.equal((await link.textContent()).trim(), "关联 (0)");
+  assert(await link.isDisabled());
+  await matched.getByRole("button", { name: /另一位歌手/ }).click();
+  assert.match(await chosen(matched).textContent(), /另一位歌手/);
+
+  // 候选里没有想要的歌：在已加载的曲库里搜
+  const other = unmatched.getByRole("button", { name: "其他歌曲" });
+  const finder = unmatched.getByRole("textbox", { name: "搜索其他歌曲" });
+  await other.click();
+  assert(await finder.evaluate((el) => document.activeElement === el));
+  await finder.fill("曲库里没有这首");
+  await unmatched.getByText("没有找到匹配的歌曲").waitFor();
+  await finder.press("Escape");
+  await finder.waitFor({ state: "hidden" });
+  assert(await linking.isVisible());
+  await other.click();
+  await finder.fill("夜空");
+  await unmatched.getByRole("button", { name: /夜空的约定/ }).click();
+  await finder.waitFor({ state: "hidden" });
+  assert.match(await chosen(unmatched).textContent(), /夜空的约定/);
+  assert.equal((await link.textContent()).trim(), "关联 (2)");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const narrow = await linking.boundingBox();
+  assert(
+    narrow &&
+      narrow.x >= 0 &&
+      narrow.x + narrow.width <= 390 &&
+      (await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      )),
+  );
+  await page.setViewportSize({ width: 960, height: 844 });
+
+  // 选歌不写库，点「关联」才一次写入选了歌的资源
+  assert.equal(saved.length, 0);
+  await link.click();
+  await linking.waitFor({ state: "hidden" });
+  assert.deepEqual(saved, [
+    {
+      changes: [
+        {
+          type: "video.update",
+          id: "v_new_01",
+          expected: stamp,
+          data: { songId: "s_sample_02" },
+        },
+        {
+          type: "video.update",
+          id: "v_new_02",
+          expected: stamp,
+          data: { songId: "s_sample_03" },
+        },
+      ],
+    },
+  ]);
+  await page.getByText("已关联 2 个资源", { exact: true }).waitFor();
+
+  // 不想挂歌时直接关掉：预先选中的建议不会被写入
+  await collect();
+  await linking.getByRole("button", { name: "关闭弹窗" }).click();
+  await linking.waitFor({ state: "hidden" });
+  assert.equal(saved.length, 1);
+  // B 站绑定界面与权限引导：未绑定不预拉报错/不显审核，点添加进绑定并在成功后接续，解绑后审核入口消失
+  const bindPage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  let sessionUser = {
+    username: "haruka",
+    role: "user",
+    bilibili_mid: null,
+    bilibili_name: null,
+  };
+  let reportsRequests = 0;
+  let sessionRequests = 0;
+  let challengeMids = [];
+  let verifyAttempts = 0;
+  let verifyMode = "missing-then-ok";
+  let unbindCount = 0;
+  let forceBindRequired = false;
+  const roleWrites = [];
+
+  const sampleLibrary = {
+    version: "2",
+    categories: [],
+    uploaders: [{ mid: 12345678, name: "星野奏" }],
+    songs: [
+      {
+        id: "s_bind_01",
+        title: "星光之夜",
+        artists: ["星野奏"],
+        aliases: [],
+        keywords: [],
+        note: "",
+        categoryIds: [],
+        groupId: null,
+        status: "active",
+        updatedAt: stamp,
+      },
+    ],
+    videos: [
+      {
+        id: "v_bind_01",
+        songId: "s_bind_01",
+        bvid: "BV1xx411c7m1",
+        cid: 1,
+        page: 1,
+        title: "星光之夜 KTV",
+        partTitle: "",
+        uploaderMid: 12345678,
+        duration: 210,
+        vocal: "off",
+        available: true,
+        priority: 0,
+        status: "reviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+    ],
+  };
+
+  await bindPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/status")
+      return route.fulfill({
+        json: {
+          catalog: {
+            songs: 1,
+            videos: 1,
+            unreviewed: 0,
+            pending: 0,
+            reported: 0,
+            rejected: 0,
+          },
+          subscriptions: { total: 0, enabled: 0, failed: 0 },
+          recentRuns: [],
+        },
+      });
+    if (url.pathname === "/api/reports") {
+      reportsRequests++;
+      return route.fulfill({ json: [] });
+    }
+    if (url.pathname === "/api/users/session") {
+      sessionRequests++;
+      if (!sessionUser)
+        return route.fulfill({
+          status: 401,
+          json: { message: "请先登录" },
+        });
+      return route.fulfill({ json: sessionUser });
+    }
+    if (url.pathname === "/api/users/bilibili/challenge") {
+      const body = route.request().postDataJSON();
+      challengeMids.push(body?.mid);
+      return route.fulfill({
+        json: {
+          code: "nk-7f3a9c",
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        },
+      });
+    }
+    if (url.pathname === "/api/users/bilibili/verify") {
+      verifyAttempts++;
+      if (verifyMode === "missing-then-ok" && verifyAttempts === 1)
+        return route.fulfill({
+          status: 400,
+          json: {
+            code: "BILIBILI_CODE_MISSING",
+            message: "签名中未检测到验证码，请确认已保存并稍后重试",
+          },
+        });
+      if (verifyMode === "level")
+        return route.fulfill({
+          status: 403,
+          json: {
+            code: "BILIBILI_LEVEL",
+            message: "B 站账号等级不足，需达到 Lv.3",
+          },
+        });
+      if (verifyMode === "expired")
+        return route.fulfill({
+          status: 400,
+          json: {
+            code: "BILIBILI_NO_CHALLENGE",
+            message: "验证码已失效，请重新获取",
+          },
+        });
+      sessionUser = {
+        ...sessionUser,
+        bilibili_mid: "12345678",
+        bilibili_name: "星野奏",
+      };
+      return route.fulfill({
+        json: { bilibili_mid: "12345678", bilibili_name: "星野奏" },
+      });
+    }
+    if (
+      url.pathname === "/api/users/bilibili" &&
+      route.request().method() === "DELETE"
+    ) {
+      unbindCount++;
+      sessionUser = { ...sessionUser, bilibili_mid: null, bilibili_name: null };
+      return route.fulfill({
+        json: { bilibili_mid: null, bilibili_name: null },
+      });
+    }
+    if (url.pathname === "/api/submissions" && forceBindRequired) {
+      sessionUser = { ...sessionUser, bilibili_mid: null, bilibili_name: null };
+      return route.fulfill({
+        status: 403,
+        json: {
+          code: "BILIBILI_BIND_REQUIRED",
+          message: "请先绑定 B 站账号后再编辑曲库",
+        },
+      });
+    }
+    if (
+      url.pathname === "/api/admin/users/u-1" &&
+      route.request().method() === "PATCH"
+    ) {
+      const body = route.request().postDataJSON();
+      roleWrites.push(body);
+      return route.fulfill({
+        json: { id: "u-1", username: "mika_ktv", role: body.role },
+      });
+    }
+    if (url.pathname === "/api/admin/users") {
+      const mikaRole = roleWrites.at(-1)?.role ?? "user";
+      return route.fulfill({
+        json: {
+          users: [
+            {
+              id: "u-1",
+              username: "mika_ktv",
+              createdAt: "2026-11-05T00:00:00.000Z",
+              role: mikaRole,
+              disabled: false,
+              bilibiliMid: "38192041",
+              bilibiliName: "美嘉唱K",
+              bilibiliHistoryMids: ["10293847"],
+              changes: 12,
+              songs: 1,
+              videos: 3,
+              excluded: 0,
+              throttled: false,
+            },
+            {
+              id: "u-2",
+              username: "listener_a",
+              createdAt: "2026-12-08T00:00:00.000Z",
+              role: "user",
+              disabled: false,
+              bilibiliMid: null,
+              bilibiliName: null,
+              bilibiliHistoryMids: [],
+              changes: 0,
+              songs: 0,
+              videos: 0,
+              excluded: 0,
+              throttled: false,
+            },
+          ],
+          total: 2,
+          page: 1,
+          pageSize: 20,
+          counts: {
+            all: 2,
+            trusted: 0,
+            user: 1 + Number(mikaRole === "user"),
+            admin: Number(mikaRole === "admin"),
+            disabled: 0,
+          },
+        },
+      });
+    }
+    return route.continue();
+  });
+
+  // 游客点「报错」先弹登录窗，不打开报错窗
+  const initialUser = sessionUser;
+  sessionUser = null;
+  await bindPage.goto(origin + "/");
+  await bindPage.locator("article[data-track-id=s_bind_01]").waitFor();
+  await bindPage.locator("[data-toggle-resources=s_bind_01]").click();
+  await bindPage.locator("[data-report-video=v_bind_01]").click();
+  const loginDialog = bindPage.getByRole("dialog", { name: "用户登录" });
+  await loginDialog.waitFor();
+  assert.equal(await bindPage.locator("[data-report-dialog]").count(), 0);
+  await loginDialog.getByRole("button", { name: "关闭弹窗" }).click();
+  await loginDialog.waitFor({ state: "hidden" });
+
+  // 已登录未绑定普通账号点「报错」直接打开报错窗
+  sessionUser = initialUser;
+  await bindPage.goto(origin + "/");
+  await bindPage.locator("[data-account]").getByText("haruka").waitFor();
+  await bindPage.locator("article[data-track-id=s_bind_01]").waitFor();
+  assert.equal(await bindPage.getByText(/曲库未能载入/).count(), 0);
+  assert.equal(await bindPage.getByText(/收藏同步失败/).count(), 0);
+  assert.equal(reportsRequests, 0);
+  assert.equal(await bindPage.locator("[data-page=review]").count(), 0);
+  assert.equal(
+    await bindPage.locator("[data-find-resources=s_bind_01]").count(),
+    0,
+  );
+  await bindPage.locator("[data-toggle-resources=s_bind_01]").click();
+  await bindPage.locator("[data-report-video=v_bind_01]").click();
+  const reportDialog = bindPage.getByRole("dialog", { name: "报错" });
+  await reportDialog.waitFor();
+  await reportDialog.getByRole("button", { name: "关闭弹窗" }).click();
+  await reportDialog.waitFor({ state: "hidden" });
+
+  // 未绑定点「添加」→ 弹绑定窗 → 空间链接提取 UID → 首次未见验证码保留原码 → 第二次成功 → 接续打开「添加」
+  await bindPage.locator("[data-add-resources]").click();
+  const bindDialog = bindPage.getByRole("dialog", { name: "绑定 B 站" });
+  await bindDialog.waitFor();
+  await bindDialog.getByText("绑定 B 站账号后即可添加资源").waitFor();
+  await bindDialog
+    .getByLabel("B 站 UID")
+    .fill("https://space.bilibili.com/12345678?spm_id_from=333");
+  await bindDialog.locator("[data-bind-challenge]").click();
+  assert.deepEqual(challengeMids, ["12345678"]);
+  assert.equal(
+    (await bindDialog.locator("[data-bind-code]").textContent())?.trim(),
+    "nk-7f3a9c",
+  );
+  await bindDialog.locator("[data-bind-verify]").click();
+  await bindDialog
+    .getByText("签名中未检测到验证码，请确认已保存并稍后重试")
+    .waitFor();
+  assert.equal(
+    (await bindDialog.locator("[data-bind-code]").textContent())?.trim(),
+    "nk-7f3a9c",
+  );
+  await bindDialog.locator("[data-bind-verify]").click();
+  await bindDialog.locator("[data-bind-success]").getByText("星野奏").waitFor();
+  const continueAdd = bindDialog.locator("[data-bind-done]");
+  assert.equal((await continueAdd.textContent())?.trim(), "继续添加");
+  await continueAdd.click();
+  await bindDialog.waitFor({ state: "hidden" });
+  const addDialog = bindPage.getByRole("dialog", { name: "添加" });
+  await addDialog.waitFor();
+  await bindPage.locator("[data-page=review]").waitFor();
+  await bindPage.locator("[data-find-resources=s_bind_01]").waitFor();
+  assert(reportsRequests >= 1);
+
+  // 服务端返回 BILIBILI_BIND_REQUIRED（跨标签页解绑后状态过期）→ 刷新会话并弹出绑定窗
+  forceBindRequired = true;
+  const beforeSession = sessionRequests;
+  await addDialog.getByRole("textbox").fill("BV1ab411c7m1");
+  await addDialog.getByRole("button", { name: "收录", exact: true }).click();
+  await bindDialog.waitFor();
+  assert(sessionRequests > beforeSession);
+  await bindDialog.getByRole("button", { name: "关闭弹窗" }).click();
+  await bindDialog.waitFor({ state: "hidden" });
+  await addDialog.getByRole("button", { name: "关闭弹窗" }).click();
+  await addDialog.waitFor({ state: "hidden" });
+  await bindPage.locator("[data-page=review]").waitFor({ state: "hidden" });
+  forceBindRequired = false;
+
+  // 账号弹窗绑定：验证等级不够（主按钮变「换个 UID」）与验证码过期（主按钮变「重新获取验证码」），随后成功并解绑
+  await bindPage.locator("[data-account]").click();
+  const accountDialog = bindPage.getByRole("dialog", { name: "haruka" });
+  await accountDialog.waitFor();
+  await accountDialog.locator("[data-bilibili-bind]").click();
+  await bindDialog.waitFor();
+  verifyMode = "level";
+  await bindDialog.getByLabel("B 站 UID").fill("12345678");
+  await bindDialog.locator("[data-bind-challenge]").click();
+  await bindDialog.locator("[data-bind-verify]").click();
+  await bindDialog.getByText("B 站账号等级不足，需达到 Lv.3").waitFor();
+  assert.equal(await bindDialog.locator("[data-bind-code]").count(), 0);
+  await bindDialog
+    .getByRole("button", { name: "换个 UID", exact: true })
+    .click();
+  verifyMode = "expired";
+  await bindDialog.locator("[data-bind-challenge]").click();
+  await bindDialog.locator("[data-bind-verify]").click();
+  await bindDialog.getByText("验证码已失效，请重新获取").waitFor();
+  verifyMode = "ok";
+  await bindDialog.locator("[data-bind-retry-challenge]").click();
+  await bindDialog.locator("[data-bind-verify]").click();
+  await bindDialog.locator("[data-bind-done]").click();
+  await bindDialog.waitFor({ state: "hidden" });
+  await bindPage.locator("[data-page=review]").waitFor();
+  await bindPage.locator("[data-find-resources=s_bind_01]").waitFor();
+
+  // 解绑确认 → 解绑后审核入口和「为这首歌找资源」同时消失
+  await bindPage.locator("[data-account]").click();
+  await accountDialog.waitFor();
+  await accountDialog
+    .locator("[data-bilibili-section]")
+    .getByText("星野奏")
+    .waitFor();
+  await accountDialog.locator("[data-bilibili-unbind]").click();
+  const unbindConfirm = bindPage.getByRole("dialog", { name: "解绑 B 站账号" });
+  await unbindConfirm.waitFor();
+  await unbindConfirm.getByText(/解绑后将无法编辑曲库/).waitFor();
+  await unbindConfirm
+    .getByRole("button", { name: "确认解绑", exact: true })
+    .click();
+  await unbindConfirm.waitFor({ state: "hidden" });
+  assert.equal(unbindCount, 1);
+  await bindPage.locator("[data-page=review]").waitFor({ state: "hidden" });
+  await bindPage
+    .locator("[data-find-resources=s_bind_01]")
+    .waitFor({ state: "hidden" });
+  assert.equal(await bindPage.getByText(/曲库未能载入/).count(), 0);
+  assert.equal(await bindPage.getByText(/收藏同步失败/).count(), 0);
+
+  // 管理员用户管理页：展示当前绑定与曾绑 UID、未绑定无多余行、停用弹窗用两句联动文案，390px 无横向溢出
+  sessionUser = {
+    username: "StarFX",
+    role: "admin",
+    bilibili_mid: null,
+    bilibili_name: null,
+  };
+  await bindPage.goto(origin + "/");
+  await bindPage.locator("[data-page=users]").click();
+  const mikaRow = bindPage.locator("[data-user=mika_ktv]");
+  await mikaRow
+    .locator("[data-user-bilibili]")
+    .getByText("美嘉唱K（38192041）")
+    .waitFor();
+  await mikaRow.locator("[data-user-bilibili]").getByText("10293847").waitFor();
+  assert.equal(
+    await bindPage
+      .locator("[data-user=listener_a] [data-user-bilibili]")
+      .count(),
+    0,
+  );
+  await bindPage.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await bindPage.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  );
+  await mikaRow.locator("[data-user-menu=u-1]").click();
+  await bindPage.locator("[data-disable-user]").click();
+  const disableConfirm = bindPage.getByRole("dialog", { name: "停用账号" });
+  await disableConfirm.waitFor();
+  await disableConfirm
+    .getByText(/绑定过的 B 站账号也不能再绑定其他账号/)
+    .waitFor();
+  await disableConfirm
+    .getByRole("button", { name: "取消", exact: true })
+    .click();
+
+  // 管理员授权须明确确认。授予后当前行随刷新显示新角色，不能再从网页改动。
+  const menuButton = mikaRow.locator("[data-user-menu]");
+  const promoteItem = mikaRow.getByRole("menuitem", { name: "设为管理员" });
+  const promoteDialog = bindPage.getByRole("dialog", { name: "设为管理员" });
+  await menuButton.click();
+  await promoteItem.click();
+  await promoteDialog.getByText(/确认将 mika_ktv 设为管理员/).waitFor();
+  assert(
+    await bindPage.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  );
+  await promoteDialog
+    .getByRole("button", { name: "取消", exact: true })
+    .click();
+  await promoteDialog.waitFor({ state: "hidden" });
+  assert.deepEqual(roleWrites, []);
+
+  await menuButton.click();
+  await promoteItem.click();
+  await promoteDialog
+    .getByRole("button", { name: "设为管理员", exact: true })
+    .click();
+  await bindPage
+    .getByText("已将「mika_ktv」设为管理员，对方刷新页面后生效", {
+      exact: true,
+    })
+    .waitFor();
+  await mikaRow.getByText("管理员", { exact: true }).waitFor();
+  assert.deepEqual(roleWrites, [{ role: "admin" }]);
+  assert.equal(await menuButton.count(), 0);
+  await bindPage.close();
+
+  // 五个管理/辅助页的 KeepAlive 保活、后台刷新、失败提示与换号清缓存
+  const keepPage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  let currentUser = {
+    username: "adminA",
+    role: "admin",
+    bilibili_mid: null,
+    bilibili_name: null,
+  };
+  let usersHold = null;
+  let usersNextMode = "ok-a";
+  let statusHold = null;
+
+  const statusPayload = {
+    generatedAt: stamp,
+    service: { startedAt: stamp, readOnly: false, backgroundJobs: true },
+    bilibili: { state: "ok", intervalSeconds: [2, 4], until: null },
+    catalog: {
+      songs: 1,
+      videos: 3,
+      recent: 1,
+      pending: 1,
+      unreviewed: 1,
+      reported: 0,
+      unavailable: 0,
+      excluded: 0,
+      dueForCheck: 0,
+    },
+    running: [],
+    availability: { pausedUntil: null, nextAt: null },
+    nextSubscription: null,
+    recent: [],
+    editors: [],
+  };
+  const reviewLibrary = {
+    ...sampleLibrary,
+    videos: [
+      ...sampleLibrary.videos,
+      {
+        id: "v_unrev_1",
+        songId: "s_bind_01",
+        bvid: "BV1xx411c7m2",
+        cid: 2,
+        page: 1,
+        title: "待审核 KTV",
+        partTitle: "",
+        uploaderMid: 12345678,
+        duration: 180,
+        vocal: "off",
+        available: true,
+        priority: 0,
+        status: "unreviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+      {
+        id: "v_pend_1",
+        songId: null,
+        bvid: "BV1xx411c7m3",
+        cid: 3,
+        page: 1,
+        title: "待入库视频",
+        partTitle: "",
+        uploaderMid: 12345678,
+        duration: 180,
+        vocal: "unknown",
+        available: true,
+        priority: 0,
+        status: "pending",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+    ],
+  };
+
+  const makeUsersPage = (username) => ({
+    users: [
+      {
+        id: "u-" + username,
+        username,
+        createdAt: "2026-11-05T00:00:00.000Z",
+        role: "user",
+        disabled: false,
+        bilibiliMid: null,
+        bilibiliName: null,
+        bilibiliHistoryMids: [],
+        changes: 3,
+        songs: 1,
+        videos: 1,
+        excluded: 0,
+        throttled: false,
+      },
+    ],
+    total: 1,
+    page: 1,
+    pageSize: 20,
+    counts: { all: 1, trusted: 0, user: 1, admin: 0, disabled: 0 },
+  });
+
+  await keepPage.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: reviewLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/users/session")
+      return currentUser
+        ? route.fulfill({ json: currentUser })
+        : route.fulfill({ status: 401, json: { message: "请先登录" } });
+    if (url.pathname === "/api/users/logout") {
+      currentUser = null;
+      return route.fulfill({ json: { success: true } });
+    }
+    if (url.pathname === "/api/users/login") {
+      const body = route.request().postDataJSON();
+      currentUser = {
+        username: body?.username || "adminB",
+        role: "admin",
+        bilibili_mid: null,
+        bilibili_name: null,
+      };
+      return route.fulfill({ json: currentUser });
+    }
+    if (url.pathname === "/api/status") {
+      if (statusHold) {
+        const wait = statusHold;
+        statusHold = null;
+        await wait.promise;
+      }
+      return route.fulfill({ json: statusPayload });
+    }
+    if (url.pathname === "/api/admin/users") {
+      if (usersHold) {
+        const wait = usersHold;
+        usersHold = null;
+        await wait.promise;
+      }
+      if (usersNextMode === "fail")
+        return route.fulfill({ status: 500, json: { message: "数据库繁忙" } });
+      if (usersNextMode === "ok-updated")
+        return route.fulfill({ json: makeUsersPage("mika_updated") });
+      if (usersNextMode === "ok-b")
+        return route.fulfill({ json: makeUsersPage("bob_user") });
+      return route.fulfill({ json: makeUsersPage("mika_ktv") });
+    }
+    return route.continue();
+  });
+
+  const defer = () => {
+    let resolve;
+    const promise = new Promise((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+
+  await keepPage.goto(origin + "/");
+  await keepPage.locator("[data-account]").getByText("adminA").waitFor();
+
+  // 1. 首次进用户页载入 mika_ktv，打开行菜单，切走后按住刷新请求再切回：旧内容立刻可见、无「正在载入…」、原菜单已关闭
+  await keepPage.locator("[data-page=users]").click();
+  await keepPage.locator("[data-user=mika_ktv]").waitFor();
+  await keepPage.locator("[data-user-menu=u-mika_ktv]").click();
+  await keepPage.locator("[data-row-menu]").waitFor();
+  await keepPage.locator("nav [data-page=library]").click();
+
+  const holdFail = defer();
+  usersHold = holdFail;
+  usersNextMode = "fail";
+  await keepPage.locator("[data-page=users]").click();
+  await keepPage.locator("[data-user=mika_ktv]").waitFor();
+  assert.equal(
+    await keepPage.locator("[data-users-page] [data-skeleton]").count(),
+    0,
+  );
+  assert.equal(await keepPage.getByText("正在载入…").count(), 0);
+  assert.equal(await keepPage.locator("[data-row-menu]").count(), 0);
+
+  // 2. 后台刷新失败：旧内容保留，顶部显示失败横条和重试；点重试后更新为新数据且横条消失
+  holdFail.resolve();
+  const usersError = keepPage
+    .locator("[data-users-page] .load-error")
+    .getByText(/刷新失败，当前显示上次载入的内容：数据库繁忙/);
+  await usersError.waitFor();
+  await keepPage.locator("[data-user=mika_ktv]").waitFor();
+  usersNextMode = "ok-updated";
+  await keepPage.locator("[data-users-page] .load-error button").click();
+  await keepPage.locator("[data-user=mika_updated]").waitFor();
+  assert.equal(
+    await keepPage.locator("[data-users-page] .load-error").count(),
+    0,
+  );
+
+  // 3. 审核页被 KeepAlive 保活后，从状态页点「待入库」仍切到待入库分类；切回状态页按住刷新时旧内容立刻可见
+  await keepPage.locator("[data-page=review]").click();
+  await keepPage
+    .locator("[data-review-tab=unreviewed][aria-current=page]")
+    .waitFor();
+  await keepPage.locator("[data-page=status]").click();
+  await keepPage.locator("[data-review-link=pending]").waitFor();
+  await keepPage.locator("[data-review-link=pending]").click();
+  await keepPage
+    .locator("[data-review-tab=pending][aria-current=page]")
+    .waitFor();
+  const holdStatus = defer();
+  statusHold = holdStatus;
+  await keepPage.locator("[data-page=status]").click();
+  await keepPage.locator("[data-health=service]").waitFor();
+  assert.equal(
+    await keepPage.locator("[data-status-page] [data-skeleton]").count(),
+    0,
+  );
+  holdStatus.resolve();
+
+  // 4. 退出并切换账号后清空 KeepAlive 缓存，新账号切进用户页时看不到上一个账号的 mika_updated
+  await keepPage.locator("[data-account]").click();
+  await keepPage.locator("[data-logout]").click();
+  await keepPage.locator("[data-account]").getByText("登录").waitFor();
+  await keepPage.locator("[data-account]").click();
+  const loginDlg = keepPage.getByRole("dialog", { name: "用户登录" });
+  await loginDlg.getByLabel("用户名").fill("adminB");
+  await loginDlg.getByLabel("密码").fill("secret");
+  await loginDlg.getByRole("button", { name: "登录", exact: true }).click();
+  await keepPage.locator("[data-account]").getByText("adminB").waitFor();
+
+  const holdB = defer();
+  usersHold = holdB;
+  usersNextMode = "ok-b";
+  await keepPage.locator("[data-page=users]").click();
+  await keepPage.locator("[data-users-page] [data-skeleton]").waitFor();
+  assert.equal(await keepPage.locator("[data-user=mika_updated]").count(), 0);
+  holdB.resolve();
+  await keepPage.locator("[data-user=bob_user]").waitFor();
+  await keepPage.close();
+
+  console.log(
+    "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
+  );
+} finally {
+  await browser?.close();
+  await vite.close();
+}

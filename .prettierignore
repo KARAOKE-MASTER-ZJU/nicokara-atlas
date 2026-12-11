@@ -1,0 +1,27 @@
+# Dependencies, build output and generated bindings/hooks
+node_modules/
+.pnpm-store/
+dist/
+.vite/
+.cache/
+.tools/
+coverage/
+.husky/_/
+pnpm-lock.yaml
+
+# Historical one-off scripts
+archives/
+scripts/legacy/
+scripts/metadata/cleanup-fuji-resource-associations.mjs
+scripts/metadata/idolmaster-full.mjs
+scripts/metadata/llfans/extract-queries.mjs
+scripts/metadata/llfans/inspect.mjs
+scripts/metadata/prepare-bandori-covers-run.mjs
+scripts/metadata/stellar-original-only.mjs
+
+# Collected and reviewed data, the bundled library and test data
+outputs/
+apps/server/resources/bandori-moegirl-original-credits.json
+apps/web/data/imported-data.json
+scripts/metadata/reviews/*.json
+tests/fixtures/*.json

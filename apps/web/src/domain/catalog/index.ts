@@ -1,41 +1,139 @@
-import type {CatalogSnapshot, Resource, SongVersion, Tag} from './model.ts'
-import {foldText} from './text.ts'
+import { categoryTree } from "./categories.ts";
+import type { CategoryNode } from "./categories.ts";
+import { catalogFacets, resourceFacets, songFacets } from "./facets.ts";
+import type { Facet } from "./facets.ts";
+import type { CatalogSnapshot, Category, Resource, Song } from "./model.ts";
+import { uploaderNames } from "./snapshot.ts";
+import { compactText, exactName, foldPhrase } from "./text.ts";
 
-function groupBy<T>(items: readonly T[], key: (item: T) => string) {
-  const groups = new Map<string, T[]>()
-  for (const item of items) {
-    const id = key(item)
-    const group = groups.get(id)
-    if (group) group.push(item)
-    else groups.set(id, [item])
-  }
-  return groups
+export interface IndexedText {
+  readonly word: string;
+  readonly phrase: string;
+}
+
+export interface SongSearchText {
+  readonly title: IndexedText;
+  readonly aliases: IndexedText;
+  readonly artists: IndexedText;
+  readonly categoriesAndKeywords: IndexedText;
+}
+
+export interface ResourceSearchText {
+  readonly keywords: IndexedText;
+  readonly titles: IndexedText;
+  readonly uploaderAndTags: IndexedText;
 }
 
 export interface CatalogIndex {
-  readonly snapshot: CatalogSnapshot
-  readonly tags: ReadonlyMap<string, Tag>
-  readonly versionsBySong: ReadonlyMap<string, readonly SongVersion[]>
-  readonly resourcesByVersion: ReadonlyMap<string, readonly Resource[]>
-  readonly songIdByItem: ReadonlyMap<string, string>
-  readonly songTitles: ReadonlyMap<string, string>
-  readonly resourceTitles: ReadonlyMap<string, string>
+  readonly snapshot: CatalogSnapshot;
+  readonly categories: ReadonlyMap<string, Category>;
+  // 分类按树先序展开（侧栏和分类选择器用）
+  readonly tree: readonly CategoryNode[];
+  // 侧栏的全部筛选项，以及每首歌、每条资源自身带的筛选项
+  readonly facets: ReadonlyMap<string, Facet>;
+  readonly songFacets: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly resourceFacets: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly songs: ReadonlyMap<string, Song>;
+  readonly resourcesBySong: ReadonlyMap<string, readonly Resource[]>;
+  // 歌曲 id 与资源 id 都映射到所在卡片的 id（未挂歌的资源即自身）
+  readonly songIdByItem: ReadonlyMap<string, string>;
+  readonly categoryByName: ReadonlyMap<string, string>;
+  readonly uploaderByMid: ReadonlyMap<number, string>;
+  readonly songText: ReadonlyMap<string, SongSearchText>;
+  readonly resourceText: ReadonlyMap<string, ResourceSearchText>;
 }
 
+// 字段间用分隔符隔开，带引号的整段查询不会从一个别名跨到另一个别名。
+function indexText(
+  values: readonly string[],
+  folded?: readonly string[],
+): IndexedText {
+  const parts = values.map(foldPhrase);
+  if (folded) parts.push(...folded);
+  const phrase = parts.join("\0");
+  return { word: compactText(phrase), phrase };
+}
+
+/** 卡片 id：挂了歌的资源归到歌曲，未挂歌的资源自成一张 */
+export const cardOf = (video: Resource) => video.songId ?? video.id;
+
 export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
-  const songIdByItem = new Map(snapshot.tracks.map(song => [song.id, song.id]))
-  for (const version of snapshot.versions) songIdByItem.set(version.id, version.trackId)
+  const resourcesBySong = new Map<string, Resource[]>();
+  const songIdByItem = new Map(
+    snapshot.songs.map((song) => [song.id, song.id]),
+  );
+  const recorded = new Set<string>();
   for (const video of snapshot.videos) {
-    const id = songIdByItem.get(video.songVersionId)
-    if (id) songIdByItem.set(video.id, id)
+    if (video.songId && video.available) recorded.add(video.songId);
+    const card = cardOf(video);
+    songIdByItem.set(video.id, card);
+    const group = resourcesBySong.get(card);
+    if (group) group.push(video);
+    else resourcesBySong.set(card, [video]);
   }
+  const categories = new Map(
+    snapshot.categories.map((category) => [category.id, category]),
+  );
+  const categoryByName = new Map<string, string>();
+  const categoryText = new Map<string, string>();
+  for (const category of snapshot.categories) {
+    const names = [category.name, ...category.aliases];
+    categoryText.set(category.id, names.map(foldPhrase).join("\0"));
+    for (const name of names) categoryByName.set(exactName(name), category.id);
+  }
+  const uploaders = uploaderNames(snapshot);
   return {
     snapshot,
-    tags: new Map(snapshot.tags.map(tag => [tag.id, tag])),
-    versionsBySong: groupBy(snapshot.versions, version => version.trackId),
-    resourcesByVersion: groupBy(snapshot.videos, resource => resource.songVersionId),
+    categories,
+    categoryByName,
+    uploaderByMid: new Map(
+      [...uploaders].map(([mid, name]) => [mid, exactName(name)]),
+    ),
+    tree: categoryTree(snapshot.categories),
+    facets: catalogFacets(snapshot),
+    songFacets: new Map(
+      snapshot.songs.map((song) => [
+        song.id,
+        songFacets(song, categories, recorded.has(song.id)),
+      ]),
+    ),
+    resourceFacets: new Map(
+      snapshot.videos.map((video) => [video.id, resourceFacets(video)]),
+    ),
+    songs: new Map(snapshot.songs.map((song) => [song.id, song])),
+    resourcesBySong,
     songIdByItem,
-    songTitles: new Map(snapshot.tracks.map(song => [song.id, foldText(song.title)])),
-    resourceTitles: new Map(snapshot.videos.map(resource => [resource.id, foldText(resource.title)])),
-  }
+    // 未挂歌的卡片借用了视频标题，只参与资源匹配。
+    songText: new Map(
+      snapshot.songs
+        .filter((song) => !song.unattached)
+        .map((song) => [
+          song.id,
+          {
+            title: indexText([song.title]),
+            aliases: indexText(song.aliases),
+            artists: indexText(song.artists),
+            categoriesAndKeywords: indexText(
+              song.keywords ?? [],
+              song.categoryIds.map((id) => categoryText.get(id) ?? ""),
+            ),
+          },
+        ]),
+    ),
+    resourceText: new Map(
+      snapshot.videos.map((video) => [
+        video.id,
+        {
+          keywords: indexText(video.keywords ?? []),
+          titles: indexText([video.title ?? "", video.partTitle ?? ""]),
+          uploaderAndTags: indexText([
+            ...(video.sourceTags ?? []),
+            video.uploaderMid === null
+              ? ""
+              : (uploaders.get(video.uploaderMid) ?? ""),
+          ]),
+        },
+      ]),
+    ),
+  };
 }

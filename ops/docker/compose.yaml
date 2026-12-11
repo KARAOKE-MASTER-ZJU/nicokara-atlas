@@ -1,0 +1,81 @@
+name: nicokara-atlas
+
+x-site-image: &site-image ${SITE_IMAGE:?Set SITE_IMAGE in .env}
+x-database-url: &database-url postgresql://atlas:${ATLAS_DB_PASSWORD:?Set ATLAS_DB_PASSWORD in .env}@db:5432/atlas
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_DB: atlas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      ATLAS_DB_PASSWORD: ${ATLAS_DB_PASSWORD:?Set ATLAS_DB_PASSWORD in .env}
+    volumes:
+      - ${POSTGRES_DATA_DIR:?Set POSTGRES_DATA_DIR in .env}:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/10-atlas.sql:ro
+    healthcheck:
+      test:
+        ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "atlas", "-d", "atlas"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  web:
+    image: *site-image
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - target: 8788
+        published: "${WEB_PORT:-8788}"
+        host_ip: "${WEB_HOST:-127.0.0.1}"
+    environment:
+      DATABASE_URL: *database-url
+      LISTEN_HOST: 0.0.0.0
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS in .env}
+      BILIBILI_MIN_LEVEL: ${BILIBILI_MIN_LEVEL:-3}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:8788/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  backup:
+    image: *site-image
+    profiles: ["backup"]
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["node", "server/dist/operations/backup/backup.js"]
+    environment:
+      DATABASE_URL: *database-url
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_KEY: ${SUPABASE_SERVICE_KEY:-}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-nicokara-ecs-backups}
+    volumes:
+      - type: bind
+        source: ${BACKUP_DIR:-/var/lib/nicokara-atlas/backups}
+        target: /var/lib/nicokara-atlas/backups
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BACKUP_KEY_FILE:-/etc/nicokara-atlas/backup.key}
+        target: /etc/nicokara-atlas/backup.key
+        read_only: true
+        bind:
+          create_host_path: false

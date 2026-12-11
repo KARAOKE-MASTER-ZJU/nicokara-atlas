@@ -1,1 +1,1 @@
-{"mode":"isolated","apiBase":"/api"}
+{ "mode": "ecs", "apiBase": "/api" }

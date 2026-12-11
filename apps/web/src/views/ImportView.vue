@@ -1,0 +1,1722 @@
+<script setup lang="ts">
+import {
+  computed,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  reactive,
+  ref,
+} from "vue";
+import AppDialog from "@/components/ui/AppDialog.vue";
+import AtlasIcon from "@/components/ui/AtlasIcon.vue";
+import { useNotice } from "@/composables/notice.ts";
+import { ago } from "@/domain/status/format.ts";
+import { errorMessage } from "@/services/api/http.ts";
+import {
+  applyCatalog,
+  createWorker,
+  discardCatalog,
+  listJobs,
+  listSources,
+  listWorkers,
+  readPreview,
+  revokeWorker,
+  runSource,
+  updateSource,
+  workerScopes,
+} from "@/services/api/import-client.ts";
+import type {
+  CatalogPreview,
+  ImportSource,
+  Worker,
+  WorkerJob,
+  WorkerScope,
+} from "@/services/api/import-client.ts";
+import { readSiteStatus } from "@/services/api/status-client.ts";
+import type { TaskRun } from "@/services/api/status-client.ts";
+
+const notify = useNotice();
+// 企划的显示顺序
+const order = ["lovelive", "bandori", "imas"];
+const workers = ref<Worker[]>([]);
+const sources = ref<ImportSource[]>([]);
+const jobs = ref<WorkerJob[]>([]);
+const runs = ref<TaskRun[]>([]);
+const loaded = ref(false);
+const loading = ref(true);
+const error = ref("");
+const pending = ref("");
+const now = ref(Date.now());
+
+// 有采集在跑时刷新快一些；切走或页面不可见时停止轮询与监听
+let timer: ReturnType<typeof setTimeout> | undefined;
+let active = false;
+let request = 0;
+
+async function load() {
+  const ticket = ++request;
+  clearTimeout(timer);
+  if (!loaded.value) loading.value = true;
+  try {
+    const [w, s, j, status] = await Promise.all([
+      listWorkers(),
+      listSources(),
+      listJobs(),
+      readSiteStatus(),
+    ]);
+    if (ticket !== request) return;
+    workers.value = w;
+    sources.value = [...s].sort(
+      (a, b) => order.indexOf(a.id) - order.indexOf(b.id),
+    );
+    jobs.value = j;
+    runs.value = [...status.running];
+    loaded.value = true;
+    error.value = "";
+  } catch (cause) {
+    if (ticket === request) error.value = errorMessage(cause);
+  } finally {
+    if (ticket === request) {
+      loading.value = false;
+      now.value = Date.now();
+      schedule();
+    }
+  }
+}
+
+function schedule() {
+  clearTimeout(timer);
+  if (!active || document.hidden) return;
+  const busy = sources.value.some((source) => activeJob(source));
+  timer = setTimeout(load, busy ? 4000 : 15000);
+}
+function onVisibility() {
+  if (!active) return;
+  if (document.hidden) clearTimeout(timer);
+  else void load();
+}
+function stopPolling() {
+  active = false;
+  request++;
+  clearTimeout(timer);
+  document.removeEventListener("visibilitychange", onVisibility);
+  adding.value = false;
+}
+onActivated(() => {
+  active = true;
+  document.addEventListener("visibilitychange", onVisibility);
+  void load();
+});
+onDeactivated(stopPolling);
+onBeforeUnmount(stopPolling);
+
+async function act(
+  id: string,
+  operation: () => Promise<unknown>,
+  done?: string,
+) {
+  if (pending.value) return;
+  pending.value = id;
+  try {
+    await operation();
+    if (done) notify(done);
+    await load();
+  } catch (cause) {
+    notify(errorMessage(cause), "error");
+  } finally {
+    pending.value = "";
+  }
+}
+
+// —— 工作程序（一个 API Key 就是一个工作程序：企划导入、人声检测等）——
+const onlineCount = computed(
+  () => workers.value.filter((worker) => worker.online).length,
+);
+const adding = ref(false);
+const addName = ref("");
+const addScopes = ref<WorkerScope[]>(["import"]);
+const added = ref<{ name: string; token: string } | null>(null);
+const addBusy = ref(false);
+function openAdd() {
+  addName.value = "";
+  addScopes.value = ["import"];
+  added.value = null;
+  adding.value = true;
+}
+async function submitAdd() {
+  const name = addName.value.trim();
+  if (!name || !addScopes.value.length || addBusy.value) return;
+  addBusy.value = true;
+  try {
+    const worker = await createWorker(name, addScopes.value);
+    added.value = { name: worker.name, token: worker.token };
+    void load();
+  } catch (cause) {
+    notify(errorMessage(cause), "error");
+  } finally {
+    addBusy.value = false;
+  }
+}
+async function copyToken() {
+  if (!added.value) return;
+  try {
+    await navigator.clipboard.writeText(added.value.token);
+    notify("已复制 API Key");
+  } catch {
+    notify("复制失败，请手动选中复制", "error");
+  }
+}
+function revoke(worker: Worker) {
+  if (
+    !window.confirm(
+      "吊销「" + worker.name + "」？它的 API Key 立即失效，不能恢复。",
+    )
+  )
+    return;
+  void act(
+    worker.id,
+    () => revokeWorker(worker.id),
+    "已吊销「" + worker.name + "」",
+  );
+}
+function workerDetail(worker: Worker) {
+  if (!worker.lastSeenAt)
+    return [ago(worker.createdAt, now.value) + "添加", "还没连接过"];
+  return [
+    "v" + (worker.version || "?"),
+    "最近心跳 " + ago(worker.lastSeenAt, now.value),
+  ];
+}
+
+// —— 企划 ——
+const intervals = [
+  { value: 24, label: "每天" },
+  { value: 72, label: "每 3 天" },
+  { value: 168, label: "每周" },
+  { value: 336, label: "每 2 周" },
+  { value: 720, label: "每月" },
+];
+function activeJob(source: ImportSource) {
+  return jobs.value.find(
+    (job) =>
+      job.kind === "import:" + source.id &&
+      (job.status === "queued" || job.status === "running"),
+  );
+}
+function lastJob(source: ImportSource) {
+  return jobs.value.find((job) => job.kind === "import:" + source.id);
+}
+function jobProgress(job: WorkerJob) {
+  const run = runs.value.find((item) => item.id === job.runId);
+  const total = run?.progress.total ?? 0;
+  if (!total) return null;
+  const done = Math.min(run!.progress.done ?? 0, total);
+  return { done, total, percent: Math.floor((done / total) * 100) };
+}
+const canCollect = (source: ImportSource) =>
+  workers.value.some(
+    (worker) =>
+      worker.online && worker.capabilities.includes("import:" + source.id),
+  );
+const statusNames = {
+  pending: "待确认",
+  imported: "已导入",
+  discarded: "已放弃",
+  superseded: "已被新目录取代",
+} as const;
+function statusText(latest: NonNullable<ImportSource["latest"]>) {
+  const label = statusNames[latest.status];
+  return latest.status === "imported" && latest.result
+    ? label + " " + latest.result.created.toLocaleString() + " 首"
+    : label;
+}
+function change(
+  source: ImportSource,
+  data: Partial<Pick<ImportSource, "enabled" | "intervalHours" | "autoImport">>,
+) {
+  void act(source.id, () => updateSource(source.id, data));
+}
+function collect(source: ImportSource) {
+  void act(
+    source.id,
+    () => runSource(source.id),
+    "已请求采集 " + source.name + "，导入程序领到后开始",
+  );
+}
+
+// —— 预览 ——
+type Tab = "songs" | "reviews" | "failures";
+const previews = reactive(
+  new Map<
+    string,
+    { loading: boolean; data: CatalogPreview | null; tab: Tab; query: string }
+  >(),
+);
+async function togglePreview(source: ImportSource) {
+  const id = source.latest?.id;
+  if (!id) return;
+  if (previews.has(source.id)) {
+    previews.delete(source.id);
+    return;
+  }
+  previews.set(source.id, {
+    loading: true,
+    data: null,
+    tab: "songs",
+    query: "",
+  });
+  try {
+    const data = await readPreview(id);
+    const entry = previews.get(source.id);
+    if (entry) Object.assign(entry, { loading: false, data });
+  } catch (cause) {
+    previews.delete(source.id);
+    notify(errorMessage(cause), "error");
+  }
+}
+const PREVIEW_LIMIT = 200;
+const fold = (value: string) => value.normalize("NFKC").toLowerCase();
+function visibleSongs(sourceId: string) {
+  const entry = previews.get(sourceId);
+  const songs = entry?.data?.songs ?? [];
+  const terms = fold(entry?.query ?? "")
+    .split(/\s+/u)
+    .filter(Boolean);
+  const matched = terms.length
+    ? songs.filter((song) => {
+        const words = fold(
+          [song.title, ...song.artists, ...song.aliases, song.ref].join(" "),
+        );
+        return terms.every((term) => words.includes(term));
+      })
+    : songs;
+  return { matched: matched.length, list: matched.slice(0, PREVIEW_LIMIT) };
+}
+const reviewNames: Record<string, string> = {
+  missing_artist: "没有演唱者",
+  no_vocal_version: "没有带演唱者的版本",
+  unknown_artist: "找不到演唱者",
+  duplicate_entry: "来源里重复录入",
+  duplicate_ref: "编号重复",
+  unknown_category: "分类不明",
+  type_conflict: "原创 / 翻唱判断不一致",
+  ambiguous_match: "跨来源对上了多首",
+};
+function apply(source: ImportSource) {
+  const latest = source.latest;
+  if (!latest) return;
+  if (
+    !window.confirm(
+      "导入 " +
+        source.name +
+        " 的 " +
+        latest.newSongs.toLocaleString() +
+        " 首新歌？导入的歌直接算已审核，之后不会再被这个企划的采集改动。",
+    )
+  )
+    return;
+  void act(source.id, async () => {
+    const result = await applyCatalog(latest.id);
+    previews.delete(source.id);
+    notify(
+      "已导入 " +
+        (result.result?.created ?? 0).toLocaleString() +
+        " 首" +
+        (result.result?.existing
+          ? "，" + result.result.existing + " 首已有"
+          : ""),
+    );
+  });
+}
+function discard(source: ImportSource) {
+  const latest = source.latest;
+  if (!latest) return;
+  void act(
+    source.id,
+    async () => {
+      await discardCatalog(latest.id);
+      previews.delete(source.id);
+    },
+    "已放弃这次的新歌，下次采集还会再列出来",
+  );
+}
+const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
+</script>
+<template>
+  <section class="import-page" data-import-page>
+    <div v-if="error && !loading" class="load-error" role="alert">
+      <AtlasIcon name="alert" />
+      <span>{{
+        loaded
+          ? "刷新失败，当前显示上次载入的内容：" + error
+          : "载入失败：" + error
+      }}</span>
+      <button type="button" class="text-button" @click="load">重试</button>
+    </div>
+
+    <section class="card" data-importer-card>
+      <header class="card-head is-compact">
+        <div class="head-title">
+          <h2 class="card-title">工作程序</h2>
+          <span v-if="workers.length" class="muted"
+            >{{ onlineCount }} 台在线 · 共 {{ workers.length }} 台</span
+          >
+        </div>
+        <button type="button" class="btn-soft" data-add-worker @click="openAdd">
+          <AtlasIcon name="plus" />添加工作程序
+        </button>
+      </header>
+      <ul
+        v-if="loading && !loaded"
+        class="worker-list imp-skeleton"
+        data-skeleton
+        aria-busy="true"
+        aria-label="工作程序正在载入"
+      >
+        <li
+          v-for="[w1, w2] in [
+            ['128px', '46%'],
+            ['110px', '38%'],
+          ]"
+          :key="w1"
+          class="sk-imp-row"
+        >
+          <div class="sk-imp-main">
+            <div class="sk-imp-top">
+              <span
+                class="sk sk-round"
+                style="inline-size: 8px; block-size: 8px"
+              ></span>
+              <span
+                class="sk"
+                :style="{ inlineSize: w1, blockSize: '15px' }"
+              ></span>
+              <span class="sk sk-tag" style="inline-size: 52px"></span>
+            </div>
+            <span
+              class="sk sk-soft"
+              :style="{ inlineSize: w2, blockSize: '12px' }"
+            ></span>
+          </div>
+          <div class="sk-imp-ops">
+            <span class="sk sk-btn" style="inline-size: 54px"></span>
+          </div>
+        </li>
+      </ul>
+      <p v-else-if="!loaded && error" class="empty">暂时无法载入</p>
+      <p v-else-if="!workers.length" class="empty">还没有工作程序</p>
+      <ul v-else class="worker-list">
+        <li
+          v-for="worker in workers"
+          :key="worker.id"
+          class="worker-row"
+          :data-worker="worker.id"
+        >
+          <span class="worker-icon"><AtlasIcon name="server" /></span>
+          <span class="dot" :data-state="worker.online ? 'on' : 'off'"></span>
+          <span class="worker-name">{{ worker.name }}</span>
+          <span class="soft-pill" :class="{ 'is-muted': !worker.online }">{{
+            worker.online ? "在线" : worker.lastSeenAt ? "离线" : "未连接"
+          }}</span>
+          <span
+            v-for="scope in worker.scopes"
+            :key="scope"
+            class="scope-tag"
+            :data-scope="scope"
+            >{{ workerScopes[scope] ?? scope }}</span
+          >
+          <template v-for="(part, index) in workerDetail(worker)" :key="index">
+            <span v-if="index" class="dot-sep">·</span>
+            <span class="muted">{{ part }}</span>
+          </template>
+          <button
+            type="button"
+            class="btn-icon-ghost"
+            :aria-label="'吊销 ' + worker.name"
+            title="吊销"
+            :disabled="pending === worker.id"
+            @click="revoke(worker)"
+          >
+            <AtlasIcon name="trash" />
+          </button>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card" data-sources-card>
+      <header class="card-head">
+        <div>
+          <h2 class="card-title">企划曲库同步</h2>
+          <p class="card-subtitle">
+            按外部编号只导入尚未收录的新歌并记为已审核，已导入或已排除的歌曲不再改动
+          </p>
+        </div>
+      </header>
+      <ul
+        v-if="loading && !loaded"
+        class="project-list imp-skeleton"
+        data-skeleton
+        aria-busy="true"
+        aria-label="企划同步正在载入"
+      >
+        <li
+          v-for="[w1, w2] in [
+            ['148px', '62%'],
+            ['132px', '54%'],
+          ]"
+          :key="w1"
+          class="sk-imp-row"
+        >
+          <div class="sk-imp-main">
+            <div class="sk-imp-top">
+              <span
+                class="sk"
+                :style="{ inlineSize: w1, blockSize: '15px' }"
+              ></span>
+              <span class="sk sk-tag" style="inline-size: 56px"></span>
+            </div>
+            <span
+              class="sk sk-soft"
+              :style="{ inlineSize: w2, blockSize: '12px' }"
+            ></span>
+          </div>
+          <div class="sk-imp-ops">
+            <span class="sk sk-btn" style="inline-size: 68px"></span>
+            <span class="sk sk-btn" style="inline-size: 74px"></span>
+          </div>
+        </li>
+      </ul>
+      <p v-else-if="!loaded && error" class="empty">暂时无法载入</p>
+      <ul v-else class="project-list">
+        <li
+          v-for="source in sources"
+          :key="source.id"
+          class="project"
+          :data-source="source.id"
+        >
+          <div class="proj-top">
+            <div class="proj-id">
+              <span
+                class="dot"
+                :data-state="
+                  activeJob(source)
+                    ? 'busy'
+                    : lastJob(source)?.status === 'failed'
+                      ? 'error'
+                      : source.enabled
+                        ? 'on'
+                        : 'off'
+                "
+              ></span>
+              <span class="proj-name">{{ source.name }}</span>
+              <span v-if="activeJob(source)" class="soft-pill">{{
+                activeJob(source)!.status === "queued" ? "排队中" : "采集中"
+              }}</span>
+              <span
+                v-else-if="source.latest?.status === 'pending'"
+                class="pending-note"
+                >待确认 {{ source.latest.newSongs.toLocaleString() }} 首</span
+              >
+            </div>
+            <div class="proj-actions">
+              <label class="schedule-toggle"
+                >定时采集<button
+                  type="button"
+                  class="toggle"
+                  role="switch"
+                  :aria-checked="source.enabled"
+                  :aria-label="source.name + ' 定时采集'"
+                  :disabled="pending === source.id"
+                  @click="change(source, { enabled: !source.enabled })"
+                ></button
+              ></label>
+              <span class="divider-v"></span>
+              <button
+                type="button"
+                class="btn-soft"
+                :data-collect="source.id"
+                :disabled="!!activeJob(source) || pending === source.id"
+                :title="
+                  canCollect(source)
+                    ? undefined
+                    : '现在没有在线的导入程序能采集它；请求会排队，等导入程序上线后执行'
+                "
+                @click="collect(source)"
+              >
+                <AtlasIcon name="refresh" />{{
+                  activeJob(source)
+                    ? activeJob(source)!.status === "queued"
+                      ? "排队中…"
+                      : "采集中…"
+                    : "立即采集"
+                }}
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-if="activeJob(source)"
+            class="progress-box"
+            data-source-progress
+          >
+            <div class="progress-top">
+              <span v-if="jobProgress(activeJob(source)!)"
+                >正在采集 · 已处理
+                <strong
+                  >{{ jobProgress(activeJob(source)!)!.done.toLocaleString() }}
+                  /
+                  {{
+                    jobProgress(activeJob(source)!)!.total.toLocaleString()
+                  }}</strong
+                ></span
+              >
+              <span v-else>{{
+                activeJob(source)!.status === "queued"
+                  ? "等导入程序领取"
+                  : "正在采集"
+              }}</span>
+              <span v-if="jobProgress(activeJob(source)!)" class="progress-pct"
+                >{{ jobProgress(activeJob(source)!)!.percent }}%</span
+              >
+            </div>
+            <div
+              class="bar"
+              :class="{ indeterminate: !jobProgress(activeJob(source)!) }"
+              role="progressbar"
+              :aria-label="source.name + '采集进度'"
+              :aria-valuenow="jobProgress(activeJob(source)!)?.percent"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <span
+                :style="
+                  jobProgress(activeJob(source)!)
+                    ? {
+                        inlineSize:
+                          jobProgress(activeJob(source)!)!.percent + '%',
+                      }
+                    : undefined
+                "
+              ></span>
+            </div>
+          </div>
+
+          <div v-else class="proj-bar">
+            <div class="proj-bar-left" data-source-summary>
+              <template v-if="source.latest">
+                <span
+                  >上次采集
+                  <strong>{{
+                    ago(source.latest.receivedAt, now)
+                  }}</strong></span
+                >
+                <span class="dot-sep">·</span>
+                <span>目录 {{ source.latest.total.toLocaleString() }} 首</span>
+                <span class="dot-sep">·</span>
+                <span
+                  >新歌
+                  <strong>{{ source.latest.newSongs.toLocaleString() }}</strong>
+                  首</span
+                >
+                <template v-if="source.latest.reviews">
+                  <span class="dot-sep">·</span>
+                  <span>需人工核对 {{ source.latest.reviews }}</span>
+                </template>
+                <template v-if="source.latest.failures">
+                  <span class="dot-sep">·</span>
+                  <span class="sub-error"
+                    >失败 {{ source.latest.failures }} 处</span
+                  >
+                </template>
+                <template v-if="source.latest.status !== 'pending'">
+                  <span class="dot-sep">·</span>
+                  <span>{{ statusText(source.latest) }}</span>
+                </template>
+              </template>
+              <span v-else>还没有采集过</span>
+              <span
+                v-if="lastJob(source)?.status === 'failed'"
+                class="sub-error"
+                >上次采集失败：{{ lastJob(source)!.error }}</span
+              >
+            </div>
+            <div class="proj-bar-right">
+              <button
+                type="button"
+                class="chip-toggle"
+                :aria-pressed="source.autoImport"
+                :disabled="pending === source.id"
+                title="采集没有失败时，新歌直接导入，不用等确认"
+                @click="change(source, { autoImport: !source.autoImport })"
+              >
+                <span class="mini-check"><AtlasIcon name="check" /></span
+                >自动导入
+              </button>
+              <select
+                class="soft-select"
+                aria-label="采集间隔"
+                :value="source.intervalHours"
+                :disabled="pending === source.id"
+                @change="
+                  change(source, {
+                    intervalHours: Number(
+                      ($event.target as HTMLSelectElement).value,
+                    ),
+                  })
+                "
+              >
+                <option
+                  v-for="option in intervals"
+                  :key="option.value"
+                  :value="option.value"
+                >
+                  {{ option.label }}
+                </option>
+                <option
+                  v-if="
+                    !intervals.some((o) => o.value === source.intervalHours)
+                  "
+                  :value="source.intervalHours"
+                >
+                  每 {{ source.intervalHours }} 小时
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div
+            v-if="
+              source.latest &&
+              source.latest.status === 'pending' &&
+              !activeJob(source)
+            "
+            class="pending-box"
+            :data-preview-panel="source.id"
+          >
+            <div class="pending-head">
+              <div class="pending-summary">
+                <button
+                  type="button"
+                  class="btn-soft is-small"
+                  :aria-expanded="previews.has(source.id)"
+                  :data-preview="source.id"
+                  @click="togglePreview(source)"
+                >
+                  {{ previews.has(source.id) ? "收起预览" : "预览" }}
+                  <AtlasIcon
+                    name="chevron"
+                    :class="{ flipped: previews.has(source.id) }"
+                  />
+                </button>
+                <span
+                  >本次可导入
+                  <strong>{{ source.latest.newSongs.toLocaleString() }}</strong>
+                  首新歌</span
+                >
+              </div>
+              <div class="pending-actions">
+                <button
+                  type="button"
+                  class="btn-ghost"
+                  :data-discard="source.id"
+                  :disabled="pending === source.id"
+                  @click="discard(source)"
+                >
+                  放弃
+                </button>
+                <button
+                  type="button"
+                  class="btn-primary"
+                  :data-apply="source.id"
+                  :disabled="!source.latest.newSongs || pending === source.id"
+                  @click="apply(source)"
+                >
+                  导入这 {{ source.latest.newSongs.toLocaleString() }} 首
+                </button>
+              </div>
+            </div>
+
+            <template v-if="previews.get(source.id)">
+              <p
+                v-if="previews.get(source.id)!.loading"
+                class="pending-note-line"
+              >
+                正在载入…
+              </p>
+              <template v-else-if="previews.get(source.id)!.data">
+                <div class="preview-toolbar">
+                  <div class="seg-tabs" role="tablist" aria-label="预览分类">
+                    <button
+                      v-for="tab in [
+                        {
+                          id: 'songs',
+                          label: '新歌',
+                          count: previews.get(source.id)!.data!.songs.length,
+                        },
+                        {
+                          id: 'reviews',
+                          label: '需人工核对',
+                          count: previews.get(source.id)!.data!.reviews.length,
+                        },
+                        {
+                          id: 'failures',
+                          label: '失败',
+                          count: previews.get(source.id)!.data!.failures.length,
+                        },
+                      ] as const"
+                      :key="tab.id"
+                      type="button"
+                      role="tab"
+                      class="seg-tab"
+                      :aria-selected="previews.get(source.id)!.tab === tab.id"
+                      :data-preview-tab="tab.id"
+                      @click="previews.get(source.id)!.tab = tab.id"
+                    >
+                      {{ tab.label
+                      }}<span class="seg-count">{{
+                        tab.count.toLocaleString()
+                      }}</span>
+                    </button>
+                  </div>
+                  <label
+                    v-if="previews.get(source.id)!.tab === 'songs'"
+                    class="preview-search"
+                    :class="{ filled: previews.get(source.id)!.query }"
+                  >
+                    <AtlasIcon name="search" />
+                    <input
+                      v-model="previews.get(source.id)!.query"
+                      type="text"
+                      aria-label="搜索新歌"
+                      placeholder="搜索曲名、演唱者、别名或编号"
+                    />
+                    <button
+                      v-if="previews.get(source.id)!.query"
+                      type="button"
+                      class="clear-btn"
+                      aria-label="清空"
+                      @click="previews.get(source.id)!.query = ''"
+                    >
+                      <AtlasIcon name="close" />
+                    </button>
+                  </label>
+                </div>
+
+                <template v-if="previews.get(source.id)!.tab === 'songs'">
+                  <ul class="song-list">
+                    <li
+                      v-for="song in visibleSongs(source.id).list"
+                      :key="song.ref"
+                      class="song-row"
+                    >
+                      <div class="song-left">
+                        <a
+                          v-if="linkOf(song.note)"
+                          :href="linkOf(song.note)"
+                          target="_blank"
+                          rel="noreferrer"
+                          class="song-title"
+                          >{{ song.title }}<AtlasIcon name="external"
+                        /></a>
+                        <span v-else class="song-title">{{ song.title }}</span>
+                        <span class="song-artist">{{
+                          song.artists.join("、") || "未填写演唱者"
+                        }}</span>
+                      </div>
+                      <span class="song-tags">
+                        <span
+                          v-for="path in song.categories ?? []"
+                          :key="path.join(' › ')"
+                          class="soft-tag"
+                          >{{ path.join(" › ") }}</span
+                        >
+                      </span>
+                    </li>
+                  </ul>
+                  <div class="preview-foot">
+                    <span>{{
+                      visibleSongs(source.id).matched
+                        ? "匹配 " +
+                          visibleSongs(source.id).matched.toLocaleString() +
+                          " 首" +
+                          (visibleSongs(source.id).matched > PREVIEW_LIMIT
+                            ? "（列表最多展示前 " + PREVIEW_LIMIT + " 首）"
+                            : "")
+                        : "没有符合的新歌"
+                    }}</span>
+                    <span>点击曲名可查看来源页</span>
+                  </div>
+                </template>
+
+                <ul
+                  v-else-if="previews.get(source.id)!.tab === 'reviews'"
+                  class="song-list"
+                >
+                  <li
+                    v-for="(item, index) in previews.get(source.id)!.data!
+                      .reviews"
+                    :key="index"
+                    class="song-row"
+                  >
+                    <div class="song-left">
+                      <span class="song-title">{{
+                        item.title || item.ref
+                      }}</span>
+                      <span class="song-artist">{{ item.detail }}</span>
+                    </div>
+                    <span class="soft-tag">{{
+                      reviewNames[item.kind] ?? item.kind
+                    }}</span>
+                  </li>
+                  <li
+                    v-if="!previews.get(source.id)!.data!.reviews.length"
+                    class="song-row muted"
+                  >
+                    没有需要人工核对的情况
+                  </li>
+                </ul>
+
+                <ul v-else class="song-list">
+                  <li
+                    v-for="(item, index) in previews.get(source.id)!.data!
+                      .failures"
+                    :key="index"
+                    class="song-row"
+                  >
+                    <div class="song-left">
+                      <span class="song-title">{{ item.url }}</span>
+                      <span class="song-artist sub-error">{{
+                        item.reason
+                      }}</span>
+                    </div>
+                  </li>
+                  <li
+                    v-if="!previews.get(source.id)!.data!.failures.length"
+                    class="song-row muted"
+                  >
+                    这次采集没有失败
+                  </li>
+                </ul>
+              </template>
+            </template>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <AppDialog
+      v-model="adding"
+      :title="added ? '已添加「' + added.name + '」' : '添加工作程序'"
+      :form-action="added ? undefined : '#add-importer'"
+      :dirty="!added && !!addName.trim()"
+      :pending="addBusy"
+      :protect="!!added"
+      data-add-dialog
+      @submit="submitAdd"
+    >
+      <template v-if="!added">
+        <label class="dialog-field"
+          >名称<input
+            v-model="addName"
+            name="workerName"
+            maxlength="40"
+            placeholder="如：服务器上的导入程序"
+        /></label>
+        <fieldset class="scope-field">
+          <legend>它能做什么</legend>
+          <label v-for="(label, scope) in workerScopes" :key="scope"
+            ><input
+              v-model="addScopes"
+              type="checkbox"
+              name="workerScopes"
+              :value="scope"
+            />{{ label }}</label
+          >
+        </fieldset>
+        <p class="dialog-hint">
+          工作程序凭此 API Key 执行勾选的操作。吊销后立即失效。
+        </p>
+      </template>
+      <template v-else>
+        <p class="dialog-warn">
+          <AtlasIcon name="alert" />API Key 只显示这一次，关闭后无法再次查看
+        </p>
+        <div class="token-row">
+          <code data-new-token>{{ added.token }}</code>
+          <button type="button" class="btn-soft" @click="copyToken">
+            <AtlasIcon name="copy" />复制
+          </button>
+        </div>
+      </template>
+      <template #actions="{ dismiss }">
+        <template v-if="!added">
+          <button type="button" @click="dismiss">取消</button>
+          <button
+            type="submit"
+            :disabled="addBusy || !addName.trim() || !addScopes.length"
+          >
+            生成 API Key
+          </button>
+        </template>
+        <button v-else type="submit" @click="adding = false">完成</button>
+      </template>
+    </AppDialog>
+  </section>
+</template>
+
+<style scoped>
+/* 与订阅页、状态页同一套灰白分层：画布灰、白色卡片、卡内浅灰托盘；主题色只用于主按钮、开关与少量强调 */
+@layer components {
+  .import-page {
+    display: grid;
+    gap: 16px;
+    max-inline-size: 920px;
+    margin-inline: auto;
+    padding: 22px var(--gutter, 16px) 36px;
+    font-variant-numeric: tabular-nums;
+  }
+  .import-page button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .import-page :deep(svg) {
+    flex: none;
+  }
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: 0 1px 3px rgb(20 23 31 / 0.03);
+    overflow: hidden;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 15px 22px;
+    border-block-end: 1px solid var(--line);
+  }
+  .card-head.is-compact {
+    padding-block: 13px;
+  }
+  .head-title {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+  }
+  .card-title {
+    margin: 0;
+    color: var(--ink);
+    font-size: var(--text-body);
+    font-weight: 600;
+  }
+  .card-subtitle {
+    margin: 2px 0 0;
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+  .muted {
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+  .dot-sep {
+    color: var(--line);
+  }
+  .sub-error {
+    color: var(--danger);
+  }
+  .empty {
+    margin: 0;
+    padding: 22px;
+    color: var(--muted);
+    font-size: var(--text-small);
+  }
+  .load-error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .import-page .load-error > :deep(svg) {
+    color: var(--danger);
+  }
+  .load-error span {
+    flex: 1;
+  }
+
+  /* 按钮与控件 */
+  .btn-soft {
+    min-block-size: 30px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface);
+    color: var(--secondary);
+    font-size: 0.78rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .btn-soft:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .btn-soft.is-small {
+    min-block-size: 27px;
+    padding: 0 9px;
+  }
+  .import-page .btn-soft :deep(svg) {
+    inline-size: 13px;
+    block-size: 13px;
+    color: var(--muted);
+  }
+  .import-page .btn-soft :deep(svg.flipped) {
+    transform: rotate(180deg);
+  }
+  .btn-primary {
+    min-block-size: 30px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+  .btn-ghost {
+    min-block-size: 30px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 500;
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .btn-icon-ghost {
+    inline-size: 28px;
+    min-block-size: 28px;
+    margin-inline-start: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+  }
+  .btn-icon-ghost:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--danger);
+  }
+  .import-page .btn-icon-ghost :deep(svg) {
+    inline-size: 14.5px;
+    block-size: 14.5px;
+  }
+  .dot {
+    flex: none;
+    inline-size: 7px;
+    block-size: 7px;
+    border-radius: 50%;
+    background: var(--field-line, var(--line));
+  }
+  .dot[data-state="on"] {
+    background: var(--success);
+  }
+  .dot[data-state="busy"] {
+    background: var(--warning);
+  }
+  .dot[data-state="error"] {
+    background: var(--danger);
+  }
+  .soft-pill {
+    flex: none;
+    padding: 1px 7px;
+    border-radius: 5px;
+    background: var(--hover);
+    color: var(--secondary);
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+  .soft-pill.is-muted {
+    background: var(--subtle);
+    color: var(--muted);
+  }
+  .toggle {
+    position: relative;
+    flex: none;
+    inline-size: 32px;
+    block-size: 19px;
+    min-block-size: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--field-line, var(--line));
+  }
+  .toggle[aria-checked="true"] {
+    background: var(--accent);
+  }
+  .toggle::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    inline-size: 15px;
+    block-size: 15px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(20 23 31 / 0.18);
+    transition: inset-inline-start 150ms var(--ease-out, ease);
+  }
+  .toggle[aria-checked="true"]::after {
+    inset-inline-start: 15px;
+  }
+  .divider-v {
+    inline-size: 1px;
+    block-size: 15px;
+    background: var(--line);
+  }
+  .chip-toggle,
+  .soft-select {
+    min-block-size: 26px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background-color: var(--surface);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  .chip-toggle {
+    padding: 0 9px;
+    color: var(--secondary);
+  }
+  .chip-toggle[aria-pressed="true"] {
+    color: var(--ink);
+  }
+  .mini-check {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 13px;
+    block-size: 13px;
+    border: 1.5px solid var(--field-line, var(--line));
+    border-radius: 3.5px;
+    color: transparent;
+  }
+  .chip-toggle[aria-pressed="true"] .mini-check {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .import-page .mini-check :deep(svg) {
+    inline-size: 10px;
+    block-size: 10px;
+  }
+  /* 原生下拉框去掉系统箭头，换成细的灰色箭头 */
+  .soft-select {
+    inline-size: auto;
+    padding: 0 24px 0 9px;
+    color: var(--ink);
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23768096' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 7px center;
+  }
+
+  /* 导入程序 */
+  .worker-list,
+  .project-list,
+  .song-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .worker-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 12px 22px;
+    font-size: var(--text-small);
+  }
+  .worker-row + .worker-row {
+    border-block-start: 1px solid var(--line);
+  }
+  .worker-icon {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+    margin-inline-end: 2px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--subtle);
+    color: var(--secondary);
+  }
+  .import-page .worker-icon :deep(svg) {
+    inline-size: 14px;
+    block-size: 14px;
+  }
+  .worker-name {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  /* 企划 */
+  .project {
+    display: grid;
+    gap: 12px;
+    padding: 18px 22px;
+  }
+  .project + .project {
+    border-block-start: 1px solid var(--line);
+  }
+  .proj-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .proj-id {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-inline-size: 0;
+  }
+  .proj-name {
+    color: var(--ink);
+    font-size: var(--text-title);
+    font-weight: 600;
+  }
+  .pending-note {
+    color: var(--accent);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .proj-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+  }
+  .schedule-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--secondary);
+    font-size: 0.78rem;
+  }
+  .proj-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--subtle);
+    font-size: 0.78rem;
+  }
+  .proj-bar-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 9px;
+    min-inline-size: 0;
+    color: var(--muted);
+  }
+  .proj-bar-left strong {
+    color: var(--secondary);
+    font-weight: 600;
+  }
+  .proj-bar-right {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+  }
+  .progress-box {
+    display: grid;
+    gap: 8px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--subtle);
+  }
+  .progress-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--secondary);
+    font-size: 0.78rem;
+  }
+  .progress-top strong,
+  .progress-pct {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .bar {
+    block-size: 5px;
+    border-radius: 999px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .bar > span {
+    display: block;
+    block-size: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: inline-size 400ms var(--ease-out);
+  }
+  .bar.indeterminate > span {
+    inline-size: 32%;
+    animation: slide 1.6s var(--ease-out) infinite;
+  }
+  @keyframes slide {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(320%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bar.indeterminate > span {
+      margin-inline-start: 18%;
+      animation: none;
+    }
+  }
+
+  /* 待确认：决策条与预览合在一个容器里 */
+  .pending-box {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .pending-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--subtle);
+  }
+  .pending-head:not(:last-child) {
+    border-block-end: 1px solid var(--line);
+  }
+  .pending-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .pending-summary strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .pending-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pending-note-line {
+    margin: 0;
+    padding: 12px 14px;
+    color: var(--muted);
+    font-size: var(--text-small);
+  }
+  .preview-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 14px;
+    border-block-end: 1px solid var(--line);
+  }
+  .seg-tabs {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--subtle);
+  }
+  .seg-tab {
+    min-block-size: 26px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--secondary);
+    font-size: 0.78rem;
+    font-weight: 500;
+  }
+  .seg-tab[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.06);
+  }
+  .seg-count {
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+  .seg-tab[aria-selected="true"] .seg-count {
+    color: var(--secondary);
+  }
+  .preview-search {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    inline-size: 260px;
+    min-block-size: 30px;
+    padding: 0 8px 0 10px;
+    border: 1px solid var(--field-line, var(--line));
+    border-radius: 7px;
+    background: var(--subtle);
+    font-size: 0.78rem;
+  }
+  .preview-search.filled,
+  .preview-search:focus-within {
+    background: var(--surface);
+  }
+  .import-page .preview-search > :deep(svg) {
+    inline-size: 13.5px;
+    block-size: 13.5px;
+    color: var(--muted);
+  }
+  .preview-search input {
+    flex: 1;
+    min-inline-size: 0;
+    min-block-size: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--ink);
+    font-size: 0.78rem;
+    box-shadow: none;
+  }
+  .clear-btn {
+    inline-size: 18px;
+    min-block-size: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--hover);
+    color: var(--muted);
+  }
+  .import-page .clear-btn :deep(svg) {
+    inline-size: 10px;
+    block-size: 10px;
+  }
+  .song-list {
+    max-block-size: 440px;
+    padding: 0 14px;
+    overflow: auto;
+  }
+  .song-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 9px 0;
+    font-size: var(--text-small);
+  }
+  .song-row + .song-row {
+    border-block-start: 1px solid var(--line);
+  }
+  .song-left {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-inline-size: 0;
+  }
+  .song-title {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 4px;
+    min-inline-size: 0;
+    color: var(--ink);
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  a.song-title:hover {
+    color: var(--accent);
+  }
+  .import-page .song-title :deep(svg) {
+    inline-size: 11.5px;
+    block-size: 11.5px;
+    color: var(--muted);
+  }
+  .song-artist {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.78rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .song-tags {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+  }
+  .soft-tag {
+    flex: none;
+    padding: 1px 7px;
+    border-radius: 5px;
+    background: var(--subtle);
+    color: var(--muted);
+    font-size: 0.72rem;
+  }
+  .preview-foot {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 14px;
+    border-block-start: 1px solid var(--line);
+    background: var(--subtle);
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  .scope-tag {
+    padding: 1px 7px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    color: var(--secondary);
+    font-size: 0.72rem;
+  }
+  .scope-field {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .scope-field legend {
+    margin-block-end: 6px;
+    padding: 0;
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .scope-field label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  /* 添加工作程序弹窗 */
+  p.dialog-warn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 12px;
+    color: var(--warning);
+    font-size: var(--text-small);
+  }
+  .dialog-warn :deep(svg) {
+    inline-size: 14px;
+    block-size: 14px;
+  }
+  .token-row {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .token-row code {
+    flex: 1;
+    min-inline-size: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--subtle);
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+  .token-row .btn-soft {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .token-row .btn-soft :deep(svg) {
+    inline-size: 13px;
+    block-size: 13px;
+  }
+
+  .sk-imp-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 14px 20px;
+    border-block-end: 1px solid var(--line);
+  }
+  .sk-imp-row:last-child {
+    border-block-end: 0;
+  }
+  .sk-imp-main {
+    display: grid;
+    gap: 6px;
+    min-inline-size: 0;
+  }
+  .sk-imp-top,
+  .sk-imp-ops {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  @media (max-width: 720px) {
+    .sk-imp-row {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 12px 14px;
+    }
+    .sk-imp-ops {
+      justify-content: flex-end;
+    }
+    .proj-top,
+    .proj-bar,
+    .pending-head,
+    .preview-toolbar {
+      flex-wrap: wrap;
+    }
+    .preview-search {
+      inline-size: 100%;
+    }
+    .song-row {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
+    }
+    .song-left {
+      flex-wrap: wrap;
+    }
+    .song-title {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .song-tags {
+      flex-wrap: wrap;
+    }
+  }
+}
+</style>

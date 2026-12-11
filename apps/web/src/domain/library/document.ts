@@ -1,34 +1,59 @@
-import type {CatalogSnapshot, Resource, Song, SongVersion, Tag} from '../catalog/model.ts'
+import type {
+  CatalogSnapshot,
+  Category,
+  Resource,
+  Song,
+} from "@/domain/catalog/model.ts";
 
-type Editable<T> = {-readonly [K in keyof T]: T[K]}
+type Editable<T> = { -readonly [K in keyof T]: T[K] };
 
-export type EditingTag = Editable<Tag> & {sidebarOrder?: number}
-export type EditingSong = Editable<Song> & {additionalIds?: string[]}
-export type EditingVersion = Editable<SongVersion> & {note?: string}
-export type EditingResource = Editable<Resource> & {note?: string; reviewEligible?: boolean}
+export type EditingCategory = Omit<Editable<Category>, "aliases"> & {
+  aliases: string[];
+};
+export type EditingSong = Omit<
+  Editable<Song>,
+  "artists" | "aliases" | "keywords" | "categoryIds"
+> & {
+  artists: string[];
+  aliases: string[];
+  keywords: string[];
+  categoryIds: string[];
+};
+export type EditingResource = Omit<Editable<Resource>, "keywords"> & {
+  keywords: string[];
+};
 
 export interface LibraryDraft {
-  tags: EditingTag[]
-  tracks: EditingSong[]
-  versions: EditingVersion[]
-  videos: EditingResource[]
+  categories: EditingCategory[];
+  songs: EditingSong[];
+  videos: EditingResource[];
 }
 
-export function draftFrom(snapshot: CatalogSnapshot): LibraryDraft {
+/** 从服务器读到的原始曲库（不含展示用的卡片）复制出可编辑的草稿 */
+export function draftFrom(
+  snapshot: CatalogSnapshot | LibraryDraft,
+): LibraryDraft {
   return structuredClone({
-    tags: [...snapshot.tags],
-    tracks: [...snapshot.tracks],
-    versions: [...snapshot.versions],
+    categories: [...snapshot.categories],
+    songs: [...snapshot.songs],
     videos: [...snapshot.videos],
-  })
+  }) as LibraryDraft;
 }
 
-export interface OwnedFavorites {
-  readonly owner: string
-  readonly ids: readonly string[]
-}
+/** 把草稿当作快照交给展示与搜索使用；UP 主名字来自 B 站，不在草稿里，沿用读到的 */
+export const draftSnapshot = (
+  data: LibraryDraft,
+  version: string,
+  uploaders: CatalogSnapshot["uploaders"],
+): CatalogSnapshot => ({
+  version,
+  categories: data.categories,
+  songs: data.songs,
+  videos: data.videos,
+  uploaders,
+});
 
-export function favoritesForOwner(current: readonly string[], owner: string | null | undefined, backup: readonly string[], backupOwner: string | null | undefined) {
-  if (!owner || backupOwner !== owner) return current
-  return [...backup]
+/** 新记录的 id，与服务器的格式一致 */
+export function localId(prefix: "s" | "v" | "c") {
+  return prefix + "_" + crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 }

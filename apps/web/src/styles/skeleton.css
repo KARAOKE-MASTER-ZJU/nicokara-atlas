@@ -1,0 +1,35 @@
+/* 五个辅助/管理页首次加载共用的灰块占位样式 */
+.sk {
+  display: inline-block;
+  border-radius: 5px;
+  background: var(--bone);
+  vertical-align: middle;
+}
+.sk-soft {
+  background: var(--bone-soft);
+}
+.sk-round {
+  border-radius: 999px;
+}
+.sk-tag {
+  border-radius: 4px;
+  block-size: 18px;
+}
+.sk-btn {
+  border-radius: 6px;
+  block-size: 30px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sk {
+    animation: atlas-sk-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes atlas-sk-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.52;
+  }
+}

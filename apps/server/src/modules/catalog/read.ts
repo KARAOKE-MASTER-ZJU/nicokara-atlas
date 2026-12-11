@@ -1,0 +1,61 @@
+import type { Pool } from "pg";
+import type { CatalogDocument } from "@atlas/shared/rules/catalog";
+import { transaction } from "@/infra/db/database.js";
+import type { Actor } from "@/modules/accounts/model.js";
+import { fail, checkId, requireEditor } from "./model.js";
+import type { Entity } from "./model.js";
+import * as repository from "./repository.js";
+
+/**
+ * 读取整个曲库；各表在同一个只读快照中读取，修订号与内容一致
+ * @param pool 数据库连接池
+ * @param includeRejected 是否包含已排除的记录（管理视图）
+ */
+export function readCatalog(
+  pool: Pick<Pool, "connect">,
+  includeRejected = false,
+): Promise<CatalogDocument> {
+  return transaction(pool, async (client) => {
+    await client.query(
+      "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
+    );
+    return repository.readAll(client, includeRejected);
+  });
+}
+
+const entities = new Set<Entity>(["song", "video", "category"]);
+
+/** 未处理的报错（编辑者查看） */
+export async function readOpenReports(pool: Pool, actor: Actor) {
+  requireEditor(actor);
+  return repository.openReports(pool);
+}
+
+/**
+ * 查询一条记录的操作历史
+ * @param pool 数据库连接池
+ * @param entity song、video 或 category
+ * @param id 记录 id
+ * @param actor 当前登录账号
+ */
+export async function readHistory(
+  pool: Pool,
+  entity: unknown,
+  id: unknown,
+  actor: Actor,
+) {
+  requireEditor(actor);
+  if (!entities.has(entity as Entity)) throw fail(400, "记录类型不正确");
+  // 分类的历史里还有它下级的调顺序记录；顶层的调顺序记在空 id 下
+  const key = entity === "category" && id === "" ? "" : checkId(id);
+  const rows = await repository.listAudit(pool, entity as Entity, key);
+  return rows.map((row) => ({
+    id: row.id,
+    at: row.at,
+    actor: row.actor,
+    action: row.action,
+    before: row.before,
+    after: row.after,
+    reverts: row.reverts,
+  }));
+}

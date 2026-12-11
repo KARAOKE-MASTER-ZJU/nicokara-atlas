@@ -1,0 +1,322 @@
+// 状态页的行为检查：公开可读、按身份隐藏细节，订阅扫描 / 失效检查 / 手动添加都留下运行记录。
+// B 站用假数据，数据库用 PGlite，只看接口结果。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { tokenHash } from "../../dist/modules/accounts/credentials.js";
+import { runAvailability } from "../../dist/modules/subscriptions/availability.js";
+import { runDueSubscription } from "../../dist/modules/subscriptions/service.js";
+import { closeInterruptedRuns } from "../../dist/modules/status/runs.js";
+import { forgetSiteStatus } from "../../dist/modules/status/service.js";
+import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
+import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
+
+const video = (bvid, title, pages = 1) => ({
+  bvid,
+  title,
+  author: "字幕组",
+  uploaderId: "101",
+  videoWeight: 1,
+  parts: Array.from({ length: pages }, (_, i) => ({
+    page: i + 1,
+    cid: 1001 + i,
+    part: pages > 1 ? title + " P" + (i + 1) : "",
+    duration: 200,
+  })),
+});
+
+function fakeBilibili() {
+  const videos = new Map();
+  let uploads = [];
+  const gone = new Set();
+  let sourceError = null;
+  return {
+    gone,
+    failSource(message) {
+      sourceError = message;
+    },
+    upload(bvid, title, pages) {
+      videos.set(bvid, video(bvid, title, pages));
+      uploads = [{ bvid, title }, ...uploads];
+    },
+    readers: {
+      async video(id) {
+        if (!videos.has(id)) throw new Error("视频不存在");
+        return videos.get(id);
+      },
+      async source({ page }) {
+        if (sourceError) throw new Error(sourceError);
+        const items = uploads.slice((page - 1) * 2, page * 2);
+        return { page, items, finished: page * 2 >= uploads.length };
+      },
+      async availability(bvid) {
+        if (this.offline) return { status: "unknown" };
+        if (gone.has(bvid)) return { status: "gone", reason: "视频已失效" };
+        const known = videos.get(bvid);
+        return known
+          ? { status: "ok", pages: known.parts }
+          : { status: "unknown" };
+      },
+    },
+  };
+}
+
+async function setup() {
+  const db = await openTestDatabase();
+  for (const [name, role, token] of [
+    ["admin", "admin", "admin-token"],
+    ["member", "user", "member-token"],
+  ]) {
+    const id = randomUUID();
+    await db.query("INSERT INTO profiles(id,username,role) VALUES($1,$2,$3)", [
+      id,
+      name,
+      role,
+    ]);
+    await db.query(
+      "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
+      [tokenHash(token), id],
+    );
+  }
+  const bilibili = fakeBilibili();
+  const api = createTestApp(db, { readers: bilibili.readers });
+  const call = async (method, url, body, token = "admin-token") => {
+    const response = await api.inject({
+      method,
+      url: "https://test.local/api" + url,
+      headers: {
+        ...(token ? { Cookie: "__Host-atlas_session=" + token } : {}),
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { payload: JSON.stringify(body) } : {}),
+    });
+    return { status: response.statusCode, body: response.json() };
+  };
+  // 状态有几秒缓存；测试里每次都读最新的
+  const status = async (token) => {
+    forgetSiteStatus();
+    const response = await call("GET", "/status", undefined, token);
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    return response.body;
+  };
+  return { db, call, status, bilibili };
+}
+
+test("状态页不登录也能看：曲库概况按审核、报错、可用性分别计数", async () => {
+  const { db, call, status, bilibili } = await setup();
+  try {
+    bilibili.upload("BV1aa411c7mA", "春日影 卡拉OK");
+    bilibili.upload("BV1bb411c7mB", "迷星叫 卡拉OK", 2);
+    bilibili.upload("BV1cc411c7mC", "碧天伴走 卡拉OK");
+    bilibili.upload("BV1dd411c7mD", "今天的 vlog");
+    await call("POST", "/submissions", {
+      links: ["BV1aa411c7mA", "BV1bb411c7mB", "BV1cc411c7mC"],
+      reviewed: true,
+    });
+    await call("POST", "/submissions", { links: ["BV1dd411c7mD"] });
+    const { videos } = (await call("GET", "/library?all=1")).body;
+    const id = (bvid, page = 1) =>
+      videos.find((v) => v.bvid === bvid && v.page === page).id;
+    await call("PATCH", "/videos/" + id("BV1cc411c7mC"), {
+      status: "rejected",
+    });
+    // 模拟订阅收录（机器判断）的资源：等人确认
+    await db.query(
+      "UPDATE videos SET status='unreviewed' WHERE bvid='BV1bb411c7mB'",
+    );
+    // 模拟订阅收录时判断不像卡拉 OK 的资源：待确认，不算进曲库的资源数
+    await db.query(
+      "UPDATE videos SET status='pending' WHERE bvid='BV1dd411c7mD'",
+    );
+    await call(
+      "POST",
+      "/reports",
+      { videoId: id("BV1aa411c7mA"), kind: "dead_link" },
+      "member-token",
+    );
+    await call("PATCH", "/videos/" + id("BV1bb411c7mB", 2), {
+      available: false,
+    });
+
+    const { catalog, service, bilibili: access } = await status(null);
+    assert.deepEqual(catalog, {
+      songs: 0,
+      videos: 3,
+      recent: 3,
+      pending: 1,
+      unreviewed: 2,
+      reported: 1,
+      unavailable: 1,
+      excluded: 1,
+      dueForCheck: 0,
+    });
+    assert.equal(service.readOnly, false);
+    assert.equal(access.state, "ok");
+  } finally {
+    await db.end();
+  }
+});
+
+test("同一个人连续手动添加合并成一条动态；访客看不到是谁添加的，明细里能看到收了哪些", async () => {
+  const { db, call, status, bilibili } = await setup();
+  try {
+    bilibili.upload("BV1aa411c7mA", "春日影 卡拉OK");
+    bilibili.upload("BV1bb411c7mB", "迷星叫 卡拉OK", 2);
+    await call("POST", "/submissions", { links: ["BV1aa411c7mA"] });
+    await call("POST", "/submissions", {
+      links: ["BV1bb411c7mB", "BV1aa411c7mA", "BV1zz411c7mZ"],
+    });
+
+    const [run, ...others] = (await status("admin-token")).recent;
+    assert.equal(others.length, 0, "两次提交合并成一条");
+    assert.equal(run.kind, "submission");
+    assert.equal(run.label, "admin");
+    assert.deepEqual(run.progress, {
+      created: 3,
+      known: 1,
+      excluded: 0,
+      failed: 1,
+    });
+    assert.equal(run.videoCount, 3);
+
+    const visitor = (await status(null)).recent[0];
+    assert.equal(visitor.label, null, "访客看不到提交人");
+
+    const detail = (
+      await call("GET", "/status/runs/" + run.id, undefined, null)
+    ).body;
+    assert.deepEqual(
+      detail.videos.map((v) => [v.bvid, v.page]),
+      [
+        ["BV1aa411c7mA", 1],
+        ["BV1bb411c7mB", 1],
+        ["BV1bb411c7mB", 2],
+      ],
+    );
+    assert.equal(
+      (await call("GET", "/status/runs/999", undefined, null)).status,
+      404,
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("订阅扫描留下记录：成功的带进度与收录的资源，失败的只有管理员能看到原因", async () => {
+  const { db, call, status, bilibili } = await setup();
+  try {
+    bilibili.upload("BV1aa411c7mA", "春日影 卡拉OK");
+    bilibili.upload("BV1bb411c7mB", "今天的 vlog");
+    bilibili.upload("BV1cc411c7mC", "迷星叫 ニコカラ");
+    await call("POST", "/subscriptions", {
+      link: "https://space.bilibili.com/101",
+      name: "字幕组甲",
+    });
+    await runDueSubscription(db, bilibili.readers);
+    let [run] = (await status(null)).recent;
+    assert.equal(run.kind, "subscription");
+    assert.equal(run.label, "字幕组甲");
+    assert.equal(run.status, "done");
+    assert.deepEqual(run.progress, {
+      pages: 2,
+      found: 3,
+      created: 2,
+      known: 0,
+      skipped: 1,
+      failed: 0,
+    });
+    assert.equal(run.videoCount, 2);
+
+    bilibili.failSource("B 站返回 412");
+    await db.query(
+      "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+    );
+    await runDueSubscription(db, bilibili.readers);
+    [run] = (await status(null)).recent;
+    assert.equal(run.status, "failed");
+    assert.equal(run.error, "", "访客只知道失败了");
+    [run] = (await status("admin-token")).recent;
+    assert.equal(run.error, "B 站返回 412");
+    assert.deepEqual((await status(null)).running, []);
+  } finally {
+    await db.end();
+  }
+});
+
+test("失效检查是一条进行中的记录，暂停后接着累计进度，查完后列出状态变了的资源", async () => {
+  const { db, call, status, bilibili } = await setup();
+  try {
+    const all = ["aa", "bb", "cc", "dd", "ee", "ff"].map(
+      (x) => "BV1" + x + "411c7m" + x[0].toUpperCase(),
+    );
+    for (const bvid of all) bilibili.upload(bvid, bvid + " 卡拉OK");
+    await call("POST", "/submissions", { links: all.slice(0, 3) });
+    await call("POST", "/submissions", { links: all.slice(3) });
+    // 六个视频都已到期，最后一个上次检查得稍晚，暂停恢复时才会轮到它。
+    await db.query(
+      `UPDATE videos SET checked_at=now() -
+        CASE WHEN bvid=$1 THEN interval '8 days' ELSE interval '9 days' END`,
+      [all[5]],
+    );
+    assert.equal((await status(null)).catalog.dueForCheck, 6);
+
+    // B 站连续查不清：检查暂停，记录还在进行中
+    bilibili.readers.offline = true;
+    await runAvailability(db, bilibili.readers, { force: true });
+    let current = await status(null);
+    const [running] = current.running;
+    assert.equal(running?.kind, "availability");
+    assert.deepEqual(running.progress, {
+      due: 6,
+      processed: 5,
+      checked: 0,
+      changed: 0,
+      unknown: 5,
+    });
+    assert.ok(current.availability.pausedUntil);
+
+    // 暂停结束后接着查完；最后一个已经失效
+    bilibili.readers.offline = false;
+    bilibili.gone.add(all[5]);
+    await runAvailability(db, bilibili.readers, {
+      now: () => Date.now() + 11 * 60_000,
+    });
+    current = await status(null);
+    assert.deepEqual(current.running, []);
+    const finished = current.recent.find((r) => r.kind === "availability");
+    assert.equal(finished.status, "done");
+    assert.equal(finished.id, running.id, "同一次检查只有一条记录");
+    assert.deepEqual(finished.progress, {
+      due: 6,
+      processed: 6,
+      checked: 1,
+      changed: 1,
+      unknown: 5,
+    });
+    const detail = (await call("GET", "/status/runs/" + finished.id)).body;
+    assert.deepEqual(
+      detail.videos.map((v) => [v.bvid, v.available]),
+      [[all[5], false]],
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("服务重启时没跑完的扫描标为中断，失效检查继续", async () => {
+  const { db, status } = await setup();
+  try {
+    await db.query(
+      `INSERT INTO task_runs(kind,label) VALUES('subscription','字幕组甲'),('availability','失效检查')`,
+    );
+    await closeInterruptedRuns(db);
+    const current = await status("admin-token");
+    assert.deepEqual(
+      current.running.map((r) => r.kind),
+      ["availability"],
+    );
+    assert.equal(current.recent[0].error, "服务重启，扫描中断");
+  } finally {
+    await db.end();
+  }
+});

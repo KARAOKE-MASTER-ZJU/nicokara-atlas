@@ -1,0 +1,210 @@
+{
+  "version": "0",
+  "songs": [
+    {
+      "id": "s_sample_01",
+      "title": "示例之歌",
+      "artists": ["示例乐队"],
+      "aliases": ["sample song"],
+      "groupId": "g_sample_01",
+      "note": "",
+      "status": "active",
+      "categoryIds": ["c_sample_a", "c_sample_a_band"],
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "s_sample_02",
+      "title": "示例之歌",
+      "artists": ["另一位歌手"],
+      "aliases": [],
+      "groupId": "g_sample_01",
+      "note": "",
+      "status": "active",
+      "categoryIds": ["c_sample_b"],
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "s_sample_03",
+      "title": "夜空的约定",
+      "artists": ["示例乐队"],
+      "aliases": [],
+      "groupId": null,
+      "note": "",
+      "status": "active",
+      "categoryIds": ["c_sample_a", "c_sample_a_band"],
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "s_sample_04",
+      "title": "晨光",
+      "artists": ["合成歌手"],
+      "aliases": [],
+      "groupId": null,
+      "note": "",
+      "status": "active",
+      "categoryIds": ["c_sample_anisong"],
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "s_sample_05",
+      "title": "尚未有人打轴的歌",
+      "artists": ["示例乐队"],
+      "aliases": [],
+      "groupId": null,
+      "note": "",
+      "status": "active",
+      "categoryIds": ["c_sample_a", "c_sample_a_band"],
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    }
+  ],
+  "videos": [
+    {
+      "id": "v_sample_01",
+      "bvid": "BV1xx411c7mD",
+      "page": 1,
+      "songId": "s_sample_01",
+      "title": "【KTV字幕】示例之歌",
+      "partTitle": "",
+      "uploaderMid": 10001,
+      "durationSec": 270,
+      "priority": 10,
+      "status": "reviewed",
+      "vocal": "on",
+      "available": true,
+      "source": "manual",
+      "note": "",
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "v_sample_02",
+      "bvid": "BV1xx411c7mD",
+      "page": 2,
+      "songId": "s_sample_01",
+      "title": "【KTV字幕】示例之歌 Off Vocal",
+      "partTitle": "",
+      "uploaderMid": 10001,
+      "durationSec": 270,
+      "priority": 8,
+      "status": "reviewed",
+      "vocal": "off",
+      "available": true,
+      "source": "manual",
+      "note": "",
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "v_sample_03",
+      "bvid": "BV1yy411c7mE",
+      "page": 1,
+      "songId": "s_sample_02",
+      "title": "示例之歌 翻唱 卡拉OK",
+      "partTitle": "",
+      "uploaderMid": 10002,
+      "durationSec": 270,
+      "priority": 10,
+      "status": "unreviewed",
+      "vocal": "on",
+      "available": true,
+      "source": "manual",
+      "note": "",
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "v_sample_04",
+      "bvid": "BV1zz411c7mF",
+      "page": 1,
+      "songId": "s_sample_03",
+      "title": "夜空的约定 ニコカラ",
+      "partTitle": "",
+      "uploaderMid": 10001,
+      "durationSec": 270,
+      "priority": 10,
+      "status": "reviewed",
+      "vocal": "unknown",
+      "available": true,
+      "source": "manual",
+      "note": "",
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "v_sample_05",
+      "bvid": "BV1aa411c7mG",
+      "page": 1,
+      "songId": "s_sample_04",
+      "title": "晨光 KTV",
+      "partTitle": "",
+      "uploaderMid": 10002,
+      "durationSec": 270,
+      "priority": 10,
+      "status": "reviewed",
+      "vocal": "off",
+      "available": false,
+      "source": "manual",
+      "note": "",
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "v_sample_06",
+      "bvid": "BV1bb411c7mH",
+      "page": 1,
+      "songId": null,
+      "title": "还没挂到歌曲的资源 卡拉OK",
+      "partTitle": "",
+      "uploaderMid": 10002,
+      "durationSec": 270,
+      "priority": 10,
+      "status": "unreviewed",
+      "vocal": "unknown",
+      "available": true,
+      "source": "manual",
+      "note": "",
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    }
+  ],
+  "categories": [
+    {
+      "id": "c_sample_a",
+      "name": "示例企划 A",
+      "aliases": [],
+      "parentId": null,
+      "position": 0,
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "c_sample_a_band",
+      "name": "示例乐队",
+      "aliases": [],
+      "parentId": "c_sample_a",
+      "position": 0,
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "c_sample_b",
+      "name": "示例企划 B",
+      "aliases": [],
+      "parentId": null,
+      "position": 1,
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    },
+    {
+      "id": "c_sample_anisong",
+      "name": "动画歌曲",
+      "aliases": [],
+      "parentId": null,
+      "position": 2,
+      "updatedAt": "2026-12-03T00:00:00+00:00"
+    }
+  ],
+  "uploaders": [
+    {
+      "mid": 10001,
+      "name": "示例UP主",
+      "updatedAt": ""
+    },
+    {
+      "mid": 10002,
+      "name": "另一位UP主",
+      "updatedAt": ""
+    }
+  ]
+}

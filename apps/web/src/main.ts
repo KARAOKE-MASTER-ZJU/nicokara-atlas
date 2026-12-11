@@ -1,6 +1,6 @@
-import './styles/index.css'
-import {createApp} from 'vue'
-import {createPinia} from 'pinia'
-import App from './App.vue'
+import "./styles/index.css";
+import { createApp } from "vue";
+import { createPinia } from "pinia";
+import App from "./App.vue";
 
-createApp(App).use(createPinia()).mount('#root')
+createApp(App).use(createPinia()).mount("#root");

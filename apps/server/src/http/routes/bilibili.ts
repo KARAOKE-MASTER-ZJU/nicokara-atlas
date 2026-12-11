@@ -1,34 +1,38 @@
-import type {FastifyInstance, FastifyReply} from 'fastify';
-import {searchCacheKey,searchPreflightHeaders} from '@atlas/bilibili';
-import type {BilibiliResult} from '@atlas/bilibili';
-import {bilibili,searchBilibili} from '../../domains/resources/search-runtime.js';
-import {corsPreflight} from '../cors.js';
-import {logFault} from '../logging.js';
-import {queryValue,requestOrigin} from '../request.js';
-import type {QueryRoute} from '../request.js';
+import type { FastifyPluginAsync } from "fastify";
+import { searchCacheKey } from "@atlas/bilibili";
+import { searchBilibili } from "@/infra/bilibili/runtime.js";
+import { logFault } from "@/http/logging.js";
+import { account, queryValue, requestOrigin } from "@/http/request.js";
+import type { ApiOptions, QueryRoute } from "@/http/request.js";
+import { requireEditor } from "@/modules/catalog/model.js";
 
-const searchPath='/api/bilibili-search';
-const collectionPath='/api/bilibili-collection';
-const sourcePath='/api/bilibili-source';
-const send=(reply: FastifyReply,{status,headers,body}: BilibiliResult<unknown>)=>
-  reply.code(status).headers(headers).send(body);
+const searchPath = "/api/bilibili-search";
 
-export function registerBilibili(app: FastifyInstance, allowedOrigins: string[]) {
-  app.register(async routes=>{
-    routes.get<QueryRoute>(searchPath,async (request,reply)=>send(reply,await searchBilibili({
-      keyword:queryValue(request.query,'keyword'),refresh:queryValue(request.query,'refresh')==='1',
-      cacheKey:searchCacheKey(new URL(request.url,requestOrigin(request.headers))),signal:request.signal
-    },{waitUntil(promise){promise.catch(error=>logFault(app.log,'Bilibili cache write failed',error));}})));
-    routes.get<QueryRoute>(collectionPath,async ({query,signal},reply)=>send(reply,await bilibili.readCollection({
-      url:queryValue(query,'url'),bulk:queryValue(query,'bulk')==='1',manual:queryValue(query,'manual')==='1',signal
-    })));
-    routes.get<QueryRoute>(sourcePath,async ({query,signal},reply)=>send(reply,await bilibili.readSourcePage({
-      kind:queryValue(query,'kind'),input:queryValue(query,'input'),page:queryValue(query,'page'),
-      after:queryValue(query,'after'),metadata:queryValue(query,'metadata')==='1',signal
-    })));
-    routes.options(searchPath,async (request,reply)=>{
-      if(!corsPreflight(request,reply,allowedOrigins))return reply.code(204).headers(searchPreflightHeaders).send();
-    });
+/** ECS 搜索先核对编辑权限，服务端可复用结果，浏览器响应沿用账号接口的缓存和跨域规则。 */
+export const bilibiliSearchRoutes: FastifyPluginAsync<ApiOptions> = async (
+  app,
+  { pool },
+) => {
+  app.get<QueryRoute>(searchPath, async (request, reply) => {
+    requireEditor(await account(pool, request));
+    const result = await searchBilibili(
+      {
+        keyword: queryValue(request.query, "keyword"),
+        refresh: queryValue(request.query, "refresh") === "1",
+        quick: queryValue(request.query, "quick") === "1",
+        cacheKey: searchCacheKey(
+          new URL(request.url, requestOrigin(request.headers)),
+        ),
+        signal: request.signal,
+      },
+      {
+        waitUntil(promise) {
+          promise.catch((error) =>
+            logFault(app.log, "Bilibili cache write failed", error),
+          );
+        },
+      },
+    );
+    return reply.code(result.status).send(result.body);
   });
-  return new Map([[searchPath,'GET, OPTIONS'],[collectionPath,'GET'],[sourcePath,'GET']]);
-}
+};

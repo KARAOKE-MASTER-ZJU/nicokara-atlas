@@ -1,0 +1,160 @@
+[
+  {
+    "id": "1",
+    "name": "僕らのLIVE 君とのLIFE",
+    "series": [
+      {
+        "id": "1",
+        "name": "ラブライブ！"
+      }
+    ],
+    "songVersions": [
+      {
+        "id": "1",
+        "name": null,
+        "subtitleString": "",
+        "artistVariant": {
+          "id": "1",
+          "displayName": "μ's"
+        },
+        "isOriginal": true
+      },
+      {
+        "id": "2",
+        "name": null,
+        "subtitleString": "(TVサイズ)",
+        "artistVariant": {
+          "id": "1",
+          "displayName": "μ's"
+        },
+        "isOriginal": false
+      },
+      {
+        "id": "3",
+        "name": null,
+        "subtitleString": "(Off Vocal)",
+        "artistVariant": null,
+        "isOriginal": false
+      },
+      {
+        "id": "4",
+        "name": null,
+        "subtitleString": "(HONOKA Mix)",
+        "artistVariant": {
+          "id": "6",
+          "displayName": "高坂穂乃果"
+        },
+        "isOriginal": false
+      },
+      {
+        "id": "5",
+        "name": null,
+        "subtitleString": "(ELI Mix)",
+        "artistVariant": {
+          "id": "7",
+          "displayName": "絢瀬絵里"
+        },
+        "isOriginal": false
+      },
+      {
+        "id": "6",
+        "name": null,
+        "subtitleString": "(KOTORI Mix)",
+        "artistVariant": {
+          "id": "8",
+          "displayName": "南ことり"
+        },
+        "isOriginal": false
+      },
+      {
+        "id": "7",
+        "name": null,
+        "subtitleString": "(UMI Mix)",
+        "artistVariant": {
+          "id": "9",
+          "displayName": "園田海未"
+        },
+        "isOriginal": false
+      },
+      {
+        "id": "8",
+        "name": null,
+        "subtitleString": "(RIN Mix)",
+        "artistVariant": {
+          "id": "10",
+          "displayName": "星空 凛"
+        },
+        "isOriginal": false
+      },
+      {
+        "id": "9",
+        "name": null,
+        "subtitleString": "(MAKI Mix)",
+        "artistVariant": {
+          "id": "11",
+          "displayName": "西木野真姫"
+        },
+        "isOriginal": false
+      },
+      {
+        "id": "10",
+        "name": null,
+        "subtitleString": "(NOZOMI Mix)",
+        "artistVariant": {
+          "id": "12",
+          "displayName": "東條 希"
+        },
+        "isOriginal": false
+      },
+      {
+        "id": "11",
+        "name": null,
+        "subtitleString": "(HANAYO Mix)",
+        "artistVariant": {
+          "id": "13",
+          "displayName": "小泉花陽"
+        },
+        "isOriginal": false
+      },
+      {
+        "id": "12",
+        "name": null,
+        "subtitleString": "(NICO Mix)",
+        "artistVariant": {
+          "id": "14",
+          "displayName": "矢澤にこ"
+        },
+        "isOriginal": false
+      }
+    ]
+  },
+  {
+    "id": "100",
+    "name": "乙姫心で恋宮殿",
+    "series": [
+      {
+        "id": "1",
+        "name": "ラブライブ！"
+      }
+    ],
+    "songVersions": [
+      {
+        "id": "589",
+        "name": null,
+        "subtitleString": "",
+        "artistVariant": {
+          "id": "3",
+          "displayName": "lily white"
+        },
+        "isOriginal": true
+      },
+      {
+        "id": "590",
+        "name": null,
+        "subtitleString": "(Off Vocal)",
+        "artistVariant": null,
+        "isOriginal": false
+      }
+    ]
+  }
+]

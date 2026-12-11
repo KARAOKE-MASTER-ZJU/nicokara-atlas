@@ -1,106 +1,347 @@
-import type {SidebarScope, Tag} from './model.ts'
-import {foldText, matchesTerms, searchTerms} from './text.ts'
+import { vocals } from "@atlas/shared/rules/catalog";
+import type { CategoryNode } from "./categories.ts";
+import type {
+  CatalogSnapshot,
+  Category,
+  Resource,
+  SidebarScope,
+  Song,
+  VideoStatus,
+  Vocal,
+} from "./model.ts";
+import { uploaderName, uploaderNames } from "./snapshot.ts";
+import { foldText, matchesTerms, searchTerms } from "./text.ts";
 
-export const filterDimensions = [
-  {id: 'series', title: '系列'},
-  {id: 'performers', title: '歌手'},
-  {id: 'attributes', title: '属性'},
-  {id: 'uploaders', title: 'UP主'},
-] as const
+/**
+ * 侧栏按维度筛选，筛选项都按数据现算，不存进曲库：
+ * - 分类：歌曲的 categoryIds，按树显示
+ * - 人声、审核状态：资源的 vocal、status 字段；收录状态：歌曲有没有可用资源
+ * - UP 主：资源的 uploaderMid
+ * 筛选项 id 带上种类前缀，互不冲突；不认识的 id（如旧版本留下的）直接忽略
+ */
+export type FilterDimension = "categories" | "attributes" | "uploaders";
+export const filterDimensions: readonly {
+  readonly id: FilterDimension;
+  readonly title: string;
+}[] = [
+  { id: "categories", title: "分类" },
+  { id: "attributes", title: "属性" },
+  { id: "uploaders", title: "UP主" },
+];
 
-export type FilterDimension = typeof filterDimensions[number]['id']
-
-export const sidebarGroups = {
-  song: ['企划', '系列与组合', '歌手/乐队', '收录状态', '歌曲自定义'],
-  resource: ['UP主', '人声', '视频类型', '审核状态', '个性化标签'],
-  shared: ['自定义标签'],
-} satisfies Record<SidebarScope, string[]>
-
-type SidebarGroups = Tag['deletedGroups']
-
-function defaultPlacement(tag: Tag): {scope: SidebarScope; group: string} {
-  if (tag.id.startsWith('uploader-')) return {scope: 'resource', group: 'UP主'}
-  if (['on', 'off', 'vocal-unmarked'].includes(tag.id)) return {scope: 'resource', group: '人声'}
-  if (tag.id === 'live') return {scope: 'resource', group: '视频类型'}
-  if (tag.id === 'pending-review') return {scope: 'resource', group: '审核状态'}
-  if (tag.id.startsWith('performer-')) return {scope: 'song', group: '歌手/乐队'}
-  if (['unrecorded', 'new-recorded-song', 'pending-resource-search'].includes(tag.id)) return {scope: 'song', group: '收录状态'}
-  if (tag.scope === 'track' && (tag.category === '企划' || tag.id.startsWith('metadata-project:'))) return {scope: 'song', group: '企划'}
-  if (tag.scope === 'track' && (tag.category === '系列与组合' || tag.category === 'シリーズ')) return {scope: 'song', group: '系列与组合'}
-  if (tag.id.startsWith('custom-') && !tag.sidebarScope) return {scope: 'shared', group: '自定义标签'}
-  if (tag.scope === 'track' || tag.scope === 'songVersion') return {scope: 'song', group: tag.category || '歌曲自定义'}
-  if (tag.scope === 'video') return {scope: 'resource', group: tag.category || '个性化标签'}
-  return {scope: 'shared', group: tag.category || '自定义标签'}
+export type FacetKind =
+  "category" | "vocal" | "status" | "unrecorded" | "uploader";
+export interface Facet {
+  readonly id: string;
+  readonly kind: FacetKind;
+  readonly name: string;
+  readonly aliases: readonly string[];
+  // 看歌曲还是看资源
+  readonly scope: SidebarScope;
+  // 人声、审核状态这类固定项的顺序
+  readonly rank: number;
 }
 
-export function dimensionFor(scope: SidebarScope, group: string): FilterDimension {
-  if (scope === 'song') {
-    if (group === '企划' || group === '系列与组合') return 'series'
-    if (group === '歌手/乐队') return 'performers'
+export const categoryFacet = (id: string) => "category:" + id;
+export const vocalFacet = (vocal: Vocal) => "vocal:" + vocal;
+export const statusFacet = (status: VideoStatus) => "status:" + status;
+export const uploaderFacet = (mid: number) => "uploader:" + mid;
+export const unrecordedFacet = "unrecorded";
+
+/** 分类筛选项 → 分类 id；不是分类时为 undefined */
+export const categoryOfFacet = (id: string) =>
+  id.startsWith("category:") ? id.slice("category:".length) : undefined;
+/** 人声筛选项 → 人声；不是人声时为 undefined */
+export const vocalOfFacet = (id: string) =>
+  vocals.find((vocal) => vocalFacet(vocal) === id);
+
+export const vocalNames: Record<Vocal, string> = {
+  on: "On Vocal",
+  off: "Off Vocal",
+  unknown: "未标注Vocal",
+};
+export const statusNames: Record<VideoStatus, string> = {
+  reviewed: "已审核",
+  unreviewed: "未审核",
+  pending: "待入库",
+  rejected: "已排除",
+};
+
+const sections: Record<
+  FacetKind,
+  { readonly dimension: FilterDimension; readonly title: string }
+> = {
+  category: { dimension: "categories", title: "分类" },
+  vocal: { dimension: "attributes", title: "人声" },
+  status: { dimension: "attributes", title: "审核状态" },
+  unrecorded: { dimension: "attributes", title: "收录状态" },
+  uploader: { dimension: "uploaders", title: "UP主" },
+};
+const sectionOrder: readonly FacetKind[] = [
+  "category",
+  "vocal",
+  "status",
+  "unrecorded",
+  "uploader",
+];
+
+export const dimensionOf = (facet: Facet) => sections[facet.kind].dimension;
+
+const fixed = (
+  id: string,
+  kind: FacetKind,
+  name: string,
+  rank: number,
+): Facet => ({
+  id,
+  kind,
+  name,
+  aliases: [],
+  scope: kind === "unrecorded" ? "song" : "resource",
+  rank,
+});
+
+/** 曲库里的全部筛选项：每个分类、三种人声、四种审核状态、未收录和出现过的 UP 主 */
+export function catalogFacets(snapshot: CatalogSnapshot) {
+  const facets = new Map<string, Facet>();
+  const add = (facet: Facet) => facets.set(facet.id, facet);
+  for (const category of snapshot.categories)
+    add({
+      id: categoryFacet(category.id),
+      kind: "category",
+      name: category.name,
+      aliases: category.aliases,
+      scope: "song",
+      rank: 0,
+    });
+  vocals.forEach((vocal, rank) =>
+    add(fixed(vocalFacet(vocal), "vocal", vocalNames[vocal], rank)),
+  );
+  (Object.keys(statusNames) as VideoStatus[]).forEach((status, rank) =>
+    add(fixed(statusFacet(status), "status", statusNames[status], rank)),
+  );
+  add(fixed(unrecordedFacet, "unrecorded", "未收录", 0));
+  const names = uploaderNames(snapshot);
+  for (const video of snapshot.videos)
+    if (video.uploaderMid && !facets.has(uploaderFacet(video.uploaderMid)))
+      add(
+        fixed(
+          uploaderFacet(video.uploaderMid),
+          "uploader",
+          uploaderName(names, video.uploaderMid),
+          0,
+        ),
+      );
+  return facets;
+}
+
+/**
+ * 歌曲自身带的筛选项：认识的分类，以及没有可用资源时的「未收录」
+ * （未挂歌的资源卡片不算未收录）
+ */
+export function songFacets(
+  song: Song,
+  categories: ReadonlyMap<string, Category>,
+  recorded: boolean,
+) {
+  const ids = song.categoryIds
+    .filter((id) => categories.has(id))
+    .map(categoryFacet);
+  if (!recorded && !song.unattached) ids.push(unrecordedFacet);
+  return new Set(ids);
+}
+
+/** 资源自身带的筛选项：人声、审核状态、UP 主 */
+export function resourceFacets(video: Resource) {
+  const ids = [vocalFacet(video.vocal), statusFacet(video.status)];
+  if (video.uploaderMid) ids.push(uploaderFacet(video.uploaderMid));
+  return new Set(ids);
+}
+
+/**
+ * 筛选组：组内任选其一（并集），组与组之间都要满足（交集）。
+ * 人声、审核状态、收录状态、UP 主各是一组；分类例外，每个各成一组、全部都要满足：
+ * 选「LoveLive!」和「偶像大师」找的是两边都有的歌。选上级分类不会自动包含下级
+ * （歌曲加分类时会一并带上上级，所以选上级本来就能找到下级里的歌）
+ */
+export const selectionKey = (facet: Facet) =>
+  facet.kind === "category" ? facet.id : facet.kind;
+
+/** 把已选筛选项分成筛选组；不认识的 id 忽略 */
+export function groupFilterSelections(
+  facets: ReadonlyMap<string, Facet>,
+  selected: readonly string[],
+) {
+  const groups = new Map<string, Facet[]>();
+  for (const id of selected) {
+    const facet = facets.get(id);
+    if (!facet) continue;
+    const key = selectionKey(facet);
+    const members = groups.get(key);
+    if (!members) groups.set(key, [facet]);
+    else if (!members.includes(facet)) members.push(facet);
   }
-  if (scope === 'resource' && group === 'UP主') return 'uploaders'
-  return 'attributes'
-}
-
-export function placeTag(tag: Tag, deleted?: SidebarGroups) {
-  const fallback = defaultPlacement(tag)
-  const scope = tag.sidebarScope && Object.hasOwn(sidebarGroups, tag.sidebarScope) ? tag.sidebarScope : fallback.scope
-  const requested = tag.sidebarGroup || fallback.group
-  const group = deleted?.[scope]?.includes(requested) ? '其他标签' : requested
-  return {scope, group, dimension: dimensionFor(scope, group)}
-}
-
-export function isAlternativeDimension(dimension: FilterDimension) {
-  return dimension === 'series' || dimension === 'performers'
+  return groups;
 }
 
 export interface FilterCounts {
-  songs: ReadonlyMap<string, number>
-  resources: ReadonlyMap<string, number>
+  songs: ReadonlyMap<string, number>;
+  resources: ReadonlyMap<string, number>;
 }
 
-interface FilterOption {
-  readonly id: string
-  readonly name: string
-  readonly songs: number
-  readonly resources: number
+export interface FilterOption {
+  readonly id: string;
+  readonly name: string;
+  readonly songs: number;
+  readonly resources: number;
+  // 分类树的层级（顶层为 0）与上级筛选项；其他筛选项都是 0 和 null
+  readonly depth: number;
+  readonly parent: string | null;
+  // 列出的选项里有它的下级（可以折叠）
+  readonly hasChildren: boolean;
 }
 
 export interface FilterOptionGroup {
-  readonly key: string
-  readonly name: string
-  readonly scope: SidebarScope
-  readonly labels: FilterOption[]
+  readonly key: FacetKind;
+  readonly name: string;
+  readonly labels: FilterOption[];
 }
 
-export function makeFilterGroups(tags: ReadonlyMap<string, Tag>, chosen: ReadonlySet<string>, query: string,
-  dimension: FilterDimension, count: FilterCounts, editing = false, manualOrder = editing) {
-  const deleted = tags.get('settings-sidebar-groups')?.deletedGroups
-  const groups = new Map<string, FilterOptionGroup>()
-  const terms = searchTerms(query)
-  function groupFor(scope: SidebarScope, name: string) {
-    const key = scope + ':' + name
-    const group = groups.get(key) ?? {key, name, scope, labels: []}
-    if (!groups.has(key)) groups.set(key, group)
-    return group
+/**
+ * 每个筛选项的数字按「去掉它自己所在的组」的筛选结果计，
+ * 所以取交集时已选的项也不会因为是 0 而消失
+ * @param countWith 按给定的已选项重新筛一遍得到的计数
+ */
+export function countFilterOptions(
+  facets: ReadonlyMap<string, Facet>,
+  selected: readonly string[],
+  current: FilterCounts,
+  countWith: (ids: readonly string[]) => FilterCounts,
+) {
+  const groups = groupFilterSelections(facets, selected);
+  const counts = new Map<string, FilterCounts>();
+  return (key: string) => {
+    const group = groups.get(key);
+    if (!group) return current;
+    const cached = counts.get(key);
+    if (cached) return cached;
+    const excluded = new Set(group.map((facet) => facet.id));
+    const count = countWith(selected.filter((id) => !excluded.has(id)));
+    counts.set(key, count);
+    return count;
+  };
+}
+
+/**
+ * 侧栏当前维度下的筛选项
+ * - 分类按树排列（同级按手动排序再按名字），有列出的下级时上级总是列出
+ * - 人声、审核状态按固定顺序；UP 主按歌曲多少再按名字
+ * - 曲库里有的项总是列出，当前结果里为 0 的只显示 0（面板里不可选），选了别的项也不会消失，免得列表跳动；
+ *   已选的总是列出，方便取消；编辑模式列出全部
+ * @param tree 按树展开的分类（categoryTree）
+ */
+export function makeFilterGroups(
+  facets: ReadonlyMap<string, Facet>,
+  tree: readonly CategoryNode[],
+  chosen: ReadonlySet<string>,
+  query: string,
+  dimension: FilterDimension,
+  baseline: FilterCounts,
+  {
+    countsForGroup = () => baseline,
+    editing = false,
+  }: {
+    countsForGroup?: (key: string) => FilterCounts;
+    editing?: boolean;
+  } = {},
+): FilterOptionGroup[] {
+  const terms = searchTerms(query);
+  const option = (facet: Facet): FilterOption => {
+    const count = countsForGroup(selectionKey(facet));
+    return {
+      id: facet.id,
+      name: facet.name,
+      songs: count.songs.get(facet.id) ?? 0,
+      resources: count.resources.get(facet.id) ?? 0,
+      depth: 0,
+      parent: null,
+      hasChildren: false,
+    };
+  };
+  // 只看曲库里有没有，不看当前结果：选了别的项后数字可能变 0，但行留在原位
+  const listed = (facet: Facet) =>
+    matchesTerms([facet.name, ...facet.aliases].map(foldText), terms) &&
+    (editing || chosen.has(facet.id) || !!baseline.songs.get(facet.id));
+
+  if (dimension === "categories") {
+    const labels = categoryOptions(facets, tree, option, listed);
+    return labels.length || (editing && !terms.length)
+      ? [{ key: "category", name: sections.category.title, labels }]
+      : [];
   }
-  for (const scope of Object.keys(sidebarGroups) as SidebarScope[]) {
-    for (const name of sidebarGroups[scope]) {
-      if (dimensionFor(scope, name) === dimension && !deleted?.[scope]?.includes(name)) groupFor(scope, name)
+  const groups: FilterOptionGroup[] = [];
+  for (const kind of sectionOrder) {
+    if (sections[kind].dimension !== dimension) continue;
+    const labels: { facet: Facet; item: FilterOption }[] = [];
+    for (const facet of facets.values()) {
+      if (facet.kind !== kind) continue;
+      const item = option(facet);
+      if (listed(facet)) labels.push({ facet, item });
     }
+    labels.sort(
+      (a, b) =>
+        a.facet.rank - b.facet.rank ||
+        (baseline.songs.get(b.item.id) ?? 0) -
+          (baseline.songs.get(a.item.id) ?? 0) ||
+        a.item.name.localeCompare(b.item.name, "zh-CN"),
+    );
+    if (labels.length)
+      groups.push({
+        key: kind,
+        name: sections[kind].title,
+        labels: labels.map(({ item }) => item),
+      });
   }
-  for (const tag of tags.values()) {
-    if (tag.id === 'settings-sidebar-groups' || tag.mergedInto) continue
-    const songs = count.songs.get(tag.id) ?? 0
-    if (!editing && !songs && !chosen.has(tag.id)) continue
-    const placement = placeTag(tag, deleted)
-    if (placement.dimension !== dimension || !matchesTerms([tag.name, ...(tag.aliases ?? [])].map(foldText), terms)) continue
-    groupFor(placement.scope, placement.group).labels.push({id: tag.id, name: tag.name, songs, resources: count.resources.get(tag.id) ?? 0})
+  return groups;
+}
+
+/**
+ * 分类树的选项：自己要列出、或有要列出的下级时列出，保持先序（下级紧跟上级）
+ */
+function categoryOptions(
+  facets: ReadonlyMap<string, Facet>,
+  tree: readonly CategoryNode[],
+  option: (facet: Facet) => FilterOption,
+  listed: (facet: Facet) => boolean,
+) {
+  const items = new Map<string, FilterOption>();
+  const needed = new Set<string>();
+  // 倒着走先序序列：下级都在上级之前处理，「要列出」能传给上级
+  for (const node of [...tree].reverse()) {
+    const id = node.category.id;
+    const facet = facets.get(categoryFacet(id));
+    if (!facet) continue;
+    const item = option(facet);
+    items.set(id, item);
+    if (!needed.has(id) && !listed(facet)) continue;
+    needed.add(id);
+    if (node.parentId) needed.add(node.parentId);
   }
-  const visible = [...groups.values()].filter(group => group.labels.length || (editing && !terms.length))
-  if (dimension === 'attributes') visible.sort((a, b) => Number(b.name === '人声') - Number(a.name === '人声'))
-  for (const group of visible) group.labels.sort((a, b) =>
-    (manualOrder ? (tags.get(a.id)?.sidebarOrder ?? Infinity) - (tags.get(b.id)?.sidebarOrder ?? Infinity) : 0) ||
-    b.songs - a.songs || a.name.localeCompare(b.name))
-  return visible
+  const parents = new Set(
+    tree.flatMap((node) =>
+      needed.has(node.category.id) && node.parentId ? [node.parentId] : [],
+    ),
+  );
+  return tree.flatMap((node) => {
+    const item = items.get(node.category.id);
+    if (!item || !needed.has(node.category.id)) return [];
+    return [
+      {
+        ...item,
+        depth: node.depth,
+        parent: node.parentId ? categoryFacet(node.parentId) : null,
+        hasChildren: parents.has(node.category.id),
+      },
+    ];
+  });
 }

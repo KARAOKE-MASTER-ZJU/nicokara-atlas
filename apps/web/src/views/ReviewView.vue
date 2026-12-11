@@ -1,0 +1,1581 @@
+<script setup lang="ts">
+import {
+  computed,
+  nextTick,
+  onActivated,
+  onDeactivated,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
+import type { CatalogChange, Vocal } from "@atlas/shared/rules/catalog";
+import AtlasIcon from "@/components/ui/AtlasIcon.vue";
+import { useNotice } from "@/composables/notice.ts";
+import { emptyCatalog } from "@/domain/catalog/model.ts";
+import { uploaderName, uploaderNames } from "@/domain/catalog/snapshot.ts";
+import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
+import { splitWords } from "@/domain/library/edit-songs.ts";
+import { localId } from "@/domain/library/document.ts";
+import {
+  excludedSongs,
+  reasonNames,
+  reviewCounts,
+  reviewQueue,
+} from "@/domain/review/queue.ts";
+import type {
+  ReviewItem,
+  ReviewReason,
+  ReviewTab,
+} from "@/domain/review/queue.ts";
+import { NORMAL_DURATION } from "@atlas/shared/rules/karaoke";
+import { readCatalog, saveChanges } from "@/services/api/catalog-client.ts";
+import { errorMessage } from "@/services/api/http.ts";
+import {
+  readReports,
+  reportKinds,
+  resolveReports,
+} from "@/services/api/submissions-client.ts";
+import type {
+  OpenReport,
+  ReportKind,
+} from "@/services/api/submissions-client.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
+
+const props = defineProps<{ initialTab?: ReviewTab; tabRequest?: number }>();
+const catalog = useCatalogStore(),
+  notify = useNotice();
+const snapshot = shallowRef<CatalogSnapshot>(emptyCatalog);
+const uploaders = computed(() => uploaderNames(snapshot.value));
+const reports = shallowRef<readonly OpenReport[]>([]);
+const loaded = ref(false),
+  loading = ref(true),
+  busy = ref(false),
+  error = ref("");
+const tab = ref<ReviewTab>(props.initialTab ?? "unreviewed");
+const selected = ref(new Set<string>());
+const limit = ref(100);
+// 正在为哪条资源选歌 / 新建歌曲
+const choosing = ref(""),
+  query = ref(""),
+  creating = ref(""),
+  newTitle = ref(""),
+  newArtists = ref("");
+const searchInput = ref<HTMLInputElement[]>([]);
+const titleInput = ref<HTMLInputElement[]>([]);
+
+const tabs: { id: ReviewTab; label: string }[] = [
+  { id: "pending", label: "待入库" },
+  { id: "unreviewed", label: "待审核" },
+  { id: "reported", label: "被报错" },
+  { id: "rejected", label: "已排除" },
+];
+// 排除、撤销排除、处理报错要受信任账号；普通账号在审核页只能通过和改关联、人声
+const account = useAccountStore();
+const counts = computed(() => reviewCounts(snapshot.value, reports.value));
+const items = computed(() =>
+  reviewQueue(snapshot.value, reports.value, tab.value),
+);
+const visible = computed(() => items.value.slice(0, limit.value));
+// 「已排除」分类里另外列出被排除的歌
+const songsOut = computed(() =>
+  tab.value === "rejected" ? excludedSongs(snapshot.value) : [],
+);
+const allChecked = computed(
+  () =>
+    visible.value.length > 0 &&
+    visible.value.every((item) => selected.value.has(item.video.id)),
+);
+const someChecked = computed(
+  () => selected.value.size > 0 && !allChecked.value,
+);
+
+const fold = (value: string) => value.normalize("NFKC").toLowerCase();
+const matches = computed(() => {
+  const terms = fold(query.value).trim().split(/\s+/u).filter(Boolean);
+  if (!terms.length) return [];
+  return snapshot.value.songs
+    .filter((song) => song.status !== "excluded")
+    .filter((song) => {
+      const words = fold(
+        [
+          song.title,
+          ...song.aliases,
+          ...(song.keywords ?? []),
+          ...song.artists,
+        ].join(" "),
+      );
+      return terms.every((term) => words.includes(term));
+    })
+    .slice(0, 8);
+});
+
+watch(tab, () => {
+  selected.value = new Set();
+  limit.value = 100;
+  closeForms();
+});
+watch(
+  () => props.tabRequest,
+  () => {
+    if (props.initialTab) tab.value = props.initialTab;
+  },
+);
+
+let request = 0;
+async function load() {
+  const ticket = ++request;
+  if (!loaded.value) loading.value = true;
+  try {
+    const [library, open] = await Promise.all([
+      readCatalog(true),
+      readReports(),
+    ]);
+    if (ticket !== request) return;
+    snapshot.value = library;
+    reports.value = open;
+    loaded.value = true;
+    error.value = "";
+    const ids = new Set(library.videos.map((video) => video.id));
+    selected.value = new Set([...selected.value].filter((id) => ids.has(id)));
+    if (choosing.value && !ids.has(choosing.value)) {
+      choosing.value = "";
+      query.value = "";
+    }
+    if (creating.value && !ids.has(creating.value)) creating.value = "";
+  } catch (cause) {
+    if (ticket === request) error.value = errorMessage(cause);
+  } finally {
+    if (ticket === request) loading.value = false;
+  }
+}
+onActivated(() => {
+  void load();
+});
+onDeactivated(() => {
+  request++;
+  choosing.value = "";
+  query.value = "";
+});
+
+/** 立即执行一个操作，然后刷新审核页与曲库 */
+async function act(operation: () => Promise<unknown>, done: string) {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    await operation();
+    notify(done);
+    closeForms();
+    await Promise.all([load(), catalog.reload()]);
+  } catch (cause) {
+    notify(errorMessage(cause), "error");
+    await load();
+  } finally {
+    busy.value = false;
+  }
+}
+const save = (changes: CatalogChange[], done: string) =>
+  act(() => saveChanges(changes), done);
+
+const update = (item: ReviewItem, data: Record<string, unknown>) =>
+  ({
+    type: "video.update",
+    id: item.video.id,
+    expected: item.video.updatedAt,
+    data,
+  }) as CatalogChange;
+
+function restoreSong(song: CatalogSnapshot["songs"][number]) {
+  void save(
+    [
+      {
+        type: "song.update",
+        id: song.id,
+        expected: song.updatedAt,
+        data: { status: "active" },
+      } as CatalogChange,
+    ],
+    "已撤销排除「" + song.title + "」",
+  );
+}
+
+function review(
+  list: readonly ReviewItem[],
+  value: "reviewed" | "rejected" | "unreviewed",
+) {
+  if (!list.length) return;
+  const label = {
+    reviewed: "已通过",
+    rejected: "已排除",
+    unreviewed: "已撤销排除",
+  }[value];
+  void save(
+    list.map((item) => update(item, { status: value })),
+    label + " " + list.length + " 个资源",
+  );
+  clearSelection(list);
+}
+/** 报错的处理：已解决（改正了）或忽略（报错不成立），不改变审核状态 */
+function resolve(
+  list: readonly ReviewItem[],
+  resolution: "resolved" | "ignored",
+) {
+  if (!list.length) return;
+  void act(
+    () =>
+      resolveReports(
+        list.map((item) => item.video.id),
+        resolution,
+      ),
+    (resolution === "resolved" ? "已标为解决：" : "已忽略：") +
+      list.length +
+      " 个资源的报错",
+  );
+  clearSelection(list);
+}
+function clearSelection(list: readonly ReviewItem[]) {
+  const next = new Set(selected.value);
+  for (const item of list) next.delete(item.video.id);
+  selected.value = next;
+}
+const picked = () =>
+  items.value.filter((item) => selected.value.has(item.video.id));
+
+function attach(item: ReviewItem, songId: string, title: string) {
+  void save([update(item, { songId })], "已关联到「" + title + "」");
+}
+function detach(item: ReviewItem) {
+  void save([update(item, { songId: null })], "已解除关联");
+}
+async function startCreate(item: ReviewItem) {
+  closeForms();
+  creating.value = item.video.id;
+  newTitle.value = (item.video.partTitle || item.video.title).trim();
+  newArtists.value = "";
+  await nextTick();
+  titleInput.value[0]?.focus();
+}
+function create(item: ReviewItem) {
+  const title = newTitle.value.trim();
+  if (!title) return;
+  const id = localId("s");
+  void save(
+    [
+      {
+        type: "song.create",
+        id,
+        data: { title, artists: splitWords(newArtists.value) },
+      },
+      update(item, { songId: id }),
+    ],
+    "已新建歌曲「" + title + "」并关联",
+  );
+}
+async function startChoose(item: ReviewItem) {
+  closeForms();
+  choosing.value = item.video.id;
+  await nextTick();
+  searchInput.value[0]?.focus();
+}
+function closeForms() {
+  choosing.value = creating.value = query.value = "";
+}
+function toggle(id: string, checked: boolean) {
+  const next = new Set(selected.value);
+  if (checked) next.add(id);
+  else next.delete(id);
+  selected.value = next;
+}
+function toggleAll(checked: boolean) {
+  selected.value = new Set(
+    checked ? visible.value.map((item) => item.video.id) : [],
+  );
+}
+
+const videoLink = (item: ReviewItem) =>
+  "https://www.bilibili.com/video/" +
+  item.video.bvid +
+  "/" +
+  (item.video.page > 1 ? "?p=" + item.video.page : "");
+const duration = (seconds: number | null) =>
+  seconds === null
+    ? ""
+    : Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+// 人声：资源的 vocal 字段，三选一
+const vocalNames: Record<Vocal, string> = {
+  on: "On Vocal",
+  off: "Off Vocal",
+  unknown: "未标注人声",
+};
+const vocalOf = (item: ReviewItem) => item.video.vocal;
+function setVocal(item: ReviewItem, vocal: string) {
+  if (vocal === vocalOf(item) || !(vocal in vocalNames)) return;
+  void save(
+    [update(item, { vocal: vocal as Vocal })],
+    "已改为 " + vocalNames[vocal as Vocal],
+  );
+}
+// 未关联歌曲、未标注人声由关联槽和人声下拉框本身提示，这里只标其余的
+const badgeReasons = (item: ReviewItem) =>
+  item.reasons.filter((reason) => reason !== "unlinked" && reason !== "vocal");
+function reasonText(item: ReviewItem, reason: ReviewReason) {
+  const seconds = item.video.durationSec;
+  if (reason === "duration" && seconds !== null)
+    return (
+      (seconds < NORMAL_DURATION.min ? "时长过短（" : "时长超限（") +
+      duration(seconds) +
+      "）"
+    );
+  return reasonNames[reason];
+}
+const hints: Record<ReviewTab, string> = {
+  pending: "暂未在曲库显示，确认属于卡拉 OK 后放行或排除；排除后不会再收录",
+  unreviewed: "未审核资源已在曲库显示，审核通过后移除「未审核」标记",
+  reported:
+    "先在下方改正（例如更换关联歌曲），再标为已解决；报错不成立就忽略。处理报错不影响审核状态",
+  rejected:
+    "被排除的歌曲和资源不在曲库显示，再次提交或导入也不会重新收录。资源撤销排除后回到待审核，歌曲直接恢复",
+};
+const emptyText = {
+  pending: "没有待入库的资源",
+  unreviewed: "没有待审核的资源",
+  reported: "没有未处理的报错",
+  rejected: "没有被排除的歌曲或资源",
+};
+</script>
+
+<template>
+  <section class="review-page" data-review-page>
+    <div class="review-panel">
+      <header class="review-head">
+        <nav class="review-tabs" aria-label="审核分类">
+          <button
+            v-for="item in tabs"
+            :key="item.id"
+            type="button"
+            :aria-current="tab === item.id ? 'page' : undefined"
+            :data-review-tab="item.id"
+            @click="tab = item.id"
+          >
+            {{ item.label
+            }}<span
+              v-if="loading && !loaded"
+              class="sk sk-soft tab-sk"
+              aria-hidden="true"
+            ></span
+            ><span
+              v-else
+              class="tab-count"
+              :data-alert="
+                item.id === 'reported' && counts.reported ? '' : undefined
+              "
+              >{{ counts[item.id] }}</span
+            >
+          </button>
+        </nav>
+        <div v-if="visible.length" class="review-batch">
+          <label class="check-all wide-only"
+            ><input
+              type="checkbox"
+              :checked="allChecked"
+              :indeterminate="someChecked"
+              @change="toggleAll(($event.target as HTMLInputElement).checked)"
+            />全选</label
+          >
+          <template v-if="selected.size">
+            <span class="picked">已选 {{ selected.size }} 项</span>
+            <template v-if="tab === 'unreviewed' || tab === 'pending'">
+              <button
+                type="button"
+                class="good"
+                data-batch-approve
+                :disabled="busy"
+                @click="review(picked(), 'reviewed')"
+              >
+                <AtlasIcon name="check" />批量通过
+              </button>
+              <button
+                v-if="account.canCurate"
+                type="button"
+                data-batch-reject
+                :disabled="busy"
+                @click="review(picked(), 'rejected')"
+              >
+                批量排除
+              </button>
+            </template>
+            <template v-else-if="tab === 'reported' && account.canCurate">
+              <button
+                type="button"
+                class="good"
+                data-batch-resolve
+                :disabled="busy"
+                @click="resolve(picked(), 'resolved')"
+              >
+                <AtlasIcon name="check" />批量标为已解决
+              </button>
+              <button
+                type="button"
+                data-batch-ignore
+                :disabled="busy"
+                @click="resolve(picked(), 'ignored')"
+              >
+                批量忽略
+              </button>
+            </template>
+            <button
+              v-else-if="tab === 'rejected' && account.canCurate"
+              type="button"
+              data-batch-restore
+              :disabled="busy"
+              @click="review(picked(), 'unreviewed')"
+            >
+              批量撤销排除
+            </button>
+          </template>
+        </div>
+      </header>
+
+      <div class="tab-hint">
+        <span class="hint-text"
+          >{{ hints[tab]
+          }}{{
+            account.canCurate ? "" : "。排除、撤销排除和处理报错要受信任账号"
+          }}</span
+        >
+        <span
+          v-if="tab === 'unreviewed' && items.length"
+          class="sort-hint"
+          data-sort-hint
+          ><AtlasIcon name="sort" />按完整度由低到高</span
+        >
+        <label v-if="visible.length" class="check-all narrow-only"
+          ><input
+            type="checkbox"
+            :checked="allChecked"
+            :indeterminate="someChecked"
+            @change="toggleAll(($event.target as HTMLInputElement).checked)"
+          />全选</label
+        >
+      </div>
+      <div v-if="error && loaded" class="load-error" role="alert">
+        <AtlasIcon name="alert" />
+        <span>刷新失败，当前显示上次载入的内容：{{ error }}</span>
+        <button type="button" class="text-button" @click="load">重试</button>
+      </div>
+      <ul
+        v-if="loading && !loaded"
+        class="review-list review-skeleton"
+        data-skeleton
+        aria-busy="true"
+        aria-label="审核列表正在载入"
+      >
+        <li
+          v-for="[w1, w2] in [
+            ['78%', '88%'],
+            ['64%', '74%'],
+            ['84%', '82%'],
+            ['70%', '66%'],
+          ]"
+          :key="w1"
+          class="sk-rev-row"
+        >
+          <span
+            class="sk sk-rev-check"
+            style="inline-size: 16px; block-size: 16px; border-radius: 4px"
+          ></span>
+          <div class="sk-rev-main">
+            <span
+              class="sk"
+              :style="{ inlineSize: w1, blockSize: '15px' }"
+            ></span>
+            <div class="sk-rev-meta">
+              <span
+                class="sk sk-soft"
+                style="inline-size: 68px; block-size: 12px"
+              ></span>
+              <span
+                class="sk sk-soft"
+                style="inline-size: 42px; block-size: 12px"
+              ></span>
+              <span class="sk sk-tag" style="inline-size: 48px"></span>
+            </div>
+          </div>
+          <span
+            class="sk"
+            :style="{ inlineSize: w2, blockSize: '30px', borderRadius: '6px' }"
+          ></span>
+          <div class="sk-rev-ops">
+            <span class="sk sk-btn" style="inline-size: 76px"></span>
+            <span class="sk sk-btn" style="inline-size: 56px"></span>
+          </div>
+        </li>
+      </ul>
+      <div v-else-if="error && !loaded" class="empty-error" role="alert">
+        <AtlasIcon name="alert" />
+        <span>审核列表载入失败：{{ error }}</span>
+        <button type="button" class="text-button" @click="load">重试</button>
+      </div>
+      <p v-else-if="!items.length && !songsOut.length" class="empty">
+        {{ emptyText[tab] }}
+      </p>
+      <template v-if="!loading && songsOut.length">
+        <h3 class="list-label">歌曲 {{ songsOut.length }}</h3>
+        <ul class="review-list">
+          <li
+            v-for="song in songsOut"
+            :key="song.id"
+            class="review-item"
+            :data-excluded-song="song.id"
+          >
+            <div class="item-main">
+              <strong class="excluded-title">{{ song.title }}</strong>
+              <span class="excluded-artist">{{
+                song.artists.join("、") || "未填写演唱者"
+              }}</span>
+            </div>
+            <div class="item-actions">
+              <button
+                v-if="account.canCurate"
+                type="button"
+                :data-restore-song="song.id"
+                :disabled="busy"
+                @click="restoreSong(song)"
+              >
+                撤销排除
+              </button>
+            </div>
+          </li>
+        </ul>
+        <h3 v-if="items.length" class="list-label">资源 {{ items.length }}</h3>
+      </template>
+
+      <ul v-else class="review-list">
+        <li
+          v-for="item in visible"
+          :key="item.video.id"
+          class="review-item"
+          :class="{ selected: selected.has(item.video.id) }"
+          :data-review-item="item.video.id"
+        >
+          <input
+            type="checkbox"
+            class="item-check"
+            :aria-label="'选择 ' + item.video.title"
+            :checked="selected.has(item.video.id)"
+            @change="
+              toggle(item.video.id, ($event.target as HTMLInputElement).checked)
+            "
+          />
+          <div class="item-main">
+            <div class="title-row">
+              <a
+                class="item-title"
+                :href="videoLink(item)"
+                target="_blank"
+                rel="noreferrer"
+                :title="item.video.title"
+                ><span
+                  >{{ item.video.title
+                  }}<template v-if="item.video.partTitle">
+                    · {{ item.video.partTitle }}</template
+                  ></span
+                ><AtlasIcon name="external"
+              /></a>
+              <span
+                v-for="reason in badgeReasons(item)"
+                :key="reason"
+                class="reason"
+                :data-reason="reason"
+                ><AtlasIcon name="alert" />{{ reasonText(item, reason) }}</span
+              >
+            </div>
+            <div class="item-meta">
+              <span v-if="item.video.durationSec !== null">{{
+                duration(item.video.durationSec)
+              }}</span>
+              <span v-if="item.video.uploaderMid"
+                ><span class="wide-only">UP 主：</span
+                >{{ uploaderName(uploaders, item.video.uploaderMid) }}</span
+              >
+              <span class="bvid"
+                >{{ item.video.bvid
+                }}<template v-if="item.video.page > 1">
+                  P{{ item.video.page }}</template
+                ></span
+              >
+              <select
+                class="vocal-select wide-only"
+                aria-label="人声"
+                :data-vocal="vocalOf(item)"
+                :data-vocal-video="item.video.id"
+                :value="vocalOf(item)"
+                :disabled="busy"
+                @change="
+                  setVocal(item, ($event.target as HTMLSelectElement).value)
+                "
+              >
+                <option v-for="(name, id) in vocalNames" :key="id" :value="id">
+                  {{ name }}
+                </option>
+              </select>
+              <span
+                v-if="tab === 'reported' && item.video.status === 'unreviewed'"
+                class="state"
+                >未审核，处理报错后回到待审核</span
+              >
+              <span
+                v-if="
+                  !item.video.available && !item.reasons.includes('unavailable')
+                "
+                class="dead"
+                >链接已失效</span
+              >
+            </div>
+
+            <div
+              v-for="report in item.reports"
+              :key="report.id"
+              class="report-bar"
+            >
+              <AtlasIcon name="flag" /><span
+                ><b>{{
+                  reportKinds[report.kind as ReportKind] ?? report.kind
+                }}</b
+                >{{ report.note ? "：" + report.note : "" }}</span
+              >
+            </div>
+
+            <!-- 选择歌曲：搜索卡片接管关联槽 -->
+            <div
+              v-if="choosing === item.video.id"
+              class="slot search-card"
+              data-choose-song
+            >
+              <div class="search-head">
+                <AtlasIcon name="search" />
+                <input
+                  ref="searchInput"
+                  v-model="query"
+                  type="text"
+                  placeholder="输入歌名、别名或演唱者"
+                  aria-label="搜索歌曲"
+                  @keydown.esc="closeForms"
+                />
+                <button
+                  v-if="query"
+                  type="button"
+                  class="clear"
+                  aria-label="清空"
+                  @click="query = ''"
+                >
+                  <AtlasIcon name="close" />
+                </button>
+                <button type="button" class="ghost" @click="closeForms">
+                  取消
+                </button>
+              </div>
+              <ul v-if="matches.length" class="search-results">
+                <li v-for="song in matches" :key="song.id">
+                  <button
+                    type="button"
+                    :disabled="busy || song.id === item.song?.id"
+                    @click="attach(item, song.id, song.title)"
+                  >
+                    <span class="song-name">
+                      <b>{{ song.title }}</b>
+                      <small v-if="song.artists.length">{{
+                        song.artists.join("、")
+                      }}</small>
+                    </span>
+                    <span class="link-text">{{
+                      song.id === item.song?.id ? "当前" : "关联"
+                    }}</span>
+                  </button>
+                </li>
+              </ul>
+              <div class="search-foot">
+                <span>{{
+                  query.trim()
+                    ? matches.length
+                      ? "找到 " + matches.length + " 首歌曲"
+                      : "没有找到"
+                    : "输入关键词搜索曲库"
+                }}</span>
+                <button
+                  type="button"
+                  class="ghost accent"
+                  @click="startCreate(item)"
+                >
+                  <AtlasIcon name="plus" />没有合适的？新建歌曲
+                </button>
+              </div>
+            </div>
+
+            <!-- 新建歌曲 -->
+            <form
+              v-else-if="creating === item.video.id"
+              class="slot create-card"
+              @submit.prevent="create(item)"
+            >
+              <div class="create-head">新建歌曲并关联</div>
+              <div class="create-fields">
+                <label
+                  >歌名<input
+                    ref="titleInput"
+                    v-model="newTitle"
+                    name="songTitle"
+                    @keydown.esc="closeForms"
+                /></label>
+                <label
+                  >演唱者（多位用顿号分隔）<input
+                    v-model="newArtists"
+                    name="songArtists"
+                    @keydown.esc="closeForms"
+                /></label>
+              </div>
+              <div class="create-foot">
+                <button type="button" @click="closeForms">取消</button>
+                <button
+                  type="submit"
+                  class="primary-button"
+                  :disabled="busy || !newTitle.trim()"
+                >
+                  新建并关联
+                </button>
+              </div>
+            </form>
+
+            <!-- 已关联 -->
+            <div v-else-if="item.song" class="slot linked">
+              <AtlasIcon name="music" />
+              <span class="song-name inline">
+                <b>{{ item.song.title }}</b>
+                <small v-if="item.song.artists.length">{{
+                  item.song.artists.join("、")
+                }}</small>
+              </span>
+              <button
+                type="button"
+                class="ghost"
+                :disabled="busy"
+                @click="startChoose(item)"
+              >
+                更换
+              </button>
+              <button
+                type="button"
+                class="ghost"
+                :disabled="busy"
+                @click="detach(item)"
+              >
+                解除
+              </button>
+            </div>
+
+            <!-- 未关联 -->
+            <div v-else class="slot unlinked">
+              <div class="unlinked-head">
+                <span class="muted"
+                  ><AtlasIcon name="unlinked" />未关联歌曲</span
+                >
+                <button
+                  type="button"
+                  class="small"
+                  :disabled="busy"
+                  @click="startChoose(item)"
+                >
+                  <AtlasIcon name="search" />选择歌曲
+                </button>
+                <button
+                  type="button"
+                  class="small"
+                  data-create-song
+                  :disabled="busy"
+                  @click="startCreate(item)"
+                >
+                  <AtlasIcon name="plus" />新建歌曲
+                </button>
+              </div>
+              <div
+                v-for="song in item.candidates"
+                :key="song.id"
+                class="candidate"
+              >
+                <span class="candidate-tag">同名候选</span>
+                <span class="song-name inline">
+                  <b>{{ song.title }}</b>
+                  <small v-if="song.artists.length">{{
+                    song.artists.join("、")
+                  }}</small>
+                </span>
+                <button
+                  type="button"
+                  class="attach"
+                  :data-attach-to="song.id"
+                  :disabled="busy"
+                  @click="attach(item, song.id, song.title)"
+                >
+                  关联
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="item-actions">
+            <!-- 窄屏：人声放到底部一行左侧，与通过 / 排除同排 -->
+            <select
+              class="vocal-select narrow-only"
+              aria-label="人声"
+              :data-vocal="vocalOf(item)"
+              :value="vocalOf(item)"
+              :disabled="busy"
+              @change="
+                setVocal(item, ($event.target as HTMLSelectElement).value)
+              "
+            >
+              <option v-for="(name, id) in vocalNames" :key="id" :value="id">
+                {{ name }}
+              </option>
+            </select>
+            <template v-if="tab === 'unreviewed' || tab === 'pending'">
+              <button
+                type="button"
+                class="good"
+                :data-approve-video="item.video.id"
+                :disabled="busy"
+                @click="review([item], 'reviewed')"
+              >
+                <AtlasIcon name="check" />通过
+              </button>
+              <button
+                v-if="account.canCurate"
+                type="button"
+                class="neutral-danger"
+                :data-reject-video="item.video.id"
+                :disabled="busy"
+                @click="review([item], 'rejected')"
+              >
+                排除
+              </button>
+            </template>
+            <template v-else-if="tab === 'reported' && account.canCurate">
+              <button
+                type="button"
+                class="good"
+                :data-resolve-video="item.video.id"
+                :disabled="busy"
+                title="已经改正，关闭报错"
+                @click="resolve([item], 'resolved')"
+              >
+                <AtlasIcon name="check" />已解决
+              </button>
+              <button
+                type="button"
+                :data-ignore-video="item.video.id"
+                :disabled="busy"
+                title="报错不成立，关闭报错"
+                @click="resolve([item], 'ignored')"
+              >
+                忽略
+              </button>
+            </template>
+            <button
+              v-else-if="tab === 'rejected' && account.canCurate"
+              type="button"
+              :data-restore-video="item.video.id"
+              :disabled="busy"
+              @click="review([item], 'unreviewed')"
+            >
+              撤销排除
+            </button>
+          </div>
+        </li>
+      </ul>
+      <button
+        v-if="items.length > limit"
+        type="button"
+        class="ghost more"
+        @click="limit += 100"
+      >
+        显示更多（还有 {{ items.length - limit }} 个）
+      </button>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+/* 克制：用中性灰底分层次；主题色只用于文字、图标和当前页签，不用主题色调出的浅色底 */
+@layer components {
+  .review-page {
+    max-inline-size: 980px;
+    margin-inline: auto;
+    padding: 16px var(--gutter, 16px) 32px;
+  }
+  .review-panel {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .review-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding-inline: 20px;
+    border-block-end: 1px solid var(--line);
+  }
+  .review-tabs {
+    display: flex;
+    gap: 22px;
+  }
+  .review-tabs button {
+    position: relative;
+    min-block-size: 52px;
+    padding: 0 2px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--secondary);
+  }
+  .review-tabs button[aria-current="page"] {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .review-tabs button[aria-current="page"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -1px;
+    block-size: 2px;
+    background: var(--accent);
+  }
+  .tab-count {
+    margin-inline-start: 6px;
+    color: var(--muted);
+    font-size: var(--text-small);
+    font-weight: 400;
+  }
+  .review-tabs button[aria-current="page"] .tab-count {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .tab-count[data-alert] {
+    color: var(--danger);
+    font-weight: 600;
+  }
+  .review-batch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding-block: 8px;
+  }
+  .check-all {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .picked {
+    padding-inline-start: 10px;
+    border-inline-start: 1px solid var(--line);
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .tab-hint {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 16px;
+    margin: 0;
+    padding: 8px 20px;
+    border-block-end: 1px solid var(--line);
+    background: var(--subtle);
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+  .sort-hint {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+  }
+  .sort-hint :deep(svg) {
+    inline-size: 13px;
+    block-size: 13px;
+  }
+  .narrow-only {
+    display: none;
+  }
+  .load-error,
+  .empty-error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 18px 0;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .empty-error {
+    margin-block-end: 14px;
+  }
+  .load-error > :deep(svg),
+  .empty-error > :deep(svg) {
+    flex: none;
+    color: var(--danger);
+  }
+  .load-error span,
+  .empty-error span {
+    flex: 1;
+  }
+  .tab-sk {
+    inline-size: 18px;
+    block-size: 13px;
+    margin-inline-start: 6px;
+  }
+  .sk-rev-row {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1.4fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px 14px;
+    padding: 14px 20px;
+    border-block-end: 1px solid var(--line);
+  }
+  .sk-rev-row:last-child {
+    border-block-end: 0;
+  }
+  .sk-rev-main {
+    display: grid;
+    gap: 6px;
+    min-inline-size: 0;
+  }
+  .sk-rev-meta,
+  .sk-rev-ops {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  @media (max-width: 720px) {
+    .sk-rev-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+      padding: 13px 14px;
+    }
+    .sk-rev-check {
+      display: none;
+    }
+    .sk-rev-ops {
+      justify-content: flex-end;
+    }
+  }
+  .empty {
+    margin: 0;
+    padding: 48px 0;
+    text-align: center;
+    color: var(--muted);
+  }
+
+  .review-page button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  button :deep(svg) {
+    inline-size: 15px;
+    block-size: 15px;
+    flex: none;
+  }
+  .good :deep(svg) {
+    color: var(--success);
+  }
+  .neutral-danger:hover:not(:disabled) {
+    color: var(--danger);
+  }
+  .ghost {
+    min-block-size: 30px;
+    padding: 0 8px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--secondary);
+    font-size: var(--text-small);
+  }
+  .ghost:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .ghost.accent {
+    color: var(--accent);
+  }
+  .small {
+    min-block-size: 30px;
+    padding: 0 10px;
+    font-size: var(--text-small);
+  }
+
+  .review-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .review-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 16px 20px;
+  }
+  .review-item + .review-item {
+    border-block-start: 1px solid var(--line);
+  }
+  .review-item.selected {
+    background: var(--subtle);
+  }
+  .item-check {
+    margin-block-start: 5px;
+  }
+  .item-main {
+    display: grid;
+    flex: 1;
+    min-inline-size: 0;
+    gap: 8px;
+  }
+  .item-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-inline-size: 0;
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .item-title > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .item-title :deep(svg) {
+    inline-size: 14px;
+    block-size: 14px;
+    flex: none;
+    color: var(--muted);
+  }
+  .item-title:hover,
+  .item-title:hover :deep(svg) {
+    color: var(--accent);
+  }
+  .item-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 0;
+    margin-block-start: -4px;
+    color: var(--muted);
+    font-size: var(--text-small);
+  }
+  .item-meta > span + span::before {
+    content: "·";
+    margin-inline: 8px;
+  }
+  .item-meta > .state::before,
+  .item-meta > .dead::before {
+    content: none;
+  }
+  .item-meta > .state,
+  .item-meta > .dead {
+    margin-inline-start: 10px;
+  }
+  .bvid {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  /* 人声：自己画的小下拉框；还没标的用琥珀色虚线框，一眼看出缺什么 */
+  .vocal-select {
+    flex: none;
+    inline-size: auto;
+    min-block-size: 24px;
+    margin-inline-start: 10px;
+    padding: 0 22px 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background-color: var(--surface);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23768096' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 6px center;
+    color: var(--secondary);
+    font-size: 0.75rem;
+    font-weight: 500;
+    appearance: none;
+  }
+  .vocal-select[data-vocal="on"] {
+    color: var(--vocal-on);
+    font-weight: 600;
+  }
+  .vocal-select[data-vocal="off"] {
+    color: var(--vocal-off);
+    font-weight: 600;
+  }
+  .vocal-select[data-vocal="unknown"] {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--warning) 45%, var(--line));
+    color: var(--warning);
+  }
+  .dead {
+    color: var(--danger);
+  }
+  .report-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--danger);
+    font-size: var(--text-small);
+  }
+  .report-bar b {
+    font-weight: 600;
+  }
+  .report-bar :deep(svg) {
+    inline-size: 14px;
+    block-size: 14px;
+    flex: none;
+  }
+
+  /* 关联槽：浅灰底细边框，已关联用左侧强调色细线 */
+  .slot {
+    border: 1px solid var(--line);
+    border-radius: var(--control-radius);
+    background: var(--subtle);
+    font-size: var(--text-small);
+  }
+  .song-name {
+    display: grid;
+    min-inline-size: 0;
+  }
+  .song-name.inline {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .song-name b {
+    flex: none;
+    color: var(--ink);
+    font-size: var(--text-body);
+    font-weight: 600;
+  }
+  .song-name small {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--muted);
+    font-size: var(--text-small);
+  }
+  .linked {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+    border-inline-start: 2px solid var(--accent);
+  }
+  .linked > :deep(svg) {
+    inline-size: 15px;
+    block-size: 15px;
+    flex: none;
+    color: var(--accent);
+  }
+  .unlinked {
+    border-style: dashed;
+  }
+  .unlinked-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+  }
+  .unlinked-head .muted {
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+  }
+  .unlinked-head .muted :deep(svg) {
+    inline-size: 15px;
+    block-size: 15px;
+    color: var(--warning);
+  }
+  .candidate {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px 6px 12px;
+    border-block-start: 1px solid var(--line);
+  }
+  .candidate-tag {
+    flex: none;
+    padding: 1px 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--secondary);
+    font-size: 0.75rem;
+  }
+  .attach {
+    flex: none;
+    min-block-size: 28px;
+    padding: 0 12px;
+    font-size: var(--text-small);
+  }
+
+  .search-card,
+  .create-card {
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .search-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px 4px 12px;
+    border-block-end: 1px solid var(--line);
+  }
+  .search-head > :deep(svg) {
+    inline-size: 15px;
+    block-size: 15px;
+    flex: none;
+    color: var(--muted);
+  }
+  .search-head input {
+    flex: 1;
+    min-inline-size: 0;
+    min-block-size: 34px;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font-size: var(--text-body);
+  }
+  .clear {
+    min-block-size: 26px;
+    inline-size: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+  }
+  .clear:hover {
+    background: var(--hover);
+  }
+  .clear :deep(svg) {
+    inline-size: 12px;
+    block-size: 12px;
+  }
+  .search-results {
+    list-style: none;
+    margin: 0;
+    padding: 4px;
+    max-block-size: 16rem;
+    overflow: auto;
+  }
+  .search-results button {
+    justify-content: space-between;
+    inline-size: 100%;
+    min-block-size: 0;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: var(--control-radius);
+    background: transparent;
+    text-align: start;
+  }
+  .search-results button:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .link-text {
+    flex: none;
+    color: var(--accent);
+  }
+  .search-results button:disabled .link-text {
+    color: var(--muted);
+  }
+  .search-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 6px 4px 12px;
+    border-block-start: 1px solid var(--line);
+    background: var(--subtle);
+    color: var(--muted);
+  }
+
+  .create-head {
+    padding: 8px 12px;
+    border-block-end: 1px solid var(--line);
+    background: var(--subtle);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .create-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    padding: 12px;
+  }
+  .create-fields label {
+    display: grid;
+    gap: 6px;
+    color: var(--secondary);
+  }
+  .create-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 8px 12px;
+    border-block-start: 1px solid var(--line);
+    background: var(--subtle);
+  }
+
+  .item-actions {
+    display: flex;
+    flex: none;
+    gap: 8px;
+  }
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-inline-size: 0;
+  }
+  .title-row > .item-title {
+    min-inline-size: 0;
+  }
+  /* 关联槽与人声框之外的问题（没有关键词、时长、失效）用琥珀色小标提示 */
+  .reason {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-inline-start: auto;
+    padding: 1px 7px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--subtle);
+    color: var(--warning);
+    font-size: 0.72rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .reason + .reason {
+    margin-inline-start: 0;
+  }
+  .reason :deep(svg) {
+    inline-size: 12px;
+    block-size: 12px;
+  }
+  .list-label {
+    margin: 0;
+    padding: 10px 20px 6px;
+    border-block-start: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--text-small);
+    font-weight: 500;
+  }
+  .excluded-title {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .excluded-artist {
+    margin-block-start: -6px;
+    color: var(--muted);
+    font-size: var(--text-small);
+  }
+  .item-actions button {
+    min-inline-size: 64px;
+  }
+  .more {
+    display: flex;
+    margin: 8px auto 12px;
+  }
+
+  @media (max-width: 720px) {
+    .review-head,
+    .review-item {
+      padding-inline: 14px;
+    }
+    .tab-hint {
+      padding-inline: 14px;
+    }
+    .wide-only,
+    .tab-hint .hint-text {
+      display: none;
+    }
+    .tab-hint:not(:has(.sort-hint)) .hint-text {
+      display: inline;
+    }
+    .narrow-only {
+      display: revert;
+    }
+    .check-all.narrow-only {
+      display: flex;
+      flex: none;
+      margin-inline-start: auto;
+    }
+    .review-tabs {
+      flex: 1;
+      justify-content: space-between;
+      gap: 0;
+    }
+    .review-batch:not(:has(.picked)) {
+      display: none;
+    }
+    .title-row {
+      flex-wrap: wrap;
+      row-gap: 4px;
+    }
+    .reason {
+      margin-inline-start: 0;
+    }
+    .unlinked-head {
+      flex-wrap: wrap;
+      padding: 8px 10px;
+    }
+    .unlinked-head .muted {
+      flex-basis: 100%;
+    }
+    .unlinked-head > button {
+      flex: 1;
+      justify-content: center;
+    }
+    .review-item {
+      flex-wrap: wrap;
+    }
+    .item-main {
+      flex-basis: calc(100% - 30px);
+    }
+    .item-actions {
+      inline-size: 100%;
+      justify-content: flex-end;
+    }
+    .item-check ~ .item-actions {
+      padding-inline-start: 30px;
+    }
+    .item-actions > .vocal-select {
+      margin: 0 auto 0 0;
+      min-block-size: 32px;
+    }
+    .create-fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .song-name.inline {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+  }
+}
+</style>
