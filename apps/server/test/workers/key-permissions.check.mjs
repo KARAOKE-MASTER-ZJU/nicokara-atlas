@@ -206,12 +206,13 @@ test("每个 Key 一块自己的存储：能读写删，别的 Key 看不到；�
 });
 
 const karaoke = "BV1aa411c7mA";
+const interview = "BV1dd411c7mD";
 const collectionLink = "https://space.bilibili.com/101/lists/1?type=season";
 const submissionReaders = {
   async video(bvid) {
     return {
       bvid,
-      title: "春日影 KTV",
+      title: bvid === interview ? "乐队访谈" : "春日影 KTV",
       parts: [{ page: 1, cid: 101, duration: 240 }],
     };
   },
@@ -225,7 +226,7 @@ function assertKeyForbidden(response) {
   assert.equal(response.body.code, "KEY_FORBIDDEN");
 }
 
-test("收录 Key 能展开链接、新建歌曲和挂歌，不能代为审核或编辑其他字段", async () => {
+test("收录 Key 能查看待入库资源、新建歌曲和挂歌，不能代为审核或编辑其他字段", async () => {
   const { db, issue, read, call } = await setup(submissionReaders);
   try {
     const { id, request } = await issue(["collect"]);
@@ -245,12 +246,25 @@ test("收录 Key 能展开链接、新建歌曲和挂歌，不能代为审核或
     };
     const created = await request("POST", "/songs", song);
     assert.equal(created.status, 201, JSON.stringify(created.body));
+    const submittedInterview = await request("POST", "/submissions", {
+      links: [interview],
+    });
+    assert.equal(submittedInterview.status, 200);
+    const [pending] = submittedInterview.body.results;
+    assert.equal(pending.status, "created");
+    const full = await request("GET", "/library?all=1");
+    assert.equal(full.status, 200);
+    assert.equal(
+      full.body.videos.find((video) => video.id === pending.id)?.status,
+      "pending",
+    );
+
     const catalog = await request("GET", "/library");
     assert.equal(catalog.status, 200);
+    assert.ok(!catalog.body.videos.some((video) => video.id === pending.id));
     const saved = catalog.body.songs.find((item) => item.id === song.id);
     assert.deepEqual(saved.artists, song.artists);
     assert.deepEqual(saved.aliases, song.aliases);
-    assertKeyForbidden(await request("GET", "/library?all=1"));
     assertKeyForbidden(
       await request("POST", "/submissions", {
         links: [karaoke],
@@ -301,6 +315,7 @@ test("审核 Key 能从全量曲库取到待入库资源并通过或排除，只
   try {
     const review = await issue(["review"]);
     const vocal = await issue(["vocal"]);
+    assertKeyForbidden(await vocal.request("GET", "/library?all=1"));
     for (const { request } of [review, vocal]) {
       assertKeyForbidden(
         await request("POST", "/submissions", { links: [karaoke] }),

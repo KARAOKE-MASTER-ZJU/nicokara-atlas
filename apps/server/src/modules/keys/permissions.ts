@@ -25,6 +25,7 @@ export const KEY_PERMISSIONS = {
   collect: {
     label: "收录",
     submitVideos: true,
+    readFullCatalog: true,
     fields: {
       "song.create": ["title", "artists", "aliases"],
       "video.update": ["songId"],

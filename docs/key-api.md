@@ -25,7 +25,7 @@ curl -sS "$ATLAS_URL/api/library?all=1" -H "Authorization: Bearer $ATLAS_REVIEW_
 | 接口                           | 所需权限                                           | 用途                                      |
 | ------------------------------ | -------------------------------------------------- | ----------------------------------------- |
 | `GET /api/library`             | 公开                                               | 读取公开曲库快照                          |
-| `GET /api/library?all=1`       | `review`                                           | 读取全量曲库快照（含待入库、已排除）      |
+| `GET /api/library?all=1`       | `collect` 或 `review`                              | 读取全量曲库快照（含待入库、已排除）      |
 | `POST /api/submissions/expand` | `collect`                                          | 展开合集、列表、收藏夹、UP 主空间或单视频 |
 | `POST /api/submissions`        | `collect`（显式传 `reviewed: true` 另需 `review`） | 收录 B 站视频分 P                         |
 | `POST /api/songs`              | `collect`                                          | 新建歌曲                                  |
@@ -34,7 +34,7 @@ curl -sS "$ATLAS_URL/api/library?all=1" -H "Authorization: Bearer $ATLAS_REVIEW_
 
 ## 2. 读取曲库 · `GET /api/library`
 
-- **权限**：公开；加 `?all=1` 需 `review`。
+- **权限**：默认公开。使用 Key 请求 `?all=1` 时需要 `collect` 或 `review`。
 - **可见范围**：
   - `GET /api/library`：返回 `active` 歌曲，以及 `unreviewed`、`reviewed` 资源。
   - `GET /api/library?all=1`：额外包含 `excluded` 歌曲，以及 `pending`、`rejected` 资源。筛选 `videos` 中 `status` 为 `pending` 或 `unreviewed` 的项即得到审核队列。
@@ -251,7 +251,7 @@ HTTP 200
 
 HTTP 200 返回 `{"results": [...]}`。单个视频链接可能展开出多条分 P 结果，按 `bvid`、`cid`（或失败项的 `link`）与输入对应；其中某个视频失败不影响同批其余视频。
 
-> **区分两个 `status`**：`results[].status` 是本次提交的操作结果（`created` / `exists` / `rejected` / `failed`），不是资源的审核状态；实际审核状态在曲库快照的 `videos[].status`。
+> **区分两个 `status`**：`results[].status` 表示本次收录的操作结果（`created` / `exists` / `rejected` / `failed`）。收录后，用 `collect` Key 调 `GET /api/library?all=1`，按 `results[].id` 找到资源，从 `videos[].status` 读取实际审核状态。
 
 #### `results[].status` 取值
 
@@ -622,9 +622,9 @@ HTTP 409
 
 ### 收录一个视频并挂歌
 
-1. **找歌或建歌**：调 `GET /api/library`，按 `songs[].title`、`artists`、`aliases` 查找目标歌曲；已有则取 `songs[].id`，需要新建则调 `POST /api/songs` 并取 `records[0].id`。
+1. **找歌或建歌**：用 `collect` Key 调 `GET /api/library?all=1`，按 `bvid` 查看已在库中的分 P，包括待入库和已排除的资源。在 `active` 歌曲中按 `title`、`artists`、`aliases` 查找目标，已有则取 `songs[].id`，需要新建则调 `POST /api/songs` 并取 `records[0].id`。
 2. **展开并收录**：若输入是合集、列表、收藏夹或 UP 主空间，先按页调 `POST /api/submissions/expand` 取得视频链接；再将选中的视频提交到 `POST /api/submissions`（省略 `reviewed`），逐项检查 `results`。若已确定目标歌曲且为单 P 或指明 `?p=` 的链接，可直接传入 `songId`。
-3. **补挂歌曲**（需要收录后单独挂歌时）：取目标分 P 的 `results[].id` 调 `PATCH /api/videos/:id`，传 `{"songId":"<歌曲 ID>"}`；若已在曲库快照中可见，可顺带传其 `updatedAt` 作为 `expected`。即使该分 P 为 `pending`、在公开快照中暂不可见，仅持 `collect` 的 Key 仍可按收录返回的 `id` 挂歌。成功后从 `records[0]` 读取最新 `updatedAt`。
+3. **补挂歌曲**（需要收录后单独挂歌时）：取目标分 P 的 `results[].id` 调 `PATCH /api/videos/:id`，传 `{"songId":"<歌曲 ID>"}`。需要校验版本时，用同一把 Key 再读全量曲库，按资源 ID 取最新的 `updatedAt` 作为 `expected`。成功后从 `records[0]` 读取最新 `updatedAt`。
 
 ### 通过一条、排除一条
 
