@@ -11,6 +11,8 @@
 
 ## 发布与回滚
 
+用容器部署或更换镜像版本，见 [Docker Compose 部署步骤](../../ops/docker/README.md)。
+
 首次部署前，在目标库执行 `SELECT current_setting('server_version'), current_setting('server_encoding'), to_regcollation('pg_catalog."und-x-icu"');`。分类名判重需要 UTF8 编码和 ICU 根区域排序规则。最后一列为空时，先选择支持 ICU 的 PostgreSQL 构建。
 
 发布包随附完整的 `server/migrations/`。先启动可写实例执行尚未应用的迁移，再启动 `READ_ONLY=true` 的实例。迁移失败时，从主进程日志读取文件名和数据库错误。解决问题后重启，服务从失败的那份继续。
