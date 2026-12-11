@@ -14,7 +14,7 @@ import { BilibiliRequestPolicy } from "./request-policy.js";
 import { readSourcePage } from "./source-import.js";
 
 export { createSearchCache } from "./cache.js";
-export { enrichVideoDuration, searchCacheKey } from "./search.js";
+export { searchCacheKey } from "./search.js";
 export {
   AdaptiveSearchPolicy,
   SEARCH_INTERVALS,
