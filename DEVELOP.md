@@ -60,16 +60,16 @@ pnpm dev
 
 ### 本机后端与配置
 
-需要联调账户、曲库编辑和点歌时，需准备本地 PostgreSQL 17：
+联调账户、曲库编辑和点歌需要 PostgreSQL 17。
 
-1. 准备本机 PostgreSQL 17 的专用角色及其拥有的 `atlas_dev` 数据库。可写后端首次启动会从空库建表，以后只执行新增迁移。使用 Docker 可运行下面的命令。
+1. 准备数据库和拥有该库的角色。例如，可以用 Docker 在本机建立 `atlas_dev` 数据库。
 
 ```bash
 docker run -d --name atlas-pg -e POSTGRES_USER=atlas_dev -e POSTGRES_PASSWORD=atlas_dev \
   -e POSTGRES_DB=atlas_dev -p 127.0.0.1:5432:5432 postgres:17
 ```
 
-2. 复制 `.env.server.example` 为 `.env.server.local`，将 `DATABASE_URL` 指向该本地库，启动后端（默认监听 `127.0.0.1:8788`）：
+2. 复制 `.env.server.example` 为 `.env.server.local`，设置 `DATABASE_URL`。运行 `pnpm dev:backend` 时，后端默认在该地址指向的库上执行迁移，并监听 `127.0.0.1:8788`。
 
 ```bash
 pnpm dev:backend
@@ -84,7 +84,7 @@ docker exec atlas-pg psql -U atlas_dev -c "UPDATE profiles SET role='admin' WHER
 
 已登录时刷新页面即可看到管理入口。下次仍用原用户名和密码登录。
 
-开发后端只接受回环地址的 `atlas_dev` 或 `atlas_dev_*` 数据库，调试请使用合成账号和曲库，切勿导入生产备份。只有明确需要连远程服务时，才在 `.env.local` 中同时配置远程 `NICOKARA_API_UPSTREAM` 与 `NICOKARA_ALLOW_REMOTE_API=true`（自动化测试禁用远程代理）。
+调试请使用合成账号和曲库，切勿导入生产备份。只有明确需要连远程服务时，才在 `.env.local` 中同时配置远程 `NICOKARA_API_UPSTREAM` 与 `NICOKARA_ALLOW_REMOTE_API=true`（自动化测试禁用远程代理）。
 
 #### 重建本地开发库
 

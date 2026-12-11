@@ -13,7 +13,7 @@
     "test": "pnpm run build:server && node --test --test-timeout=30000 --import ./tests/helpers/web-source-alias.mjs \"{apps/*/test,packages/*/test,scripts,tests/unit}/**/*.check.mjs\"",
     "typecheck": "pnpm run build:shared && tsc -p tsconfig.tools.json && tsc -p apps/importer/tsconfig.json && pnpm -r run typecheck",
     "start": "pnpm run build && pnpm --filter=@atlas/web exec vite preview",
-    "dev:backend": "pnpm run build:server && node scripts/local-backend.ts",
+    "dev:backend": "pnpm run build:server && node --env-file=.env.server.local apps/server/dist/main.js",
     "test:browser": "node apps/web/tests/browser/frontend.browser.mjs",
     "check:repository": "node scripts/check-repository.mjs",
     "check:push": "node scripts/check-repository.mjs --range origin/main..HEAD",
