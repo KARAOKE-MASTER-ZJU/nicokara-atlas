@@ -124,14 +124,12 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 - 表 `api_keys`：`id`、`name`、`key_hash`、`scopes`、`created_by`、`created_at`、`last_used_at`、`revoked_at`，以及心跳记下的 `version`、`capabilities`、`last_seen_at`。明文形如 `atk_…`，只在生成时返回一次，库里只存哈希。
 - 请求头用 `Authorization: Bearer atk_…`。在「导入」页添加工作程序时至少勾选一项权限，多项可以合用。操作日志按 `key:<id>` 记录。权限不足返回 403 `KEY_FORBIDDEN`，确认导入、撤回、订阅管理等只接受登录账号的接口返回 403 `KEY_NOT_ALLOWED`。
 
-| 权限                 | 用法                                                                                                                                                         |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 企划导入（`import`） | 领 `import` 任务，查已有编号，提交企划目录。                                                                                                                 |
-| 人声检测（`vocal`）  | 更新资源的 `vocal` 字段。                                                                                                                                    |
-| 收录（`collect`）    | 调用 `POST /api/submissions/expand` 展开链接，用 `POST /api/submissions` 收录视频。可新建歌曲（`title`、`artists`、`aliases`），用 `songId` 关联或更换歌曲。 |
-| 审核（`review`）     | 用 `GET /api/library?all=1` 取待入库和未审核的资源。向 `PATCH /api/videos/:id` 提交 `status: "reviewed"` 通过，或 `status: "rejected"` 排除。                |
-
-收录时省略 `reviewed` 或传 `false`，符合卡拉 OK 条件的资源记为未审核，其余进待入库。要直接收为已审核，Key 须同时有收录和审核两项权限，并显式传 `reviewed: true`。
+| 权限                 | 用法                                                           |
+| -------------------- | -------------------------------------------------------------- |
+| 企划导入（`import`） | 领 `import` 任务，查已有编号，提交企划目录。                   |
+| 人声检测（`vocal`）  | 更新资源的 `vocal` 字段。                                      |
+| 收录（`collect`）    | 收录视频、新建歌曲和挂歌。见[收录与审核 API](key-api.md)。     |
+| 审核（`review`）     | 读取审核队列、通过或排除资源。见[收录与审核 API](key-api.md)。 |
 
 - 工作程序接口（心跳、领任务、报进度）只能用 Key 调，本站按 Key 认人：领任务、报进度都核对是不是同一个 Key，别的 Key 或管理员登录都冒充不了。导入程序不再自己报名字（去掉 `IMPORTER_NAME`）。
 - 接口（管理员）：`POST /api/keys {name, scopes}`（添加导入程序）、`DELETE /api/keys/:id`（吊销，立即失效并从列表消失）、`GET /api/workers`（已登记的导入程序：未连接 / 在线 / 离线，3 分钟内有心跳算在线）。
