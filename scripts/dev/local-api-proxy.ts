@@ -1,4 +1,7 @@
-// Loopback-only development proxy. It never accepts an upstream URL from a request.
+// The development proxy gets its upstream from the environment.
+export const isAllowedLocalHost = (hostname: string, allowAnyHost = false) =>
+  allowAnyHost || ["127.0.0.1", "localhost", "[::1]"].includes(hostname);
+
 export function resolveLocalUpstream(env = process.env) {
   if (!env.NICOKARA_API_UPSTREAM) return "";
   const url = new URL(env.NICOKARA_API_UPSTREAM);
@@ -14,8 +17,7 @@ export function resolveLocalUpstream(env = process.env) {
       "NICOKARA_API_UPSTREAM must be an HTTP origin without credentials or a path",
     );
   if (
-    !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) &&
-    env.NICOKARA_ALLOW_REMOTE_API !== "true"
+    !isAllowedLocalHost(url.hostname, env.NICOKARA_ALLOW_REMOTE_API === "true")
   )
     throw new Error(
       "Remote API disabled. Use a local backend, or explicitly set NICOKARA_ALLOW_REMOTE_API=true for production access.",
@@ -25,12 +27,16 @@ export function resolveLocalUpstream(env = process.env) {
 const localCookie = "atlas_local_session";
 export async function proxyLocalApi(
   request: Request,
-  { fetcher = fetch, upstream = resolveLocalUpstream() } = {},
+  {
+    fetcher = fetch,
+    upstream = resolveLocalUpstream(),
+    allowAnyHost = false,
+  } = {},
 ) {
   const url = new URL(request.url),
     origin = request.headers.get("Origin");
   if (
-    !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+    !isAllowedLocalHost(url.hostname, allowAnyHost) ||
     (origin && origin !== url.origin) ||
     request.method === "OPTIONS"
   )
@@ -73,7 +79,7 @@ export async function proxyLocalApi(
     "Cache-Control": "no-store",
     "Content-Type": response.headers.get("Content-Type") || "application/json",
   });
-  // HttpOnly, host-only and Strict on the loopback HTTP server; TLS remains required upstream.
+  // Keep development cookies HttpOnly, host-only and SameSite=Strict on local HTTP.
   for (const value of response.headers.getSetCookie()) {
     if (value.startsWith("__Host-atlas_session="))
       outgoing.append(

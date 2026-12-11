@@ -3,15 +3,17 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
+import { text } from "node:stream/consumers";
 
 const configPath = "/src/runtime-config.json";
 const allowedMethods = ["GET", "POST", "PATCH", "DELETE"];
 
-async function withLocal(command, upstream, verify) {
+async function withLocal(command, { upstream = "", host = "" }, verify) {
   const env = {
     ...process.env,
     NICOKARA_API_UPSTREAM: upstream,
     NICOKARA_ALLOW_REMOTE_API: "false",
+    NICOKARA_LOCAL_HOST: host,
     NICOKARA_LOCAL_PORT: "0",
     NO_COLOR: "1",
   };
@@ -45,10 +47,10 @@ async function withLocal(command, upstream, verify) {
       });
       child.stdout.on("data", (chunk) => {
         output += chunk;
-        const match = output.match(/http:\/\/127\.0\.0\.1:\d+/);
+        const match = output.match(/http:\/\/(?:127\.0\.0\.1|localhost):(\d+)/);
         if (match) {
           clearTimeout(timeout);
-          resolve(match[0]);
+          resolve("http://127.0.0.1:" + match[1]);
         }
       });
     });
@@ -60,6 +62,18 @@ async function withLocal(command, upstream, verify) {
       await stopped;
     }
   }
+}
+
+// Connect on loopback using the Host and Origin a browser on the LAN would send.
+async function lanRequest(origin, path, method = "GET", source) {
+  const host = "atlas-dev.test:" + new URL(origin).port;
+  const headers = { Host: host };
+  if (method === "POST") headers.Origin = source ?? "http://" + host;
+  const request = http.request(origin + path, { method, headers });
+  const reply = once(request, "response");
+  request.end();
+  const [response] = await reply;
+  return { status: response.statusCode, body: await text(response) };
 }
 
 async function headerConfig(origin, mode) {
@@ -92,7 +106,7 @@ async function builtAssets(origin) {
   return urls;
 }
 
-await withLocal("preview", "", async (origin) => {
+await withLocal("preview", {}, async (origin) => {
   const health = await (await fetch(origin + "/api/health")).json();
   assert.equal(health.localMode, "isolated");
   assert.equal(health.apiOrigin, "");
@@ -112,6 +126,13 @@ const fixture = http.createServer((request, response) => {
   ) {
     response.writeHead(200, { "Content-Type": "application/json" });
     response.end(JSON.stringify({ version: "fixture", unchanged: true }));
+  } else if (
+    request.method === "POST" &&
+    request.url === "/api/reports" &&
+    request.headers.origin === "http://127.0.0.1:" + fixture.address().port
+  ) {
+    response.writeHead(201);
+    response.end();
   } else {
     response.writeHead(404);
     response.end();
@@ -125,7 +146,9 @@ try {
     ["preview", "build"],
     ["dev", "dev"],
   ]) {
-    await withLocal(command, upstream, async (origin) => {
+    await withLocal(command, { upstream }, async (origin) => {
+      for (const path of ["/", "/api/health"])
+        assert.equal((await lanRequest(origin, path)).status, 403, path);
       assert.equal(
         (await (await fetch(origin + "/api/health")).json()).serving,
         serving,
@@ -142,6 +165,23 @@ try {
             headers: { Origin: "http://other.test" },
           })
         ).status,
+        403,
+      );
+    });
+    await withLocal(command, { upstream, host: "0.0.0.0" }, async (origin) => {
+      const page = await lanRequest(origin, "/");
+      assert.equal(page.status, 200);
+      assert.match(page.body, /<script\b[^>]*type="module"/);
+      const health = await lanRequest(origin, "/api/health");
+      assert.equal(health.status, 200);
+      assert.equal(JSON.parse(health.body).serving, serving);
+      assert.equal(
+        (await lanRequest(origin, "/api/reports", "POST")).status,
+        201,
+      );
+      assert.equal(
+        (await lanRequest(origin, "/api/reports", "POST", "http://other.test"))
+          .status,
         403,
       );
     });

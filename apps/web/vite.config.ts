@@ -8,8 +8,9 @@ const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const dist = fileURLToPath(new URL("../../dist", import.meta.url));
 
 async function localServer(serving: "dev" | "build") {
-  const { localPort, localUpstream } =
+  const { localHost, localPort, localUpstream } =
     await import("../../scripts/dev/local-config.ts");
+  const allowAnyHost = localHost !== "127.0.0.1";
   // Load the Node-only proxy outside Vite's config bundle.
   const proxyModule = new URL(
     "../../scripts/dev/local-routes.ts",
@@ -20,7 +21,11 @@ async function localServer(serving: "dev" | "build") {
   const { localRoutes, localRouteError, sendLocalResponse } = proxy;
 
   const register = (server: ViteDevServer | PreviewServer) => {
-    const handle = localRoutes({ upstream: localUpstream, serving });
+    const handle = localRoutes({
+      upstream: localUpstream,
+      serving,
+      allowAnyHost,
+    });
     server.middlewares.use(async (request, response, next) => {
       const head = request.method === "HEAD";
       try {
@@ -37,7 +42,7 @@ async function localServer(serving: "dev" | "build") {
     configureServer: register,
     configurePreviewServer: register,
   };
-  return { localPort, routes };
+  return { localHost, localPort, allowAnyHost, routes };
 }
 
 export default defineConfig(async ({ command, isPreview }) => {
@@ -57,7 +62,8 @@ export default defineConfig(async ({ command, isPreview }) => {
     },
     plugins: [vue(), local?.routes],
     server: {
-      host: "127.0.0.1",
+      host: local?.localHost,
+      allowedHosts: local?.allowAnyHost ? true : undefined,
       port,
       strictPort: true,
       watch: { ignored: ["**/outputs/**"] },

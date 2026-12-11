@@ -6,17 +6,18 @@ import type {
 import { gzipSync } from "node:zlib";
 import { createBilibiliClient, createSearchCache } from "@atlas/bilibili";
 import { readRequestBody } from "@atlas/shared/node/request-body";
-import { proxyLocalApi } from "./local-api-proxy.ts";
+import { isAllowedLocalHost, proxyLocalApi } from "./local-api-proxy.ts";
 import { publicRuntimeConfigPath, runtimeConfig } from "./runtime-config.ts";
 
 const noStore = { "Cache-Control": "no-store" };
-const allowedHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const bilibili = createBilibiliClient();
 
 export function localRoutes({
   upstream,
   serving,
+  allowAnyHost,
 }: {
+  allowAnyHost: boolean;
   upstream: string;
   serving: "dev" | "build";
 }) {
@@ -28,7 +29,7 @@ export function localRoutes({
       incoming.url!,
       "http://" + (incoming.headers.host || "127.0.0.1"),
     );
-    if (!allowedHosts.has(url.hostname))
+    if (!isAllowedLocalHost(url.hostname, allowAnyHost))
       return new Response("Invalid host", { status: 403 });
     if (url.pathname === publicRuntimeConfigPath) {
       if (!["GET", "HEAD"].includes(incoming.method!))
@@ -74,7 +75,7 @@ export function localRoutes({
         })) || new Response("Not found", { status: 404 })
       );
     }
-    return proxyLocalApi(request, { upstream });
+    return proxyLocalApi(request, { upstream, allowAnyHost });
   };
 }
 
