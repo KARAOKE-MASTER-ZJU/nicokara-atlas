@@ -218,7 +218,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
   }
 
   function requireAccount() {
-    if (account.profile && !account.profile.mustChangePassword) return true;
+    if (account.profile) return true;
     emit("requireAccount");
     return false;
   }

@@ -47,7 +47,7 @@ export const useFavoritesStore = defineStore("favorites", () => {
   let loadedEpoch = -1;
 
   const owner = () =>
-    account.profile && !account.profile.mustChangePassword
+    account.profile
       ? { username: account.profile.username, epoch: account.epoch }
       : null;
   const current = (scope: Scope) =>
@@ -99,7 +99,7 @@ export const useFavoritesStore = defineStore("favorites", () => {
   }
 
   watch(
-    [() => account.epoch, () => account.profile?.mustChangePassword],
+    () => account.epoch,
     () => {
       const scope = owner();
       loadedEpoch = -1;

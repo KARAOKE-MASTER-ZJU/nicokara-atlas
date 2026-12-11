@@ -385,7 +385,6 @@ async function decideDisable(confirmed: boolean) {
               >
               <span v-else-if="user.role === 'admin'" class="tag">管理员</span>
               <span v-if="user.disabled" class="tag danger">已停用</span>
-              <span v-if="user.mustChangePassword" class="tag">待改密</span>
               <span
                 v-if="user.throttled"
                 class="throttled"

@@ -10,7 +10,6 @@ export interface ManagedUser {
   readonly createdAt: string;
   readonly role: "user" | "trusted" | "admin";
   readonly disabled: boolean;
-  readonly mustChangePassword: boolean;
   readonly bilibiliMid: string | null;
   readonly bilibiliName: string | null;
   // 曾经绑过、现在不是当前绑定的 UID，去重并按最近解绑倒序
@@ -46,7 +45,6 @@ function user(value: unknown): ManagedUser {
     createdAt: String(item.createdAt ?? ""),
     role: item.role === "admin" || item.role === "trusted" ? item.role : "user",
     disabled: item.disabled === true,
-    mustChangePassword: item.mustChangePassword === true,
     bilibiliMid: optionalText(item.bilibiliMid),
     bilibiliName: optionalText(item.bilibiliName),
     bilibiliHistoryMids: Array.isArray(item.bilibiliHistoryMids)

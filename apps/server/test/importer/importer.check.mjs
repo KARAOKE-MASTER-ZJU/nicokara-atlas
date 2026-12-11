@@ -13,7 +13,7 @@ async function setup(readers = {}) {
   const db = await openTestDatabase();
   const id = randomUUID();
   await db.query(
-    "INSERT INTO profiles(id,username,must_change_password,role) VALUES($1,'admin',false,'admin')",
+    "INSERT INTO profiles(id,username,role) VALUES($1,'admin','admin')",
     [id],
   );
   await db.query(

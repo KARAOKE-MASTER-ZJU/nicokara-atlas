@@ -293,7 +293,6 @@ create table profiles (
   username text not null,
   created_at timestamptz not null default now(),
   password_hash text,
-  must_change_password boolean not null default true,
   -- 用户分级（user | trusted | admin）：user 只能补充曲库，trusted 另外能整理（排除、删除、改曲名演唱者、整理分类），admin 另外能管理站点，
   -- 见 modules/catalog/model.ts 的 canCurate、canManage
   role text not null default 'user' check (role in ('user', 'trusted', 'admin')),

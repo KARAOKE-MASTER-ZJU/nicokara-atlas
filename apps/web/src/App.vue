@@ -72,11 +72,7 @@ const reportedVideos = ref<readonly string[]>([]);
 // 待入库的资源不在公开曲库里，数量从状态页接口读
 const pendingCount = ref(0);
 watch(
-  [
-    () =>
-      catalog.online && account.canEdit && !account.profile?.mustChangePassword,
-    () => catalog.saved,
-  ],
+  [() => catalog.online && account.canEdit, () => catalog.saved],
   ([canRead]) => {
     if (!canRead) {
       reportedVideos.value = [];
@@ -190,7 +186,6 @@ watch(
     if (view.value === "status") return;
     if (
       !value ||
-      value.mustChangePassword ||
       (view.value === "review" && !editable) ||
       (["subscriptions", "import", "users"].includes(view.value) &&
         value.role !== "admin")

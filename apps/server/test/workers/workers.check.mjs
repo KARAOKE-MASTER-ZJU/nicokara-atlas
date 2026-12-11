@@ -15,10 +15,11 @@ async function setup() {
     ["member", "user", "member-token"],
   ]) {
     const id = randomUUID();
-    await db.query(
-      "INSERT INTO profiles(id,username,must_change_password,role) VALUES($1,$2,false,$3)",
-      [id, name, role],
-    );
+    await db.query("INSERT INTO profiles(id,username,role) VALUES($1,$2,$3)", [
+      id,
+      name,
+      role,
+    ]);
     await db.query(
       "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
       [tokenHash(token), id],

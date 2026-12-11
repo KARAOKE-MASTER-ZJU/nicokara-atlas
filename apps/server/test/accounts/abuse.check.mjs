@@ -27,7 +27,7 @@ async function setup({ readers = {}, boundMember = true } = {}) {
   ]) {
     ids[name] = randomUUID();
     await db.query(
-      "INSERT INTO profiles(id,username,password_hash,must_change_password,role) VALUES($1,$2,$3,false,$4)",
+      "INSERT INTO profiles(id,username,password_hash,role) VALUES($1,$2,$3,$4)",
       [ids[name], name, await hashPassword("password-" + name), role],
     );
     await db.query(

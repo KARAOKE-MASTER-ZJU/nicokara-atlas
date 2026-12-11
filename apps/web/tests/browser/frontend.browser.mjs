@@ -321,12 +321,10 @@ try {
   });
   let sessionUser = {
     username: "haruka",
-    must_change_password: false,
     role: "user",
     bilibili_mid: null,
     bilibili_name: null,
   };
-  const badgeRequestsBeforePasswordChange = [];
   let reportsRequests = 0;
   let sessionRequests = 0;
   let challengeMids = [];
@@ -388,20 +386,6 @@ try {
       return route.fulfill({ json: { collections: [], favorites: [] } });
     if (url.pathname === "/api/resource-preferences")
       return route.fulfill({ json: {} });
-    if (
-      sessionUser?.must_change_password &&
-      ["/api/status", "/api/reports"].includes(url.pathname)
-    ) {
-      badgeRequestsBeforePasswordChange.push(url.pathname);
-      return route.fulfill({
-        status: 403,
-        json: { message: "请先修改初始密码" },
-      });
-    }
-    if (url.pathname === "/api/users/password") {
-      sessionUser = { ...sessionUser, must_change_password: false };
-      return route.fulfill({ json: sessionUser });
-    }
     if (url.pathname === "/api/status")
       return route.fulfill({
         json: {
@@ -409,8 +393,8 @@ try {
             songs: 1,
             videos: 1,
             unreviewed: 0,
-            pending: 2,
-            reported: 1,
+            pending: 0,
+            reported: 0,
             rejected: 0,
           },
           subscriptions: { total: 0, enabled: 0, failed: 0 },
@@ -419,17 +403,7 @@ try {
       });
     if (url.pathname === "/api/reports") {
       reportsRequests++;
-      return route.fulfill({
-        json: [
-          {
-            id: "1",
-            videoId: "v_bind_01",
-            kind: "other",
-            note: "",
-            createdAt: stamp,
-          },
-        ],
-      });
+      return route.fulfill({ json: [] });
     }
     if (url.pathname === "/api/users/session") {
       sessionRequests++;
@@ -515,7 +489,6 @@ try {
               createdAt: "2026-11-05T00:00:00.000Z",
               role: "user",
               disabled: false,
-              mustChangePassword: false,
               bilibiliMid: "38192041",
               bilibiliName: "美嘉唱K",
               bilibiliHistoryMids: ["10293847"],
@@ -531,7 +504,6 @@ try {
               createdAt: "2026-12-08T00:00:00.000Z",
               role: "user",
               disabled: false,
-              mustChangePassword: false,
               bilibiliMid: null,
               bilibiliName: null,
               bilibiliHistoryMids: [],
@@ -682,34 +654,14 @@ try {
   assert.equal(await bindPage.getByText(/曲库未能载入/).count(), 0);
   assert.equal(await bindPage.getByText(/收藏同步失败/).count(), 0);
 
-  // 改初始密码前不读取审核角标，改密后同一页显示两条待入库和一条报错。
+  // 管理员用户管理页：展示当前绑定与曾绑 UID、未绑定无多余行、停用弹窗用两句联动文案，390px 无横向溢出
   sessionUser = {
     username: "StarFX",
-    must_change_password: true,
     role: "admin",
     bilibili_mid: null,
     bilibili_name: null,
   };
   await bindPage.goto(origin + "/");
-  const adminButton = bindPage.locator("[data-account]");
-  await adminButton.getByText("StarFX").waitFor();
-  await bindPage.locator("article[data-track-id=s_bind_01]").waitFor();
-  await adminButton.click();
-  const changePassword = bindPage.getByRole("dialog", { name: "修改密码" });
-  await changePassword.getByLabel("当前密码", { exact: true }).fill("初始口令");
-  await changePassword
-    .getByLabel("新密码", { exact: true })
-    .fill("更新后的口令");
-  await changePassword.getByLabel("确认新密码").fill("更新后的口令");
-  await changePassword.getByRole("button", { name: "保存新密码" }).click();
-  await changePassword.waitFor({ state: "hidden" });
-  assert.deepEqual(badgeRequestsBeforePasswordChange, []);
-  await bindPage
-    .locator("[data-page=review]")
-    .getByText("3", { exact: true })
-    .waitFor();
-
-  // 管理员用户管理页：展示当前绑定与曾绑 UID、未绑定无多余行、停用弹窗用两句联动文案，390px 无横向溢出
   await bindPage.locator("[data-page=users]").click();
   const mikaRow = bindPage.locator("[data-user=mika_ktv]");
   await mikaRow
@@ -745,7 +697,6 @@ try {
   });
   let currentUser = {
     username: "adminA",
-    must_change_password: false,
     role: "admin",
     bilibili_mid: null,
     bilibili_name: null,
@@ -826,7 +777,6 @@ try {
         createdAt: "2026-11-05T00:00:00.000Z",
         role: "user",
         disabled: false,
-        mustChangePassword: false,
         bilibiliMid: null,
         bilibiliName: null,
         bilibiliHistoryMids: [],
@@ -869,7 +819,6 @@ try {
       const body = route.request().postDataJSON();
       currentUser = {
         username: body?.username || "adminB",
-        must_change_password: false,
         role: "admin",
         bilibili_mid: null,
         bilibili_name: null,

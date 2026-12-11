@@ -91,13 +91,11 @@ function showAccount() {
     return;
   }
   if (account.busy) return;
-  if (account.profile)
-    show(account.profile.mustChangePassword ? "password" : "account");
-  else show("login");
+  show(account.profile ? "account" : "login");
 }
 
 function requireAccount() {
-  if (account.profile && !account.profile.mustChangePassword) return true;
+  if (account.profile) return true;
   showAccount();
   return false;
 }
@@ -176,8 +174,7 @@ async function submit() {
       await account.authenticate(action, username.value.trim(), password.value);
       notify("已登录：" + account.profile?.username);
     }
-    if (account.profile?.mustChangePassword) show("password");
-    else close();
+    close();
   } catch (error) {
     errorText.value = errorMessage(error);
   } finally {

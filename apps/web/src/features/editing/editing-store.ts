@@ -191,11 +191,7 @@ export const useEditingStore = defineStore("editing", () => {
     if (!draft.value || busy.value) return false;
     if (inlineDirty.value) applyInline();
     const value = draft.value;
-    if (
-      !value ||
-      account.profile?.username !== value.owner ||
-      account.profile.mustChangePassword
-    ) {
+    if (!value || account.profile?.username !== value.owner) {
       throw new Error("请重新登录当前账号再保存");
     }
     const changes = draftChanges(original.value!.data, value.data);

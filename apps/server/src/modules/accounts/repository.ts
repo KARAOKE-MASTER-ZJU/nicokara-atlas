@@ -31,7 +31,7 @@ export async function findUserSession(
 ): Promise<SessionAccount | undefined> {
   return (
     await db.query<SessionAccount>(
-      `SELECT p.id,p.username,p.must_change_password,p.role,
+      `SELECT p.id,p.username,p.role,
          EXISTS (SELECT 1 FROM bilibili_bindings b WHERE b.profile_id=p.id AND b.unbound_at IS NULL) AS "bilibiliBound"
        FROM user_sessions s JOIN profiles p ON p.id=s.profile_id
        WHERE s.token_hash=$1 AND s.expires_at>now() AND NOT p.disabled`,
@@ -56,7 +56,7 @@ export async function insertUser(
 ): Promise<UserAccount | undefined> {
   return (
     await db.query<UserAccount>(
-      "INSERT INTO profiles(id,username,password_hash,must_change_password) VALUES ($1,$2,$3,false) ON CONFLICT (lower(username)) DO NOTHING RETURNING id,username,must_change_password,role",
+      "INSERT INTO profiles(id,username,password_hash) VALUES ($1,$2,$3) ON CONFLICT (lower(username)) DO NOTHING RETURNING id,username,role",
       [id, name, hash],
     )
   ).rows[0];
@@ -79,7 +79,7 @@ export async function findUserForLogin(
     await db.query<
       UserAccount & { password_hash: string | null; disabled: boolean }
     >(
-      "SELECT id,username,password_hash,must_change_password,role,disabled FROM profiles WHERE lower(username)=lower($1)",
+      "SELECT id,username,password_hash,role,disabled FROM profiles WHERE lower(username)=lower($1)",
       [name],
     )
   ).rows[0];
@@ -129,7 +129,7 @@ export async function findLockedPassword(
 }
 
 /**
- * 更新用户密码哈希并清除强制改密标记
+ * 更新用户密码哈希
  * @param client 事务内的数据库连接
  * @param accountId 用户 ID
  * @param hash 新密码哈希串
@@ -139,10 +139,10 @@ export async function updateUserPassword(
   accountId: string,
   hash: string,
 ) {
-  await client.query(
-    "UPDATE profiles SET password_hash=$2,must_change_password=false WHERE id=$1",
-    [accountId, hash],
-  );
+  await client.query("UPDATE profiles SET password_hash=$2 WHERE id=$1", [
+    accountId,
+    hash,
+  ]);
 }
 
 /**
@@ -236,7 +236,6 @@ export interface UserRow {
   created_at: string;
   role: AccountRole;
   disabled: boolean;
-  must_change_password: boolean;
   bilibili_mid: string | null;
   bilibili_name: string | null;
   bilibili_history_mids: string[];
@@ -294,7 +293,7 @@ export async function listUsers(
            FROM videos WHERE created_by LIKE 'user:%' GROUP BY created_by
        )
        SELECT p.id::text,p.username,to_json(p.created_at)#>>'{}' AS created_at,p.role,p.disabled,
-         p.must_change_password,coalesce(e.n,0) AS changes,coalesce(s.n,0) AS songs,
+         coalesce(e.n,0) AS changes,coalesce(s.n,0) AS songs,
          coalesce(v.n,0) AS videos,coalesce(v.rejected,0) AS excluded,(count(*) OVER())::int AS total,
          current_bind.mid::text AS bilibili_mid,current_bind.name AS bilibili_name,
          ARRAY(SELECT b.mid::text FROM bilibili_bindings b WHERE b.profile_id=p.id

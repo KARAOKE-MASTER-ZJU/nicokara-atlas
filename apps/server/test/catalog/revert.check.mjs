@@ -16,10 +16,11 @@ async function setup(t) {
   for (const who of ["admin", "admin2", "A", "B", "C"]) {
     const id = randomUUID();
     actors[who] = "user:" + id;
-    await db.query(
-      "INSERT INTO profiles(id,username,must_change_password,role) VALUES($1,$2,false,$3)",
-      [id, who, who.startsWith("admin") ? "admin" : "trusted"],
-    );
+    await db.query("INSERT INTO profiles(id,username,role) VALUES($1,$2,$3)", [
+      id,
+      who,
+      who.startsWith("admin") ? "admin" : "trusted",
+    ]);
     await db.query(
       "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
       [tokenHash(who), id],

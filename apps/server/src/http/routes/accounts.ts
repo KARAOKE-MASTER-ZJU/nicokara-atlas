@@ -74,9 +74,9 @@ export const accountRoutes: FastifyPluginAsync<ApiOptions> = async (
       await loginUser(pool, username(body.username), body.password),
     ),
   );
-  // 查询当前用户登录态（允许尚未修改初始密码的会话读取）
+  // 查询当前用户登录态
   app.get("/api/users/session", async ({ headers }) => {
-    const user = await userSession(pool, readToken(headers), false);
+    const user = await userSession(pool, readToken(headers));
     return sessionProfile(pool, user);
   });
   // 修改当前用户密码并刷新会话 Cookie

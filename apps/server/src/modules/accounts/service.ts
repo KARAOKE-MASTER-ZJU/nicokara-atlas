@@ -35,19 +35,12 @@ async function withPasswordHashSlot<T>(task: () => Promise<T>): Promise<T> {
  * 校验用户会话令牌并返回对应账号
  * @param db 数据库查询对象
  * @param token 客户端传入的会话令牌
- * @param requireChanged 是否要求用户已完成初始密码修改
  * @returns 当前登录用户账号信息
  */
-export async function userSession(
-  db: DatabaseQuery,
-  token: string,
-  requireChanged = true,
-) {
+export async function userSession(db: DatabaseQuery, token: string) {
   if (!token || token.length > 256) throw fail("请先登录");
   const row = await repository.findUserSession(db, tokenHash(token));
   if (!row) throw fail("登录已失效，请重新登录");
-  if (requireChanged && row.must_change_password)
-    throw fail("请先修改初始密码", 403);
   return row;
 }
 
@@ -56,7 +49,6 @@ export async function sessionProfile(db: DatabaseQuery, row: UserAccount) {
   const binding = await repository.currentBilibiliBinding(db, row.id);
   return {
     username: row.username,
-    must_change_password: row.must_change_password,
     role: row.role,
     bilibili_mid: binding?.mid ?? null,
     bilibili_name: binding?.name ?? null,
@@ -141,8 +133,7 @@ export async function changePassword(
   oldPassword: unknown,
   newPassword: unknown,
 ) {
-  // 允许仍处于 must_change_password 状态的用户进入改密流程
-  const user = await userSession(pool, token, false);
+  const user = await userSession(pool, token);
   if (typeof newPassword !== "string" || !newPassword.length)
     throw fail("请输入新密码", 400);
   if ([...newPassword].length > 128) throw fail("请输入128位以内的密码", 400);
@@ -163,7 +154,7 @@ export async function changePassword(
     // 同一事务内原子完成改密、清空旧会话并签发新会话
     await repository.updateUserPassword(client, user.id, hash);
     await repository.deleteAccountSessions(client, user.id);
-    return issueUserSession(client, { ...user, must_change_password: false });
+    return issueUserSession(client, user);
   });
 }
 
@@ -268,7 +259,6 @@ export async function listUsers(
       createdAt: row.created_at,
       role: row.role,
       disabled: row.disabled,
-      mustChangePassword: row.must_change_password,
       bilibiliMid: row.bilibili_mid,
       bilibiliName: row.bilibili_name,
       bilibiliHistoryMids: row.bilibili_history_mids,

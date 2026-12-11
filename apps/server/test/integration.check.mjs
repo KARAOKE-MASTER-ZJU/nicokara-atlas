@@ -138,7 +138,6 @@ test("favorites follow the session owner and old credentials expire after passwo
   const registration = await registerMember(request);
   const user = await registration.json(),
     auth = { Authorization: "Bearer " + user.access_token };
-  assert.equal(user.must_change_password, false);
   assert.equal(
     (
       await request("/users/register", "POST", {
@@ -277,7 +276,7 @@ test("用户名登录后只有管理员可以管理账号", async (t) => {
   await registerMember(request);
   // 已有的 bcrypt 密码同样可以通过统一的登录入口校验。
   await db.query(
-    "INSERT INTO profiles(id,username,password_hash,must_change_password,role) VALUES ($1,$2,$3,false,'admin')",
+    "INSERT INTO profiles(id,username,password_hash,role) VALUES ($1,$2,$3,'admin')",
     [randomUUID(), "站点管理员", await bcrypt.hash(initialPassword, 10)],
   );
   for (const [username, role, status] of [

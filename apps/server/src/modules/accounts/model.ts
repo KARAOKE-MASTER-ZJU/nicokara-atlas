@@ -21,7 +21,6 @@ export function normalizeBilibiliMid(input: unknown): string | null {
 
 // 已登录账号的信息
 export interface UserAccount extends AccountIdentity {
-  must_change_password: boolean;
   role: AccountRole;
 }
 
@@ -44,7 +43,6 @@ export interface Actor extends AccountIdentity {
 export interface UserSessionResponse {
   username: string;
   access_token: string;
-  must_change_password: boolean;
   role: AccountRole;
   bilibili_mid: string | null;
   bilibili_name: string | null;

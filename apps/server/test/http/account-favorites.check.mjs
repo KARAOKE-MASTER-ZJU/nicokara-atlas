@@ -27,7 +27,7 @@ test("registration and batch favorites preserve existing accounts and sessions",
   const id = randomUUID(),
     passwordHash = await hashPassword("123456");
   await db.query(
-    "INSERT INTO profiles(id,username,password_hash,must_change_password) VALUES($1,$2,$3,false)",
+    "INSERT INTO profiles(id,username,password_hash) VALUES($1,$2,$3)",
     [id, "Existing User", passwordHash],
   );
   await db.query(
