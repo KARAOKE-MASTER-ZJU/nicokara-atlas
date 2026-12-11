@@ -40,10 +40,22 @@ export async function sendAsset(
     return reply.code(403).send({ message: "Forbidden" });
   try {
     // 请求目录时默认回退到该目录下的 index.html
-    if ((await stat(target)).isDirectory())
+    let info = await stat(target);
+    if (info.isDirectory()) {
       target = path.join(target, "index.html");
+      info = await stat(target);
+    }
+    if (!info.isFile()) return reply.code(404).send({ message: "Not found" });
+
     const data = request.method === "HEAD" ? undefined : await readFile(target);
+    const file = path.relative(root, target);
+    let cacheControl = "no-cache";
+    if (file === path.join("src", "runtime-config.json"))
+      cacheControl = "no-store";
+    else if (file.startsWith(`assets${path.sep}`))
+      cacheControl = "max-age=2592000";
     return reply
+      .header("Cache-Control", cacheControl)
       .type(types[path.extname(target)] || "application/octet-stream")
       .send(data);
   } catch {

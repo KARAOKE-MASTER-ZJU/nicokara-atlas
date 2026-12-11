@@ -131,6 +131,7 @@ test("credentialed requests and DELETE preflights respect the origin allowlist",
   });
   const read = await api.inject({ url: "/api/health", headers: { origin } });
   assert.equal(read.headers["access-control-allow-credentials"], "true");
+  assert.equal(read.headers["cache-control"], "no-store");
 
   const preflight = (origin) =>
     api.inject({
@@ -140,6 +141,7 @@ test("credentialed requests and DELETE preflights respect the origin allowlist",
     });
   const allowed = await preflight(origin);
   assert.equal(allowed.statusCode, 204);
+  assert.equal(allowed.headers["cache-control"], "no-store");
   assert.equal(allowed.headers["access-control-allow-origin"], origin);
   assert.equal(allowed.headers["access-control-allow-credentials"], "true");
   assert.ok(
@@ -150,6 +152,7 @@ test("credentialed requests and DELETE preflights respect the origin allowlist",
 
   const denied = await preflight("https://other.test");
   assert.equal(denied.statusCode, 403);
+  assert.equal(denied.headers["cache-control"], "no-store");
   assert.equal(denied.headers["access-control-allow-origin"], undefined);
 });
 
@@ -247,5 +250,6 @@ test("an unknown API path answers with a readable 404 instead of looking for a f
     });
     assert.equal(response.statusCode, 404);
     assert.match(response.json().message, /没有这个接口/);
+    assert.equal(response.headers["cache-control"], "no-store");
   }
 });
