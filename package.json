@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm run build:shared && node scripts/dev/start-vite.ts",
-    "build": "node scripts/dev/workspace-deps.ts && pnpm -r run build",
+    "build": "pnpm -r run build",
     "prepare": "node scripts/install-hooks.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -20,8 +20,8 @@
     "check:push": "node scripts/check-repository.mjs --range origin/main..HEAD",
     "test:local": "pnpm run build:shared && node tests/integration/local-start.check.mjs",
     "test:list": "node scripts/run-tests.ts --list",
-    "build:shared": "node scripts/dev/workspace-deps.ts && pnpm --filter=@atlas/bilibili... run build",
-    "build:server": "node scripts/dev/workspace-deps.ts && pnpm --filter=@atlas/server... run build",
+    "build:shared": "pnpm --filter=@atlas/bilibili... run build",
+    "build:server": "pnpm --filter=@atlas/server... run build",
     "importer": "node apps/importer/src/cli.ts",
     "server:backup": "pnpm run build:server && node apps/server/dist/operations/backup/backup.js",
     "server:restore-check": "pnpm run build:server && node apps/server/dist/operations/backup/restore-check.js"

@@ -44,7 +44,7 @@ pnpm --version
 pnpm install --frozen-lockfile
 ```
 
-`git pull` 拉取到 workspace 布局或锁文件更新后，首次启动常用开发命令会自动提示并执行一次 `pnpm install --frozen-lockfile`（已同步时跳过，失败时保留原锁文件并退出）；原有根目录 `.env*` 配置无需迁移。
+拉取新的锁文件后，照常运行 `pnpm dev` 或其他脚本，pnpm 会按锁文件更新本地依赖。手工修改 `package.json` 中的依赖后，运行 `pnpm install --no-frozen-lockfile` 更新 `pnpm-lock.yaml`，将两个文件一起提交。
 
 ### 前端预览（默认隔离模式）
 

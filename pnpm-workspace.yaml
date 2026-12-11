@@ -3,7 +3,8 @@ packages:
   - packages/*
 
 saveExact: true
-verifyDepsBeforeRun: false
+verifyDepsBeforeRun: install
+frozenLockfile: true
 
 allowBuilds:
   esbuild: true
