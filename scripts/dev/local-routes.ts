@@ -41,9 +41,6 @@ export function localRoutes({
     if (url.pathname === "/api/health")
       return Response.json(
         {
-          service: "nicokara-atlas",
-          success: true,
-          frontend: "vue",
           serving,
           localMode: upstream ? "proxy" : "isolated",
           apiOrigin: upstream,
