@@ -3,7 +3,7 @@ import { reportVideo, resolveVideoReports } from "@/modules/catalog/changes.js";
 import { readOpenReports } from "@/modules/catalog/read.js";
 import { fail } from "@/modules/catalog/model.js";
 import { expandLink, submitLinks } from "@/modules/submissions/service.js";
-import { account } from "@/http/request.js";
+import { account, accountOrKey } from "@/http/request.js";
 import type { ApiOptions, JsonRoute } from "@/http/request.js";
 
 /**
@@ -20,7 +20,7 @@ export const submissionRoutes: FastifyPluginAsync<ApiOptions> = async (
     submitLinks(
       pool,
       request.body,
-      await account(pool, request),
+      await accountOrKey(pool, request),
       readers,
       request.signal,
     ),
@@ -30,7 +30,7 @@ export const submissionRoutes: FastifyPluginAsync<ApiOptions> = async (
   app.post<JsonRoute>("/api/submissions/expand", async (request) =>
     expandLink(
       request.body,
-      await account(pool, request),
+      await accountOrKey(pool, request),
       readers,
       request.signal,
     ),

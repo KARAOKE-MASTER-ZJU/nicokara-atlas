@@ -7,7 +7,7 @@ import { tokenHash } from "../../dist/modules/accounts/credentials.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
 
-async function setup() {
+async function setup(readers = {}) {
   const db = await openTestDatabase();
   const id = randomUUID();
   await db.query(
@@ -18,7 +18,7 @@ async function setup() {
     "INSERT INTO user_sessions VALUES($1,$2,now()+interval '1 hour')",
     [tokenHash("admin-token"), id],
   );
-  const api = createTestApp(db, { readers: {} });
+  const api = createTestApp(db, { readers });
   const call = async (method, url, body, token = "admin-token") => {
     const response = await api.inject({
       method,
@@ -34,18 +34,20 @@ async function setup() {
       body: response.body ? response.json() : null,
     };
   };
-  /** 添加一个工作程序并发心跳 */
-  const worker = async (scopes, capabilities) => {
+  const issue = async (scopes) => {
     const created = await call("POST", "/keys", { name: "w", scopes });
     assert.equal(created.status, 201, JSON.stringify(created.body));
-    const token = created.body.token;
-    await call(
-      "POST",
-      "/workers/heartbeat",
-      { version: "1", capabilities },
-      token,
-    );
-    return (method, url, body) => call(method, url, body, token);
+    return {
+      id: created.body.id,
+      request: (method, url, body) =>
+        call(method, url, body, created.body.token),
+    };
+  };
+  /** 添加一个工作程序并发心跳 */
+  const worker = async (scopes, capabilities) => {
+    const { request } = await issue(scopes);
+    await request("POST", "/workers/heartbeat", { version: "1", capabilities });
+    return request;
   };
   const video = (id, data) => ({
     type: "video.create",
@@ -67,7 +69,7 @@ async function setup() {
   });
   const read = async (id) =>
     (await call("GET", "/library?all=1")).body.videos.find((v) => v.id === id);
-  return { db, call, worker, read };
+  return { db, call, worker, issue, read };
 }
 
 test("人声检测 Key 用统一的写入接口改人声：别的字段不动，操作日志记在这个 Key 名下", async () => {
@@ -198,6 +200,180 @@ test("每个 Key 一块自己的存储：能读写删，别的 Key 看不到；�
     await call("DELETE", "/keys/" + key.id, {});
     const left = await db.query("SELECT count(*)::int AS n FROM key_storage");
     assert.equal(left.rows[0].n, 0);
+  } finally {
+    await db.end();
+  }
+});
+
+const karaoke = "BV1aa411c7mA";
+const collectionLink = "https://space.bilibili.com/101/lists/1?type=season";
+const submissionReaders = {
+  async video(bvid) {
+    return {
+      bvid,
+      title: "春日影 KTV",
+      parts: [{ page: 1, cid: 101, duration: 240 }],
+    };
+  },
+  async source() {
+    return { items: [{ bvid: karaoke, title: "春日影 KTV" }], finished: true };
+  },
+};
+
+function assertKeyForbidden(response) {
+  assert.equal(response.status, 403, JSON.stringify(response.body));
+  assert.equal(response.body.code, "KEY_FORBIDDEN");
+}
+
+test("收录 Key 能展开链接、新建歌曲和挂歌，不能代为审核或编辑其他字段", async () => {
+  const { db, issue, read, call } = await setup(submissionReaders);
+  try {
+    const { id, request } = await issue(["collect"]);
+    const source = await request("POST", "/submissions/expand", {
+      link: collectionLink,
+    });
+    assert.equal(source.status, 200);
+    assert.deepEqual(
+      source.body.items.map((item) => item.link),
+      [karaoke],
+    );
+    const song = {
+      id: "s_collect",
+      title: "春日影",
+      artists: ["MyGO!!!!!"],
+      aliases: ["Haru Hikage"],
+    };
+    const created = await request("POST", "/songs", song);
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const catalog = await request("GET", "/library");
+    assert.equal(catalog.status, 200);
+    const saved = catalog.body.songs.find((item) => item.id === song.id);
+    assert.deepEqual(saved.artists, song.artists);
+    assert.deepEqual(saved.aliases, song.aliases);
+    assertKeyForbidden(await request("GET", "/library?all=1"));
+    assertKeyForbidden(
+      await request("POST", "/submissions", {
+        links: [karaoke],
+        reviewed: true,
+      }),
+    );
+    const submitted = await request("POST", "/submissions", {
+      links: [karaoke],
+      songId: song.id,
+    });
+    assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+    const [item] = submitted.body.results;
+    assert.equal(item.status, "created", JSON.stringify(item));
+    assert.equal((await read(item.id)).status, "unreviewed");
+    assert.equal(item.songId, song.id);
+    const moved = await request("PATCH", "/videos/" + item.id, {
+      songId: "s_one",
+    });
+    assert.equal(moved.status, 200);
+    assert.equal((await read(item.id)).songId, "s_one");
+    for (const [method, url, body] of [
+      ["PATCH", "/videos/" + item.id, { status: "reviewed" }],
+      ["PATCH", "/videos/" + item.id, { status: "rejected" }],
+      ["PATCH", "/videos/" + item.id, { vocal: "off" }],
+      ["DELETE", "/videos/" + item.id, {}],
+      ["POST", "/songs", { title: "另一个版本", groupId: "group" }],
+      ["PATCH", "/songs/" + song.id, { title: "改名" }],
+    ])
+      assertKeyForbidden(await request(method, url, body));
+    for (const [entity, entityId, actions] of [
+      ["song", song.id, ["create"]],
+      ["video", item.id, ["create", "update"]],
+    ]) {
+      const audit = await call(
+        "GET",
+        "/audit?entity=" + entity + "&id=" + entityId,
+      );
+      assert.deepEqual(audit.body.map((row) => row.action).sort(), actions);
+      assert.ok(audit.body.every((row) => row.actor === "key:" + id));
+    }
+  } finally {
+    await db.end();
+  }
+});
+
+test("审核 Key 能从全量曲库取到待入库资源并通过或排除，只能处理审核队列", async () => {
+  const { db, call, issue, read } = await setup();
+  try {
+    const review = await issue(["review"]);
+    const vocal = await issue(["vocal"]);
+    for (const { request } of [review, vocal]) {
+      assertKeyForbidden(
+        await request("POST", "/submissions", { links: [karaoke] }),
+      );
+      assertKeyForbidden(
+        await request("POST", "/submissions/expand", { link: collectionLink }),
+      );
+    }
+    for (const [id, status] of [
+      ["v_a1", "pending"],
+      ["v_a2", "unreviewed"],
+    ]) {
+      assert.equal(
+        (await call("PATCH", "/videos/" + id, { status })).status,
+        200,
+      );
+    }
+    const publicCatalog = await review.request("GET", "/library");
+    assert.ok(!publicCatalog.body.videos.some((item) => item.id === "v_a1"));
+    const queue = await review.request("GET", "/library?all=1");
+    assert.equal(queue.status, 200);
+    assert.equal(
+      queue.body.videos.find((item) => item.id === "v_a1").status,
+      "pending",
+    );
+    const decision = await review.request("POST", "/changes", {
+      changes: [
+        { type: "video.update", id: "v_a1", data: { status: "reviewed" } },
+        { type: "video.update", id: "v_a2", data: { status: "rejected" } },
+      ],
+    });
+    assert.equal(decision.status, 200, JSON.stringify(decision.body));
+    assert.equal((await read("v_a1")).status, "reviewed");
+    assert.equal((await read("v_a2")).status, "rejected");
+    const history = await call("GET", "/audit?entity=video&id=v_a2");
+    assert.ok(
+      history.body.some(
+        (row) =>
+          row.actor === "key:" + review.id && row.after?.status === "rejected",
+      ),
+    );
+    for (const [method, url, body] of [
+      ["PATCH", "/videos/v_a1", { status: "pending" }],
+      ["PATCH", "/videos/v_a2", { status: "reviewed" }],
+      ["PATCH", "/videos/v_a1", { status: "rejected" }],
+      ["PATCH", "/videos/v_a1", { songId: "s_one" }],
+      ["DELETE", "/videos/v_a2", {}],
+      ["POST", "/songs", { title: "新曲" }],
+    ])
+      assertKeyForbidden(await review.request(method, url, body));
+  } finally {
+    await db.end();
+  }
+});
+
+test("同时拥有收录和审核权限时，只有显式传 reviewed: true 才直接收为已审核", async () => {
+  const { db, issue, read } = await setup(submissionReaders);
+  try {
+    const { request } = await issue(["collect", "review"]);
+    for (const [bvid, options, expected] of [
+      [karaoke, {}, "unreviewed"],
+      ["BV1bb411c7mB", { reviewed: false }, "unreviewed"],
+      ["BV1cc411c7mC", { reviewed: true }, "reviewed"],
+    ]) {
+      const response = await request("POST", "/submissions", {
+        links: [bvid],
+        ...options,
+      });
+      assert.equal(response.status, 200);
+      const [item] = response.body.results;
+      assert.equal(item.status, "created", JSON.stringify(item));
+      assert.equal((await read(item.id)).status, expected);
+    }
   } finally {
     await db.end();
   }

@@ -26,7 +26,11 @@ import * as repository from "./repository.js";
 import { useQuota } from "./quota.js";
 import { checkCategoryNames, lockCategoryNames } from "./category-names.js";
 import { clearPreferencesForMovedVideo } from "@/modules/favorites/repository.js";
-import { checkKeyChanges } from "@/modules/keys/permissions.js";
+import {
+  checkKeyChanges,
+  checkKeyVideoReview,
+  requireKeyAction,
+} from "@/modules/keys/permissions.js";
 
 type Snapshot = CatalogSong | CatalogVideo | CatalogCategory;
 type Fields = Record<string, unknown>;
@@ -34,6 +38,7 @@ type Fields = Record<string, unknown>;
 interface Context {
   client: PoolClient;
   actor: string;
+  keyActor: Actor | undefined;
   // 可以整理曲库：排除、删除、改曲名演唱者、整理分类（见 canCurate）
   curator: boolean;
   // 可以写程序读来的资源信息（新建资源，改标题、时长、UP 主、优先级、可用）：
@@ -263,20 +268,21 @@ async function update(
     }
   }
   const extra: Record<string, unknown> = {};
-  if (
-    entity !== "category" &&
-    columns.status !== undefined &&
-    columns.status !== (current as CatalogSong | CatalogVideo).status
-  ) {
-    // 机器收录的资源（待入库、未审核）谁都可以标为通过（人手动添加待入库的同一链接也算）；
-    // 排除、撤销排除和其余状态改动要能整理
-    const approve =
-      entity === "video" &&
-      columns.status === "reviewed" &&
-      ["pending", "unreviewed"].includes((current as CatalogVideo).status);
-    if (!context.curator && !approve)
-      throw curateDenied(entity === "song" ? "排除歌曲" : "排除资源");
-    if (entity === "video") extra.reviewed_by = actor;
+  if (entity !== "category" && columns.status !== undefined) {
+    const previous = (current as CatalogSong | CatalogVideo).status;
+    if (entity === "video" && context.keyActor) {
+      checkKeyVideoReview(context.keyActor, previous, columns.status);
+    } else if (previous !== columns.status && !context.curator) {
+      // 普通账号可通过机器收录的资源，排除和撤销排除须有整理权限。
+      const approve =
+        entity === "video" &&
+        columns.status === "reviewed" &&
+        ["pending", "unreviewed"].includes(previous);
+      if (!approve)
+        throw curateDenied(entity === "song" ? "排除歌曲" : "排除资源");
+    }
+    if (entity === "video" && previous !== columns.status)
+      extra.reviewed_by = actor;
   }
   try {
     await repository.updateOne(client, entity, current.id, columns, extra);
@@ -509,7 +515,9 @@ export async function applyChanges(
     throw fail(400, "没有要保存的修改");
   if (changes.length > MAX_CHANGES)
     throw fail(400, `一次最多保存 ${MAX_CHANGES} 条修改`);
-  checkKeyChanges(actor, changes);
+  // collected 只由收录或失效检查传入，changes 由流水线从视频详情生成。
+  if (collected) requireKeyAction(actor, "submitVideos");
+  else checkKeyChanges(actor, changes);
   // 收录不占改动额度：每次最多几个视频，还要等 B 站限速，本来就刷不快；
   // 额度留给之后的挂歌和编辑
   if (!collected) useQuota(actor, changes.length);
@@ -520,6 +528,7 @@ export async function applyChanges(
     const context = {
       client,
       actor: key,
+      keyActor: actor.kind === "key" ? actor : undefined,
       curator: canCurate(actor),
       collector: collected || actor.kind === "system" || canManage(actor),
     };

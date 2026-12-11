@@ -156,7 +156,7 @@ create table task_runs (
 create index task_runs_started on task_runs (started_at desc);
 
 -- API Key：一个 Key 就是一个外部工作程序（企划导入、人声检测等），也是一个操作者（docs/importer.md §4.1）；
--- 只存哈希，明文只在生成时显示一次。scopes 是授予它的权限名（import、vocal），每项允许什么见 modules/keys/permissions.ts
+-- 只存哈希，明文只在生成时显示一次。scopes 是授予它的权限名（import、vocal、collect、review），每项允许什么见 modules/keys/permissions.ts
 create table api_keys (
   id text primary key,
   name text not null,

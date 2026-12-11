@@ -6,6 +6,7 @@ import type { Actor } from "@/modules/accounts/model.js";
 import { applyChanges } from "@/modules/catalog/changes.js";
 import { rememberUploader } from "@/modules/catalog/repository.js";
 import { recordSubmission } from "@/modules/status/runs.js";
+import { requireKeyAction } from "@/modules/keys/permissions.js";
 import {
   checkId,
   fail,
@@ -97,12 +98,14 @@ export async function submitLinks(
   signal?: AbortSignal,
 ): Promise<{ results: PartResult[] }> {
   requireEditor(actor);
+  requireKeyAction(actor, "submitVideos");
   if (!isRecord(input) || !Array.isArray(input.links) || !input.links.length)
     throw fail(400, "请粘贴要收录的视频链接");
   if (input.links.length > MAX_LINKS)
     throw fail(400, `一次最多提交 ${MAX_LINKS} 个视频`);
   const { reviewed = false } = input;
   if (typeof reviewed !== "boolean") throw fail(400, "reviewed 必须是布尔值");
+  if (reviewed) requireKeyAction(actor, "reviewVideos");
   const songId =
     input.songId === undefined || input.songId === null
       ? null
@@ -353,6 +356,7 @@ export async function expandLink(
   signal?: AbortSignal,
 ) {
   requireEditor(actor);
+  requireKeyAction(actor, "submitVideos");
   if (!isRecord(input) || typeof input.link !== "string")
     throw fail(400, "请粘贴合集、收藏夹或 UP 主链接");
   const target = parseSubmission(input.link);

@@ -934,8 +934,7 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
           >
         </fieldset>
         <p class="dialog-hint">
-          会为它生成专属的 API
-          Key，只能领、只能交勾选的这几种任务，改不了曲库；吊销后立即失效。
+          工作程序凭此 API Key 执行勾选的操作。吊销后立即失效。
         </p>
       </template>
       <template v-else>

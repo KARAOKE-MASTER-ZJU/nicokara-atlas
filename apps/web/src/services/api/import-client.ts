@@ -6,17 +6,19 @@ export interface Worker {
   readonly name: string;
   readonly version: string;
   readonly capabilities: readonly string[];
-  // 它能做的事：import 企划导入、vocal 人声检测
+  // 管理员授予这个工作程序的权限
   readonly scopes: readonly WorkerScope[];
   readonly createdAt: string;
   readonly lastSeenAt: string | null;
   readonly online: boolean;
 }
 
-export type WorkerScope = "import" | "vocal";
+export type WorkerScope = "import" | "vocal" | "collect" | "review";
 export const workerScopes: Record<WorkerScope, string> = {
   import: "企划导入",
   vocal: "人声检测",
+  collect: "收录",
+  review: "审核",
 };
 
 export interface WorkerJob {

@@ -8,7 +8,10 @@ interface Permission {
   readonly jobs?: readonly string[];
   // 能交企划目录、查已有编号
   readonly catalogs?: boolean;
-  // 能通过曲库的统一写入接口（/api/changes、PATCH /api/videos/:id 等）修改的字段，按记录类型列出
+  readonly submitVideos?: boolean;
+  readonly reviewVideos?: boolean;
+  readonly readFullCatalog?: boolean;
+  // 曲库写入接口允许的字段，按具体操作列出，例如 song.create 和 video.update。
   readonly fields?: Readonly<Partial<Record<string, readonly string[]>>>;
 }
 
@@ -18,7 +21,21 @@ interface Permission {
  */
 export const KEY_PERMISSIONS = {
   import: { label: "企划导入", jobs: ["import"], catalogs: true },
-  vocal: { label: "人声检测", fields: { video: ["vocal"] } },
+  vocal: { label: "人声检测", fields: { "video.update": ["vocal"] } },
+  collect: {
+    label: "收录",
+    submitVideos: true,
+    fields: {
+      "song.create": ["title", "artists", "aliases"],
+      "video.update": ["songId"],
+    },
+  },
+  review: {
+    label: "审核",
+    reviewVideos: true,
+    readFullCatalog: true,
+    fields: { "video.update": ["status"] },
+  },
 } as const satisfies Record<string, Permission>;
 
 export type KeyPermission = keyof typeof KEY_PERMISSIONS;
@@ -46,31 +63,53 @@ export const canRunJob = (actor: Actor, kind: string) =>
 export const canSubmitCatalogs = (actor: Actor) =>
   granted(actor).some((permission) => permission.catalogs);
 
-/**
- * 曲库写入时 Key 的权限：只能改已有记录（`<类型>.update`），改的每个字段都要被授予；
- * 新建、删除和没授予的字段一律 403。登录账号不在这里检查，按账号分级走
- * @param actor 操作者
- * @param changes 这批修改（已确认是数组）
- */
+const keyForbidden = () =>
+  fail(403, "这个 API Key 没有这项操作的权限", "KEY_FORBIDDEN");
+
+/** 验证 Key 是否获准执行操作。登录账号另按账号分级检查。 */
+export function requireKeyAction(
+  actor: Actor,
+  action: "submitVideos" | "reviewVideos" | "readFullCatalog",
+) {
+  if (
+    actor.kind === "key" &&
+    !granted(actor).some((permission) => permission[action])
+  )
+    throw keyForbidden();
+}
+
+/** 审核 Key 只能通过或排除待入库、未审核的资源；重复同一个决定允许重试。 */
+export function checkKeyVideoReview(
+  actor: Actor,
+  current: string,
+  requested: unknown,
+) {
+  requireKeyAction(actor, "reviewVideos");
+  if (
+    (requested !== "reviewed" && requested !== "rejected") ||
+    (requested !== current && current !== "pending" && current !== "unreviewed")
+  )
+    throw keyForbidden();
+}
+
+/** 曲库的一批写入必须逐项获得授权；同一个 Key 的多项权限可以合用。 */
 export function checkKeyChanges(actor: Actor, changes: readonly unknown[]) {
   if (actor.kind !== "key") return;
   const fields = new Map<string, Set<string>>();
   for (const permission of granted(actor))
-    for (const [entity, names] of Object.entries(permission.fields ?? {}))
+    for (const [type, names] of Object.entries(permission.fields ?? {}))
       for (const name of names ?? [])
-        fields.set(entity, (fields.get(entity) ?? new Set()).add(name));
+        fields.set(type, (fields.get(type) ?? new Set()).add(name));
   for (const change of changes) {
     const type = isRecord(change) ? change.type : undefined;
-    const [entity, verb] = typeof type === "string" ? type.split(".") : [];
-    const allowed = entity ? fields.get(entity) : undefined;
+    const allowed = typeof type === "string" ? fields.get(type) : undefined;
     const data = isRecord(change) && isRecord(change.data) ? change.data : null;
     if (
-      verb !== "update" ||
       !allowed ||
       !data ||
       !Object.keys(data).length ||
       !Object.keys(data).every((name) => allowed.has(name))
     )
-      throw fail(403, "这个 API Key 没有这项修改的权限", "KEY_FORBIDDEN");
+      throw keyForbidden();
   }
 }

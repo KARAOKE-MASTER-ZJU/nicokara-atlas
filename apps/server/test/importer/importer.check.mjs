@@ -407,10 +407,12 @@ test("API Key 只能调用导入程序接口：交目录、查已有编号可以
     ]) {
       const response = await importer(method, url, body);
       assert.equal(response.status, 403, method + " " + url);
-      // 曲库写入接口认 Key，按授予的权限拒绝；其他接口直接不收 Key
+      // 曲库写入、收录和读取全量曲库按 Key 的权限判断。
       assert.equal(
         response.body.code,
-        url === "/changes" ? "KEY_FORBIDDEN" : "KEY_NOT_ALLOWED",
+        ["/changes", "/submissions", "/library?all=1"].includes(url)
+          ? "KEY_FORBIDDEN"
+          : "KEY_NOT_ALLOWED",
         method + " " + url,
       );
     }

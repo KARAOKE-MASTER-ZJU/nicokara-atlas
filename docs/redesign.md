@@ -184,7 +184,7 @@ create table api_keys (
   id         text primary key,
   name       text not null,            -- 一个 Key 就是一个工作程序，见 importer.md §4.1
   key_hash   text not null,
-  scopes     text[] not null,          -- 权限：import | vocal，定义在 modules/keys/permissions.ts
+  scopes     text[] not null,          -- 权限：import、vocal、collect、review，定义在 modules/keys/permissions.ts
   created_at timestamptz not null default now(),
   revoked_at timestamptz
 );
@@ -239,7 +239,7 @@ create table api_keys (
 
 省略 `reviewed` 或传 `false` 时，新资源按订阅的规则自动挂歌，符合 §4 卡拉 OK 条件的记为未审核，其余进待入库。如果传了 `songId`，单 P 视频或链接明确指定的分 P 直接挂到该歌；整段多 P 链接仍逐 P 匹配。
 
-网页手动添加时传 `reviewed: true`。新资源和本次通过的待入库资源都以已审核、未挂歌的状态保存，`songId` 只用于推荐。已收录和已排除的分 P 返回原记录。
+网页手动添加时传 `reviewed: true`。持 Key 的程序需要「收录」权限，显式传 `true` 时还需「审核」权限。新资源和本次通过的待入库资源都以已审核、未挂歌的状态保存，`songId` 只用于推荐。已收录和已排除的分 P 返回原记录。
 
 打开「关联歌曲」后，每个分 P 可以接受推荐、改选同名候选、搜索其他歌曲，或留空。点「关联」才通过 `POST /api/changes` 批量保存选中的 `video.update`。关闭或继续添加都会保留已入库的资源并丢弃本页选择。
 

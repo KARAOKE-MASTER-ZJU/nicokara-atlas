@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { applyChanges } from "@/modules/catalog/changes.js";
 import { readCatalog, readHistory } from "@/modules/catalog/read.js";
 import { requireEditor } from "@/modules/catalog/model.js";
+import { requireKeyAction } from "@/modules/keys/permissions.js";
 import { adminAudit } from "@/modules/catalog/admin-audit.js";
 import { revertBatch } from "@/modules/catalog/revert.js";
 import { account, accountOrKey, queryValue } from "@/http/request.js";
@@ -21,7 +22,11 @@ export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
   // 公开曲库可直接读取，编辑者可以取回含待审核和已排除项的全量曲库。
   app.get<QueryRoute>("/api/library", async (request) => {
     const all = queryValue(request.query, "all") === "1";
-    if (all) requireEditor(await account(pool, request));
+    if (all) {
+      const actor = await accountOrKey(pool, request);
+      requireEditor(actor);
+      requireKeyAction(actor, "readFullCatalog");
+    }
     return readCatalog(pool, all);
   });
 
