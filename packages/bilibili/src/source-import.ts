@@ -35,8 +35,7 @@ interface SourceArchive {
   pubdate?: number;
 }
 interface SourcePageWire {
-  list?: { vlist?: SourceArchive[] };
-  page?: { count?: number; total?: number };
+  page?: { total?: number };
   media_list?: SourceArchive[] | null;
   medias?: SourceArchive[] | null;
   archives?: SourceArchive[];
@@ -45,10 +44,6 @@ interface SourcePageWire {
 }
 import { jsonResult as json } from "./result.js";
 
-const uploaderSessions = new WeakMap<
-  BilibiliGateway,
-  { mid?: string; expiresAt: number }
->();
 const favoriteListPath = "/x/v3/fav/resource/list";
 const favoriteInfoPath = "/x/v3/fav/folder/info";
 function uploaderLength(seconds: unknown) {
@@ -187,9 +182,11 @@ export async function readSourcePage(
   } catch (error) {
     return json({ message: (error as Error).message }, 400);
   }
+  // UP 主列表第 2 页起按上一页给的游标读，其他来源只按页码。
   if (
-    after !== undefined &&
-    (kind !== "uploader" || pn === 1 || !/^[1-9]\d{0,19}$/.test(after))
+    kind === "uploader" && pn > 1
+      ? !/^[1-9]\d{0,19}$/.test(after ?? "")
+      : after !== undefined
   )
     return json({ message: "来源分页游标无效" }, 400);
   const referer =
@@ -222,18 +219,16 @@ export async function readSourcePage(
   const get = async <T extends SourcePageWire | null = SourcePageWire>(
     path: string,
     params: Record<string, unknown>,
-    { signed = false } = {},
   ) => {
-    const url = "https://api.bilibili.com" + path;
     const body = await gateway.get<UpstreamEnvelope<T>>(
-      signed
-        ? url
-        : url + "?" + new URLSearchParams(params as Record<string, string>),
+      "https://api.bilibili.com" +
+        path +
+        "?" +
+        new URLSearchParams(params as Record<string, string>),
       {
         label: "来源",
         signal,
         referer,
-        sign: signed ? params : undefined,
         allowedCodes: missingCodes(path),
       },
     );
@@ -246,100 +241,61 @@ export async function readSourcePage(
       hasMore: boolean | number | undefined,
       nextSourceCursor: string | undefined;
     if (kind === "uploader") {
-      const session = uploaderSessions.get(gateway);
-      let fallback =
-        !!after ||
-        (session?.mid === source.mid && session!.expiresAt > Date.now());
-      if (!fallback) {
-        try {
-          const data = await get(
-            "/x/space/wbi/arc/search",
-            { ...source, pn, ps: 30, order: "pubdate", platform: "web" },
-            { signed: true },
-          );
-          rows = data.list?.vlist;
-          total = Number(data.page?.count);
-        } catch (error) {
-          signal.throwIfAborted();
-          if (!(error as BilibiliError).searchRejected) throw error;
-          fallback = true;
-        }
+      // The public playback list uses an archive ID cursor, not a page number.
+      const data = await get("/x/v2/medialist/resource/list", {
+        type: 1,
+        biz_id: source.mid,
+        otype: 2,
+        ps: 30,
+        direction: false,
+        desc: true,
+        sort_field: 1,
+        tid: 0,
+        with_current: false,
+        ...(after ? { oid: after } : {}),
+      });
+      // Counts include inaccessible uploads and can change between requests.
+      // A short page is not terminal: follow its cursor until has_more=false.
+      rows =
+        data.media_list === null && data.has_more === false
+          ? []
+          : data.media_list;
+      if (
+        typeof data.has_more !== "boolean" ||
+        !Array.isArray(rows) ||
+        rows.length > 30 ||
+        (!rows.length && data.has_more) ||
+        rows.some(
+          (row) =>
+            !/^BV[0-9A-Za-z]{10}$/.test(row.bv_id || "") ||
+            !/^[1-9]\d*$/.test(String(row.id)) ||
+            !/^[1-9]\d*$/.test(String(row.upper?.mid)),
+        )
+      )
+        throw Error("UP 主视频列表分页不完整，请稍后继续");
+      if (new Set(rows.map((row) => row.bv_id)).size !== rows.length)
+        throw Error("UP 主视频列表包含重复视频，请稍后继续");
+      for (const row of rows) {
+        if (String(row.upper!.mid) === source.mid) continue;
+        // Collaborations appear in a participant's space under the lead UP's ID.
+        const view = await readVideoDetails(gateway, row.bv_id!, { signal });
+        if (
+          !view.data?.staff?.some((member) => String(member.mid) === source.mid)
+        )
+          throw Error("UP 主视频列表包含非本人或联合投稿的视频，请稍后继续");
       }
-      if (fallback) {
-        // The public playback list uses an archive ID cursor, not a page number.
-        // Old jobs without a saved cursor replay preceding list pages once.
-        let oid = after || "",
-          page = after ? pn : 1;
-        for (; page <= pn; page++) {
-          const data = await get("/x/v2/medialist/resource/list", {
-            type: 1,
-            biz_id: source.mid,
-            otype: 2,
-            ps: 30,
-            direction: false,
-            desc: true,
-            sort_field: 1,
-            tid: 0,
-            with_current: false,
-            ...(oid ? { oid } : {}),
-          });
-          // Counts include inaccessible uploads and can change between requests.
-          // A short page is not terminal: follow its cursor until has_more=false.
-          rows =
-            data.media_list === null && data.has_more === false
-              ? []
-              : data.media_list;
-          if (
-            typeof data.has_more !== "boolean" ||
-            !Array.isArray(rows) ||
-            rows.length > 30 ||
-            (!rows.length && data.has_more) ||
-            rows.some(
-              (row) =>
-                !/^BV[0-9A-Za-z]{10}$/.test(row.bv_id || "") ||
-                !/^[1-9]\d*$/.test(String(row.id)) ||
-                !/^[1-9]\d*$/.test(String(row.upper?.mid)),
-            )
-          )
-            throw Error("UP 主备用视频列表分页不完整，请稍后继续");
-          if (new Set(rows.map((row) => row.bv_id)).size !== rows.length)
-            throw Error("UP 主备用视频列表包含重复视频，请稍后继续");
-          for (const row of rows) {
-            if (String(row.upper!.mid) === source.mid) continue;
-            // Collaborations appear in a participant's space under the lead UP's ID.
-            const view = await readVideoDetails(gateway, row.bv_id!, {
-              signal,
-            });
-            if (
-              !view.data?.staff?.some(
-                (member) => String(member.mid) === source.mid,
-              )
-            )
-              throw Error(
-                "UP 主备用视频列表包含非本人或联合投稿的视频，请稍后继续",
-              );
-          }
-          hasMore = data.has_more;
-          total = page === 1 && !hasMore ? rows.length : null;
-          const next = String(rows.at(-1)?.id || "");
-          if (rows.length && next === oid)
-            throw Error("UP 主备用视频列表游标未推进，请稍后继续");
-          oid = next;
-          if (!hasMore && page < pn)
-            throw Error("UP 主备用视频列表游标已超出公开范围，请重新导入");
-        }
-        nextSourceCursor = oid;
-        rows = rows!.map((row) => ({
-          bvid: row.bv_id,
-          title: row.title,
-          length: uploaderLength(row.duration),
-          created: row.pubtime,
-        }));
-        uploaderSessions.set(gateway, {
-          mid: source.mid,
-          expiresAt: Date.now() + 30 * 60 * 1000,
-        });
-      }
+      hasMore = data.has_more;
+      total = pn === 1 && !hasMore ? rows.length : null;
+      const next = String(rows.at(-1)?.id || "");
+      if (rows.length && next === after)
+        throw Error("UP 主视频列表游标未推进，请稍后继续");
+      nextSourceCursor = next || undefined;
+      rows = rows!.map((row) => ({
+        bvid: row.bv_id,
+        title: row.title,
+        length: uploaderLength(row.duration),
+        created: row.pubtime,
+      }));
     } else if (kind === "favorite") {
       const data = await get<SourcePageWire | null>(favoriteListPath, {
         ...source,

@@ -111,10 +111,7 @@ const bilibiliFeatures: BilibiliFeature[] = [
   { name: "视频详情", paths: ["api.bilibili.com/x/web-interface/wbi/view"] },
   {
     name: "UP 主投稿列表",
-    paths: [
-      "api.bilibili.com/x/space/wbi/arc/search",
-      "api.bilibili.com/x/v2/medialist/resource/list",
-    ],
+    paths: ["api.bilibili.com/x/v2/medialist/resource/list"],
   },
   {
     name: "合集和收藏夹",

@@ -21,7 +21,7 @@ export { BilibiliRequestPolicy } from "./request-policy.js";
 export type { RequestPolicyOptions } from "./request-policy.js";
 export { readSearchPage } from "./search-results.js";
 export { detectImportSource, parseImportSource } from "./source-import.js";
-export { buildVisitorCookie, signSourceQuery } from "./gateway.js";
+export { buildVisitorCookie } from "./gateway.js";
 export { fetchUpstream } from "./upstream.js";
 export {
   applyVideoWeight,

@@ -86,7 +86,7 @@ function signingSalt(images: WbiImages | undefined) {
     .join("")
     .slice(0, 32);
 }
-export function signSourceQuery(
+function signSourceQuery(
   params: Record<string, unknown>,
   images: WbiImages | undefined,
   now = Date.now(),

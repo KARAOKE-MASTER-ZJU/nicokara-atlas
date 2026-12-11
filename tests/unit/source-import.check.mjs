@@ -4,7 +4,6 @@ import {
   createBilibiliClient,
   detectImportSource,
   parseImportSource,
-  signSourceQuery,
 } from "@atlas/bilibili";
 import { planSourceImport } from "@atlas/shared/rules/new-resource-rules";
 import { withVisitor } from "../helpers/bilibili-visitor.mjs";
@@ -86,88 +85,6 @@ test("source input accepts UID and current/legacy collection and favorite links,
     parseImportSource("uploader", "https://bilibili.com.evil.test/123"),
   );
   assert.throws(() => parseImportSource("season", "456"));
-});
-
-test("UP video pages use signed parameters", async () => {
-  const urls = [];
-  const response = await readSourcePage(
-    { kind: "uploader", input: "123", page: 2 },
-    {
-      fetcher: async (url) => {
-        urls.push(url);
-        return Response.json({
-          code: 0,
-          data: {
-            list: { vlist: [{ bvid, title: "video" }] },
-            page: { count: 31 },
-          },
-        });
-      },
-    },
-  );
-  const body = response.body;
-  assert.equal(response.status, 200);
-  assert.equal(body.finished, true);
-  assert.equal(body.items[0].bvid, bvid);
-  const query = new URL(urls[0]).searchParams;
-  assert.equal(query.get("pn"), "2");
-  assert.equal(query.get("mid"), "123");
-  assert.match(query.get("w_rid"), /^[0-9a-f]{32}$/);
-  assert.equal(
-    signSourceQuery(
-      { mid: 123 },
-      {
-        img_url: "https://x/" + "a".repeat(32) + ".png",
-        sub_url: "https://x/" + "b".repeat(32) + ".png",
-      },
-      1000,
-    ),
-    signSourceQuery(
-      { mid: 123 },
-      {
-        img_url: "https://x/" + "a".repeat(32) + ".png",
-        sub_url: "https://x/" + "b".repeat(32) + ".png",
-      },
-      1000,
-    ),
-  );
-});
-
-test("UP pagination covers all uploads and fingerprints include upload duration and publication time", async () => {
-  const results = [];
-  for (const [page, length, created] of [
-    [1, "02:00", 100],
-    [2, "03:00", 200],
-  ]) {
-    const response = await readSourcePage(
-      { kind: "uploader", input: "123", page },
-      {
-        fetcher: async () =>
-          Response.json({
-            code: 0,
-            data: {
-              list: {
-                vlist: [{ bvid, title: "普通标题", length, created }],
-              },
-              page: { count: 31 },
-            },
-          }),
-      },
-    );
-    assert.equal(response.status, 200);
-    const body = response.body;
-    assert.equal(body.finished, page === 2);
-    assert.equal(body.items.length, 1);
-    results.push(body.items[0]);
-    assert.deepEqual(JSON.parse(body.items[0].sourceSignature), [
-      "普通标题",
-      length,
-      null,
-      null,
-      created,
-    ]);
-  }
-  assert.notEqual(results[0].sourceSignature, results[1].sourceSignature);
 });
 
 test("rejected and malformed source pages are errors, never successful empty imports", async () => {
@@ -366,13 +283,11 @@ test("video reading retrieves source tags and preserves page metadata", async ()
   assert.equal(item.parts[0].duration, 120);
 });
 
-test("blocked UP listing uses public playback pagination and is remembered by the client", async () => {
+test("UP listing uses public playback pagination by cursor; fingerprints include duration and publication time", async () => {
   const calls = [];
   const fetcher = async (url, options) => {
     calls.push({ url, headers: options.headers });
     const path = new URL(url).pathname;
-    if (path === "/x/space/wbi/arc/search")
-      return new Response("blocked", { status: 412 });
     assert.equal(path, "/x/v2/medialist/resource/list");
     const next = new URL(url).searchParams.get("oid");
     if (next === "31")
@@ -422,21 +337,15 @@ test("blocked UP listing uses public playback pagination and is remembered by th
     null,
     100,
   ]);
-  assert.equal(calls.filter((c) => c.url.includes("/wbi/")).length, 1);
   const final = await read(3, "31");
   assert.equal(final.finished, true);
   assert.equal(final.items.length, 0);
   const cached = await read(2, "30");
   assert.equal(cached.finished, false);
-  assert.equal(calls.filter((c) => c.url.includes("/wbi/")).length, 1);
   assert.match(calls[0].headers.Referer, /space.bilibili.com\/123/);
-  // An old job on page 2 without a saved cursor replays page 1, not page 1 as page 2.
-  const legacy = await read(2);
-  assert.equal(legacy.items.length, 1);
-  assert.equal(calls.at(-1).url.includes("oid=30"), true);
 });
 
-test("UP ordinary upstream errors and cancellation do not trigger alternate requests", async () => {
+test("UP upstream errors and cancellation end the read without further requests", async () => {
   let calls = 0;
   const response = await readSourcePage(
     { kind: "uploader", input: "123" },
@@ -464,6 +373,7 @@ test("UP ordinary upstream errors and cancellation do not trigger alternate requ
   );
   for (const query of [
     { page: 1, after: "30" },
+    { page: 2 },
     { page: 2, after: "bad" },
     { page: 2, after: "0" },
   ]) {
@@ -484,8 +394,6 @@ test("UP short public pages include verified collaborations and stop only at exp
   const fetcher = async (url) => {
     const u = new URL(url);
     calls.push(u);
-    if (u.pathname === "/x/space/wbi/arc/search")
-      return Response.json({ code: -352 });
     if (u.pathname === "/x/web-interface/wbi/view")
       return Response.json({ code: 0, data: { staff: [{ mid: 123 }] } });
     const after = u.searchParams.get("oid");
@@ -545,15 +453,11 @@ test("UP empty end is explicit; missing lists and verification failures remain e
   const response = await readSourcePage(
     { kind: "uploader", input: "123" },
     {
-      fetcher: async (url) =>
-        Response.json(
-          new URL(url).pathname === "/x/space/wbi/arc/search"
-            ? { code: -352 }
-            : {
-                code: 0,
-                data: { media_list: null, has_more: false, total_count: 38 },
-              },
-        ),
+      fetcher: async () =>
+        Response.json({
+          code: 0,
+          data: { media_list: null, has_more: false, total_count: 38 },
+        }),
     },
   );
   assert.equal(response.status, 200);
