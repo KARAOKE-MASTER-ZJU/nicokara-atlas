@@ -151,23 +151,6 @@ async function searchPage(
   }
 }
 
-async function enrichCandidates<T, U>(
-  items: readonly T[],
-  enrich: (item: T) => Promise<U>,
-) {
-  const results = new Array<U>(items.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(4, items.length) }, async () => {
-      while (next < items.length) {
-        const index = next++;
-        results[index] = await enrich(items[index]);
-      }
-    }),
-  );
-  return results;
-}
-
 async function searchBilibili(
   keyword: string,
   signal: AbortSignal | undefined,
@@ -245,86 +228,93 @@ async function searchBilibili(
         (a, b) => b.videoWeight - a.videoWeight || b.favorites - a.favorites,
       );
   if (quick) return ranked.map((item) => applyVideoWeight(item, now));
-  // At most 20 extra collection detail requests per keyword; ordinary title
-  // candidates keep their existing coverage. No extra search query or sort.
-  let collections = 0;
-  const bounded = ranked.filter(
-    (item) =>
-      searchCandidateGate(item.title, item.tag, keyword) !== "collection" ||
-      ++collections <= 20,
-  );
-  const expanded = await enrichCandidates(bounded, (item) =>
-    enrichSearchCandidate(item, signal, searchStorage, gateway),
-  );
-  if (expanded.every((item) => item.metadataComplete !== false))
+  // 标题命中的视频直接进入结果，每个关键词最多核对排名靠前的 20 个合集。
+  const relevant: BilibiliVideo[] = [];
+  let collectionCount = 0;
+  let detailsRejected = false;
+  for (const item of ranked) {
+    signal?.throwIfAborted();
+    if (searchCandidateGate(item.title, item.tag, keyword) !== "collection") {
+      relevant.push(item);
+      continue;
+    }
+    if (++collectionCount > 20) continue;
+    if (detailsRejected) {
+      relevant.push(
+        incompleteCollection(item, "此前的合集详情请求被拒，本次未读取该合集"),
+      );
+      continue;
+    }
+    let collection: BilibiliVideo;
+    try {
+      collection = await enrichCollection(item, signal, searchStorage, gateway);
+    } catch (cause) {
+      signal?.throwIfAborted();
+      const error = cause as BilibiliError;
+      detailsRejected = !!error.searchRejected;
+      relevant.push(incompleteCollection(item, error.message));
+      continue;
+    }
+    // 读到完整目录后只保留有该曲的合集，无关合集不应挡住后续关键词变体。
+    if (
+      planSourceImport(
+        [{ id: "search-target", title: keyword }],
+        collection,
+      ).some((entry) => entry.trackId === "search-target")
+    )
+      relevant.push(collection);
+  }
+  if (relevant.every((item) => item.metadataComplete !== false))
     await searchStorage.delete(checkpointKey);
-  // An unrelated collection must not make handleSearch stop before trying the
-  // next existing spelling variant. Reuse attribution parsing for this gate.
-  const relevant = expanded.filter(
-    (item) =>
-      item.metadataComplete === false ||
-      searchCandidateGate(item.title, item.tag, keyword) !== "collection" ||
-      planSourceImport([{ id: "search-target", title: keyword }], item).some(
-        (entry) => entry.trackId === "search-target",
-      ),
-  );
   return relevant
     .map((item) => applyVideoWeight(item, now))
     .sort((a, b) => b.videoWeight - a.videoWeight);
 }
 
-async function enrichSearchCandidate(
+function incompleteCollection(
+  item: BilibiliVideo,
+  metadataError: string,
+): BilibiliVideo {
+  return { ...item, metadataComplete: false, metadataError, parts: [] };
+}
+
+async function enrichCollection(
   item: BilibiliVideo,
   signal: AbortSignal | undefined,
   searchStorage: SearchStorage,
   gateway: BilibiliGateway,
 ): Promise<BilibiliVideo> {
-  signal?.throwIfAborted();
   const key = "video-metadata-v1:" + item.bvid;
-  try {
-    const cached = (await searchStorage.get(key)) as
-      { expires: number; metadata: Partial<BilibiliVideo> } | undefined;
-    if (
-      cached &&
-      cached.expires > Date.now() &&
-      completeVideoDirectory(cached.metadata?.parts)
-    )
-      return { ...item, ...cached.metadata, metadataComplete: true };
-    // 补详情不排队：并发 4 条，和搜索页共用访客会话。
-    const view = await readVideoDetails(gateway, item.bvid, {
-      signal,
-      limited: false,
-    });
-    const pages = Array.isArray(view.data?.pages) ? view.data.pages : [];
-    if (
-      !completeVideoDirectory(pages) ||
-      (Number(view.data?.videos) > 0 &&
-        Number(view.data?.videos) !== pages.length)
-    )
-      throw Error("视频分P目录不完整");
-    const metadata = {
-      metadataComplete: true,
-      description: stripHtml(view.data?.desc || ""),
-      uploaderId: normalizeUploaderId(view.data?.owner?.mid) || item.uploaderId,
-      parts: pages.map((page) => ({
-        page: Number(page.page),
-        cid: Number(page.cid) || undefined,
-        part: stripHtml(page.part || ""),
-        duration: formatDuration(page.duration),
-      })),
-    };
-    if (pages.length && pages.every((page) => Number(page.duration) > 0))
-      await searchStorage.put(key, { expires: Date.now() + 1800000, metadata });
-    return { ...item, ...metadata };
-  } catch (error) {
-    signal?.throwIfAborted();
-    return {
-      ...item,
-      metadataComplete: false,
-      metadataError: (error as Error).message,
-      parts: [],
-    };
-  }
+  const cached = (await searchStorage.get(key)) as
+    { expires: number; metadata: Partial<BilibiliVideo> } | undefined;
+  if (
+    cached &&
+    cached.expires > Date.now() &&
+    completeVideoDirectory(cached.metadata?.parts)
+  )
+    return { ...item, ...cached.metadata, metadataComplete: true };
+  const view = await readVideoDetails(gateway, item.bvid, { signal });
+  const pages = Array.isArray(view.data?.pages) ? view.data.pages : [];
+  if (
+    !completeVideoDirectory(pages) ||
+    (Number(view.data?.videos) > 0 &&
+      Number(view.data?.videos) !== pages.length)
+  )
+    throw Error("视频分P目录不完整");
+  const metadata = {
+    metadataComplete: true,
+    description: stripHtml(view.data?.desc || ""),
+    uploaderId: normalizeUploaderId(view.data?.owner?.mid) || item.uploaderId,
+    parts: pages.map((page) => ({
+      page: Number(page.page),
+      cid: Number(page.cid) || undefined,
+      part: stripHtml(page.part || ""),
+      duration: formatDuration(page.duration),
+    })),
+  };
+  if (pages.length && pages.every((page) => Number(page.duration) > 0))
+    await searchStorage.put(key, { expires: Date.now() + 1800000, metadata });
+  return { ...item, ...metadata };
 }
 
 function completeVideoDirectory(parts: readonly BilibiliPart[] | undefined) {
