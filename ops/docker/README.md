@@ -57,7 +57,7 @@
    docker compose exec web node server/dist/main.js role "你的用户名" admin
    ```
 
-   最后一个参数也可以是 `trusted`（受信任账号）或 `user`（普通账号）。角色更改立即生效。
+   最后一个参数也可以是 `trusted`（受信任账号）或 `user`（普通账号）。角色更改立即生效。之后可在用户管理页把其他账号设为管理员，取消管理员身份仍用上述命令。
 
 ## 升级和回滚
 

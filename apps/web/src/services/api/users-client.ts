@@ -91,9 +91,9 @@ export async function listUsers(params: {
   };
 }
 
-/** 设为受信任或取消；停用与恢复见 status-client 的 setUserDisabled */
-export const setUserTrusted = async (id: string, trusted: boolean) =>
+/** 修改普通或受信任账号的角色。 */
+export const setUserRole = async (id: string, role: ManagedUser["role"]) =>
   apiRequest("/admin/users/" + encodeURIComponent(id), {
     method: "PATCH",
-    body: { role: trusted ? "trusted" : "user" },
+    body: { role },
   });

@@ -332,6 +332,7 @@ try {
   let verifyMode = "missing-then-ok";
   let unbindCount = 0;
   let forceBindRequired = false;
+  const roleWrites = [];
 
   const sampleLibrary = {
     version: "2",
@@ -479,7 +480,18 @@ try {
         },
       });
     }
-    if (url.pathname === "/api/admin/users")
+    if (
+      url.pathname === "/api/admin/users/u-1" &&
+      route.request().method() === "PATCH"
+    ) {
+      const body = route.request().postDataJSON();
+      roleWrites.push(body);
+      return route.fulfill({
+        json: { id: "u-1", username: "mika_ktv", role: body.role },
+      });
+    }
+    if (url.pathname === "/api/admin/users") {
+      const mikaRole = roleWrites.at(-1)?.role ?? "user";
       return route.fulfill({
         json: {
           users: [
@@ -487,7 +499,7 @@ try {
               id: "u-1",
               username: "mika_ktv",
               createdAt: "2026-11-05T00:00:00.000Z",
-              role: "user",
+              role: mikaRole,
               disabled: false,
               bilibiliMid: "38192041",
               bilibiliName: "美嘉唱K",
@@ -517,9 +529,16 @@ try {
           total: 2,
           page: 1,
           pageSize: 20,
-          counts: { all: 2, trusted: 0, user: 2, admin: 0, disabled: 0 },
+          counts: {
+            all: 2,
+            trusted: 0,
+            user: 1 + Number(mikaRole === "user"),
+            admin: Number(mikaRole === "admin"),
+            disabled: 0,
+          },
         },
       });
+    }
     return route.continue();
   });
 
@@ -688,6 +707,41 @@ try {
   await disableConfirm
     .getByText(/绑定过的 B 站账号也不能再绑定其他账号/)
     .waitFor();
+  await disableConfirm
+    .getByRole("button", { name: "取消", exact: true })
+    .click();
+
+  // 管理员授权须明确确认。授予后当前行随刷新显示新角色，不能再从网页改动。
+  const menuButton = mikaRow.locator("[data-user-menu]");
+  const promoteItem = mikaRow.getByRole("menuitem", { name: "设为管理员" });
+  const promoteDialog = bindPage.getByRole("dialog", { name: "设为管理员" });
+  await menuButton.click();
+  await promoteItem.click();
+  await promoteDialog.getByText(/确认将 mika_ktv 设为管理员/).waitFor();
+  assert(
+    await bindPage.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  );
+  await promoteDialog
+    .getByRole("button", { name: "取消", exact: true })
+    .click();
+  await promoteDialog.waitFor({ state: "hidden" });
+  assert.deepEqual(roleWrites, []);
+
+  await menuButton.click();
+  await promoteItem.click();
+  await promoteDialog
+    .getByRole("button", { name: "设为管理员", exact: true })
+    .click();
+  await bindPage
+    .getByText("已将「mika_ktv」设为管理员，对方刷新页面后生效", {
+      exact: true,
+    })
+    .waitFor();
+  await mikaRow.getByText("管理员", { exact: true }).waitFor();
+  assert.deepEqual(roleWrites, [{ role: "admin" }]);
+  assert.equal(await menuButton.count(), 0);
   await bindPage.close();
 
   // 五个管理/辅助页的 KeepAlive 保活、后台刷新、失败提示与换号清缓存

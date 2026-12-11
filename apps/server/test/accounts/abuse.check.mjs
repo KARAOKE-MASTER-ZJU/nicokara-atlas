@@ -464,15 +464,9 @@ test("普通账号只能补充曲库，整理要受信任账号，撤回只给�
       "受信任账号不能给别人升级",
     );
     assert.equal(
-      (await call("PATCH", "/admin/users/" + ids.member, { role: "admin" }))
+      (await call("PATCH", "/admin/users/" + ids.member, { role: "unknown" }))
         .status,
       400,
-    );
-    assert.equal(
-      (await call("PATCH", "/admin/users/" + ids.admin, { role: "user" }))
-        .status,
-      404,
-      "管理员账号不改",
     );
     const up = await call("PATCH", "/admin/users/" + ids.member, {
       role: "trusted",
@@ -502,6 +496,49 @@ test("普通账号只能补充曲库，整理要受信任账号，撤回只给�
   } finally {
     await db.end();
   }
+});
+
+test("管理员可通过用户管理页授予管理员身份，已有管理员的角色只能用命令修改", async (t) => {
+  const { db, ids, call } = await setup();
+  t.after(() => db.end());
+  const member = "/admin/users/" + ids.member;
+  for (const actor of ["member", "curator"]) {
+    assert.equal(
+      (await call("PATCH", member, { role: "admin" }, actor)).status,
+      403,
+    );
+  }
+  assert.equal(
+    (await call("GET", "/admin/users", undefined, "member")).status,
+    403,
+  );
+  const promoted = await call("PATCH", member, { role: "admin" });
+  assert.equal(promoted.status, 200);
+  assert.equal(promoted.body.role, "admin");
+  assert.equal(
+    (await call("GET", "/admin/users", undefined, "member")).status,
+    200,
+  );
+
+  for (const role of ["user", "trusted", "admin"]) {
+    assert.equal((await call("PATCH", member, { role })).status, 404);
+    assert.equal(
+      (await call("GET", "/users/session", undefined, "member")).body.role,
+      "admin",
+    );
+  }
+
+  const curator = "/admin/users/" + ids.curator;
+  assert.equal((await call("PATCH", curator, { disabled: true })).status, 200);
+  const restored = await call("PATCH", curator, {
+    disabled: false,
+    role: "admin",
+  });
+  assert.equal(restored.status, 200);
+  const page = await call("GET", "/admin/users", undefined, "member");
+  const user = page.body.users.find((row) => row.id === ids.curator);
+  assert.equal(user.role, "admin");
+  assert.equal(user.disabled, false);
 });
 
 test("角色命令即时改变原会话的权限，参数错误不改账号，全程不监听端口", async (t) => {

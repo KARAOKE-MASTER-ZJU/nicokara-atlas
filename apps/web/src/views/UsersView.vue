@@ -14,7 +14,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import { setUserDisabled } from "@/services/api/status-client.ts";
-import { listUsers, setUserTrusted } from "@/services/api/users-client.ts";
+import { listUsers, setUserRole } from "@/services/api/users-client.ts";
 import type {
   ManagedUser,
   UserFilter,
@@ -22,7 +22,7 @@ import type {
   UserSort,
 } from "@/services/api/users-client.ts";
 
-// 用户管理（管理员）：找账号、看他长期补了多少东西，设受信任或停用（docs/redesign.md §7）
+// 用户管理（管理员）：找账号、看他长期补了多少东西，设置角色或停用账号（docs/redesign.md §7）
 const notify = useNotice();
 const filters: readonly { id: UserFilter; label: string }[] = [
   { id: "all", label: "全部" },
@@ -153,7 +153,7 @@ function leave() {
   showRefreshing.value = false;
   document.removeEventListener("pointerdown", pressedOutside);
   closeMenu();
-  confirmOpen.value = false;
+  confirmation.value = null;
 }
 onActivated(() => {
   active = true;
@@ -183,7 +183,7 @@ async function run(
 const toggleTrusted = (user: ManagedUser) =>
   run(
     user,
-    () => setUserTrusted(user.id, user.role !== "trusted"),
+    () => setUserRole(user.id, user.role === "trusted" ? "user" : "trusted"),
     (user.role === "trusted"
       ? "已取消「" + user.username + "」的受信任"
       : "已将「" + user.username + "」设为受信任") + "，对方刷新页面后生效",
@@ -195,11 +195,15 @@ const restore = (user: ManagedUser) =>
     "已恢复「" + user.username + "」",
   );
 
-// 停用要二次确认：停用后不能登录，已登录的会话也立即失效
-const disabling = ref<ManagedUser | null>(null);
-const disableMessage = computed(() => {
-  const user = disabling.value;
-  if (!user) return "";
+type ConfirmAction = "disable" | "promote";
+const confirmation = ref<{ user: ManagedUser; action: ConfirmAction } | null>(
+  null,
+);
+const confirmMessage = computed(() => {
+  if (!confirmation.value) return "";
+  const { user, action } = confirmation.value;
+  if (action === "promote")
+    return `确认将 ${user.username} 设为管理员？对方将拥有全部管理权限，且无法在网页上取消，需通过服务端命令撤销。`;
   if (user.bilibiliMid || user.bilibiliHistoryMids.length)
     return (
       "确认停用 " +
@@ -212,29 +216,29 @@ const disableMessage = computed(() => {
     "？停用后该账号将无法登录，已登录的会话也会立即失效，之后可随时恢复。"
   );
 });
-const confirmOpen = ref(false);
-function askDisable(user: ManagedUser) {
-  closeMenu();
-  disabling.value = user;
-  confirmOpen.value = true;
+function askConfirmation(user: ManagedUser, action: ConfirmAction) {
+  closeMenu(true);
+  confirmation.value = { user, action };
 }
-async function decideDisable(confirmed: boolean) {
-  const user = disabling.value;
-  if (!confirmed || !user) {
-    confirmOpen.value = false;
+async function decide(confirmed: boolean) {
+  const target = confirmation.value;
+  if (!confirmed || !target) {
+    confirmation.value = null;
     return;
   }
-  busy.value = user.id;
-  try {
-    await setUserDisabled(user.id, true);
-    confirmOpen.value = false;
-    notify("已停用「" + user.username + "」");
-    await load();
-  } catch (cause) {
-    notify(errorMessage(cause), "error");
-  } finally {
-    busy.value = "";
-  }
+  const { user, action } = target;
+  if (busy.value === user.id) return;
+  await run(
+    user,
+    async () => {
+      if (action === "promote") await setUserRole(user.id, "admin");
+      else await setUserDisabled(user.id, true);
+      if (confirmation.value === target) confirmation.value = null;
+    },
+    action === "promote"
+      ? `已将「${user.username}」设为管理员，对方刷新页面后生效`
+      : "已停用「" + user.username + "」",
+  );
 }
 </script>
 
@@ -494,13 +498,20 @@ async function decideDisable(confirmed: boolean) {
                   >
                     {{ user.role === "trusted" ? "取消受信任" : "设为受信任" }}
                   </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    @click="askConfirmation(user, 'promote')"
+                  >
+                    设为管理员
+                  </button>
                   <hr />
                   <button
                     type="button"
                     role="menuitem"
                     class="danger"
                     data-disable-user
-                    @click="askDisable(user)"
+                    @click="askConfirmation(user, 'disable')"
                   >
                     停用账号
                   </button>
@@ -530,12 +541,14 @@ async function decideDisable(confirmed: boolean) {
     </div>
 
     <ConfirmDialog
-      v-model="confirmOpen"
-      title="停用账号"
-      :message="disableMessage"
-      confirm-text="确认停用"
-      :pending="!!busy && busy === disabling?.id"
-      @decision="decideDisable"
+      :model-value="confirmation !== null"
+      :title="confirmation?.action === 'promote' ? '设为管理员' : '停用账号'"
+      :message="confirmMessage"
+      :confirm-text="
+        confirmation?.action === 'promote' ? '设为管理员' : '确认停用'
+      "
+      :pending="busy === confirmation?.user.id"
+      @decision="decide"
     />
   </section>
 </template>

@@ -104,7 +104,7 @@ export const accountRoutes: FastifyPluginAsync<ApiOptions> = async (
     async (request) =>
       listUsers(pool, request.query ?? {}, await account(pool, request)),
   );
-  // 管理员停用 / 恢复普通账号、设为受信任 / 取消：{ disabled?, role? }
+  // 管理员可停用、恢复其他账号或设置其角色：{ disabled?, role? }
   app.patch<{ Params: { id: string }; Body: Record<string, unknown> }>(
     "/api/admin/users/:id",
     async (request) =>

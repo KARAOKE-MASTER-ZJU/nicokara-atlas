@@ -184,8 +184,8 @@ export async function resolveActor(
 }
 
 /**
- * 管理员停用或恢复一个普通账号（发现捣乱时用），或把它设为受信任 / 取消受信任；管理员账号不改
- * @param input { disabled?: boolean, role?: "user" | "trusted" }，至少给一项
+ * 管理员可停用、恢复其他账号或设置其角色。已有管理员账号不接受这些修改。
+ * @param input { disabled?: boolean, role?: AccountRole }，至少给一项
  */
 export async function changeUser(
   pool: Pool,
@@ -201,19 +201,25 @@ export async function changeUser(
   };
   if (disabled !== undefined && typeof disabled !== "boolean")
     throw fail("disabled 必须是 true 或 false", 400);
-  if (role !== undefined && role !== "user" && role !== "trusted")
-    throw fail("role 只能是 user 或 trusted", 400);
+  if (
+    role !== undefined &&
+    role !== "user" &&
+    role !== "trusted" &&
+    role !== "admin"
+  )
+    throw fail("role 只能是 user、trusted 或 admin", 400);
   if (disabled === undefined && role === undefined)
     throw fail("没有要改的内容", 400);
   const row = await transaction(pool, async (client) => {
     let row: { username: string } | undefined;
-    if (role !== undefined)
-      row = await repository.setUserRole(client, id, role);
-    if (disabled !== undefined && (role === undefined || row))
+    // 一次请求可同时恢复账号并授予管理员。角色放在最后改，两项都按原角色判断。
+    if (disabled !== undefined)
       row = await repository.setUserDisabled(client, id, disabled);
+    if (role !== undefined && (disabled === undefined || row))
+      row = await repository.setUserRole(client, id, role);
+    if (!row) throw fail("没有这个账号，或它是管理员", 404);
     return row;
   });
-  if (!row) throw fail("没有这个账号，或它是管理员", 404);
   return {
     id,
     username: row.username,

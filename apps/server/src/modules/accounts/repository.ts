@@ -199,11 +199,11 @@ export async function setUserDisabled(
   return row;
 }
 
-/** 改普通账号的分级（user / trusted）；管理员账号不改 */
+/** 按 ID 修改账号角色，网页只允许修改当前角色为普通或受信任的账号。 */
 export async function setUserRole(
   client: PoolClient,
   id: string,
-  role: "user" | "trusted",
+  role: AccountRole,
 ) {
   return (
     await client.query<{ username: string; disabled: boolean }>(
