@@ -7,7 +7,6 @@ RUN corepack enable && pnpm fetch --frozen-lockfile
 COPY . .
 RUN pnpm install --offline --frozen-lockfile && pnpm run build
 RUN pnpm pm --filter=@atlas/server deploy --prod --offline /release/server
-RUN node --input-type=module -e 'import {writeFileSync} from "node:fs"; import {publicRuntimeConfigPath, runtimeConfig} from "./scripts/dev/runtime-config.ts"; writeFileSync("dist" + publicRuntimeConfigPath, JSON.stringify(runtimeConfig("ecs")) + "\n")'
 
 FROM ${NODE_IMAGE} AS site
 RUN apt-get update \

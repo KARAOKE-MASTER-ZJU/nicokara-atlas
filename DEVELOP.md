@@ -2,7 +2,7 @@
 
 ## 工程结构
 
-仓库采用 **pnpm workspace** 管理，源码按应用、共享包与运维配置分区，与 ECS 发布包路径解耦：
+仓库使用 **pnpm workspace** 管理应用、共享包与运维配置。
 
 ```text
 apps/
@@ -14,16 +14,16 @@ packages/
 ├── shared/               # 跨端纯业务规则（@atlas/shared/rules/*）与 Node 工具（@atlas/shared/node/*）
 └── bilibili/             # 运行时无关的 B 站上游查询、分页、限速与缓存库
 ops/
-├── ecs/                  # ECS 发布文件映射、Nginx 与部署配置示例
+├── docker/               # 站点部署用的 Compose、数据库初始化和 Nginx 示例
 └── workers/              # 两个工作程序的 systemd 服务与安装说明
-scripts/                  # 构建、打包、本地开发与部署脚本
+scripts/                  # 本地开发、构建与检查
 tests/                    # 跨应用集成测试、共用夹具与测试工具
 docs/                     # 架构、运维与历史文档
 ```
 
 修改后端业务时从[业务模块](apps/server/src/modules/)进入。数据库改动放在 [SQL 迁移目录](apps/server/resources/migrations/)。
 
-下文命令均在仓库根目录执行。前端构建输出至根 `dist/`，服务端编译输出至 `apps/server/dist/`，发布打包临时目录位于 `outputs/`。
+下文命令均在仓库根目录执行。前端构建输出至根 `dist/`，服务端编译输出至 `apps/server/dist/`。
 
 ## 开发约定
 
@@ -32,8 +32,7 @@ docs/                     # 架构、运维与历史文档
 - **前端**：Vue 3 + Pinia + Vite，开启 strict TypeScript（`vue-tsc` 检查）。全局仅保留 `@layer`、设计 Token、双皮肤与基础基类，组件样式放在对应 SFC 中。
 - **后端**：Node.js 24 + Fastify 5 + strict TypeScript（`NodeNext`），按 `http/routes`（路由与校验）→ `modules`（业务服务与 Repository）→ `infra/db`（连接池与显式 `PoolClient` 事务）分层，保留既有 PostgreSQL 表结构。
 - **共享包** `packages/shared` 和 `packages/bilibili` 由 `tsc` 编译，生成 JavaScript 和类型声明。
-- **运行时配置**：浏览器通过同源 `/src/runtime-config.json` 读取公开配置。静态构建默认为 `isolated`，显式本机代理和 ECS 包为 `ecs`（同源 `/api`），支持独立替换且不改变 `/assets/` 静态资源哈希。
-- **发布路径解耦**：ECS 打包器按 [ops/ecs/release-files.json](ops/ecs/release-files.json) 投影线上服务认识的稳定入口，源码搬迁不影响生产 systemd、Nginx 与回滚。
+- 构建产物中的 `/src/runtime-config.json` 使用同源 `/api`。直接预览 `dist/` 也会访问这个地址。要浏览只读示例曲库，使用默认配置运行 `pnpm dev` 或 `pnpm start`。
 
 ## 环境准备与本地运行
 
@@ -99,17 +98,15 @@ pnpm dev:backend
 
 在 [SQL 迁移目录](apps/server/resources/migrations/) 中取下一个连续的四位编号，后接小写英文、数字和下划线组成的名称，例如 `0002_add_song_refs.sql`。文件使用 UTF-8 和 LF。每份文件只写可在事务内执行的 SQL，建表和回填可放在一起，事务由服务统一开启和提交。上线后保持已执行文件的名称和内容，修订写入下一份迁移。
 
-写完后运行 `pnpm test`，验证从空库按顺序执行。涉及已有数据时，在留有代表性数据的本地开发库运行 `pnpm dev:backend` 并检查升级结果。运行 `pnpm build` 和 `pnpm test:local` 核对 ECS 包里的迁移。
+写完后运行 `pnpm test`，验证从空库按顺序执行。涉及已有数据时，在留有代表性数据的本地开发库运行 `pnpm dev:backend` 并检查升级结果。要验证镜像中的迁移，在独立的 Compose 项目中用空库启动 `db` 和 `web`，再检查 `/api/health`。
 
 #### 配置文件速查
 
-| 示例文件                     | 本地配置文件              | 用途                                         |
-| ---------------------------- | ------------------------- | -------------------------------------------- |
-| `.env.local.example`         | `.env.local`              | 前端开发与本地服务的代理配置（从根目录读取） |
-| `.env.server.example`        | `.env.server.local`       | 本地 Fastify 后端与 PostgreSQL 连接配置      |
-| `ops/ecs/deploy.example.ps1` | `config/deploy.local.ps1` | 本机 Workbench 路径与 ECS 部署覆盖参数       |
-
-生产环境配置位于 ECS 的 `/etc/nicokara-atlas/app.env`，不进入 Git。
+| 示例文件                  | 使用位置              | 用途                                         |
+| ------------------------- | --------------------- | -------------------------------------------- |
+| `.env.local.example`      | `.env.local`          | 前端开发与本地服务的代理配置（从根目录读取） |
+| `.env.server.example`     | `.env.server.local`   | 本地 Fastify 后端与 PostgreSQL 连接配置      |
+| `ops/docker/.env.example` | ECS 部署目录的 `.env` | 镜像版本、数据库、允许的来源和备份配置       |
 
 ## 常用命令
 
@@ -125,12 +122,10 @@ pnpm dev:backend
 | `pnpm lint`                          | 运行全仓 ESLint 检查                                                       |
 | `pnpm typecheck`                     | 运行服务端、共享包、工具脚本、企划导入程序与前端 `vue-tsc` 类型检查        |
 | `pnpm test`                          | 运行离线契约测试（`pnpm test:list` 查看清单）                              |
-| `pnpm test:local`                    | 运行本地启动、隔离代理与发布包集成检查                                     |
+| `pnpm test:local`                    | 验证本地隔离模式、显式代理与构建产物的运行配置                             |
 | `pnpm test:browser`                  | 运行 Chromium 根页与公共弹窗浏览器契约检查                                 |
 | `pnpm check:repository`              | 检查工作区与暂存区的仓库安全与隐私规范                                     |
 | `pnpm check:push`                    | 推送前检查 `origin/main..HEAD` 提交范围                                    |
-| `pnpm deploy:check`                  | Windows 下本地构建并验证 ECS 发布包（不上传）                              |
-| `pnpm deploy`                        | Windows 下上传并原子切换 ECS 发布（健康检查失败自动回滚）                  |
 | `pnpm server:backup`                 | 编译并执行加密数据库备份命令                                               |
 | `pnpm server:restore-check`          | 编译并执行独立空库备份恢复校验                                             |
 | `pnpm importer worker`               | 本机跑企划导入程序（要 `ATLAS_URL`、`ATLAS_API_KEY`，见 docs/importer.md） |
@@ -158,21 +153,7 @@ git diff --check
 
 ## 打包与发布
 
-### 本地验证 ECS 打包
-
-在任意平台上构建并生成一个独立 ECS 发布包（选择尚未存在的 `outputs/` 子目录，不会上传）：
-
-```bash
-pnpm build
-node scripts/build/package-ecs.ts outputs/ecs-check
-tar -czf outputs/ecs-check.tar.gz -C outputs/ecs-check .
-```
-
-Windows PowerShell 可直接运行 `pnpm deploy:check`。生成的发布包包含前端 `dist/`、编译后的服务端、`@atlas/server` 生产依赖与 [ops/ecs/release-files.json](ops/ecs/release-files.json) 清单中的运维文件，零软链接，解包后可直接由 Node 启动（无需仓库、pnpm store、TypeScript 编译器或 loader）。
-
-### 正式发布
-
-- **ECS 发布**：获准发布时，在具备 Workbench CLI 与 ECS 权限的 Windows PowerShell 运行 `pnpm deploy`。脚本会上传 release、原子切换 `current` 并执行健康检查，失败时自动回滚至旧版本；生产配置与数据库保持原位，日常发布不传账户重置参数。详细运维、日志排查、备份与回滚见 [ECS 运维说明](apps/server/README.md)。
+[镜像工作流](.github/workflows/site-image.yml)会在推送到 `main` 分支或推送 `v*` 标签时构建并测试站点镜像，通过后发布到 GHCR。要在本机构建镜像，或在 ECS 上手动部署、升级和回滚，请按 [Docker Compose 部署步骤](ops/docker/README.md)操作。
 
 ## 跨电脑协作
 

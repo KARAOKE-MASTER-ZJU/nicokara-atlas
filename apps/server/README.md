@@ -1,36 +1,23 @@
 # ECS 后端与运维
 
-本机开发入口见[开发说明](../../DEVELOP.md#本机后端与配置)。修改 API 看 [Fastify 路由](src/http/routes/)，维护曲库写入看[曲库模块](src/modules/catalog/)，修改数据库连接或 B 站限速看[基础设施](src/infra/)。修改数据库请按[新增迁移步骤](../../DEVELOP.md#新增数据库迁移)操作。直接用 Node 运行仓库中的服务端命令前执行 `pnpm run build:server`。仓库编译输出为 `apps/server/dist/`。ECS 保留下面的包内入口路径，发布包已编译，可直接启动。
+本机开发入口见[开发说明](../../DEVELOP.md#本机后端与配置)。修改 API 看 [Fastify 路由](src/http/routes/)，维护曲库写入看[曲库模块](src/modules/catalog/)，修改数据库连接或 B 站限速看[基础设施](src/infra/)。修改数据库请按[新增迁移步骤](../../DEVELOP.md#新增数据库迁移)操作。直接用 Node 运行仓库中的服务端命令前执行 `pnpm run build:server`。仓库编译输出为 `apps/server/dist/`。
 
-| 运行项                            | ECS 包内入口                                    | 源码                                     |
-| --------------------------------- | ----------------------------------------------- | ---------------------------------------- |
-| 主 API，Nginx 转发至回环端口 8788 | `server/index.mjs`，服务 `nicokara-ecs`         | [main.ts](src/main.ts)                   |
-| PostgreSQL 加密备份与恢复验证     | `server/backup.mjs`、`server/restore-check.mjs` | [备份与恢复命令](src/operations/backup/) |
+| 运行项                        | Compose 服务 | 源码                                     |
+| ----------------------------- | ------------ | ---------------------------------------- |
+| 站点 API 与静态文件           | `web`        | [main.ts](src/main.ts)                   |
+| PostgreSQL 加密备份与恢复验证 | `backup`     | [备份与恢复命令](src/operations/backup/) |
 
-订阅扫描、失效检查和给企划导入建任务都在主进程的后台循环里跑（`READ_ONLY=true` 时不跑）。企划导入与人声检测是独立的工作程序（[apps/importer](../importer/)、[apps/vocal-worker](../vocal-worker/README.md)），不在发布包里，systemd 服务见 [ops/workers](../../ops/workers/README.md)。发布时部署脚本会停用旧的 `nicokara-scheduler`、`nicokara-vocal` 和 `nicokara-bandori/llfans/fuji` 定时器。
+订阅扫描、失效检查和企划导入任务调度在可写站点的后台运行。`READ_ONLY=true` 时这些任务暂停。企划导入和人声检测是独立的工作程序（[企划导入](../importer/)、[人声检测](../vocal-worker/README.md)），安装步骤见 [systemd 服务说明](../../ops/workers/README.md)。
 
 ## 发布与回滚
 
-用容器部署或更换镜像版本，见 [Docker Compose 部署步骤](../../ops/docker/README.md)。
+首次部署、从旧站切换、选择镜像版本和回滚请按 [Docker Compose 部署步骤](../../ops/docker/README.md)操作。
 
-首次部署前，在目标库执行 `SELECT current_setting('server_version'), current_setting('server_encoding'), to_regcollation('pg_catalog."und-x-icu"');`。分类名判重需要 UTF8 编码和 ICU 根区域排序规则。最后一列为空时，先选择支持 ICU 的 PostgreSQL 构建。
+首次部署时，在目标库执行 `SELECT current_setting('server_version'), current_setting('server_encoding'), to_regcollation('pg_catalog."und-x-icu"');`。分类名判重需要 UTF8 编码和 ICU 根区域排序规则。最后一列为空时，请选择支持 ICU 的 PostgreSQL 构建。
 
-发布包随附完整的 `server/migrations/`。先启动可写实例执行尚未应用的迁移，再启动 `READ_ONLY=true` 的实例。迁移失败时，从主进程日志读取文件名和数据库错误。解决问题后重启，服务从失败的那份继续。
+先启动可写的 `web` 服务执行迁移，再启动 `READ_ONLY=true` 的实例。迁移失败时，在 Compose 目录运行 `docker compose logs --tail=100 web` 查看文件名和数据库错误。解决问题后重新启动服务，迁移会从失败的文件继续。
 
-Windows PowerShell 的 `pnpm run deploy:check` 只在本机构建和打包。其他平台可按[开发说明的本地打包命令](../../DEVELOP.md#本地验证-ecs-打包)生成同形态产物。独立验包在仓库和 pnpm store 外解包，使用测试数据库。Node 24.19.0 可用 `node --no-experimental-strip-types server/index.mjs` 核对编译产物，无须带 TS 编译器。
-
-获准发布后使用现有 `pnpm run deploy`。它把包解到 `/opt/nicokara-atlas/releases/`，原子切换 `/opt/nicokara-atlas/current`，检查 `/api/health`。切换版本时沿用现有账号、环境文件和数据库。健康检查失败时，部署脚本切回旧链接并尝试启动服务。
-
-若数据库已执行旧包缺少的迁移，旧包会拒绝启动，日志列出缺少的文件。此时部署包含这些迁移的修正版。确需退回旧结构时，先评估备份之后的写入，再按[备份与恢复说明](../../docs/ecs-backups.md)处理。演练时使用独立 PostgreSQL、合成账号和两份发布包，检查升级后的读写及旧包的启动结果。
-
-| 运维文件                   | 位置                                                                                                                           |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 应用环境                   | `/etc/nicokara-atlas/app.env`                                                                                                  |
-| 备份凭据与密钥             | `/etc/nicokara-atlas/supabase.env`、`/etc/nicokara-atlas/backup.key`                                                           |
-| 本机加密备份、最近成功状态 | `/var/lib/nicokara-atlas/backups/`、其中的 `status.json`                                                                       |
-| 站点 Nginx 配置            | [domain-https.conf](../../ops/ecs/nginx/domain-https.conf)、[domain-top-https.conf](../../ops/ecs/nginx/domain-top-https.conf) |
-
-线上出现问题时，先用 `journalctl -u nicokara-ecs` 查主进程。检查发布后根页和实际哈希资产可达，不把环境文件打印到日志。旧站跳转仍在，历史 Supabase 曲库不作为回滚数据库。
+回滚时，若旧镜像缺少数据库已经执行的迁移，日志会列出缺少的文件。此时部署包含这些迁移的修正版。若需恢复旧结构，先核对备份之后的写入，再按[备份与恢复步骤](../../docs/ecs-backups.md)操作。
 
 ## 备份、恢复与检查
 
@@ -83,3 +70,5 @@ ICP备案和公安备案已通过，主入口恢复为 https://nicokara-atlas.co
 2026-12-11 已从仓库删除 Worker 代码和配置，需要时从 Git 历史取回。
 
 2026-12-11 已移除 Supabase 迁移 SQL、旧库导出、DNS 配置、安全组放行和主域名切换脚本，需要复查时可从 Git 历史取回。
+
+2026-12-11 已移除 Workbench 发布脚本、独立发布包和配套 Nginx 配置，旧版本可从 Git 历史取回。

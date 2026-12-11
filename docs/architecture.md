@@ -12,9 +12,9 @@ packages/
   shared/     跨端规则与 Node 请求包体工具，编译后分出口
   bilibili/   ECS 服务端和本地代理共用的 B 站访问模块
 ops/
-  ecs/        发布映射、Nginx
+  docker/     站点 Compose、数据库初始化和 Nginx 示例
   workers/    工作程序的 systemd 服务
-scripts/      本机启动、构建、部署及专项工具
+scripts/      本机启动、构建与检查工具
 tests/        跨应用契约、夹具与共用工具
 docs/         开发、运维与历史记录
 ```
@@ -33,8 +33,8 @@ docs/         开发、运维与历史记录
 
 ## 构建和发布
 
-`pnpm run dev` 不编译服务端。整站构建把网页输出到根 `dist/`，服务端输出到 `apps/server/dist/`。本机配置仍从仓库根读取。公开 `/src/runtime-config.json` 是浏览器 URL，可在 ECS 独立替换。
+`pnpm run dev` 不编译服务端。整站构建把网页输出到根 `dist/`，服务端输出到 `apps/server/dist/`。本机配置仍从仓库根读取。构建产物使用同源 `/api`，本地预览由启动服务提供运行配置。
 
-ECS 打包按[发布文件映射](../ops/ecs/release-files.json)整理产物。发布包里的 `server/` 提供现有 unit 和运维命令需要的路径。新增运行时资源或子进程时，先在源目录放到所属模块，再核对映射及解包启动。浏览器和服务端各自使用所声明的 workspace 包。本机的构建、启动与诊断工具用 Node 24.19.0 直接运行 TypeScript。随 ECS 发布的命令放在 `apps/server/src/`，由打包器将稳定的包内入口映射到编译产物。
+新增镜像运行所需的文件时，核对 [Docker 构建上下文](../.dockerignore)和 [Dockerfile](../Dockerfile) 中的复制步骤。站点部署和回滚按 [Compose 部署说明](../ops/docker/README.md)操作。
 
 验证入口见[测试说明](../tests/README.md)。临时回放、截图和日志留在验收目录。
