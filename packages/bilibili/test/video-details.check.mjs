@@ -83,6 +83,34 @@ test("blocked ordinary endpoint is skipped across new video readers, then probed
   }
 });
 
+test("a home page that redirects still yields the visitor session for signed details", async () => {
+  const f = fixture();
+  const redirects = [];
+  // Like fetch itself: a redirect only fails the request when the caller forbids following it.
+  const fetcher = async (raw, options) => {
+    const url = new URL(raw);
+    redirects.push([url.hostname, options?.redirect]);
+    if (url.hostname === "www.bilibili.com" && options?.redirect === "error")
+      throw new TypeError("fetch failed", {
+        cause: new Error("unexpected redirect"),
+      });
+    return f.fetcher(raw, options);
+  };
+  const reader = createVideoReader({ fetcher, now: () => f.state.clock });
+  assert.equal((await reader.details("BV0000000000")).data.title, "signed");
+  // API requests still refuse to be sent anywhere else.
+  assert.deepEqual(
+    [
+      ...new Set(
+        redirects
+          .filter(([host]) => host === "api.bilibili.com")
+          .map(([, mode]) => mode),
+      ),
+    ],
+    ["error"],
+  );
+});
+
 test("concurrent callers send only one recovery probe while the others keep using signed details", async () => {
   const f = fixture();
   let release;

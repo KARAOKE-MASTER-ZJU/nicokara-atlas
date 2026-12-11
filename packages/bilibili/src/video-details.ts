@@ -182,7 +182,11 @@ export function createVideoReader({
       let session = sessions.get(fetcher);
       if (!session || session.expiresAt <= now()) {
         const cookies = await run(async () => {
-          const home = await fetcher(referer, options());
+          // Exits outside mainland China are redirected to a regional home page.
+          const home = await fetcher(referer, {
+            ...options(),
+            redirect: "follow",
+          });
           if (!home.ok)
             throw upstreamError("匿名访客初始化", { httpStatus: home.status });
           await home.body?.cancel();
