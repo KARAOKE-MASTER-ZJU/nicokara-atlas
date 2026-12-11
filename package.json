@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "pnpm run build:shared && pnpm --filter=@atlas/web exec vite",
     "build": "pnpm -r run build",
-    "prepare": "node scripts/install-hooks.ts",
+    "prepare": "husky",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",

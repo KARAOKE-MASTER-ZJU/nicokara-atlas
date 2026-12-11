@@ -16,5 +16,4 @@
 !packages/*/src/**
 !packages/*/tsconfig.json
 !packages/*/package.json
-!scripts/install-hooks.ts
 !scripts/dev/*.ts
