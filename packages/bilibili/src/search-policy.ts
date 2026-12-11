@@ -1,6 +1,5 @@
 import type {
   BilibiliFailure,
-  SearchAdmission,
   SearchPolicyOptions,
   SearchPolicySnapshot,
   SearchPolicyState,
@@ -41,7 +40,7 @@ export const abortableSleep: Wait = (ms, signal) =>
     }, ms);
     signal?.addEventListener("abort", abort, { once: true });
   });
-export class AdaptiveSearchPolicy implements SearchAdmission {
+export class AdaptiveSearchPolicy {
   declare private now: () => number;
   declare private random: () => number;
   declare private sleep: Wait;

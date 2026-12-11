@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AdaptiveSearchPolicy, rejectionTier } from "@atlas/bilibili";
+import {
+  AdaptiveSearchPolicy,
+  BilibiliRequestPolicy,
+  rejectionTier,
+} from "@atlas/bilibili";
+import { restoreSearchPolicy } from "#atlas-server/dist/infra/bilibili/storage.js";
+import { openTestDatabase } from "../helpers/database.mjs";
 test("rolling rejection rates map to all five agreed intervals", () => {
   for (const [bad, tier] of [
     [0, 0],
@@ -16,7 +22,7 @@ test("rolling rejection rates map to all five agreed intervals", () => {
       tier,
     );
 });
-test("third rejection cools globally for three minutes; one success never accelerates", async () => {
+test("third rejection cools the queue for three minutes; one success never accelerates", async () => {
   let clock = 1000;
   const waits = [];
   const p = new AdaptiveSearchPolicy({
@@ -38,38 +44,73 @@ test("third rejection cools globally for three minutes; one success never accele
   for (let i = 0; i < 29; i++) await p.run(async () => []);
   assert.equal(p.snapshot().tier, 1);
 });
-test("manual and background requests serialize, restored cooldown survives restart, ordinary errors are neutral", async () => {
-  let clock = 1000,
-    active = 0,
-    maxActive = 0;
-  const p = new AdaptiveSearchPolicy({
+test("重启后各路径沿用已保存的请求节奏，同一接口的前后台请求依次执行", async (t) => {
+  const db = await openTestDatabase();
+  t.after(() => db.end());
+  let clock = 1000;
+  const timing = {
     now: () => clock,
     random: () => 0,
-    state: { tier: 4, cooldownUntil: 181000 },
     sleep: async (ms) => {
       clock += ms;
     },
-  });
+  };
+  const start = async () =>
+    new BilibiliRequestPolicy({
+      ...timing,
+      ...(await restoreSearchPolicy(db)),
+    });
+  const list = "https://upstream.example/list?page=1";
+  const nextPage = "https://upstream.example/list?page=2";
+  const card = "https://upstream.example/card";
+  const first = await start();
+  await first.run(async () => [], undefined, card);
+  for (let i = 0; i < 3; i++) {
+    await assert.rejects(
+      first.run(
+        async () => {
+          throw Object.assign(new Error("rejected"), { searchRejected: true });
+        },
+        undefined,
+        list,
+      ),
+    );
+  }
+  const due = first.snapshot(list).cooldownUntil;
+  assert.ok(due > clock);
+  const restarted = await start();
+  assert.deepEqual(restarted.snapshot(nextPage), first.snapshot(list));
+  assert.deepEqual(restarted.snapshot(card), first.snapshot(card));
+
+  let active = 0,
+    maxActive = 0;
   await Promise.all(
     [1, 2, 3].map(() =>
-      p.run(async () => {
-        active++;
-        maxActive = Math.max(maxActive, active);
-        await Promise.resolve();
-        active--;
-        return [];
-      }),
+      restarted.run(
+        async () => {
+          assert.ok(clock >= due);
+          active++;
+          maxActive = Math.max(maxActive, active);
+          await Promise.resolve();
+          active--;
+        },
+        undefined,
+        nextPage,
+      ),
     ),
   );
   assert.equal(maxActive, 1);
-  assert.ok(clock >= 181000);
-  const before = p.snapshot().samples;
+  const before = restarted.snapshot(list).samples;
   await assert.rejects(
-    p.run(async () => {
-      throw new Error("network");
-    }),
+    restarted.run(
+      async () => {
+        throw new Error("network");
+      },
+      undefined,
+      list,
+    ),
   );
-  assert.equal(p.snapshot().samples, before);
+  assert.equal(restarted.snapshot(list).samples, before);
 });
 test("cancelling cooldown sends no request", async () => {
   const controller = new AbortController();

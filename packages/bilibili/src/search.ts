@@ -11,14 +11,14 @@ import type {
   VideoView,
   VisitorFingerprint,
 } from "./model.js";
-import type { AdaptiveSearchPolicy } from "./search-policy.js";
+import type { BilibiliRequestPolicy } from "./request-policy.js";
 
 interface VisitorSession {
   cookie: string;
   expiresAt: number;
 }
 interface SearchRuntime {
-  searchPolicy: AdaptiveSearchPolicy;
+  searchPolicy: BilibiliRequestPolicy;
   searchStorage: SearchStorage;
   visitor: { session: VisitorSession | null };
 }
@@ -61,6 +61,7 @@ function normalizeUploaderId(value: unknown) {
 }
 
 const API_BASE = "https://api.bilibili.com";
+const searchUrl = API_BASE + "/x/web-interface/search/type";
 const REFERER = "https://www.bilibili.com/";
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36";
@@ -204,23 +205,20 @@ async function searchPage(
   order: string,
   page: number,
   signal: AbortSignal | undefined,
-  searchPolicy: AdaptiveSearchPolicy,
+  searchPolicy: BilibiliRequestPolicy,
 ) {
-  return searchPolicy.run(async () => {
+  const query = new URLSearchParams({
+    search_type: "video",
+    keyword,
+    order,
+    page: String(page),
+    page_size: "20",
+  });
+  const url = searchUrl + "?" + query;
+  const request = async () => {
     const started = Date.now();
-    const query = new URLSearchParams({
-      search_type: "video",
-      keyword,
-      order,
-      page: String(page),
-      page_size: "20",
-    });
     try {
-      const body = await fetchJson<SearchPageWire>(
-        `${API_BASE}/x/web-interface/search/type?${query}`,
-        session.cookie,
-        signal,
-      );
+      const body = await fetchJson<SearchPageWire>(url, session.cookie, signal);
       const result = readSearchPage(body.data, page);
       console.info(
         "Search page:",
@@ -249,7 +247,8 @@ async function searchPage(
       );
       throw error;
     }
-  }, signal);
+  };
+  return searchPolicy.run(request, signal, url);
 }
 
 async function enrichCandidates<T, U>(
@@ -644,7 +643,7 @@ async function handleSearch(
         success: false,
         message: "主搜索失败：" + (error?.message || "服务不可用"),
         searchRejected: !!error.searchRejected,
-        searchStrategy: searchPolicy.snapshot(),
+        searchStrategy: searchPolicy.snapshot(searchUrl),
       },
       502,
     );
@@ -655,7 +654,7 @@ export function createSearch({
   policy,
   storage,
 }: {
-  policy: AdaptiveSearchPolicy;
+  policy: BilibiliRequestPolicy;
   storage: SearchStorage;
 }) {
   const runtime: SearchRuntime = {

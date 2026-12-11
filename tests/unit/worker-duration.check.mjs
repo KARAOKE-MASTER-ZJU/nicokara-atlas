@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  AdaptiveSearchPolicy,
+  BilibiliRequestPolicy,
   createBilibiliClient,
   enrichVideoDuration,
 } from "@atlas/bilibili";
 let policyClock = 1000;
-const policy = new AdaptiveSearchPolicy({
+const policy = new BilibiliRequestPolicy({
   now: () => policyClock,
   random: () => 0,
   sleep: async (ms) => {

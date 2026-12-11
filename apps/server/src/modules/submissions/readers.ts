@@ -37,7 +37,7 @@ export const bilibiliReaders: SubmissionReaders = {
   async availability(bvid, signal) {
     const reader = createVideoReader({
       signal,
-      run: (operation) => bilibili.policy.run(operation, signal),
+      run: (operation, url) => bilibili.policy.run(operation, signal, url),
     });
     let body;
     try {

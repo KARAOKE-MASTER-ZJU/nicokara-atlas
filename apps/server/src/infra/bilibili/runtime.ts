@@ -1,12 +1,12 @@
 import {
-  AdaptiveSearchPolicy,
+  BilibiliRequestPolicy,
   createBilibiliClient,
   createSearchCache,
 } from "@atlas/bilibili";
 import type {
   BilibiliClient,
   SearchIo,
-  SearchPolicyOptions,
+  RequestPolicyOptions,
   SearchQuery,
 } from "@atlas/bilibili";
 import type { DatabaseQuery } from "@/infra/db/database.js";
@@ -36,11 +36,11 @@ export function searchBilibili(
  */
 export async function initializeSearchRuntime(
   pool: DatabaseQuery,
-  options?: SearchPolicyOptions,
+  options?: RequestPolicyOptions,
 ) {
   // 从数据库恢复上次记录的限速状态，并与默认参数合并
   const saved = await restoreSearchPolicy(pool);
-  const policy = new AdaptiveSearchPolicy({ ...options, ...saved });
+  const policy = new BilibiliRequestPolicy({ ...options, ...saved });
   // 用带持久化存储与自适应策略的新客户端替换默认实例
   bilibili = createBilibiliClient({
     policy,

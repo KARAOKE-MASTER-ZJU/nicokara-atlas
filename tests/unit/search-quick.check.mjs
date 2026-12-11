@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AdaptiveSearchPolicy, createBilibiliClient } from "@atlas/bilibili";
+import { BilibiliRequestPolicy, createBilibiliClient } from "@atlas/bilibili";
 
 // 设计要求：「为这首歌找资源」要在几秒内出结果，并且尽量少打 B 站搜索（风控）。
 // 所以快速搜索只发两个搜索请求（两个常用后缀各第 1 页），也不逐个读视频详情；
@@ -10,7 +10,7 @@ test("快速搜索只搜两个常用后缀的第 1 页，不读视频详情，�
   const searches = [],
     details = [];
   let clock = 1000;
-  const policy = new AdaptiveSearchPolicy({
+  const policy = new BilibiliRequestPolicy({
     now: () => clock,
     random: () => 0,
     sleep: async (ms) => {

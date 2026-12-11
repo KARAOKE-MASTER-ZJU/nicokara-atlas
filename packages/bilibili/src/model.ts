@@ -1,8 +1,11 @@
-import type { AdaptiveSearchPolicy } from "./search-policy.js";
+import type { BilibiliRequestPolicy } from "./request-policy.js";
 
 export type Fetcher = typeof fetch;
 export type Wait = (ms: number, signal?: AbortSignal) => Promise<void>;
-export type Admission = <T>(operation: () => T | Promise<T>) => T | Promise<T>;
+export type Admission = <T>(
+  operation: () => T | Promise<T>,
+  url: string,
+) => T | Promise<T>;
 
 export interface SearchPolicyState {
   recent: boolean[];
@@ -26,7 +29,11 @@ export interface SearchPolicyOptions {
   save?: (state: SearchPolicySnapshot) => Promise<void>;
 }
 export interface SearchAdmission {
-  run<T>(operation: () => T | Promise<T>, signal?: AbortSignal): Promise<T>;
+  run<T>(
+    operation: () => T | Promise<T>,
+    signal: AbortSignal | undefined,
+    url: string,
+  ): Promise<T>;
 }
 export interface SearchStorage {
   get(key: string): Promise<unknown>;
@@ -177,7 +184,7 @@ export interface ReaderOptions {
   now?: () => number;
 }
 export interface BilibiliClient {
-  policy: AdaptiveSearchPolicy;
+  policy: BilibiliRequestPolicy;
   search(
     input: SearchQuery,
     io: SearchIo,

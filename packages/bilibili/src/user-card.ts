@@ -22,7 +22,7 @@ export async function readUserCard(
   const reader = createVideoReader({
     fetcher,
     signal,
-    run: (read) => policy.run(read, signal),
+    run: (read, url) => policy.run(read, signal, url),
   });
   const result = await reader.get<UpstreamEnvelope<CardResponse>>(
     "https://api.bilibili.com/x/web-interface/card?" +

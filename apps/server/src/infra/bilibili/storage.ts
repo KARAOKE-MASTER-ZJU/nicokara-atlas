@@ -21,16 +21,16 @@ export function serializeSearchJson(data: unknown) {
  * @returns 已保存的策略状态及状态回写函数
  */
 export async function restoreSearchPolicy(db: DatabaseQuery) {
-  const state = await db.query<{ data: SearchPolicyState }>(
-    "SELECT data FROM search_runtime_state WHERE id='adaptive-v1'",
+  // 每个上游接口路径一行，键里带路径。
+  const { rows } = await db.query<{ id: string; data: SearchPolicyState }>(
+    "SELECT id, data FROM search_runtime_state WHERE id LIKE '%/%'",
   );
   return {
-    state: state.rows[0]?.data, // 上次持久化的限速策略状态
-    // 将最新限速策略状态以 upsert 方式持久化
-    async save(data: SearchPolicyState) {
+    states: new Map(rows.map(({ id, data }) => [id, data])),
+    async save(id: string, data: SearchPolicyState) {
       await db.query(
-        "INSERT INTO search_runtime_state(id,data) VALUES('adaptive-v1',$1) ON CONFLICT(id) DO UPDATE SET data=EXCLUDED.data",
-        [JSON.stringify(data)],
+        "INSERT INTO search_runtime_state(id,data) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET data=EXCLUDED.data",
+        [id, JSON.stringify(data)],
       );
     },
   };

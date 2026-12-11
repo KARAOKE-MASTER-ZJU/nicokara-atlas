@@ -183,7 +183,7 @@ test("a failed signed session is rebuilt without retrying the known blocked endp
   assert.equal(f.count(ordinary), 1);
 });
 
-test("signed rejections still trigger global cooldown and never mark the resource unavailable", async () => {
+test("rejected reads reach the rate policy and never mark a resource unavailable", async () => {
   const f = fixture();
   const p = new AdaptiveSearchPolicy({
     now: () => f.state.clock,

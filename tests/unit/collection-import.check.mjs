@@ -2,13 +2,13 @@ import test from "node:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import assert from "node:assert/strict";
 import {
-  AdaptiveSearchPolicy,
+  BilibiliRequestPolicy,
   calculateVideoWeight,
   createBilibiliClient,
 } from "@atlas/bilibili";
 
 const { readCollection } = createBilibiliClient({
-  policy: new AdaptiveSearchPolicy({ sleep: () => Promise.resolve() }),
+  policy: new BilibiliRequestPolicy({ sleep: () => Promise.resolve() }),
 });
 
 function videoFetcher(video) {

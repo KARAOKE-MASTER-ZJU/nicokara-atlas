@@ -10,16 +10,19 @@ import { createMemorySearchStorage } from "./cache.js";
 import { readCollection } from "./collection.js";
 import { toResponse } from "./result.js";
 import { createSearch, searchCacheKey } from "./search.js";
-import { AdaptiveSearchPolicy } from "./search-policy.js";
+import { BilibiliRequestPolicy } from "./request-policy.js";
 import { readSourcePage } from "./source-import.js";
 
 export { createSearchCache } from "./cache.js";
 export { enrichVideoDuration, searchCacheKey } from "./search.js";
 export {
   AdaptiveSearchPolicy,
+  SEARCH_INTERVALS,
   abortableSleep,
   rejectionTier,
 } from "./search-policy.js";
+export { BilibiliRequestPolicy } from "./request-policy.js";
+export type { RequestPolicyOptions } from "./request-policy.js";
 export { readSearchPage } from "./search-results.js";
 export {
   detectImportSource,
@@ -50,10 +53,10 @@ export const searchPreflightHeaders = {
  * @returns 包含方法调用和 fetch 路由入口的客户端对象
  */
 export function createBilibiliClient({
-  policy = new AdaptiveSearchPolicy(),
+  policy = new BilibiliRequestPolicy(),
   storage = createMemorySearchStorage(),
 }: {
-  policy?: AdaptiveSearchPolicy;
+  policy?: BilibiliRequestPolicy;
   storage?: SearchStorage;
 } = {}): BilibiliClient {
   const search = createSearch({ policy, storage });

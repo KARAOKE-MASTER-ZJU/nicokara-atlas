@@ -12,7 +12,7 @@ import { fetchUpstream } from "./upstream.js";
 import { createVideoReader } from "./video-details.js";
 import { jsonResult as response } from "./result.js";
 
-/** 通过共享限速读取视频详情、全部分 P 和视频标签。 */
+/** 按各接口路径的限速读取视频详情、全部分 P 和视频标签。 */
 export async function readCollection(
   { url: input, signal = new AbortController().signal }: CollectionQuery,
   fetcher: Fetcher = fetchUpstream,
@@ -36,7 +36,7 @@ export async function readCollection(
   const { get, details } = createVideoReader({
     fetcher,
     signal,
-    run: (operation) => policy.run(operation, signal),
+    run: (operation, url) => policy.run(operation, signal, url),
   });
   try {
     const key = /^av/i.test(id) ? "aid" : "bvid",

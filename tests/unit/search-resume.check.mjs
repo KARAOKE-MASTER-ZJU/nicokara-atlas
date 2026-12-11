@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AdaptiveSearchPolicy, createBilibiliClient } from "@atlas/bilibili";
+import { BilibiliRequestPolicy, createBilibiliClient } from "@atlas/bilibili";
 test("voucher is failure, successful pages persist and resume, only complete results are cached", async () => {
   const originalFetch = globalThis.fetch;
   const storage = new Map(),
     calls = [];
   let reject = true,
     clock = 1000;
-  const policy = new AdaptiveSearchPolicy({
+  const policy = new BilibiliRequestPolicy({
     now: () => clock,
     random: () => 0,
     sleep: async (ms) => {

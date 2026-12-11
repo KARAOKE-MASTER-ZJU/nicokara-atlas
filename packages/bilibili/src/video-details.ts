@@ -144,7 +144,7 @@ export function createVideoReader({
           hasVoucher,
         });
       return raw as T;
-    });
+    }, url);
   const details = async (
     id: string,
     { allowUnavailable = false } = {},
@@ -193,7 +193,7 @@ export function createVideoReader({
           return typeof home.headers.getSetCookie === "function"
             ? home.headers.getSetCookie()
             : [home.headers.get("set-cookie") || ""];
-        });
+        }, referer);
         const cookie = await buildVisitorCookie(
           cookies,
           async (existing) =>

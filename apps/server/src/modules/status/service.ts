@@ -1,3 +1,4 @@
+import { SEARCH_INTERVALS, type SearchPolicySnapshot } from "@atlas/bilibili";
 import { bilibili } from "@/infra/bilibili/runtime.js";
 import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
@@ -97,6 +98,47 @@ const toRun = (row: RunRow): TaskRun => ({
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
+const videoDetails = new Set([
+  "api.bilibili.com/x/web-interface/view",
+  "api.bilibili.com/x/web-interface/wbi/view",
+]);
+
+/** 比较受影响程度。仍在冷却的排在慢档前，两个冷却取较晚的恢复时间。 */
+function severity(
+  a: SearchPolicySnapshot,
+  b: SearchPolicySnapshot,
+  now: number,
+) {
+  const untilA = a.cooldownUntil > now ? a.cooldownUntil : 0;
+  const untilB = b.cooldownUntil > now ? b.cooldownUntil : 0;
+  return untilA - untilB || a.tier - b.tier;
+}
+
+function bilibiliStatus(now: number): SiteStatus["bilibili"] {
+  let video: SearchPolicySnapshot | undefined;
+  let worst: SearchPolicySnapshot | undefined;
+  for (const [key, path] of bilibili.policy.snapshots()) {
+    if (videoDetails.has(key)) {
+      if (!video || severity(path, video, now) < 0) video = path;
+    } else if (!worst || severity(path, worst, now) > 0) {
+      worst = path;
+    }
+  }
+  if (video && (!worst || severity(video, worst, now) > 0)) worst = video;
+  if (!worst)
+    return {
+      state: "ok",
+      intervalSeconds: SEARCH_INTERVALS[0]!.map((ms) => ms / 1000),
+      until: null,
+    };
+  const until = worst.cooldownUntil > now ? iso(worst.cooldownUntil) : null;
+  return {
+    state: until ? "limited" : worst.tier > 0 ? "slow" : "ok",
+    intervalSeconds: worst.intervalSeconds,
+    until,
+  };
+}
+
 async function collect(db: DatabaseQuery, readOnly: boolean) {
   const now = Date.now();
   const settings = await readSettings(db);
@@ -138,7 +180,6 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
       ? check.pausedUntil
       : null;
   const editors = await readEditors(db);
-  const policy = bilibili.policy.snapshot();
   const subscription = next.rows[0];
   return {
     generatedAt: iso(now),
@@ -147,16 +188,7 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
       readOnly,
       backgroundJobs: backgroundJobs.enabled,
     },
-    bilibili: {
-      state:
-        policy.cooldownUntil > now
-          ? "limited"
-          : policy.tier > 0
-            ? "slow"
-            : "ok",
-      intervalSeconds: policy.intervalSeconds,
-      until: policy.cooldownUntil > now ? iso(policy.cooldownUntil) : null,
-    },
+    bilibili: bilibiliStatus(now),
     catalog: counts.rows[0]!,
     running: running.rows.map(toRun),
     availability: {

@@ -270,17 +270,14 @@ export async function readSourcePage(
   const get = async <T extends SourcePageWire | null = SourcePageWire>(
     path: string,
     params: string | Record<string, unknown>,
-  ) =>
-    policy.run(async () => {
-      const response = await fetcher(
-        "https://api.bilibili.com" +
-          path +
-          "?" +
-          (typeof params === "string"
-            ? params
-            : new URLSearchParams(params as Record<string, string>)),
-        { signal, headers },
-      );
+  ) => {
+    const query =
+      typeof params === "string"
+        ? params
+        : new URLSearchParams(params as Record<string, string>);
+    const url = "https://api.bilibili.com" + path + "?" + query;
+    const request = async () => {
+      const response = await fetcher(url, { signal, headers });
       if (!response.ok)
         throw Object.assign(
           Error("来源读取失败：HTTP " + response.status + "；请稍后继续"),
@@ -327,7 +324,9 @@ export async function readSourcePage(
           },
         );
       return body.data;
-    }, signal);
+    };
+    return policy.run(request, signal, url);
+  };
   try {
     let rows: SourceArchive[] | null | undefined,
       total: number | null | undefined,
