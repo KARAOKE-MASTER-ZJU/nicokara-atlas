@@ -51,11 +51,18 @@
    curl -fsS https://atlas.example.org/api/health
    ```
 
-4. 在网页注册管理员要使用的账号。在 ECS 上执行 `docker compose exec db psql -U postgres -d atlas`，用注册时的用户名授权。
+4. 运行 `docker compose logs web | grep '初始管理员已创建'`。用创建记录中的 `username` 和 `password` 登录网页，按提示设置新密码。初始密码只在创建 `admin` 时输出一次。
 
-   ```sql
-   UPDATE profiles SET role = 'admin' WHERE username = '你的用户名' RETURNING username;
-   ```
+## 恢复管理员账号
+
+忘记密码时，先运行 `docker compose stop web`，并停下连接同一个库的其他可写站点。用 `docker compose exec db psql -U postgres -d atlas` 连接数据库，将原账号改为普通账号并换一个未占用的用户名，例如 `admin_old`。
+
+```sql
+UPDATE profiles SET username = 'admin_old', role = 'user'
+WHERE lower(username) = 'admin' RETURNING username, role;
+```
+
+退出 psql，运行 `docker compose up -d --wait web`。从最新一条「初始管理员已创建」日志取得新账号的初始密码，登录后按提示改密。
 
 ## 升级和回滚
 

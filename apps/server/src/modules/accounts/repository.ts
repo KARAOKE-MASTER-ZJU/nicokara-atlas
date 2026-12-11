@@ -41,11 +41,12 @@ export async function findUserSession(
 }
 
 /**
- * 插入新普通用户，用户名按小写唯一约束去重
+ * 插入账号，用户名按小写唯一约束去重
  * @param db 数据库查询对象
  * @param id 新用户 UUID
  * @param name 用户名
  * @param hash 密码哈希串
+ * @param options 新账号的分级和改密标记，普通注册使用默认值
  * @returns 插入成功时返回账号身份，用户名已存在时返回 undefined
  */
 export async function insertUser(
@@ -53,11 +54,16 @@ export async function insertUser(
   id: string,
   name: string,
   hash: string,
+  options: { role: AccountRole; mustChangePassword: boolean } = {
+    role: "user",
+    mustChangePassword: false,
+  },
 ): Promise<UserAccount | undefined> {
   return (
     await db.query<UserAccount>(
-      "INSERT INTO profiles(id,username,password_hash,must_change_password) VALUES ($1,$2,$3,false) ON CONFLICT (lower(username)) DO NOTHING RETURNING id,username,must_change_password,role",
-      [id, name, hash],
+      `INSERT INTO profiles(id,username,password_hash,role,must_change_password) VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (lower(username)) DO NOTHING RETURNING id,username,must_change_password,role`,
+      [id, name, hash, options.role, options.mustChangePassword],
     )
   ).rows[0];
 }

@@ -33,7 +33,7 @@ export async function main(_args: readonly string[]) {
     // 检查数据库连接是否正常
     await checkDatabase(pool);
     // 初始化运行时环境，包括加载配置和资源
-    await initializeRuntime(pool, readOnly);
+    await initializeRuntime(pool, readOnly, app.log);
     // 启动 HTTP 服务器，监听指定端口和地址
     await app.listen({
       port: Number(process.env.PORT || 8788),

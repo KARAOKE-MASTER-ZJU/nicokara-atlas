@@ -123,10 +123,11 @@ test("拒绝被修改的历史文件，回退旧发布包时列出所有多出�
   );
 });
 
-test("只读启动要求库已升级，启动后保留原有任务状态", async (t) => {
+test("只读启动要求库已升级，保留原有任务状态和账号", async (t) => {
   const db = createTestPool();
   t.after(() => db.end());
-  await assert.rejects(initializeRuntime(db, true), /READ_ONLY=true/);
+  const log = { info: t.mock.fn() };
+  await assert.rejects(initializeRuntime(db, true, log), /READ_ONLY=true/);
   assert.equal(
     (await db.query("SELECT to_regclass('schema_migrations') AS history"))
       .rows[0].history,
@@ -137,7 +138,13 @@ test("只读启动要求库已升级，启动后保留原有任务状态", async
     "INSERT INTO task_runs(kind, label) VALUES ('subscription', '合集扫描')",
   );
   await db.query("SET default_transaction_read_only = on");
-  await initializeRuntime(db, true);
+  await initializeRuntime(db, true, log);
+  assert.deepEqual((await db.query("SELECT username FROM profiles")).rows, []);
+  assert.ok(
+    !log.info.mock.calls.some(
+      (call) => call.arguments[1] === "初始管理员已创建",
+    ),
+  );
   assert.deepEqual((await db.query("SELECT status FROM task_runs")).rows, [
     { status: "running" },
   ]);
