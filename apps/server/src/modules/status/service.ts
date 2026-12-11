@@ -36,6 +36,7 @@ export interface SiteStatus {
     state: "ok" | "slow" | "limited";
     intervalSeconds: number[];
     until: string | null;
+    affected: string[];
   };
   catalog: {
     songs: number;
@@ -98,12 +99,45 @@ const toRun = (row: RunRow): TaskRun => ({
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-const videoDetails = new Set([
-  "api.bilibili.com/x/web-interface/view",
-  "api.bilibili.com/x/web-interface/wbi/view",
-]);
+interface BilibiliFeature {
+  name: string;
+  paths: string[];
+  alternatives?: boolean;
+}
 
-/** 比较受影响程度。仍在冷却的排在慢档前，两个冷却取较晚的恢复时间。 */
+const otherFeature: BilibiliFeature = { name: "其他接口", paths: [] };
+// 功能顺序也是同档、同恢复时间时的显示顺序。
+const bilibiliFeatures: BilibiliFeature[] = [
+  { name: "搜索", paths: ["api.bilibili.com/x/web-interface/search/type"] },
+  {
+    name: "视频详情",
+    paths: [
+      "api.bilibili.com/x/web-interface/view",
+      "api.bilibili.com/x/web-interface/wbi/view",
+    ],
+    alternatives: true,
+  },
+  {
+    name: "UP 主投稿列表",
+    paths: [
+      "api.bilibili.com/x/space/wbi/arc/search",
+      "api.bilibili.com/x/v2/medialist/resource/list",
+    ],
+  },
+  {
+    name: "合集和收藏夹",
+    paths: [
+      "api.bilibili.com/x/polymer/web-space/seasons_archives_list",
+      "api.bilibili.com/x/series/archives",
+      "api.bilibili.com/x/v3/fav/resource/list",
+      "api.bilibili.com/x/v3/fav/folder/info",
+    ],
+  },
+  { name: "账号验证", paths: ["api.bilibili.com/x/web-interface/card"] },
+  otherFeature,
+];
+
+/** 冷却排在慢档前。同为冷却比截止时间，同为慢档比间隔。 */
 function severity(
   a: SearchPolicySnapshot,
   b: SearchPolicySnapshot,
@@ -111,31 +145,45 @@ function severity(
 ) {
   const untilA = a.cooldownUntil > now ? a.cooldownUntil : 0;
   const untilB = b.cooldownUntil > now ? b.cooldownUntil : 0;
-  return untilA - untilB || a.tier - b.tier;
+  if (untilA || untilB) return untilA - untilB;
+  return a.tier - b.tier;
 }
 
 function bilibiliStatus(now: number): SiteStatus["bilibili"] {
-  let video: SearchPolicySnapshot | undefined;
-  let worst: SearchPolicySnapshot | undefined;
+  const grouped = new Map<BilibiliFeature, SearchPolicySnapshot>();
   for (const [key, path] of bilibili.policy.snapshots()) {
-    if (videoDetails.has(key)) {
-      if (!video || severity(path, video, now) < 0) video = path;
-    } else if (!worst || severity(path, worst, now) > 0) {
-      worst = path;
-    }
+    const feature =
+      bilibiliFeatures.find(({ paths }) => paths.includes(key)) ?? otherFeature;
+    const current = grouped.get(feature);
+    const rank = current && severity(path, current, now);
+    if (rank === undefined || (feature.alternatives ? rank < 0 : rank > 0))
+      grouped.set(feature, path);
   }
-  if (video && (!worst || severity(video, worst, now) > 0)) worst = video;
+  const affected = bilibiliFeatures
+    .flatMap((feature) => {
+      const path = grouped.get(feature);
+      return path && (path.cooldownUntil > now || path.tier > 0)
+        ? [{ name: feature.name, path }]
+        : [];
+    })
+    .sort((a, b) => severity(b.path, a.path, now));
+  const worst = affected[0]?.path;
   if (!worst)
     return {
       state: "ok",
       intervalSeconds: SEARCH_INTERVALS[0]!.map((ms) => ms / 1000),
       until: null,
+      affected: [],
     };
-  const until = worst.cooldownUntil > now ? iso(worst.cooldownUntil) : null;
+  const limited = worst.cooldownUntil > now;
+  const visible = limited
+    ? affected.filter(({ path }) => path.cooldownUntil > now)
+    : affected;
   return {
-    state: until ? "limited" : worst.tier > 0 ? "slow" : "ok",
+    state: limited ? "limited" : "slow",
     intervalSeconds: worst.intervalSeconds,
-    until,
+    until: limited ? iso(worst.cooldownUntil) : null,
+    affected: visible.map(({ name }) => name),
   };
 }
 

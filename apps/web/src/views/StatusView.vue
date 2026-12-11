@@ -112,6 +112,11 @@ const health = computed(() => {
   const access = s.bilibili;
   const [low, high] = access.intervalSeconds;
   const gap = "请求间隔 " + low + "–" + high + " 秒";
+  const affected = access.affected;
+  const names =
+    affected.length <= 2
+      ? affected.join("、")
+      : affected[0] + "、" + affected[1] + "等 " + affected.length + " 项";
   return [
     {
       key: "service",
@@ -150,13 +155,17 @@ const health = computed(() => {
         access.state === "ok"
           ? "访问正常"
           : access.state === "slow"
-            ? "降速中"
-            : "被限流",
+            ? "部分降速"
+            : "部分受限",
       detail:
-        access.state === "limited" && access.until
-          ? "暂停请求，约 " + clock(access.until, now.value) + " 恢复"
+        access.state === "limited"
+          ? names +
+            "受限" +
+            (access.until
+              ? "，约 " + clock(access.until, now.value) + " 恢复"
+              : "")
           : access.state === "slow"
-            ? gap + "，最近有请求被拒"
+            ? names + "降速"
             : gap + "，未触发限流",
     },
   ];

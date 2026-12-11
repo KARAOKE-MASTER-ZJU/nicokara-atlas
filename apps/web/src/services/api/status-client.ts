@@ -29,6 +29,7 @@ export interface SiteStatus {
     readonly state: "ok" | "slow" | "limited";
     readonly intervalSeconds: readonly number[];
     readonly until: string | null;
+    readonly affected: readonly string[];
   };
   readonly catalog: {
     readonly songs: number;

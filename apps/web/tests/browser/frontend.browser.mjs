@@ -762,7 +762,12 @@ try {
   const statusPayload = {
     generatedAt: stamp,
     service: { startedAt: stamp, readOnly: false, backgroundJobs: true },
-    bilibili: { state: "ok", intervalSeconds: [2, 4], until: null },
+    bilibili: {
+      state: "ok",
+      intervalSeconds: [2, 4],
+      until: null,
+      affected: [],
+    },
     catalog: {
       songs: 1,
       videos: 3,
@@ -969,6 +974,33 @@ try {
     0,
   );
   holdStatus.resolve();
+
+  // 状态页 B 站通道：降速与受限显示受影响功能名（最多列两项，三项及以上写「等 N 项」）
+  const biliTile = keepPage.locator("[data-health=bilibili]");
+  const refreshStatus = keepPage.locator("[data-status-page] .refresh-mini");
+  statusPayload.bilibili = {
+    state: "slow",
+    intervalSeconds: [3, 5],
+    until: null,
+    affected: ["UP 主投稿列表", "搜索"],
+  };
+  await refreshStatus.click();
+  await biliTile.getByText("部分降速", { exact: true }).waitFor();
+  await biliTile
+    .getByText("UP 主投稿列表、搜索降速", { exact: true })
+    .waitFor();
+
+  statusPayload.bilibili = {
+    state: "limited",
+    intervalSeconds: [8, 12],
+    until: new Date(Date.now() + 180_000).toISOString(),
+    affected: ["UP 主投稿列表", "搜索", "合集和收藏夹"],
+  };
+  await refreshStatus.click();
+  await biliTile.getByText("部分受限", { exact: true }).waitFor();
+  await biliTile
+    .getByText(/^UP 主投稿列表、搜索等 3 项受限，约 .+ 恢复$/)
+    .waitFor();
 
   // 4. 退出并切换账号后清空 KeepAlive 缓存，新账号切进用户页时看不到上一个账号的 mika_updated
   await keepPage.locator("[data-account]").click();
