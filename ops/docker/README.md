@@ -51,11 +51,13 @@
    curl -fsS https://atlas.example.org/api/health
    ```
 
-4. 在网页注册管理员要使用的账号。在 ECS 上执行 `docker compose exec db psql -U postgres -d atlas`，用注册时的用户名授权。
+4. 在网页注册账号，用注册时的用户名执行以下命令，再刷新页面即可使用管理功能。
 
-   ```sql
-   UPDATE profiles SET role = 'admin' WHERE username = '你的用户名' RETURNING username;
+   ```sh
+   docker compose exec web node server/dist/main.js role "你的用户名" admin
    ```
+
+   最后一个参数也可以是 `trusted`（受信任账号）或 `user`（普通账号）。角色更改立即生效。
 
 ## 升级和回滚
 

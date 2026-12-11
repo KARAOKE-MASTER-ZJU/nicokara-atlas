@@ -1,16 +1,46 @@
+import type { Pool } from "pg";
+import { setRoleByUsername } from "./modules/accounts/repository.js";
 import { initializeRuntime } from "./runtime.js";
 import { resolveRuntimePaths } from "./runtime-paths.js";
 import { checkDatabase, createPool } from "./infra/db/database.js";
 import { createHttpApp } from "./http/app.js";
 import { logFault } from "./http/logging.js";
 
-/**
- * 主函数，用于启动应用
- * @param _args 命令行参数
- */
-export async function main(_args: readonly string[]) {
-  // 创建数据库连接池
-  const pool = createPool();
+/** 给已注册账号改分级，退出码供命令行调用方判断是否成功。 */
+async function roleCommand(args: readonly string[], connect: () => Pool) {
+  const [command, username, role] = args;
+  if (command !== "role" || args.length !== 3 || !username?.trim()) {
+    console.error("命令格式不正确，请使用 role <用户名> <admin|trusted|user>");
+    return 1;
+  }
+  if (role !== "admin" && role !== "trusted" && role !== "user") {
+    console.error("角色无效，请指定 admin、trusted 或 user");
+    return 1;
+  }
+  let pool: Pool | undefined;
+  try {
+    pool = connect();
+    const account = await setRoleByUsername(pool, username.trim(), role);
+    if (!account) {
+      console.error("未找到账号，请确认用户名或先在站点注册");
+      return 1;
+    }
+    console.log(`账号 ${account.username} 的角色已设为 ${role}`);
+    return 0;
+  } catch (error) {
+    console.error(
+      `无法更新账号角色，请检查 DATABASE_URL、账号表和数据库写权限：${String(error)}`,
+    );
+    return 1;
+  } finally {
+    await pool?.end();
+  }
+}
+
+/** 带参数时执行维护命令，无参数时启动站点。 */
+export async function main(args: readonly string[], connect = createPool) {
+  if (args.length) return roleCommand(args, connect);
+  const pool = connect();
   const readOnly = process.env.READ_ONLY === "true";
 
   // 创建 HTTP 应用实例，传入数据库连接池和配置选项
@@ -61,6 +91,7 @@ export async function main(_args: readonly string[]) {
     });
 }
 
-// 如果当前模块是主模块，则调用主函数并传入命令行参数
-// slice(2) 是为了去掉前两个参数（node 可执行文件路径和脚本路径），只保留用户传入的参数
-if (import.meta.main) await main(process.argv.slice(2));
+if (import.meta.main) {
+  const exitCode = await main(process.argv.slice(2));
+  if (exitCode !== undefined) process.exitCode = exitCode;
+}

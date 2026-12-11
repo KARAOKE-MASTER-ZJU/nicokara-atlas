@@ -213,6 +213,20 @@ export async function setUserRole(
   ).rows[0];
 }
 
+/** 服务端角色命令按登录用户名定位账号，可授予或收回管理员身份。 */
+export async function setRoleByUsername(
+  db: DatabaseQuery,
+  username: string,
+  role: AccountRole,
+) {
+  return (
+    await db.query<{ username: string }>(
+      "UPDATE profiles SET role=$2 WHERE lower(username)=lower($1) RETURNING username",
+      [username, role],
+    )
+  ).rows[0];
+}
+
 export type UserFilter = "all" | "trusted" | "user" | "admin" | "disabled";
 export type UserSort = "changes" | "excluded" | "oldest" | "newest";
 

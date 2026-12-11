@@ -2,6 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { Server } from "node:net";
+import { main } from "../../dist/main.js";
 import {
   hashPassword,
   tokenHash,
@@ -500,6 +502,49 @@ test("普通账号只能补充曲库，整理要受信任账号，撤回只给�
   } finally {
     await db.end();
   }
+});
+
+test("角色命令即时改变原会话的权限，参数错误不改账号，全程不监听端口", async (t) => {
+  const { db, call } = await setup();
+  t.after(() => db.end());
+  // 每次命令单独关闭连接池，测试站点继续使用同一个内存库。
+  const run = (...args) =>
+    main(args, () => ({ query: db.query, end: async () => {} }));
+  const listen = t.mock.method(Server.prototype, "listen", () => {
+    assert.fail("角色命令不应监听端口");
+  });
+  const output = t.mock.method(console, "log", () => {});
+  const errors = t.mock.method(console, "error", () => {});
+  const manage = () => call("GET", "/admin/users", undefined, "member");
+  const roles = async () =>
+    (await db.query("SELECT username,role FROM profiles ORDER BY username"))
+      .rows;
+
+  assert.equal((await manage()).status, 403);
+  assert.equal(await run("role", " MeMbEr ", "admin"), 0);
+  assert.match(output.mock.calls.at(-1).arguments[0], /member.*admin/);
+  assert.equal((await manage()).status, 200);
+
+  const before = await roles();
+  for (const [args, hint] of [
+    [["role", "未知账号", "user"], /未找到账号/],
+    [["role", "member", "owner"], /admin.*trusted.*user/],
+    [["role", "member"], /用户名.*admin/],
+    [["role", "member", "user", "多余参数"], /用户名.*admin/],
+  ]) {
+    assert.notEqual(await run(...args), 0);
+    assert.match(errors.mock.calls.at(-1).arguments[0], hint);
+    assert.deepEqual(await roles(), before);
+  }
+
+  assert.equal(await run("role", "member", "user"), 0);
+  assert.equal((await manage()).status, 403);
+  assert.equal(await run("role", "member", "trusted"), 0);
+  assert.equal(
+    (await call("GET", "/users/session", undefined, "member")).body.role,
+    "trusted",
+  );
+  assert.equal(listen.mock.callCount(), 0);
 });
 
 test("受信任账号的每小时改动上限比普通账号高", async () => {
