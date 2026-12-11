@@ -7,7 +7,7 @@ import http from "node:http";
 const configPath = "/src/runtime-config.json";
 const allowedMethods = ["GET", "POST", "PATCH", "DELETE"];
 
-async function withLocal(args, upstream, verify) {
+async function withLocal(command, upstream, verify) {
   const env = {
     ...process.env,
     NICOKARA_API_UPSTREAM: upstream,
@@ -15,10 +15,15 @@ async function withLocal(args, upstream, verify) {
     NICOKARA_LOCAL_PORT: "0",
     NO_COLOR: "1",
   };
-  const child = spawn(process.execPath, args, {
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  const child = spawn(
+    process.execPath,
+    ["node_modules/vite/bin/vite.js", command],
+    {
+      cwd: new URL("../../apps/web/", import.meta.url),
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
   let output = "",
     errors = "";
   child.stderr.on("data", (chunk) => {
@@ -87,7 +92,7 @@ async function builtAssets(origin) {
   return urls;
 }
 
-await withLocal(["scripts/local-server.ts"], "", async (origin) => {
+await withLocal("preview", "", async (origin) => {
   const health = await (await fetch(origin + "/api/health")).json();
   assert.equal(health.localMode, "isolated");
   assert.equal(health.apiOrigin, "");
@@ -116,11 +121,11 @@ fixture.listen(0, "127.0.0.1");
 await once(fixture, "listening");
 const upstream = "http://127.0.0.1:" + fixture.address().port;
 try {
-  for (const [args, serving] of [
-    [["scripts/local-server.ts"], "build"],
-    [["scripts/dev/start-vite.ts"], "dev"],
+  for (const [command, serving] of [
+    ["preview", "build"],
+    ["dev", "dev"],
   ]) {
-    await withLocal(args, upstream, async (origin) => {
+    await withLocal(command, upstream, async (origin) => {
       assert.equal(
         (await (await fetch(origin + "/api/health")).json()).serving,
         serving,

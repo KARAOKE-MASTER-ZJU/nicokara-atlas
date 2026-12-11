@@ -33,7 +33,7 @@ docs/         开发、运维与历史记录
 
 ## 构建和发布
 
-`pnpm run dev` 不编译服务端。整站构建把网页输出到根 `dist/`，服务端输出到 `apps/server/dist/`。本机配置仍从仓库根读取。构建产物使用同源 `/api`，本地预览由启动服务提供运行配置。
+`pnpm run dev` 不编译服务端。整站构建把网页输出到根 `dist/`，服务端输出到 `apps/server/dist/`。构建产物使用同源 `/api`。联调本机后端时，先在根目录的 `.env.local` 设置 `NICOKARA_API_UPSTREAM`，再运行 `pnpm dev` 或 `pnpm start`。
 
 新增镜像运行所需的文件时，核对 [Docker 构建上下文](../.dockerignore)和 [Dockerfile](../Dockerfile) 中的复制步骤。站点部署和回滚按 [Compose 部署说明](../ops/docker/README.md)操作。
 
