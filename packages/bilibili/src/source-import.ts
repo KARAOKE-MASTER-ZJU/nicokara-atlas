@@ -41,10 +41,10 @@ interface SourcePageWire {
   list?: { vlist?: SourceArchive[] };
   page?: { count?: number; total?: number };
   media_list?: SourceArchive[] | null;
-  medias?: SourceArchive[];
+  medias?: SourceArchive[] | null;
   archives?: SourceArchive[];
   has_more?: boolean | number;
-  info?: { media_count?: number };
+  info?: { media_count?: number } | null;
   staff?: Owner[];
 }
 import { jsonResult as json } from "./result.js";
@@ -55,6 +55,8 @@ const uploaderSessions = new WeakMap<
   Fetcher,
   { mid?: string; expiresAt: number }
 >();
+const favoriteListPath = "/x/v3/fav/resource/list";
+const favoriteInfoPath = "/x/v3/fav/folder/info";
 const sourceUserAgent =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36";
 function uploaderLength(seconds: unknown) {
@@ -253,7 +255,22 @@ export async function readSourcePage(
     "User-Agent": sourceUserAgent,
     Accept: "application/json, text/plain, */*",
   };
-  const get = async (path: string, params: string | Record<string, unknown>) =>
+  const sourceNotFound = (upstreamCode: number) => {
+    const label =
+      kind === "favorite" ? "收藏夹" : kind === "series" ? "视频列表" : "合集";
+    return Object.assign(
+      Error(label + "不存在或已删除，请移除该订阅或更换来源链接。"),
+      {
+        code: "SOURCE_NOT_FOUND",
+        retryable: false,
+        upstreamCode,
+      },
+    );
+  };
+  const get = async <T extends SourcePageWire | null = SourcePageWire>(
+    path: string,
+    params: string | Record<string, unknown>,
+  ) =>
     policy.run(async () => {
       const response = await fetcher(
         "https://api.bilibili.com" +
@@ -270,28 +287,20 @@ export async function readSourcePage(
           { searchRejected: [412, 429].includes(response.status) },
         );
       const raw: unknown = await response.json();
-      const body = raw as UpstreamEnvelope<SourcePageWire>;
-      // 只有来源本身消失才会终止订阅。列表里的单个视频删除、或另一次查询失败，都不能据此判定整个来源已失效。
-      if (
-        body.code === -404 &&
-        !body.data?.v_voucher &&
-        [
-          "/x/polymer/web-space/seasons_archives_list",
-          "/x/series/archives",
-          "/x/v3/fav/resource/list",
-        ].includes(path)
-      ) {
-        const label =
-          kind === "favorite"
-            ? "收藏夹"
-            : kind === "series"
-              ? "视频列表"
-              : "合集";
-        throw Object.assign(
-          Error(label + "不存在或已删除，请移除该订阅或更换来源链接。"),
-          { code: "SOURCE_NOT_FOUND", retryable: false, upstreamCode: -404 },
-        );
-      }
+      const body = raw as UpstreamEnvelope<T>;
+      const voucherHeader = response.headers.get("x-bili-gaia-vvoucher");
+      // 只有来源本身消失才返回失效标记。列表里的单个视频删除，并不代表来源已失效。
+      const missing =
+        (body.code === -404 &&
+          [
+            "/x/polymer/web-space/seasons_archives_list",
+            "/x/series/archives",
+            favoriteListPath,
+            favoriteInfoPath,
+          ].includes(path)) ||
+        (path === favoriteInfoPath && body.code === 11010);
+      if (missing && !body.data?.v_voucher && !voucherHeader)
+        throw sourceNotFound(body.code);
       if (
         !response.ok ||
         (body.code !== 0 &&
@@ -301,7 +310,7 @@ export async function readSourcePage(
             body.data?.wbi_img
           )) ||
         body.data?.v_voucher ||
-        response.headers.get("x-bili-gaia-vvoucher")
+        voucherHeader
       )
         throw Object.assign(
           Error(
@@ -314,7 +323,7 @@ export async function readSourcePage(
               [412, 429].includes(response.status) ||
               [-352, -412].includes(body.code) ||
               !!body.data?.v_voucher ||
-              !!response.headers.get("x-bili-gaia-vvoucher"),
+              !!voucherHeader,
           },
         );
       return body.data;
@@ -421,16 +430,25 @@ export async function readSourcePage(
         });
       }
     } else if (kind === "favorite") {
-      const data = await get("/x/v3/fav/resource/list", {
+      const data = await get<SourcePageWire | null>(favoriteListPath, {
         ...source,
         pn,
         ps: 20,
         order: "mtime",
         type: 0,
       });
-      rows = data.medias;
-      total = Number(data.info?.media_count);
-      hasMore = data.has_more;
+      // 空收藏夹仍带 info；列表缺少收藏夹信息时，查详情区分来源失效和临时读不到。
+      if (data === null || (data?.info === null && data.medias === null)) {
+        const folder = await get<SourcePageWire | null>(favoriteInfoPath, {
+          media_id: source.media_id,
+        });
+        // 无效 ID 在两个接口都返回 code=0、data=null；缺字段不算这个信号。
+        if (data === null && folder === null) throw sourceNotFound(0);
+        throw Error("收藏夹未返回视频列表，请稍后继续");
+      }
+      rows = data?.medias;
+      total = Number(data?.info?.media_count);
+      hasMore = data?.has_more;
     } else if (kind === "season") {
       const data = await get("/x/polymer/web-space/seasons_archives_list", {
         ...source,

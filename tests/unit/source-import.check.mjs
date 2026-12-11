@@ -240,6 +240,99 @@ test("deleted collections return a structured terminal error; temporary errors s
   }
 });
 
+function favoritePage(list, folder) {
+  return readSourcePage(
+    { kind: "favorite", input: "789" },
+    {
+      policy,
+      fetcher: async (url) => {
+        const path = new URL(url).pathname;
+        if (path === "/x/v3/fav/resource/list")
+          return list instanceof Response ? list : Response.json(list);
+        assert.equal(path, "/x/v3/fav/folder/info");
+        return Response.json(folder);
+      },
+    },
+  );
+}
+
+test("the favorite reader confirms missing folders and keeps other lookup failures retryable", async () => {
+  const noData = { code: 0, data: null };
+  const noInfo = {
+    code: 0,
+    data: { info: null, medias: null, has_more: false },
+  };
+  for (const [list, folder] of [
+    [noData, noData],
+    [noInfo, { code: 11010, message: "您访问的内容不存在", data: null }],
+  ]) {
+    const result = await favoritePage(list, folder);
+    assert.equal(result.status, 410);
+    assert.equal(result.body.code, "SOURCE_NOT_FOUND");
+    assert.equal(result.body.retryable, false);
+    assert.equal(
+      result.body.message,
+      "收藏夹不存在或已删除，请移除该订阅或更换来源链接。",
+    );
+  }
+  const challenge = Response.json(
+    { code: -404, data: null, message: "需要验证" },
+    { headers: { "x-bili-gaia-vvoucher": "challenge" } },
+  );
+  for (const [list, folder, message] of [
+    [challenge, undefined, /需要验证/],
+    [
+      { code: -403, message: "访问权限不足", data: null },
+      undefined,
+      /访问权限不足/,
+    ],
+    [
+      noData,
+      { code: 0, data: { id: 789, media_count: 2 } },
+      /收藏夹未返回视频列表/,
+    ],
+    [noData, { code: -500, message: "暂时不可用", data: null }, /暂时不可用/],
+    [noInfo, noData, /收藏夹未返回视频列表/],
+    [{ code: 0 }, undefined, /来源未返回视频列表/],
+  ]) {
+    const result = await favoritePage(list, folder);
+    assert.equal(result.status, 502);
+    assert.equal(result.body.retryable, true);
+    assert.notEqual(result.body.code, "SOURCE_NOT_FOUND");
+    assert.match(result.body.message, message);
+  }
+});
+
+test("public favorite folders can have an empty first page or a populated page", async () => {
+  const empty = await favoritePage({
+    code: 0,
+    data: { info: { media_count: 0 }, medias: null, has_more: false },
+  });
+  assert.equal(empty.status, 200);
+  assert.deepEqual(empty.body, {
+    items: [],
+    page: 1,
+    total: 0,
+    finished: true,
+  });
+
+  const populated = await favoritePage({
+    code: 0,
+    data: {
+      info: { media_count: 22 },
+      medias: [{ bvid, title: "video" }],
+      has_more: true,
+    },
+  });
+  assert.equal(populated.status, 200);
+  assert.deepEqual(
+    populated.body.items.map((item) => item.bvid),
+    [bvid],
+  );
+  assert.equal(populated.body.total, 22);
+  assert.equal(populated.body.finished, false);
+});
+
 test("rules prefer part titles, use aliases, leave ambiguous matches unclassified and reject ordinary videos", () => {
   const tracks = [
     { id: "a", title: "Song Alpha", aliases: [] },
