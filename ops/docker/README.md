@@ -16,6 +16,8 @@
 
 ## 首次部署
 
+`WEB_HOST` 默认绑定 `127.0.0.1`，由主机上的 Nginx 转发，改成网卡 IP 后即可通过该 IP 和 `WEB_PORT` 直接访问站点。
+
 1. 将本目录复制到 ECS 的 `/opt/nicokara-atlas/compose/`。在该目录运行以下命令。PostgreSQL 使用 `POSTGRES_DATA_DIR` 指定的主机目录，首次部署请选择空目录。旧服务若占用了 8788，先把下一步的 `WEB_PORT` 改为一个空闲端口，健康检查也用该端口。
 2. 创建配置文件。将 `SITE_IMAGE` 改为要部署的 GHCR 镜像标签或摘要，`ALLOWED_ORIGINS` 填站点的 HTTPS 来源。首次从 GHCR 拉取时，私有包需先在 ECS 登录 GHCR。分别运行 `openssl rand -hex 32` 生成 `POSTGRES_PASSWORD` 和 `ATLAS_DB_PASSWORD`。前者用于数据库管理，后者用于站点连接。
 

@@ -36,7 +36,9 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${WEB_PORT:-8788}:8788"
+      - target: 8788
+        published: "${WEB_PORT:-8788}"
+        host_ip: "${WEB_HOST:-127.0.0.1}"
     environment:
       DATABASE_URL: *database-url
       LISTEN_HOST: 0.0.0.0
