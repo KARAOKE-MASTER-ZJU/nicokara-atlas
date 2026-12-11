@@ -1,0 +1,48 @@
+name: Site image
+on:
+  push: { branches: [main], tags: ["v*"] }
+  pull_request: { branches: [main] }
+concurrency:
+  group: site-image-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read, packages: write }
+    env:
+      PLATFORM: linux/amd64
+      SITE_IMAGE: nicokara-atlas:ci
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - name: Build site image
+        run: |
+          docker buildx build --load --platform "$PLATFORM" -t "$SITE_IMAGE" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+      - name: Smoke test with Compose
+        shell: bash
+        env:
+          COMPOSE_FILE: ops/docker/compose.yaml
+          POSTGRES_DATA_DIR: ${{ runner.temp }}/atlas-image-db
+          WEB_PORT: "0"
+          ALLOWED_ORIGINS: http://127.0.0.1
+        run: |
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          ATLAS_DB_PASSWORD=$(openssl rand -hex 32)
+          export POSTGRES_PASSWORD ATLAS_DB_PASSWORD
+          trap 'docker compose down --volumes' EXIT
+          docker compose up -d --wait --wait-timeout 120 db web
+          origin="http://$(docker compose port web 8788)"
+          curl -fsS "$origin/api/health" | jq -e '.success == true'
+          curl -fsS "$origin/" | grep -Eo 'src="/assets/[^"]+\.js"'
+      - name: Publish to GHCR
+        if: github.event_name == 'push'
+        env: { GHCR_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          ref_tag=$(printf '%s' "$GITHUB_REF_NAME" | LC_ALL=C sed -E 's/[^A-Za-z0-9_.-]+/-/g' | cut -c1-128)
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for tag in "sha-$GITHUB_SHA" "$ref_tag"; do
+            docker tag "$SITE_IMAGE" "$image:$tag"
+            docker push "$image:$tag"
+          done

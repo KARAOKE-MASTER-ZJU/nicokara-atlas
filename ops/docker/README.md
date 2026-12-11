@@ -2,6 +2,18 @@
 
 本机构建需要 Docker Buildx。在仓库根目录运行 `docker buildx build --load -t nicokara-atlas:local .`。
 
+## 选择镜像版本
+
+推送到 `main` 分支或推送 `v*` 标签时，GitHub Actions 会在冒烟测试通过后将镜像发布到 `ghcr.io/nsh1ro/nicokara-atlas`。
+
+| 部署目标                         | `SITE_IMAGE` 的标签  |
+| -------------------------------- | -------------------- |
+| 主分支最近发布的版本             | `main`               |
+| 指定版本，例如 Git 标签 `v1.2.0` | `v1.2.0`             |
+| 指定一次发布的提交               | `sha-<完整提交 SHA>` |
+
+镜像标签保留 ASCII 字母、数字、`.`、`_` 和 `-`，其余连续字符换成一个 `-`，最多取前 128 个字符。部署时在 ECS 的 `.env` 中填写完整镜像名，例如 `SITE_IMAGE=ghcr.io/nsh1ro/nicokara-atlas:v1.2.0`。
+
 ## 首次部署
 
 1. 将本目录复制到 ECS 的 `/opt/nicokara-atlas/compose/`。在该目录运行以下命令。PostgreSQL 使用 `POSTGRES_DATA_DIR` 指定的主机目录，首次部署请选择空目录。旧服务若占用了 8788，先把下一步的 `WEB_PORT` 改为一个空闲端口，健康检查也用该端口。
