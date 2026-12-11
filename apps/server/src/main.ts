@@ -37,7 +37,7 @@ export async function main(_args: readonly string[]) {
     // 启动 HTTP 服务器，监听指定端口和地址
     await app.listen({
       port: Number(process.env.PORT || 8788),
-      host: "127.0.0.1",
+      host: process.env.LISTEN_HOST || "127.0.0.1",
     });
     app.log.info("NICOKARA ECS API ready");
   } catch (error) {
