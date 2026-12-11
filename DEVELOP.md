@@ -52,7 +52,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-开发和预览默认共用 <http://127.0.0.1:8787>，切换前先停止占用端口的进程。`pnpm dev` 启动 Vite 热更新与本地 B 站代理，不需要预先编译服务端。
+开发和预览默认使用 <http://127.0.0.1:8787>，端口被占用时会直接退出。在根目录 `.env.local` 设置 `NICOKARA_LOCAL_PORT=8790` 可改用其他空闲端口。`pnpm dev` 启动 Vite 热更新与本地 B 站代理，不需要预先编译服务端。
 
 开发和预览默认只监听本机。如需从局域网访问，在根目录 `.env.local` 设置 `NICOKARA_LOCAL_HOST=0.0.0.0`，或填指定网卡的地址，然后重启。
 
@@ -75,7 +75,7 @@ docker run -d --name atlas-pg -e POSTGRES_USER=atlas_dev -e POSTGRES_PASSWORD=at
 pnpm dev:backend
 ```
 
-3. 复制 `.env.local.example` 为 `.env.local`，设置 `NICOKARA_API_UPSTREAM=http://127.0.0.1:8788`，重启 `pnpm dev` 或 `pnpm start`。
+3. 复制 `.env.local.example` 为 `.env.local`，设置 `NICOKARA_API_UPSTREAM=http://127.0.0.1:8788`。如果改了后端的 `PORT`，将这个地址的端口也改成相同的值，再重启 `pnpm dev` 或 `pnpm start`。
 4. 在网页上注册账号。要在本地管理订阅、导入、API Key 或其他账号，在开发数据库执行以下命令，将自己的账号设为管理员。
 
 ```bash
