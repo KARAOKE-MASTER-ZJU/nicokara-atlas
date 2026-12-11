@@ -41,7 +41,7 @@ async function withPasswordHashSlot<T>(task: () => Promise<T>): Promise<T> {
 export async function userSession(
   db: DatabaseQuery,
   token: string,
-  requireChanged = false,
+  requireChanged = true,
 ) {
   if (!token || token.length > 256) throw fail("请先登录");
   const row = await repository.findUserSession(db, tokenHash(token));
@@ -157,6 +157,8 @@ export async function changePassword(
       ))
     )
       throw fail("当前密码错误");
+    if (newPassword === oldPassword)
+      throw fail("新密码不能与当前密码相同", 400);
     const hash = await withPasswordHashSlot(() => hashPassword(newPassword));
     // 同一事务内原子完成改密、清空旧会话并签发新会话
     await repository.updateUserPassword(client, user.id, hash);

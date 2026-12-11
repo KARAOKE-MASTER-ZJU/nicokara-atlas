@@ -27,5 +27,12 @@ test("short and 128-character passwords work for login, and invalid changes pres
     changePassword(db, session.access_token, current, ""),
     /请输入新密码/,
   );
+  await assert.rejects(
+    changePassword(db, session.access_token, current, current),
+    {
+      status: 400,
+      message: "新密码不能与当前密码相同",
+    },
+  );
   assert.equal((await loginUser(db, username, current)).username, username);
 });
