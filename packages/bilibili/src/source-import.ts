@@ -8,7 +8,6 @@ import type {
   UpstreamEnvelope,
 } from "./model.js";
 import type { BilibiliGateway } from "./gateway.js";
-import { readVideoDetails } from "./video-details.js";
 
 interface ParsedSource {
   url?: string;
@@ -17,15 +16,11 @@ interface ParsedSource {
   season_id?: string;
   series_id?: string;
 }
-interface Owner {
-  mid?: string | number;
-}
 interface SourceArchive {
   bvid?: string;
   bv_id?: string;
   id?: number | string;
   title?: string;
-  upper?: Owner;
   duration?: number | string;
   pubtime?: number;
   length?: string;
@@ -268,22 +263,12 @@ export async function readSourcePage(
         rows.some(
           (row) =>
             !/^BV[0-9A-Za-z]{10}$/.test(row.bv_id || "") ||
-            !/^[1-9]\d*$/.test(String(row.id)) ||
-            !/^[1-9]\d*$/.test(String(row.upper?.mid)),
+            !/^[1-9]\d*$/.test(String(row.id)),
         )
       )
         throw Error("UP 主视频列表分页不完整，请稍后继续");
       if (new Set(rows.map((row) => row.bv_id)).size !== rows.length)
         throw Error("UP 主视频列表包含重复视频，请稍后继续");
-      for (const row of rows) {
-        if (String(row.upper!.mid) === source.mid) continue;
-        // Collaborations appear in a participant's space under the lead UP's ID.
-        const view = await readVideoDetails(gateway, row.bv_id!, { signal });
-        if (
-          !view.data?.staff?.some((member) => String(member.mid) === source.mid)
-        )
-          throw Error("UP 主视频列表包含非本人或联合投稿的视频，请稍后继续");
-      }
       hasMore = data.has_more;
       total = pn === 1 && !hasMore ? rows.length : null;
       const next = String(rows.at(-1)?.id || "");

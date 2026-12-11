@@ -162,7 +162,6 @@ export interface VideoView {
   duration?: number;
   desc?: string;
   owner?: { mid?: string | number; name?: string };
-  staff?: { mid?: string | number }[];
   title?: string;
   pubdate?: number;
   stat?: { favorite?: number | null; view?: number };

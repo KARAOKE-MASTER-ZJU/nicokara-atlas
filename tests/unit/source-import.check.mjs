@@ -389,13 +389,11 @@ test("UP upstream errors and cancellation end the read without further requests"
   }
 });
 
-test("UP short public pages include verified collaborations and stop only at explicit end", async () => {
+test("UP listing returns collaborations from short playback pages without fetching video details", async () => {
   const calls = [];
   const fetcher = async (url) => {
     const u = new URL(url);
-    calls.push(u);
-    if (u.pathname === "/x/web-interface/wbi/view")
-      return Response.json({ code: 0, data: { staff: [{ mid: 123 }] } });
+    calls.push(u.pathname);
     const after = u.searchParams.get("oid");
     const ids =
       after === "8" ? [9, 10] : after === "10" ? [] : [1, 2, 3, 4, 5, 6, 7, 8];
@@ -429,16 +427,14 @@ test("UP short public pages include verified collaborations and stop only at exp
     assert.equal(response.status, 200);
     const body = response.body;
     assert.equal(body.items.length, count);
+    if (page === 1) assert.equal(body.items[0].bvid, "BV0000000001");
     assert.equal(body.finished, finished);
     assert.equal(body.total, null);
   }
-  assert.equal(
-    calls.filter((u) => u.pathname === "/x/web-interface/wbi/view").length,
-    1,
-  );
+  assert.deepEqual(calls, Array(3).fill("/x/v2/medialist/resource/list"));
 });
 
-test("UP empty end is explicit; missing lists and verification failures remain errors", async () => {
+test("UP listing accepts an explicit empty end and rejects missing or incomplete pages", async () => {
   for (const data of [
     { has_more: false },
     { media_list: null, has_more: true },
