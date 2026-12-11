@@ -7,7 +7,6 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 
 export function buildSharedPackages() {
   ensureWorkspaceDependencies();
-  // A pnpm package script publishes fresh files to injected workspace consumers.
   const args = ["-r", "--filter=@atlas/bilibili...", "run", "build"];
   const options: SpawnSyncOptions = { cwd: root, stdio: "inherit" };
   const result =

@@ -6,7 +6,7 @@ RUN corepack enable && pnpm fetch --frozen-lockfile
 
 COPY . .
 RUN pnpm install --offline --frozen-lockfile && pnpm run build
-RUN pnpm pm --filter=@atlas/server deploy --prod --offline /release/server
+RUN pnpm_config_inject_workspace_packages=true pnpm pm --filter=@atlas/server deploy --prod --offline /release/server
 
 FROM ${NODE_IMAGE} AS site
 RUN apt-get update \

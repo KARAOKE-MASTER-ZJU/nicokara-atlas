@@ -31,7 +31,7 @@ docs/                     # 架构、运维与历史文档
 
 - **前端**：Vue 3 + Pinia + Vite，开启 strict TypeScript（`vue-tsc` 检查）。全局仅保留 `@layer`、设计 Token、双皮肤与基础基类，组件样式放在对应 SFC 中。
 - **后端**：Node.js 24 + Fastify 5 + strict TypeScript（`NodeNext`），按 `http/routes`（路由与校验）→ `modules`（业务服务与 Repository）→ `infra/db`（连接池与显式 `PoolClient` 事务）分层，保留既有 PostgreSQL 表结构。
-- **共享包** `packages/shared` 和 `packages/bilibili` 由 `tsc` 编译，生成 JavaScript 和类型声明。
+- **共享包** `packages/shared` 和 `packages/bilibili` 通过工作区链接供各应用使用。单独修改共享包时，运行 `pnpm -r --filter=@atlas/bilibili... run build` 更新 JavaScript 和类型声明。
 - 构建产物中的 `/src/runtime-config.json` 使用同源 `/api`。直接预览 `dist/` 也会访问这个地址。要浏览只读示例曲库，使用默认配置运行 `pnpm dev` 或 `pnpm start`。
 
 ## 环境准备与本地运行
