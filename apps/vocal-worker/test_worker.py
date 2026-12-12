@@ -8,7 +8,7 @@ import urllib.error
 from datetime import timedelta
 from pathlib import Path
 
-from download import PLAYURL, download_audio
+from download import PLAYURL, Rejected, download_audio
 from scoring import POLICY, summarize
 from worker import MAX_ATTEMPTS, RETRY_AFTER, now, pick, process, run
 
@@ -172,6 +172,32 @@ class Process(unittest.TestCase):
         self.assertEqual(atlas.labels(), [])
         self.assertEqual(atlas.stored["a"]["result"], "undecided")
 
+    def test_被B站拒绝就停下这一轮_被拒的不记失败_剩下的不再请求(self):
+        earlier = {"result": "failed", "model": POLICY["model"], "at": ago(RETRY_AFTER * 2), "attempts": 1}
+        for rejected_at, labelled in [("a", []), ("b", [("/api/videos/a", {"vocal": "on"})])]:
+            atlas = FakeAtlas()
+            # 被拒的这条上次失败过一次：这次不能变成第 2 次
+            state = {rejected_at: dict(earlier)}
+            requested = []
+
+            def fetch(entry):
+                requested.append(entry["id"])
+                if entry["id"] == rejected_at:
+                    raise Rejected("HTTP 412")
+                return (lambda: None), entry["id"]
+
+            items = [item("a"), item("b"), item("c"), item("d")]
+            process(atlas, items, state, fetch, lambda path, policy: {"mean": ON, "durationSec": OK_DURATION}, threading.Event())
+            self.assertEqual(requested[-1], rejected_at, "被拒之后一个请求都不再发")
+            self.assertEqual(atlas.stored, {rejected_at: earlier}, "被拒的不记失败，其余没做的也不记")
+            self.assertEqual(atlas.labels(), labelled)
+
+
+class Reply(io.BytesIO):
+    def __init__(self, body, headers=None):
+        super().__init__(body if isinstance(body, bytes) else json.dumps(body).encode())
+        self.headers = headers or {}
+
 
 def upstream(playurl, files=None):
     """假的 B 站：播放地址接口回 playurl，音频地址回 files 里的内容（异常就抛出）；记下请求过的地址。"""
@@ -182,9 +208,13 @@ def upstream(playurl, files=None):
         answer = playurl if url.startswith(PLAYURL + "?") else (files or {})[url]
         if isinstance(answer, Exception):
             raise answer
-        return io.BytesIO(answer if isinstance(answer, bytes) else json.dumps(answer).encode())
+        return answer if isinstance(answer, Reply) else Reply(answer)
 
     return open_url, calls
+
+
+def http_error(code, headers=None):
+    return urllib.error.HTTPError("https://bilibili", code, "error", headers or {}, io.BytesIO(b""))
 
 
 def tracks(*audio):
@@ -231,6 +261,38 @@ class Download(unittest.TestCase):
             open_url, _ = upstream(playurl, files)
             with self.assertRaises(RuntimeError):
                 self.download(open_url)
+
+    def test_和本站一样判定B站拒绝_主地址被拒不换备用地址(self):
+        main = {"bandwidth": 1, "baseUrl": "https://cdn/main", "backupUrl": ["https://cdn/backup"]}
+        voucher = {"x-bili-gaia-vvoucher": "challenge"}
+        for playurl, files in [
+            (http_error(412), {}),
+            (http_error(429), {}),
+            (http_error(403, voucher), {}),
+            ({"code": -352}, {}),
+            ({"code": -412}, {}),
+            ({"code": -509}, {}),
+            ({"code": 0, "data": {"v_voucher": "challenge"}}, {}),
+            (Reply(tracks(main), voucher), {}),
+            (tracks(main), {"https://cdn/main": http_error(412), "https://cdn/backup": b"audio"}),
+        ]:
+            open_url, calls = upstream(playurl, files)
+            with self.assertRaises(Rejected):
+                self.download(open_url)
+            self.assertNotIn("https://cdn/backup", calls)
+
+    def test_其他失败不算被拒(self):
+        main = {"bandwidth": 1, "baseUrl": "https://cdn/main", "backupUrl": ["https://cdn/backup"]}
+        for playurl, files in [
+            (http_error(503), {}),
+            ({"code": -400, "message": "请求错误"}, {}),
+            # 境外 IP 读音频 CDN 是 567：换备用地址，都不行就是普通的下载失败
+            (tracks(main), {"https://cdn/main": http_error(567), "https://cdn/backup": http_error(567)}),
+        ]:
+            open_url, _ = upstream(playurl, files)
+            with self.assertRaises(Exception) as caught:
+                self.download(open_url)
+            self.assertNotIsInstance(caught.exception, Rejected)
 
 
 class Run(unittest.TestCase):
