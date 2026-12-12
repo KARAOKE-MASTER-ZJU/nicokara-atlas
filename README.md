@@ -8,7 +8,7 @@
 
 </div>
 
-Nicokara Song Atlas 是面向日系歌曲与 Nicokara 伴奏的资料库，支持曲库检索、多维标签筛选、B 站资源搜索与导入、账户收藏和 KTV 点歌。线上由阿里云 ECS 与 PostgreSQL 提供服务，Supabase 仅用于存放加密备份。
+Nicokara Song Atlas 是面向日系歌曲与 Nicokara 伴奏的资料库，支持曲库检索、多维标签筛选、B 站资源搜索与导入、账户收藏和 KTV 点歌。后端基于 Fastify 与 PostgreSQL，备份加密后存放在对象存储中。
 
 ## 功能
 
@@ -38,7 +38,7 @@ pnpm dev
 
 项目基于 **Vue 3 + TypeScript + Vite** 和 **Node.js 24 + Fastify 5 + PostgreSQL** 构建，使用 **pnpm workspace** 管理。
 
-工程目录、本地前后端联调、命令速查、测试、打包发布与跨电脑协作见[开发说明](DEVELOP.md)，模块分工见[架构导航](docs/architecture.md)，早期建站记录见[历史建站方案](docs/history/README-before-github.md)。
+工程目录、本地前后端联调、命令速查、测试、打包发布与跨电脑协作见[开发说明](DEVELOP.md)，模块分工见[架构导航](docs/architecture.md)。
 
 ## 仓库与说明
 

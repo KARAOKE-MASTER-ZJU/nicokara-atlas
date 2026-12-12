@@ -18,7 +18,7 @@ ops/
 └── workers/              # 两个工作程序的 systemd 服务与安装说明
 scripts/                  # 本地开发、构建与检查
 tests/                    # 跨应用集成测试、共用夹具与测试工具
-docs/                     # 架构、运维与历史文档
+docs/                     # 架构与运维文档
 ```
 
 修改后端业务时从[业务模块](apps/server/src/modules/)进入。数据库改动放在 [SQL 迁移目录](apps/server/resources/migrations/)。
