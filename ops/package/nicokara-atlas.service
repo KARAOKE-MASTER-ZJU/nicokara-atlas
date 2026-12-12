@@ -1,0 +1,14 @@
+[Unit]
+Description=Nicokara Atlas
+After=docker.service network.target
+
+[Service]
+WorkingDirectory=/opt/nicokara-atlas/current
+EnvironmentFile=/opt/nicokara-atlas/site.env
+ExecStart=/opt/nicokara-atlas/node/bin/node server/dist/main.js
+DynamicUser=yes
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
