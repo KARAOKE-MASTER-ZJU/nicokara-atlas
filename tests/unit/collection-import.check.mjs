@@ -2,14 +2,19 @@ import test from "node:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import assert from "node:assert/strict";
 import {
-  AdaptiveSearchPolicy,
+  BilibiliRequestPolicy,
   calculateVideoWeight,
   createBilibiliClient,
 } from "@atlas/bilibili";
+import { withVisitor } from "../helpers/bilibili-visitor.mjs";
 
-const { readCollection } = createBilibiliClient({
-  policy: new AdaptiveSearchPolicy({ sleep: () => Promise.resolve() }),
+const quickPolicy = new BilibiliRequestPolicy({
+  sleep: () => Promise.resolve(),
 });
+const readCollection = (input, fetcher, { policy = quickPolicy } = {}) =>
+  createBilibiliClient({ policy, fetcher }).readCollection(input);
+const visitorReadCollection = (input, fetcher, options) =>
+  readCollection(input, withVisitor(fetcher), options);
 
 function videoFetcher(video) {
   return async (url) => {
@@ -18,7 +23,7 @@ function videoFetcher(video) {
     assert.equal(searchParams.get("bvid"), video.bvid);
     if (pathname === "/x/tag/archive/tags")
       return Response.json({ code: 0, data: [] });
-    assert.equal(pathname, "/x/web-interface/view");
+    assert.equal(pathname, "/x/web-interface/wbi/view");
     return Response.json({ code: 0, data: video });
   };
 }
@@ -28,7 +33,7 @@ test("collection reader validates video links and preserves all parts", async ()
     { page: 1, cid: 101, part: "Song", duration: 120 },
     { page: 2, cid: 102, part: "Other", duration: 130 },
   ];
-  const response = await readCollection(
+  const response = await visitorReadCollection(
     { url: "https://www.bilibili.com/video/BV1qs411Z7KX/?p=2" },
     videoFetcher({
       bvid: "BV1qs411Z7KX",
@@ -52,7 +57,7 @@ test("collection reader validates video links and preserves all parts", async ()
   assert.equal(fetchedInvalidLink, false);
   assert.equal(
     (
-      await readCollection(
+      await visitorReadCollection(
         { url: "https://www.bilibili.com/video/BV1qs411Z7KX/" },
         async () => Response.json({ code: -404 }),
       )
@@ -66,7 +71,7 @@ test("shared weighting uses favorites, time and collection statistics", async ()
     published = now - 86400 * 70;
   assert.equal(calculateVideoWeight(1000, 50, published, now), 46.89);
   assert.equal(calculateVideoWeight(1000, 50, 0, now), 0);
-  const response = await readCollection(
+  const response = await visitorReadCollection(
     { url: "https://www.bilibili.com/video/BV1qs411Z7KX/" },
     videoFetcher({
       bvid: "BV1qs411Z7KX",
@@ -82,15 +87,13 @@ test("shared weighting uses favorites, time and collection statistics", async ()
   assert.equal(item.videoWeight, calculateVideoWeight(1000, 50, published));
 });
 
-test("blocked video details use a signed anonymous session and preserve all pages and tags", async () => {
+test("video details use the signed anonymous session inside the rate policy and preserve all pages and tags", async () => {
   const admission = new AsyncLocalStorage();
   const outsidePolicy = [];
   const id = "BV1gDpu6zEDg";
   const fetcher = async (url, options) => {
     const u = new URL(url);
     if (!admission.getStore()) outsidePolicy.push(u.pathname);
-    if (u.pathname === "/x/web-interface/view")
-      return new Response("blocked", { status: 412 });
     if (u.hostname === "www.bilibili.com")
       return new Response("", {
         headers: { "set-cookie": "buvid3=anonymous; Path=/" },
@@ -160,7 +163,7 @@ test("signed video details never import incomplete or mismatched metadata and ta
         },
       });
     };
-    const result = await readCollection(
+    const result = await visitorReadCollection(
       { url: "https://www.bilibili.com/video/BV1gDpu6zEDg/" },
       fetcher,
       { policy: { run: (operation) => operation() } },
@@ -178,7 +181,7 @@ test("signed video details never import incomplete or mismatched metadata and ta
   }
   const controller = new AbortController();
   await assert.rejects(
-    readCollection(
+    visitorReadCollection(
       {
         url: "https://www.bilibili.com/video/BV1gDpu6zEDg/",
         signal: controller.signal,

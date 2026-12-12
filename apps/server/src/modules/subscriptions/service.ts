@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { isBilibiliRejection } from "@atlas/bilibili";
 import { matchedKaraokeKeywords } from "@atlas/shared/rules/search-rules";
 import type { Actor } from "@/modules/accounts/model.js";
 import {
@@ -22,7 +23,12 @@ import {
 } from "./availability.js";
 import type { VideoState } from "./availability.js";
 import { readSettings } from "./settings.js";
-import { finishRun, startRun, updateRun } from "@/modules/status/runs.js";
+import {
+  deleteRun,
+  finishRun,
+  startRun,
+  updateRun,
+} from "@/modules/status/runs.js";
 import { expireStaleJobs } from "@/modules/workers/service.js";
 import { requestDueCollections } from "@/modules/importer/service.js";
 
@@ -89,7 +95,12 @@ type Row = {
   last_result: ScanResult | null;
   last_error: string | null;
   // complete：第一次完整扫描已完成；sinceFull：距上次完整扫描的扫描次数
-  cursor: { complete?: boolean; sinceFull?: number };
+  cursor: {
+    complete?: boolean;
+    sinceFull?: number;
+    // 受限时保存当前页的入口；页内已经写入的视频下轮会按 BV 号跳过。
+    resume?: { page: number; after?: string };
+  };
 };
 
 const toSubscription = (row: Row): Subscription => ({
@@ -332,9 +343,12 @@ async function scan(
     sinceFull + 1 < fullScanEvery;
   let complete = subscription.cursor?.complete === true;
   let fullPass = false;
+  const resume = subscription.cursor?.resume;
+  let page = resume?.page ?? 1;
+  let after = resume?.after;
+  let errorMessage: string | null = null;
+  let cursor: Row["cursor"];
   try {
-    let page = 1,
-      after: string | undefined;
     const limit = incremental ? LATER_SCAN_PAGES : FULL_SCAN_PAGES;
     while (page <= limit) {
       const result = await readers.source({
@@ -371,7 +385,7 @@ async function scan(
       const fresh = wanted.filter((item) => !known.has(item.bvid!));
       counts.known += wanted.length - fresh.length;
       for (let i = 0; i < fresh.length; i += 5) {
-        const results = await collectVideos(
+        const { results, rejection } = await collectVideos(
           pool,
           fresh.slice(i, i + 5).map((item) => ({
             line: item.bvid!,
@@ -379,6 +393,7 @@ async function scan(
             page: null,
           })),
           {
+            stopOnRejection: true,
             actor: scanner,
             readers,
             source: "subscription:" + subscription.id,
@@ -388,6 +403,7 @@ async function scan(
         counts.created += results.filter((r) => r.status === "created").length;
         counts.failed += results.filter((r) => r.status === "failed").length;
         await updateRun(pool, run, { pages, ...counts }, createdIds(results));
+        if (rejection) throw rejection;
       }
       await updateRun(pool, run, { pages: ++pages, ...counts });
       if (result.finished) {
@@ -395,23 +411,23 @@ async function scan(
         fullPass = !incremental;
         break;
       }
-      if (incremental && !fresh.length) break;
+      if (incremental && !fresh.length && page !== resume?.page) break;
       page = (result.page ?? page) + 1;
       after = result.nextSourceCursor;
     }
-    await finish(pool, subscription.id, counts, null, {
-      complete,
-      sinceFull: fullPass ? 0 : sinceFull + 1,
-    });
-    await finishRun(pool, run, { pages, ...counts });
+    cursor = { complete, sinceFull: fullPass ? 0 : sinceFull + 1 };
   } catch (error) {
-    const message = (error as Error).message || "扫描失败";
-    await finish(pool, subscription.id, counts, message, {
-      complete,
-      sinceFull: sinceFull + 1,
-    });
-    await finishRun(pool, run, { pages, ...counts }, message);
+    if (isBilibiliRejection(error)) {
+      cursor = { ...subscription.cursor, resume: { page, after } };
+    } else {
+      errorMessage = (error as Error).message || "扫描失败";
+      cursor = { complete, sinceFull: sinceFull + 1 };
+    }
   }
+  await finish(pool, subscription.id, counts, errorMessage, cursor);
+  if (cursor.resume && pages === 0 && counts.created === 0)
+    await deleteRun(pool, run);
+  else await finishRun(pool, run, { pages, ...counts }, errorMessage);
   return counts;
 }
 
@@ -437,17 +453,20 @@ async function scanVideo(
   };
   let error: string | null = null;
   let created: string[] = [];
+  let cursor: Row["cursor"] = { complete: true };
   try {
-    const results = await collectVideos(
+    const { results, rejection } = await collectVideos(
       pool,
       [{ line: subscription.target, id: subscription.target, page: null }],
       {
+        stopOnRejection: true,
         actor: scanner,
         readers,
         source: "subscription:" + subscription.id,
         signal,
       },
     );
+    if (rejection) throw rejection;
     const failure = results.find((r) => r.status === "failed");
     if (failure?.status === "failed") error = failure.message;
     else {
@@ -477,10 +496,13 @@ async function scanVideo(
       (r) => r.status === "exists" || r.status === "rejected",
     ).length;
   } catch (cause) {
-    error = (cause as Error).message || "扫描失败";
+    if (isBilibiliRejection(cause)) cursor = { resume: { page: 1 } };
+    else error = (cause as Error).message || "扫描失败";
   }
-  await finish(pool, subscription.id, counts, error, { complete: true });
-  await finishRun(pool, run, { pages: 1, ...counts }, error, created);
+  await finish(pool, subscription.id, counts, error, cursor);
+  const pages = cursor.resume ? 0 : 1;
+  if (pages === 0 && counts.created === 0) await deleteRun(pool, run);
+  else await finishRun(pool, run, { pages, ...counts }, error, created);
   return counts;
 }
 
@@ -509,7 +531,7 @@ export async function runDueSubscription(
   const due = await pool.query<{ id: string }>(
     `SELECT id FROM subscriptions
       WHERE enabled AND (running_since IS NULL OR running_since < now()-interval '${STALE_RUN}')
-        AND (last_run_at IS NULL OR last_run_at + interval_hours*interval '1 hour' <= now())
+        AND (cursor ? 'resume' OR last_run_at IS NULL OR last_run_at + interval_hours*interval '1 hour' <= now())
       ORDER BY last_run_at NULLS FIRST,id LIMIT 1`,
   );
   const id = due.rows[0]?.id;

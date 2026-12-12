@@ -1,4 +1,4 @@
-import { createVideoReader } from "@atlas/bilibili";
+import { isBilibiliRejection } from "@atlas/bilibili";
 import { bilibili } from "@/infra/bilibili/runtime.js";
 import type { SubmissionReaders } from "./service.js";
 
@@ -35,16 +35,15 @@ export const bilibiliReaders: SubmissionReaders = {
     return result.body.item;
   },
   async availability(bvid, signal) {
-    const reader = createVideoReader({
-      signal,
-      run: (operation) => bilibili.policy.run(operation, signal),
-    });
     let body;
     try {
-      body = await reader.details(bvid, { allowUnavailable: true });
-    } catch {
+      body = await bilibili.videoDetails(bvid, {
+        allowUnavailable: true,
+        signal,
+      });
+    } catch (error) {
       signal?.throwIfAborted();
-      return { status: "unknown" };
+      return { status: isBilibiliRejection(error) ? "limited" : "unknown" };
     }
     // 下架、不存在、仅 UP 主自己可见
     if ([-404, 62002, 62004, 62012].includes(body.code))

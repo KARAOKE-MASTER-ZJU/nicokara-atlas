@@ -3,6 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { tokenHash } from "../../dist/modules/accounts/credentials.js";
+import { bilibili as upstream } from "../../dist/infra/bilibili/runtime.js";
+import { bilibiliReaders } from "../../dist/modules/submissions/readers.js";
 import { runAvailability } from "../../dist/modules/subscriptions/availability.js";
 import { runDueSubscription } from "../../dist/modules/subscriptions/service.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
@@ -214,6 +216,80 @@ test("完整扫过一次后，UP 主订阅读到没有新视频的那页就停",
   } finally {
     await db.end();
   }
+});
+
+test("订阅列表或视频详情受限时保留已经收录的资源，下轮从中断页接着扫", async (t) => {
+  const { db, call, library, bilibili } = await setup();
+  t.after(() => db.end());
+  const ids = [
+    "BV1aa411c7mA",
+    "BV1bb411c7mB",
+    "BV1cc411c7mC",
+    "BV1dd411c7mD",
+    "BV1ee411c7mE",
+  ];
+  for (const id of ids.toReversed()) bilibili.upload(id, "卡拉OK");
+  await call("POST", "/subscriptions", {
+    link: "https://space.bilibili.com/101",
+  });
+  const { source, video } = bilibili.readers;
+  const requests = [];
+  const blocked = () =>
+    Object.assign(new Error("暂时受限"), { code: "BILIBILI_REQUEST_REJECTED" });
+  let blockPage = true,
+    blockVideo = true;
+  bilibili.readers.source = async (input) => {
+    requests.push([input.page, input.after]);
+    if (input.page === 2 && blockPage) throw blocked();
+    return {
+      ...(await source(input)),
+      nextSourceCursor: "cursor" + input.page,
+    };
+  };
+  const readVideos = [];
+  bilibili.readers.video = async (id) => {
+    readVideos.push(id);
+    if (blockVideo && id === ids[3]) throw blocked();
+    return video(id);
+  };
+  const scan = () => runDueSubscription(db, bilibili.readers);
+  const listed = async () => (await call("GET", "/subscriptions")).body[0];
+  assert.equal((await scan()).created, 2);
+  assert.equal((await listed()).lastError, null);
+  blockPage = false;
+  const partial = await scan();
+  assert.equal(partial.created, 1);
+  assert.equal(partial.failed, 0);
+  assert.deepEqual(readVideos, ids.slice(0, 4));
+  assert.equal((await listed()).lastError, null);
+
+  const runs = async () =>
+    (
+      await db.query(
+        "SELECT id,status FROM task_runs WHERE kind='subscription' ORDER BY id",
+      )
+    ).rows;
+  const completed = await runs();
+  assert.deepEqual(
+    completed.map((run) => run.status),
+    ["done", "done"],
+  );
+  // 续扫时第一个待收录的视频仍被拦截，最近动态只保留前两次有进度的扫描。
+  assert.equal((await scan()).created, 0);
+  assert.deepEqual(await runs(), completed);
+
+  blockVideo = false;
+  assert.equal((await scan()).created, 2);
+  assert.deepEqual(requests, [
+    [1, undefined],
+    [2, "cursor1"],
+    [2, "cursor1"],
+    [2, "cursor1"],
+    [2, "cursor1"],
+    [3, "cursor2"],
+  ]);
+  assert.deepEqual((await library()).videos.map((v) => v.bvid).sort(), ids);
+  assert.equal(await scan(), null);
 });
 
 test("停用的订阅不会被扫描；来源读取失败时记下错误", async () => {
@@ -435,7 +511,43 @@ test("一次失效检查把到期的资源全部查完；没到运行间隔不�
   }
 });
 
-test("连续查不清（多半是被风控）就暂停，暂停期间不继续；查不清的资源不会被改动", async () => {
+test("失效检查遇到上游拦截时保留进度，下轮立即重查当前视频", async (t) => {
+  const { db, call } = await setup();
+  t.after(() => db.end());
+  const ids = ["BV1aa411c7mA", "BV1bb411c7mB", "BV1cc411c7mC"];
+  await call("POST", "/changes", {
+    changes: ids.map((bvid, i) => ({
+      type: "video.create",
+      id: "v_retry" + i,
+      data: { bvid, cid: 100 + i, title: "曲" + i },
+    })),
+  });
+  await ageAll(db);
+  const calls = [];
+  let blocked = true;
+  t.mock.method(upstream, "videoDetails", async (bvid) => {
+    calls.push(bvid);
+    if (blocked && bvid === ids[1])
+      throw Object.assign(new Error("视频详情暂时受限"), {
+        code: "BILIBILI_REQUEST_REJECTED",
+      });
+    return {
+      code: 0,
+      data: { pages: [{ page: 1, cid: 100 + ids.indexOf(bvid) }] },
+    };
+  });
+  const { status } = await check(db, bilibiliReaders);
+  assert.equal(status.processed, 1);
+  assert.equal(status.unknown, 0);
+  assert.deepEqual(calls, ids.slice(0, 2));
+  blocked = false;
+  const next = await runAvailability(db, bilibiliReaders);
+  assert.equal(next.status.processed, 3);
+  assert.equal(next.status.changed, 0);
+  assert.deepEqual(calls, [ids[0], ids[1], ids[1], ids[2]]);
+});
+
+test("连续查不清就暂停，暂停期间不继续；查不清的资源不会被改动", async () => {
   const { db, call, library, bilibili } = await setup();
   try {
     const changes = Array.from({ length: 8 }, (_, i) => ({

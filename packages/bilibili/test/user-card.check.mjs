@@ -1,13 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readUserCard } from "@atlas/bilibili";
+import { createBilibiliClient } from "@atlas/bilibili";
+import { withVisitor } from "../../../tests/helpers/bilibili-visitor.mjs";
 
 test("卡片读取保留原签名与等级，UID 不存在与上游读取失败可以区分", async () => {
   const mid = "123";
   const read = (body, status = 200) =>
-    readUserCard(mid, {
+    createBilibiliClient({
       policy: { run: (operation) => operation() },
-      fetcher: async (url, init) => {
+      fetcher: withVisitor(async (url, init) => {
         const endpoint = new URL(url);
         if (
           endpoint.pathname !== "/x/web-interface/card" ||
@@ -16,8 +17,8 @@ test("卡片读取保留原签名与等级，UID 不存在与上游读取失败�
         )
           return new Response(null, { status: 400 });
         return Response.json(body, { status });
-      },
-    });
+      }),
+    }).readUserCard(mid);
   const card = {
     mid,
     name: "昵称",

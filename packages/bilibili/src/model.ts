@@ -1,36 +1,32 @@
-import type { AdaptiveSearchPolicy } from "./search-policy.js";
+import type { BilibiliRequestPolicy } from "./request-policy.js";
 
 export type Fetcher = typeof fetch;
 export type Wait = (ms: number, signal?: AbortSignal) => Promise<void>;
-export type Admission = <T>(operation: () => T | Promise<T>) => T | Promise<T>;
 
 export interface SearchPolicyState {
-  recent: boolean[];
-  tier: number;
-  successStreak: number;
-  rejectionStreak: number;
-  cooldownUntil: number;
+  rejections: number;
+  pausedUntil: number;
   lastFinishedAt: number;
-}
-export interface SearchPolicySnapshot extends SearchPolicyState {
-  intervalSeconds: number[];
-  rejected: number;
-  samples: number;
-  rejectionRate: number;
 }
 export interface SearchPolicyOptions {
   now?: () => number;
   random?: () => number;
   sleep?: Wait;
-  state?: Partial<SearchPolicyState>;
-  save?: (state: SearchPolicySnapshot) => Promise<void>;
+  state?: SearchPolicyState;
+  save?: (state: SearchPolicyState) => Promise<void>;
+}
+export interface RequestContext<T> {
+  label: string;
+  /** 有些业务错误需要原样返回给读取器，它们保留当前退避次数。 */
+  isSuccess?: (result: T) => boolean;
 }
 export interface SearchAdmission {
-  run<T>(operation: () => T | Promise<T>, signal?: AbortSignal): Promise<T>;
-  runConcurrent?<T>(
+  assertAvailable?(url: string, label: string): void;
+  run<T>(
     operation: () => T | Promise<T>,
-    signal?: AbortSignal,
-    options?: { maxConcurrency?: number },
+    signal: AbortSignal | undefined,
+    url: string,
+    context?: RequestContext<T>,
   ): Promise<T>;
 }
 export interface SearchStorage {
@@ -121,10 +117,8 @@ export interface SearchResult {
   keyword?: string;
   source?: string;
   failedBvids?: string[];
-  searchStrategy?: SearchPolicySnapshot;
 }
 export interface BilibiliFailure {
-  apiCode?: number;
   hasVoucher?: boolean;
   message?: string;
   code?: string;
@@ -174,33 +168,34 @@ export interface VideoResponse {
   code: number;
   data?: VideoView | null;
 }
-export interface ReaderOptions {
-  fetcher?: Fetcher;
+export interface VideoDetailsOptions {
+  allowUnavailable?: boolean;
   signal?: AbortSignal;
-  run?: Admission;
+  /** false：不排队、不计入按路径限速 */
+  limited?: boolean;
   timeoutMs?: number;
-  now?: () => number;
+}
+export interface UserCard {
+  mid: string;
+  name: string;
+  sign: string;
+  level: number;
 }
 export interface BilibiliClient {
-  policy: AdaptiveSearchPolicy;
+  policy: BilibiliRequestPolicy;
   search(
     input: SearchQuery,
     io: SearchIo,
   ): Promise<BilibiliResult<SearchResult>>;
   readCollection(
     input: CollectionQuery,
-    fetcher?: Fetcher,
-    options?: { policy?: SearchAdmission },
   ): Promise<BilibiliResult<CollectionResult>>;
-  readSourcePage(
-    input: SourceQuery,
-    options?: { fetcher?: Fetcher; policy?: SearchAdmission },
-  ): Promise<BilibiliResult<SourceResult>>;
-  enrichSearchCandidate(
-    item: BilibiliVideo,
-    cookie?: string,
-    signal?: AbortSignal,
-  ): Promise<BilibiliVideo>;
+  readSourcePage(input: SourceQuery): Promise<BilibiliResult<SourceResult>>;
+  videoDetails(
+    id: string,
+    options?: VideoDetailsOptions,
+  ): Promise<VideoResponse>;
+  readUserCard(mid: string, signal?: AbortSignal): Promise<UserCard | null>;
   fetch(request: Request, io: SearchIo): Promise<Response | null>;
 }
 export type BilibiliError = Error & BilibiliFailure;

@@ -16,7 +16,7 @@ import { finishRun, startRun, updateRun } from "@/modules/status/runs.js";
 
 // 失效检查写入时的操作者
 const checker: Actor = { id: "checker", username: "失效检查", kind: "system" };
-// 连续这么多个视频查不清（通常是被风控）就暂停
+// 连续这么多个视频查不清就暂停
 const PAUSE_AFTER_UNKNOWN = 5;
 const PAUSE_MINUTES = 10;
 // 查不清的视频过多久再试（小时）
@@ -43,7 +43,7 @@ export async function applyAvailability(
   actor: Actor,
 ) {
   const changed: string[] = [];
-  if (state.status === "unknown") return changed;
+  if (state.status === "unknown" || state.status === "limited") return changed;
   const pages =
     state.status === "ok"
       ? new Map(state.pages.map(({ cid, page }) => [cid, page]))
@@ -193,6 +193,7 @@ async function sweep(
       [bvid],
     );
     const state = await readers.availability(bvid, signal);
+    if (state.status === "limited") break;
     if (state.status === "unknown") {
       status = {
         ...status,

@@ -1,15 +1,13 @@
 import type {
   BilibiliError,
   BilibiliResult,
-  Fetcher,
-  SearchAdmission,
   SourceInput,
   SourceKind,
   SourceQuery,
   SourceResult,
   UpstreamEnvelope,
-  WbiImages,
 } from "./model.js";
+import type { BilibiliGateway } from "./gateway.js";
 
 interface ParsedSource {
   url?: string;
@@ -18,15 +16,11 @@ interface ParsedSource {
   season_id?: string;
   series_id?: string;
 }
-interface Owner {
-  mid?: string | number;
-}
 interface SourceArchive {
   bvid?: string;
   bv_id?: string;
   id?: number | string;
   title?: string;
-  upper?: Owner;
   duration?: number | string;
   pubtime?: number;
   length?: string;
@@ -36,76 +30,22 @@ interface SourceArchive {
   pubdate?: number;
 }
 interface SourcePageWire {
-  v_voucher?: unknown;
-  wbi_img?: WbiImages;
-  list?: { vlist?: SourceArchive[] };
-  page?: { count?: number; total?: number };
+  page?: { total?: number };
   media_list?: SourceArchive[] | null;
-  medias?: SourceArchive[];
+  medias?: SourceArchive[] | null;
   archives?: SourceArchive[];
   has_more?: boolean | number;
-  info?: { media_count?: number };
-  staff?: Owner[];
+  info?: { media_count?: number } | null;
 }
 import { jsonResult as json } from "./result.js";
-import { createHash } from "node:crypto";
-import { fetchUpstream } from "./upstream.js";
 
-const uploaderSessions = new WeakMap<
-  Fetcher,
-  { mid?: string; expiresAt: number }
->();
-const sourceUserAgent =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36";
+const favoriteListPath = "/x/v3/fav/resource/list";
+const favoriteInfoPath = "/x/v3/fav/folder/info";
 function uploaderLength(seconds: unknown) {
   const n = Math.max(0, Math.floor(Number(seconds) || 0));
   return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
 }
 
-const mixin = [
-  46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49,
-  33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13, 37, 48, 7, 16, 24, 55, 40, 61,
-  26, 17, 0, 1, 60, 51, 30, 4, 22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36,
-  20, 34, 44, 52,
-];
-export function signSourceQuery(
-  params: Record<string, unknown>,
-  images: WbiImages | undefined,
-  now = Date.now(),
-) {
-  const keys = (["img_url", "sub_url"] as const)
-    .map(
-      (k) =>
-        String(images?.[k] || "")
-          .split("/")
-          .at(-1)
-          ?.split(".")[0],
-    )
-    .join("");
-  if (keys.length !== 64) throw Error("无法取得 UP 主视频接口签名，请稍后继续");
-  const salt = mixin
-    .map((i) => keys[i])
-    .join("")
-    .slice(0, 32);
-  const input: Record<string, unknown> = {
-    ...params,
-    wts: Math.floor(now / 1000),
-  };
-  const query = Object.keys(input)
-    .sort()
-    .map(
-      (k) =>
-        `${encodeURIComponent(k)}=${encodeURIComponent(String(input[k]).replace(/[!'()*]/g, ""))}`,
-    )
-    .join("&");
-  return (
-    query +
-    "&w_rid=" +
-    createHash("md5")
-      .update(query + salt)
-      .digest("hex")
-  );
-}
 export function detectImportSource(input: string): SourceInput {
   const text = String(input || "").trim();
   if (/^[1-9]\d*$/.test(text)) return { kind: "uploader", input: text };
@@ -216,7 +156,7 @@ export function parseImportSource(
 /**
  * 读取指定 B 站来源（UP 主投稿/收藏夹/合集/视频列表）的一页视频
  * @param query 来源类型、链接/ID、页码和 UP 主分页游标（after）
- * @param io 上游 fetcher 和限速策略
+ * @param gateway B 站请求出口
  * @returns 带 HTTP 状态码的分页结果（视频列表、总条数、结束标记和后续游标）
  */
 export async function readSourcePage(
@@ -227,10 +167,7 @@ export async function readSourcePage(
     after,
     signal = new AbortController().signal,
   }: SourceQuery,
-  {
-    fetcher = fetchUpstream,
-    policy,
-  }: { fetcher?: Fetcher; policy: SearchAdmission },
+  gateway: BilibiliGateway,
 ): Promise<BilibiliResult<SourceResult>> {
   const pn = Number(page || 1);
   let source;
@@ -240,197 +177,130 @@ export async function readSourcePage(
   } catch (error) {
     return json({ message: (error as Error).message }, 400);
   }
+  // UP 主列表第 2 页起按上一页给的游标读，其他来源只按页码。
   if (
-    after !== undefined &&
-    (kind !== "uploader" || pn === 1 || !/^[1-9]\d{0,19}$/.test(after))
+    kind === "uploader" && pn > 1
+      ? !/^[1-9]\d{0,19}$/.test(after ?? "")
+      : after !== undefined
   )
     return json({ message: "来源分页游标无效" }, 400);
-  const headers = {
-    Referer:
-      kind === "uploader"
-        ? `https://space.bilibili.com/${source.mid}/upload/video`
-        : "https://www.bilibili.com/",
-    "User-Agent": sourceUserAgent,
-    Accept: "application/json, text/plain, */*",
+  const referer =
+    kind === "uploader"
+      ? `https://space.bilibili.com/${source.mid}/upload/video`
+      : undefined;
+  const sourceNotFound = (upstreamCode: number) => {
+    const label =
+      kind === "favorite" ? "收藏夹" : kind === "series" ? "视频列表" : "合集";
+    return Object.assign(
+      Error(label + "不存在或已删除，请移除该订阅或更换来源链接。"),
+      {
+        code: "SOURCE_NOT_FOUND",
+        retryable: false,
+        upstreamCode,
+      },
+    );
   };
-  const get = async (path: string, params: string | Record<string, unknown>) =>
-    policy.run(async () => {
-      const response = await fetcher(
-        "https://api.bilibili.com" +
-          path +
-          "?" +
-          (typeof params === "string"
-            ? params
-            : new URLSearchParams(params as Record<string, string>)),
-        { signal, headers },
-      );
-      if (!response.ok)
-        throw Object.assign(
-          Error("来源读取失败：HTTP " + response.status + "；请稍后继续"),
-          { searchRejected: [412, 429].includes(response.status) },
-        );
-      const raw: unknown = await response.json();
-      const body = raw as UpstreamEnvelope<SourcePageWire>;
-      // 只有来源本身消失才会终止订阅。列表里的单个视频删除、或另一次查询失败，都不能据此判定整个来源已失效。
-      if (
-        body.code === -404 &&
-        !body.data?.v_voucher &&
-        [
-          "/x/polymer/web-space/seasons_archives_list",
-          "/x/series/archives",
-          "/x/v3/fav/resource/list",
-        ].includes(path)
-      ) {
-        const label =
-          kind === "favorite"
-            ? "收藏夹"
-            : kind === "series"
-              ? "视频列表"
-              : "合集";
-        throw Object.assign(
-          Error(label + "不存在或已删除，请移除该订阅或更换来源链接。"),
-          { code: "SOURCE_NOT_FOUND", retryable: false, upstreamCode: -404 },
-        );
-      }
-      if (
-        !response.ok ||
-        (body.code !== 0 &&
-          !(
-            path === "/x/web-interface/nav" &&
-            body.code === -101 &&
-            body.data?.wbi_img
-          )) ||
-        body.data?.v_voucher ||
-        response.headers.get("x-bili-gaia-vvoucher")
-      )
-        throw Object.assign(
-          Error(
-            "来源读取失败：" +
-              (body.message || response.status) +
-              "；请确认来源公开后稍后继续",
-          ),
-          {
-            searchRejected:
-              [412, 429].includes(response.status) ||
-              [-352, -412].includes(body.code) ||
-              !!body.data?.v_voucher ||
-              !!response.headers.get("x-bili-gaia-vvoucher"),
-          },
-        );
-      return body.data;
-    }, signal);
+  // 只有来源本身消失才返回失效标记。列表里的单个视频删除，并不代表来源已失效。
+  const missingCodes = (path: string) =>
+    path === favoriteInfoPath
+      ? [-404, 11010]
+      : [
+            "/x/polymer/web-space/seasons_archives_list",
+            "/x/series/archives",
+            favoriteListPath,
+          ].includes(path)
+        ? [-404]
+        : [];
+  const get = async <T extends SourcePageWire | null = SourcePageWire>(
+    path: string,
+    params: Record<string, unknown>,
+  ) => {
+    const body = await gateway.get<UpstreamEnvelope<T>>(
+      "https://api.bilibili.com" +
+        path +
+        "?" +
+        new URLSearchParams(params as Record<string, string>),
+      {
+        label: "来源",
+        signal,
+        referer,
+        allowedCodes: missingCodes(path),
+      },
+    );
+    if (body.code !== 0) throw sourceNotFound(body.code);
+    return body.data;
+  };
   try {
     let rows: SourceArchive[] | null | undefined,
       total: number | null | undefined,
       hasMore: boolean | number | undefined,
       nextSourceCursor: string | undefined;
     if (kind === "uploader") {
-      const session = uploaderSessions.get(fetcher);
-      let fallback =
-        !!after ||
-        (session?.mid === source.mid && session!.expiresAt > Date.now());
-      if (!fallback) {
-        try {
-          const nav = await get("/x/web-interface/nav", "");
-          const data = await get(
-            "/x/space/wbi/arc/search",
-            signSourceQuery(
-              { ...source, pn, ps: 30, order: "pubdate", platform: "web" },
-              nav.wbi_img,
-            ),
-          );
-          rows = data.list?.vlist;
-          total = Number(data.page?.count);
-        } catch (error) {
-          signal.throwIfAborted();
-          if (!(error as BilibiliError).searchRejected) throw error;
-          fallback = true;
-        }
-      }
-      if (fallback) {
-        // The public playback list uses an archive ID cursor, not a page number.
-        // Old jobs without a saved cursor replay preceding list pages once.
-        let oid = after || "",
-          page = after ? pn : 1;
-        for (; page <= pn; page++) {
-          const data = await get("/x/v2/medialist/resource/list", {
-            type: 1,
-            biz_id: source.mid,
-            otype: 2,
-            ps: 30,
-            direction: false,
-            desc: true,
-            sort_field: 1,
-            tid: 0,
-            with_current: false,
-            ...(oid ? { oid } : {}),
-          });
-          // Counts include inaccessible uploads and can change between requests.
-          // A short page is not terminal: follow its cursor until has_more=false.
-          rows =
-            data.media_list === null && data.has_more === false
-              ? []
-              : data.media_list;
-          if (
-            typeof data.has_more !== "boolean" ||
-            !Array.isArray(rows) ||
-            rows.length > 30 ||
-            (!rows.length && data.has_more) ||
-            rows.some(
-              (row) =>
-                !/^BV[0-9A-Za-z]{10}$/.test(row.bv_id || "") ||
-                !/^[1-9]\d*$/.test(String(row.id)) ||
-                !/^[1-9]\d*$/.test(String(row.upper?.mid)),
-            )
-          )
-            throw Error("UP 主备用视频列表分页不完整，请稍后继续");
-          if (new Set(rows.map((row) => row.bv_id)).size !== rows.length)
-            throw Error("UP 主备用视频列表包含重复视频，请稍后继续");
-          for (const row of rows) {
-            if (String(row.upper!.mid) === source.mid) continue;
-            // Collaborations appear in a participant's space under the lead UP's ID.
-            const view = await get("/x/web-interface/view", {
-              bvid: row.bv_id,
-            });
-            if (
-              !view.staff?.some((member) => String(member.mid) === source.mid)
-            )
-              throw Error(
-                "UP 主备用视频列表包含非本人或联合投稿的视频，请稍后继续",
-              );
-          }
-          hasMore = data.has_more;
-          total = page === 1 && !hasMore ? rows.length : null;
-          const next = String(rows.at(-1)?.id || "");
-          if (rows.length && next === oid)
-            throw Error("UP 主备用视频列表游标未推进，请稍后继续");
-          oid = next;
-          if (!hasMore && page < pn)
-            throw Error("UP 主备用视频列表游标已超出公开范围，请重新导入");
-        }
-        nextSourceCursor = oid;
-        rows = rows!.map((row) => ({
-          bvid: row.bv_id,
-          title: row.title,
-          length: uploaderLength(row.duration),
-          created: row.pubtime,
-        }));
-        uploaderSessions.set(fetcher, {
-          mid: source.mid,
-          expiresAt: Date.now() + 30 * 60 * 1000,
-        });
-      }
+      // The public playback list uses an archive ID cursor, not a page number.
+      const data = await get("/x/v2/medialist/resource/list", {
+        type: 1,
+        biz_id: source.mid,
+        otype: 2,
+        ps: 30,
+        direction: false,
+        desc: true,
+        sort_field: 1,
+        tid: 0,
+        with_current: false,
+        ...(after ? { oid: after } : {}),
+      });
+      // Counts include inaccessible uploads and can change between requests.
+      // A short page is not terminal: follow its cursor until has_more=false.
+      rows =
+        data.media_list === null && data.has_more === false
+          ? []
+          : data.media_list;
+      if (
+        typeof data.has_more !== "boolean" ||
+        !Array.isArray(rows) ||
+        rows.length > 30 ||
+        (!rows.length && data.has_more) ||
+        rows.some(
+          (row) =>
+            !/^BV[0-9A-Za-z]{10}$/.test(row.bv_id || "") ||
+            !/^[1-9]\d*$/.test(String(row.id)),
+        )
+      )
+        throw Error("UP 主视频列表分页不完整，请稍后继续");
+      if (new Set(rows.map((row) => row.bv_id)).size !== rows.length)
+        throw Error("UP 主视频列表包含重复视频，请稍后继续");
+      hasMore = data.has_more;
+      total = pn === 1 && !hasMore ? rows.length : null;
+      const next = String(rows.at(-1)?.id || "");
+      if (rows.length && next === after)
+        throw Error("UP 主视频列表游标未推进，请稍后继续");
+      nextSourceCursor = next || undefined;
+      rows = rows!.map((row) => ({
+        bvid: row.bv_id,
+        title: row.title,
+        length: uploaderLength(row.duration),
+        created: row.pubtime,
+      }));
     } else if (kind === "favorite") {
-      const data = await get("/x/v3/fav/resource/list", {
+      const data = await get<SourcePageWire | null>(favoriteListPath, {
         ...source,
         pn,
         ps: 20,
         order: "mtime",
         type: 0,
       });
-      rows = data.medias;
-      total = Number(data.info?.media_count);
-      hasMore = data.has_more;
+      // 空收藏夹仍带 info；列表缺少收藏夹信息时，查详情区分来源失效和临时读不到。
+      if (data === null || (data?.info === null && data.medias === null)) {
+        const folder = await get<SourcePageWire | null>(favoriteInfoPath, {
+          media_id: source.media_id,
+        });
+        // 无效 ID 在两个接口都返回 code=0、data=null；缺字段不算这个信号。
+        if (data === null && folder === null) throw sourceNotFound(0);
+        throw Error("收藏夹未返回视频列表，请稍后继续");
+      }
+      rows = data?.medias;
+      total = Number(data?.info?.media_count);
+      hasMore = data?.has_more;
     } else if (kind === "season") {
       const data = await get("/x/polymer/web-space/seasons_archives_list", {
         ...source,

@@ -762,7 +762,11 @@ try {
   const statusPayload = {
     generatedAt: stamp,
     service: { startedAt: stamp, readOnly: false, backgroundJobs: true },
-    bilibili: { state: "ok", intervalSeconds: [2, 4], until: null },
+    bilibili: {
+      state: "ok",
+      until: null,
+      affected: [],
+    },
     catalog: {
       songs: 1,
       videos: 3,
@@ -969,6 +973,32 @@ try {
     0,
   );
   holdStatus.resolve();
+
+  // 状态页 B 站通道：正常与受限两态（不足 1 分钟显示秒数，满 1 分钟显示分钟；三项及以上写「等 N 项」）
+  const biliTile = keepPage.locator("[data-health=bilibili]");
+  const refreshStatus = keepPage.locator("[data-status-page] .refresh-mini");
+  await biliTile.getByText("访问正常", { exact: true }).waitFor();
+  await biliTile.getByText("未触发限流", { exact: true }).waitFor();
+
+  statusPayload.bilibili = {
+    state: "limited",
+    until: new Date(Date.now() + 20_000).toISOString(),
+    affected: ["UP 主投稿列表"],
+  };
+  await refreshStatus.click();
+  await biliTile.getByText("部分受限", { exact: true }).waitFor();
+  await biliTile.getByText(/^UP 主投稿列表受限，约 \d+ 秒后恢复$/).waitFor();
+
+  statusPayload.bilibili = {
+    state: "limited",
+    until: new Date(Date.now() + 180_000).toISOString(),
+    affected: ["UP 主投稿列表", "搜索", "合集和收藏夹"],
+  };
+  await refreshStatus.click();
+  await biliTile.getByText("部分受限", { exact: true }).waitFor();
+  await biliTile
+    .getByText(/^UP 主投稿列表、搜索等 3 项受限，约 \d+ 分钟后恢复$/)
+    .waitFor();
 
   // 4. 退出并切换账号后清空 KeepAlive 缓存，新账号切进用户页时看不到上一个账号的 mika_updated
   await keepPage.locator("[data-account]").click();

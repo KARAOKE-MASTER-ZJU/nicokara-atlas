@@ -1,13 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AdaptiveSearchPolicy, createBilibiliClient } from "@atlas/bilibili";
+import { BilibiliRequestPolicy, createBilibiliClient } from "@atlas/bilibili";
+import { withVisitor } from "../helpers/bilibili-visitor.mjs";
 test("voucher is failure, successful pages persist and resume, only complete results are cached", async () => {
   const originalFetch = globalThis.fetch;
   const storage = new Map(),
     calls = [];
   let reject = true,
     clock = 1000;
-  const policy = new AdaptiveSearchPolicy({
+  const policy = new BilibiliRequestPolicy({
     now: () => clock,
     random: () => 0,
     sleep: async (ms) => {
@@ -25,12 +26,8 @@ test("voucher is failure, successful pages persist and resume, only complete res
   };
   const client = createBilibiliClient({ policy, storage: store });
   const cache = { match: async () => null, put: async () => {} };
-  globalThis.fetch = async (value) => {
+  globalThis.fetch = withVisitor(async (value) => {
     const url = new URL(value);
-    if (url.pathname === "/")
-      return new Response("", { headers: { "set-cookie": "buvid3=test" } });
-    if (url.pathname === "/x/frontend/finger/spi")
-      return Response.json({ code: 0, data: { b_3: "test", b_4: "four" } });
     if (url.pathname.endsWith("/view"))
       return Response.json({
         code: 0,
@@ -54,7 +51,7 @@ test("voucher is failure, successful pages persist and resume, only complete res
             : [],
       },
     });
-  };
+  });
   const request = () =>
     new Request("http://localhost/api/bilibili-search?keyword=Resume");
   const io = {
@@ -72,6 +69,10 @@ test("voucher is failure, successful pages persist and resume, only complete res
     assert.equal(storage.has("result-v7-attribution:Resume"), false);
     reject = false;
     const before = calls.length;
+    const paused = await client.fetch(request(), io);
+    assert.equal((await paused.json()).searchRejected, true);
+    assert.equal(calls.length, before);
+    clock += 10_000;
     const response = await client.fetch(request(), io);
     assert.equal(response.status, 200);
     assert.equal((await response.json()).items.length, 1);

@@ -1,5 +1,5 @@
-import type { Fetcher, SearchAdmission, UpstreamEnvelope } from "./model.js";
-import { createVideoReader } from "./video-details.js";
+import type { UpstreamEnvelope, UserCard } from "./model.js";
+import type { BilibiliGateway } from "./gateway.js";
 
 interface CardResponse {
   card?: {
@@ -12,23 +12,14 @@ interface CardResponse {
 
 /** 读取指定 UID 的公开签名。只有 B 站明确返回 -404 时才表示用户不存在。 */
 export async function readUserCard(
+  gateway: BilibiliGateway,
   mid: string,
-  {
-    policy,
-    fetcher,
-    signal,
-  }: { policy: SearchAdmission; fetcher?: Fetcher; signal?: AbortSignal },
-) {
-  const reader = createVideoReader({
-    fetcher,
-    signal,
-    run: (read) => policy.run(read, signal),
-  });
-  const result = await reader.get<UpstreamEnvelope<CardResponse>>(
+  signal?: AbortSignal,
+): Promise<UserCard | null> {
+  const result = await gateway.get<UpstreamEnvelope<CardResponse>>(
     "https://api.bilibili.com/x/web-interface/card?" +
       new URLSearchParams({ mid }),
-    "B 站用户卡片",
-    { allowedCodes: [-404] },
+    { label: "B 站用户卡片", signal, allowedCodes: [-404] },
   );
   if (result.code === -404) return null;
   const card = result.data?.card;

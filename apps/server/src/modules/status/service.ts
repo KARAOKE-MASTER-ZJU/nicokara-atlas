@@ -30,11 +30,11 @@ export interface TaskRun {
 export interface SiteStatus {
   generatedAt: string;
   service: { startedAt: string; readOnly: boolean; backgroundJobs: boolean };
-  // ok：正常；slow：最近被拒过，放慢了请求；limited：被限流，暂停到 until
+  // limited：部分接口暂停，until 是当中最晚的恢复时间
   bilibili: {
-    state: "ok" | "slow" | "limited";
-    intervalSeconds: number[];
+    state: "ok" | "limited";
     until: string | null;
+    affected: string[];
   };
   catalog: {
     songs: number;
@@ -97,6 +97,52 @@ const toRun = (row: RunRow): TaskRun => ({
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
+interface BilibiliFeature {
+  name: string;
+  paths: string[];
+}
+
+const otherFeature: BilibiliFeature = { name: "其他接口", paths: [] };
+// 功能顺序也是同恢复时间时的显示顺序。
+const bilibiliFeatures: BilibiliFeature[] = [
+  { name: "搜索", paths: ["api.bilibili.com/x/web-interface/search/type"] },
+  { name: "视频详情", paths: ["api.bilibili.com/x/web-interface/wbi/view"] },
+  {
+    name: "UP 主投稿列表",
+    paths: ["api.bilibili.com/x/v2/medialist/resource/list"],
+  },
+  {
+    name: "合集和收藏夹",
+    paths: [
+      "api.bilibili.com/x/polymer/web-space/seasons_archives_list",
+      "api.bilibili.com/x/series/archives",
+      "api.bilibili.com/x/v3/fav/resource/list",
+      "api.bilibili.com/x/v3/fav/folder/info",
+    ],
+  },
+  { name: "账号验证", paths: ["api.bilibili.com/x/web-interface/card"] },
+  otherFeature,
+];
+
+function bilibiliStatus(now: number): SiteStatus["bilibili"] {
+  const pauses = new Map<BilibiliFeature, number>();
+  for (const [key, { pausedUntil }] of bilibili.policy.snapshots()) {
+    const feature =
+      bilibiliFeatures.find(({ paths }) => paths.includes(key)) ?? otherFeature;
+    pauses.set(feature, Math.max(pausedUntil, pauses.get(feature) ?? 0));
+  }
+  const affected = bilibiliFeatures
+    .map((feature) => ({ name: feature.name, until: pauses.get(feature) ?? 0 }))
+    .filter(({ until }) => until > now)
+    .sort((a, b) => b.until - a.until);
+  const latest = affected[0]?.until;
+  return {
+    state: latest ? "limited" : "ok",
+    until: latest ? iso(latest) : null,
+    affected: affected.map(({ name }) => name),
+  };
+}
+
 async function collect(db: DatabaseQuery, readOnly: boolean) {
   const now = Date.now();
   const settings = await readSettings(db);
@@ -124,9 +170,11 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
       ORDER BY coalesce(finished_at,started_at) DESC LIMIT ${RECENT_RUNS}`,
   );
   const next = await db.query<{ name: string; due_at: string }>(
-    `SELECT name,to_json(coalesce(last_run_at + interval_hours*interval '1 hour',now()))#>>'{}' AS due_at
-      FROM subscriptions WHERE enabled AND running_since IS NULL
-      ORDER BY last_run_at + interval_hours*interval '1 hour' NULLS FIRST,id LIMIT 1`,
+    `SELECT name,to_json(coalesce(due,now()))#>>'{}' AS due_at
+      FROM (SELECT id,name,CASE WHEN cursor ? 'resume' THEN NULL
+              ELSE last_run_at + interval_hours*interval '1 hour' END AS due
+            FROM subscriptions WHERE enabled AND running_since IS NULL) pending
+      ORDER BY due NULLS FIRST,id LIMIT 1`,
   );
   // 后台每隔一轮才去看有没有到期的任务，实际开始时间不早于下一轮
   const nextRound = backgroundJobs.enabled ? backgroundJobs.nextRoundAt : 0;
@@ -138,7 +186,6 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
       ? check.pausedUntil
       : null;
   const editors = await readEditors(db);
-  const policy = bilibili.policy.snapshot();
   const subscription = next.rows[0];
   return {
     generatedAt: iso(now),
@@ -147,16 +194,7 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
       readOnly,
       backgroundJobs: backgroundJobs.enabled,
     },
-    bilibili: {
-      state:
-        policy.cooldownUntil > now
-          ? "limited"
-          : policy.tier > 0
-            ? "slow"
-            : "ok",
-      intervalSeconds: policy.intervalSeconds,
-      until: policy.cooldownUntil > now ? iso(policy.cooldownUntil) : null,
-    },
+    bilibili: bilibiliStatus(now),
     catalog: counts.rows[0]!,
     running: running.rows.map(toRun),
     availability: {

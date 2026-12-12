@@ -1,14 +1,11 @@
 import { randomInt } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import type { readUserCard } from "@atlas/bilibili";
+import type { BilibiliClient } from "@atlas/bilibili";
 import { transaction, type DatabaseQuery } from "@/infra/db/database.js";
 import { currentBilibiliBinding } from "./repository.js";
 import { normalizeBilibiliMid } from "./model.js";
 
-export type UserCardReader = (
-  mid: string,
-  signal?: AbortSignal,
-) => ReturnType<typeof readUserCard>;
+export type UserCardReader = BilibiliClient["readUserCard"];
 
 const fail = (status: number, code: string, message: string) =>
   Object.assign(new Error(message), { status, code });

@@ -1,4 +1,13 @@
 import type { BilibiliResult } from "./model.js";
+/** 读取器抛出的错误保留这一错误码，包括在本地暂停期拦下的请求。 */
+export function isBilibiliRejection(error: unknown): error is Error {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "BILIBILI_REQUEST_REJECTED"
+  );
+}
+
 export function jsonResult<T>(
   body: T,
   status = 200,

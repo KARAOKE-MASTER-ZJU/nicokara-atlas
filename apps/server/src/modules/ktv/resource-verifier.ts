@@ -1,5 +1,5 @@
-import { createVideoReader } from "@atlas/bilibili";
-import type { BilibiliFailure } from "@atlas/bilibili";
+import type { BilibiliClient, BilibiliFailure } from "@atlas/bilibili";
+import { bilibili } from "@/infra/bilibili/runtime.js";
 
 // 构造带 KTV 资源校验错误码的异常对象（默认 409）
 const fail = (message: string, code: string, status = 409) =>
@@ -7,22 +7,26 @@ const fail = (message: string, code: string, status = 409) =>
 
 /**
  * 创建 B 站视频资源校验函数，在发单前核查视频可播放状态与指定分 P 的有效性
- * @param fetcher 可注入的 fetch 实现，默认使用全局 fetch
+ * @param videoDetails 视频详情读取，默认用全站共用的 B 站客户端
  * @returns 接收视频链接并校验可用性的异步函数
  */
-export function createKtvResourceVerifier(fetcher = fetch) {
+export function createKtvResourceVerifier(
+  videoDetails: BilibiliClient["videoDetails"] = (id, options) =>
+    bilibili.videoDetails(id, options),
+) {
   return async (link: string) => {
     const parsed = new URL(link);
     const id = parsed.pathname.match(/\/video\/(BV[a-zA-Z0-9]{10}|av\d+)/)?.[1];
     if (!id) throw fail("资源链接无效，未加入房间", "KTV_RESOURCE_INVALID");
     let data;
     try {
-      // 复用与资源扫描相同的访客会话和签名回退策略，避免 ECS 访问普通接口被 B 站误返 412
-      data = await createVideoReader({
-        fetcher,
+      // 用户在等发单：共用全站访客会话，但不排进按路径限速。
+      data = await videoDetails(id, {
+        allowUnavailable: true,
+        limited: false,
         timeoutMs: 10000,
         signal: AbortSignal.timeout(25000),
-      }).details(id, { allowUnavailable: true });
+      });
     } catch (cause) {
       const error = cause as BilibiliFailure;
       throw Object.assign(

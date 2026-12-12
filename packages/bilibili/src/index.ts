@@ -1,41 +1,30 @@
-import type {
-  BilibiliClient,
-  CollectionQuery,
-  Fetcher,
-  SearchAdmission,
-  SearchStorage,
-  SourceQuery,
-} from "./model.js";
+import type { BilibiliClient, Fetcher, SearchStorage } from "./model.js";
 import { createMemorySearchStorage } from "./cache.js";
 import { readCollection } from "./collection.js";
+import { createBilibiliGateway } from "./gateway.js";
 import { toResponse } from "./result.js";
 import { createSearch, searchCacheKey } from "./search.js";
-import { AdaptiveSearchPolicy } from "./search-policy.js";
+import { BilibiliRequestPolicy } from "./request-policy.js";
 import { readSourcePage } from "./source-import.js";
+import { readUserCard } from "./user-card.js";
+import { readVideoDetails } from "./video-details.js";
 
 export { createSearchCache } from "./cache.js";
-export { enrichVideoDuration, searchCacheKey } from "./search.js";
-export {
-  AdaptiveSearchPolicy,
-  abortableSleep,
-  rejectionTier,
-} from "./search-policy.js";
+export { searchCacheKey } from "./search.js";
+export { AdaptiveSearchPolicy, abortableSleep } from "./search-policy.js";
+export { BilibiliRequestPolicy } from "./request-policy.js";
+export type { RequestPolicyOptions } from "./request-policy.js";
+export { isBilibiliRejection } from "./result.js";
 export { readSearchPage } from "./search-results.js";
-export {
-  detectImportSource,
-  parseImportSource,
-  signSourceQuery,
-} from "./source-import.js";
+export { detectImportSource, parseImportSource } from "./source-import.js";
+export { buildVisitorCookie } from "./gateway.js";
 export { fetchUpstream } from "./upstream.js";
-export { readUserCard } from "./user-card.js";
-export { createVideoReader } from "./video-details.js";
 export {
   applyVideoWeight,
   calculateVideoWeight,
   countCollectionSongs,
   WEIGHT_VERSION,
 } from "./video-weight.js";
-export { buildVisitorCookie } from "./visitor-session.js";
 export type * from "./model.js";
 export const searchPreflightHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -44,37 +33,33 @@ export const searchPreflightHeaders = {
 };
 
 /**
- * 创建 B 站客户端实例（聚合关键词搜索、视频合集读取、来源分页和 HTTP 路由转发）
- * @param options.policy 限速与退避策略，默认使用内存自适应策略
+ * 创建 B 站客户端实例：全部读取共用一个访客会话和一个请求出口
+ * @param options.policy 按路径限速与退避策略，默认使用内存自适应策略
  * @param options.storage 搜索结果持久化存储（Node 后端传入 PostgreSQL 实现，默认内存存储）
+ * @param options.fetcher 上游 fetch 实现，默认带超时的全局 fetch
  * @returns 包含方法调用和 fetch 路由入口的客户端对象
  */
 export function createBilibiliClient({
-  policy = new AdaptiveSearchPolicy(),
+  policy = new BilibiliRequestPolicy(),
   storage = createMemorySearchStorage(),
+  fetcher,
 }: {
-  policy?: AdaptiveSearchPolicy;
+  policy?: BilibiliRequestPolicy;
   storage?: SearchStorage;
+  fetcher?: Fetcher;
 } = {}): BilibiliClient {
-  const search = createSearch({ policy, storage });
-  const collection = (
-    input: CollectionQuery,
-    fetcher?: Fetcher,
-    { policy: ratePolicy = policy }: { policy?: SearchAdmission } = {},
-  ) => readCollection(input, fetcher, { policy: ratePolicy });
-  const source = (
-    input: SourceQuery,
-    {
-      fetcher,
-      policy: ratePolicy = policy,
-    }: { fetcher?: Fetcher; policy?: SearchAdmission } = {},
-  ) => readSourcePage(input, { fetcher, policy: ratePolicy });
+  const gateway = createBilibiliGateway({ fetcher, policy });
+  const search = createSearch({
+    searchStorage: storage,
+    gateway,
+  });
   return {
     policy,
-    search: search.run,
-    readCollection: collection,
-    readSourcePage: source,
-    enrichSearchCandidate: search.enrichSearchCandidate,
+    search,
+    readCollection: (input) => readCollection(input, gateway),
+    readSourcePage: (input) => readSourcePage(input, gateway),
+    videoDetails: (id, options) => readVideoDetails(gateway, id, options),
+    readUserCard: (mid, signal) => readUserCard(gateway, mid, signal),
     async fetch(request, io) {
       const url = new URL(request.url),
         query = url.searchParams,
@@ -86,7 +71,7 @@ export function createBilibiliClient({
           headers: searchPreflightHeaders,
         });
       return toResponse(
-        await search.run(
+        await search(
           {
             keyword: query.get("keyword"),
             refresh: query.get("refresh") === "1",
