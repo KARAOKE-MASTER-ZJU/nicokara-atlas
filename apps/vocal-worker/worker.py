@@ -104,11 +104,7 @@ def pick(videos, state, at=None):
                 continue
             if at - datetime.fromisoformat(seen["at"]) < RETRY_AFTER:
                 continue
-        page = video.get("page", 1)
-        todo.append({
-            "id": key,
-            "url": f"https://www.bilibili.com/video/{video['bvid']}/" + (f"?p={page}" if page > 1 else ""),
-        })
+        todo.append({"id": key, "bvid": video["bvid"], "cid": video["cid"], "page": video.get("page", 1)})
     return todo
 
 
@@ -118,14 +114,14 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda: None):
 
     done = 0
     with ThreadPoolExecutor(1) as downloads:
-        pending = downloads.submit(fetch, todo[0]["url"]) if todo else None
+        pending = downloads.submit(fetch, todo[0]) if todo else None
         for index, item in enumerate(todo):
             if stop.is_set():
                 break
             tick()
             started = time.time()
             current = pending
-            pending = downloads.submit(fetch, todo[index + 1]["url"]) if index + 1 < len(todo) else None
+            pending = downloads.submit(fetch, todo[index + 1]) if index + 1 < len(todo) else None
             cleanup = None
             try:
                 cleanup, audio = current.result()
@@ -149,7 +145,7 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda: None):
             done += 1
             if done % SAVE_EVERY == 0:
                 save_state(atlas, state)
-            print(f"[{done}/{len(todo)}] {item['url']} {note} ({time.time() - started:.1f}s)", flush=True)
+            print(f"[{done}/{len(todo)}] {item['bvid']} P{item['page']} {note} ({time.time() - started:.1f}s)", flush=True)
         if pending:  # 停下时预取的那个不用了
             try:
                 cleanup, _ = pending.result()
@@ -206,14 +202,14 @@ def main():
     interval = float(os.environ.get("VOCAL_INTERVAL_SECONDS", "2"))
     last = [0.0]
 
-    def fetch(url):
+    def fetch(item):
         wait = last[0] + interval - time.time()
         if wait > 0:
             time.sleep(wait)
         last[0] = time.time()
         directory = tempfile.TemporaryDirectory(prefix="atlas-vocal-")
         try:
-            return directory.cleanup, download_audio(url, directory.name)
+            return directory.cleanup, download_audio(item["bvid"], item["cid"], directory.name)
         except BaseException:
             directory.cleanup()
             raise

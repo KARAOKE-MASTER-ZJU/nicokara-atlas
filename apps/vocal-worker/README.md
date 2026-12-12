@@ -25,13 +25,12 @@ python3 -m venv .venv
 ATLAS_URL=https://… ATLAS_API_KEY=atk_… .venv/bin/python worker.py
 ```
 
-| 环境变量                 | 默认   | 说明                                          |
-| ------------------------ | ------ | --------------------------------------------- |
-| `VOCAL_THREADS`          | `2`    | 推理线程数                                    |
-| `VOCAL_INTERVAL_SECONDS` | `2`    | 两次下载开始之间至少隔几秒                    |
-| `VOCAL_POLL_SECONDS`     | `900`  | 做完一轮后隔多久再读曲库                      |
-| `BILIBILI_COOKIES`       | 无     | Netscape 格式的 Cookie 文件，B 站要求登录时用 |
-| `FFMPEG`                 | 自动找 | FFmpeg 路径                                   |
+| 环境变量                 | 默认   | 说明                       |
+| ------------------------ | ------ | -------------------------- |
+| `VOCAL_THREADS`          | `2`    | 推理线程数                 |
+| `VOCAL_INTERVAL_SECONDS` | `2`    | 两次下载开始之间至少隔几秒 |
+| `VOCAL_POLL_SECONDS`     | `900`  | 做完一轮后隔多久再读曲库   |
+| `FFMPEG`                 | 自动找 | FFmpeg 路径                |
 
 常驻运行用 systemd 服务，安装步骤见 [ops/workers](../../ops/workers/README.md)。
 
@@ -41,7 +40,7 @@ ATLAS_URL=https://… ATLAS_API_KEY=atk_… .venv/bin/python worker.py
 
 1. 每 60 秒心跳一次（只用来在导入页显示在不在线，人声检测不领任务）。
 2. 读公开曲库（`GET /api/library`，待入库和已排除的不在里面，通过后下一轮才会查），读自己的状态（`GET /api/workers/storage/checks`），挑 `vocal` 为 `unknown`、可用、时长 10 秒到 12 分钟（未知的先下下来看）的资源；状态里拿不准的（同一模型）、失败没到 24 小时的、失败满 3 次的跳过。人声已经判断过的记录顺手清掉。
-3. 逐个下载音轨（yt-dlp，只要音频；推理这一个时已在下载下一个，下载同一时间只有一个）→ FFmpeg 转 32 kHz、左右声道平均 → 10 秒一个窗口送进模型 → 有声窗口 Singing 概率的均值按 `POLICY` 判定。
+3. 逐个下载音轨：按资源的 `bvid` 和 `cid` 匿名读 B 站播放地址接口（`/x/player/playurl`，不读视频页），取 `dash.audio` 里码率最高的那条，主地址失败时用备用地址，没有音轨算下载失败（推理这一个时已在下载下一个，下载同一时间只有一个）→ FFmpeg 转 32 kHz、左右声道平均 → 10 秒一个窗口送进模型 → 有声窗口 Singing 概率的均值按 `POLICY` 判定。
 4. On / Off 用本站统一的写入接口 `PATCH /api/videos/<资源 id> {vocal}` 设好（Key 的「人声检测」权限只允许改这个字段）；拿不准的记 `undecided`，下载或推理失败的记 `failed`（次数 +1）。每 10 个、以及一轮结束时把状态写回 `PUT /api/workers/storage/checks`。
 5. 一轮做完等 `VOCAL_POLL_SECONDS` 再读曲库；连不上本站 30 秒后重试。收到停止信号（Ctrl+C / SIGTERM）时做完手上这一个、存好状态就停。
 
