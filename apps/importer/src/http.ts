@@ -3,6 +3,8 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Http } from "./model.ts";
 
+class RetryableNetworkError extends Error {}
+
 const connectionErrors: Record<string, string> = {
   ETIMEDOUT: "连接超时",
   UND_ERR_CONNECT_TIMEOUT: "连接超时",
@@ -35,8 +37,9 @@ export async function fetchText(
   url: string,
   init: RequestInit,
 ) {
+  let response: Response | undefined;
   try {
-    const response = await fetcher(url, init);
+    response = await fetcher(url, init);
     return {
       ok: response.ok,
       status: response.status,
@@ -48,13 +51,15 @@ export async function fetchText(
     const host = URL.parse(url)?.host;
     if (!host) throw error;
     const reason = networkReason(signal?.aborted ? signal.reason : error);
-    throw new Error(`连不上 ${host}：${reason}`, { cause: error });
+    // 已收到 HTTP 错误时，即使读正文中断也不重试。
+    const Failure = response?.ok === false ? Error : RetryableNetworkError;
+    throw new Failure(`连不上 ${host}：${reason}`, { cause: error });
   }
 }
 
 /**
  * 对外部数据库的礼貌请求：同时最多 concurrency 个请求（默认 1，即串行）、两次请求开始之间至少隔 interval 毫秒、单次超时、
- * 遇到验证码或拦截页直接报错停下，不重试硬闯。可选本地缓存，减少重复抓取
+ * 连接失败或超时最多重试两次，遇到拦截页或 HTTP 错误直接报错。可选本地缓存，减少重复抓取
  */
 export function createHttp({
   fetcher = fetch,
@@ -78,16 +83,17 @@ export function createHttp({
   const waiting: (() => void)[] = [];
   // 排队拿到一个空位，再按间隔错开开始时间
   async function slot() {
-    if (active >= concurrency)
-      await new Promise<void>((resolve) => waiting.push(resolve));
-    active++;
+    if (active < concurrency) active++;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
     const start = Math.max(Date.now(), last + interval);
     last = start;
     if (start > Date.now()) await sleep(start - Date.now());
   }
   const release = () => {
-    active--;
-    waiting.shift()?.();
+    // 把名额直接交给队首，重试时重新排队。
+    const next = waiting.shift();
+    if (next) next();
+    else active--;
   };
   const cacheFile = (url: string) =>
     path.join(
@@ -129,12 +135,18 @@ export function createHttp({
       const hit = await cached(url, cacheDays);
       if (hit !== undefined) return hit;
     }
-    await slot();
     let body: string;
-    try {
-      body = await request(url, init);
-    } finally {
-      release();
+    for (let attempt = 1; ; attempt++) {
+      await slot();
+      try {
+        body = await request(url, init);
+        break;
+      } catch (error) {
+        if (!(error instanceof RetryableNetworkError) || attempt === 3)
+          throw error;
+      } finally {
+        release();
+      }
     }
     if (cacheable) {
       await mkdir(cacheDir!, { recursive: true });
