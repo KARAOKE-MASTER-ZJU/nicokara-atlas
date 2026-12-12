@@ -19,7 +19,7 @@ cp -R apps/server/resources/migrations "$stage/server/migrations"
 cp -R dist "$stage/dist"
 mkdir "$stage/ops"
 cp ops/package/compose.yaml ops/package/site.env.example ops/package/nicokara-atlas.service \
-  ops/package/switch.sh ops/docker/init-db.sql "$stage/ops/"
+  ops/package/switch.sh ops/package/init-db.sql ops/package/nginx.conf "$stage/ops/"
 printf '%s\n' "$revision" >"$stage/REVISION"
 
 native=$(find "$stage" -name '*.node' -print)
