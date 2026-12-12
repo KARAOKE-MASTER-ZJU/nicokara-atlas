@@ -10,7 +10,7 @@
 
 ### 1. 准备发布包和 Node
 
-将发布包和 `SHA256SUMS` 放到服务器同一目录，先校验并解出其中的 `ops/`：
+将发布包和 `SHA256SUMS` 放到服务器同一目录并进入该目录，先校验并解出其中的 `ops/`（「首次部署」后续命令均在此目录执行）：
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -51,8 +51,7 @@ sudoedit /opt/nicokara-atlas/db/.env
 启动 PostgreSQL 并等待就绪（默认监听 `127.0.0.1:5432`，如需调整可在 `.env` 中设置 `DB_HOST`、`DB_PORT`）：
 
 ```sh
-cd /opt/nicokara-atlas/db
-sudo docker compose up -d --wait db
+(cd /opt/nicokara-atlas/db && sudo docker compose up -d --wait db)
 ```
 
 ### 3. 写环境文件并安装服务
@@ -71,7 +70,7 @@ sudoedit /opt/nicokara-atlas/site.env
 - `LISTEN_HOST`、`PORT`：默认 `127.0.0.1` 和 `8788`，由本机 Nginx 反向代理。
 - `BILIBILI_MIN_LEVEL`：绑定 B 站账号的最低等级，默认 `3`，设为 `0` 关闭等级要求。
 
-安装 systemd 服务并设为开机自启，再用 `switch.sh` 部署首个版本（回到存放发布包和 `SHA256SUMS` 的目录执行）：
+安装 systemd 服务并设为开机自启，再用 `switch.sh` 部署首个版本：
 
 ```sh
 sudo install -m 644 ops/nicokara-atlas.service /etc/systemd/system/nicokara-atlas.service
@@ -155,7 +154,6 @@ sudo journalctl -u nicokara-atlas.service -f
 查看数据库容器状态与日志：
 
 ```sh
-cd /opt/nicokara-atlas/db
-sudo docker compose ps
-sudo docker compose logs --tail=100 db
+(cd /opt/nicokara-atlas/db && sudo docker compose ps)
+(cd /opt/nicokara-atlas/db && sudo docker compose logs --tail=100 db)
 ```
