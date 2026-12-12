@@ -12,7 +12,7 @@ PANNs MobileNetV2（AudioSet 标注）的 ONNX 版，只输出 Singing 概率，
 
 ## 安装与运行
 
-需要 Python 3.10+ 和 FFmpeg（系统的 `ffmpeg`；没有就 `pip install imageio-ffmpeg`）。
+需要 Python 3.11+ 和 FFmpeg（系统的 `ffmpeg`；没有就 `pip install imageio-ffmpeg`）。
 
 ```sh
 python3 -m venv .venv
