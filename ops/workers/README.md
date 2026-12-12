@@ -14,7 +14,7 @@
 ```sh
 # 1. 仓库检出（只读，属 root）
 git clone <仓库地址> /opt/nicokara-workers
-# 2. 人声检测要 Python 3.10+、FFmpeg 与虚拟环境（只装企划导入可跳过）
+# 2. 人声检测要 Python 3.11+、FFmpeg 与虚拟环境（只装企划导入可跳过）
 python3 -m venv /opt/nicokara-workers/apps/vocal-worker/.venv
 /opt/nicokara-workers/apps/vocal-worker/.venv/bin/pip install -r /opt/nicokara-workers/apps/vocal-worker/requirements.txt
 # 3. 环境文件：网站「导入」页「添加工作程序」，一台一个 Key，按用途勾选

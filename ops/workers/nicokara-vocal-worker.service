@@ -10,11 +10,8 @@ Type=simple
 User=nicokara
 Group=nicokara
 WorkingDirectory=/opt/nicokara-workers/apps/vocal-worker
-# ATLAS_URL、ATLAS_API_KEY（勾「人声检测」的 Key），可选 BILIBILI_COOKIES
+# ATLAS_URL、ATLAS_API_KEY（勾「人声检测」的 Key）
 EnvironmentFile=/etc/nicokara-atlas/vocal-worker.env
-# yt-dlp 的缓存；下载的音频放在私有 /tmp，打完分就删
-StateDirectory=nicokara-vocal
-Environment=XDG_CACHE_HOME=/var/lib/nicokara-vocal/cache
 Environment=VOCAL_THREADS=2
 ExecStart=/opt/nicokara-workers/apps/vocal-worker/.venv/bin/python worker.py
 Restart=on-failure
@@ -26,6 +23,7 @@ CPUQuota=200%
 # 实测常驻约 150 MB，FFmpeg 解码另算
 MemoryMax=600M
 NoNewPrivileges=true
+# 下载的音频放在私有 /tmp，打完分就删
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true

@@ -1,4 +1,3 @@
 onnxruntime
 numpy
-yt-dlp
 # 机器上没有 ffmpeg 时再装：imageio-ffmpeg

@@ -1,8 +1,14 @@
 """离线测试：分数汇总、挑资源、检测流程（不需要模型、不连网）。运行：python -m unittest test_worker.py"""
+import io
+import json
+import tempfile
 import threading
 import unittest
+import urllib.error
 from datetime import timedelta
+from pathlib import Path
 
+from download import PLAYURL, Rejected, download_audio
 from scoring import POLICY, summarize
 from worker import MAX_ATTEMPTS, RETRY_AFTER, now, pick, process, run
 
@@ -32,7 +38,7 @@ class Summarize(unittest.TestCase):
 
 
 def video(id, vocal="unknown", **extra):
-    return {"id": id, "bvid": "BV1" + id, "page": 1, "vocal": vocal, "available": True, "durationSec": OK_DURATION, **extra}
+    return {"id": id, "bvid": "BV1" + id, "page": 1, "cid": 100, "vocal": vocal, "available": True, "durationSec": OK_DURATION, **extra}
 
 
 def ago(delta):
@@ -48,11 +54,11 @@ class Pick(unittest.TestCase):
             video("d", available=False),
             video("e", durationSec=POLICY["maxDuration"] + 1),
             video("f", durationSec=None),  # 时长未知：下下来再看
-            video("g", page=3),
+            video("g", page=3, cid=300),
         ]
         todo = pick(videos, {})
         self.assertEqual([item["id"] for item in todo], ["a", "f", "g"])
-        self.assertEqual(todo[2]["url"], "https://www.bilibili.com/video/BV1g/?p=3")
+        self.assertEqual(todo[2], {"id": "g", "bvid": "BV1g", "cid": 300, "page": 3})
 
     def test_拿不准的不再查_换了模型才重查(self):
         state = {
@@ -103,11 +109,15 @@ class FakeAtlas:
         return [(c[1], c[2]) for c in self.calls if c[0] == "PATCH" and c[1].startswith("/api/videos/")]
 
 
-ITEMS = [{"id": "a", "url": "https://b/a"}, {"id": "b", "url": "https://b/b"}]
+def item(id):
+    return {"id": id, "bvid": "BV1" + id, "cid": 100, "page": 1}
 
 
-def fetched(url):
-    return (lambda: None), url
+ITEMS = [item("a"), item("b")]
+
+
+def fetched(entry):
+    return (lambda: None), entry["id"]
 
 
 class Process(unittest.TestCase):
@@ -116,14 +126,14 @@ class Process(unittest.TestCase):
         scoring = threading.Event()
         scored = set()
 
-        def fetch(url):
-            if url.endswith("b"):
+        def fetch(entry):
+            if entry["id"] == "b":
                 fetching.set()
                 self.assertTrue(scoring.wait(5))
-            return (lambda: None), url
+            return (lambda: None), entry["id"]
 
         def score(path, policy):
-            if path.endswith("a"):
+            if path == "a":
                 # 第二个的下载在打第一个的分时就开始了
                 scoring.set()
                 self.assertTrue(fetching.wait(5))
@@ -131,25 +141,25 @@ class Process(unittest.TestCase):
             return {"mean": OFF, "durationSec": OK_DURATION}
 
         process(FakeAtlas(), ITEMS, {}, fetch, score, threading.Event())
-        self.assertEqual(scored, {item["url"] for item in ITEMS})
+        self.assertEqual(scored, {"a", "b"})
 
     def test_有把握的交给本站_拿不准和失败的记下来_最后存一次(self):
         atlas = FakeAtlas()
-        items = ITEMS + [{"id": "c", "url": "https://b/c"}, {"id": "d", "url": "https://b/d"}]
+        items = ITEMS + [item("c"), item("d")]
         means = {"a": ON, "b": GRAY}
         cleaned = []
         # c 上次失败过一次，这次又失败
         state = {"a": {"result": "failed", "model": POLICY["model"], "at": ago(RETRY_AFTER * 2), "attempts": 1},
                  "c": {"result": "failed", "model": POLICY["model"], "at": ago(RETRY_AFTER * 2), "attempts": 1}}
 
-        def fetch(url):
-            if url[-1] in "cd":
+        def fetch(entry):
+            if entry["id"] in "cd":
                 raise RuntimeError("下载失败")
-            return (lambda: cleaned.append(url)), url
+            return (lambda: cleaned.append(entry["id"])), entry["id"]
 
-        process(atlas, items, state, fetch, lambda path, policy: {"mean": means[path[-1]], "durationSec": OK_DURATION}, threading.Event())
+        process(atlas, items, state, fetch, lambda path, policy: {"mean": means[path], "durationSec": OK_DURATION}, threading.Event())
         self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": "on"})])
-        self.assertEqual(set(cleaned), {"https://b/a", "https://b/b"}, "下载的音频用完就删")
+        self.assertEqual(set(cleaned), {"a", "b"}, "下载的音频用完就删")
         self.assertNotIn("a", atlas.stored, "交上去的不用再记")
         self.assertEqual(atlas.stored["b"]["result"], "undecided")
         self.assertEqual((atlas.stored["c"]["result"], atlas.stored["c"]["attempts"]), ("failed", 2))
@@ -161,6 +171,128 @@ class Process(unittest.TestCase):
         process(atlas, ITEMS[:1], {}, fetched, score, threading.Event())
         self.assertEqual(atlas.labels(), [])
         self.assertEqual(atlas.stored["a"]["result"], "undecided")
+
+    def test_被B站拒绝就停下这一轮_被拒的不记失败_剩下的不再请求(self):
+        earlier = {"result": "failed", "model": POLICY["model"], "at": ago(RETRY_AFTER * 2), "attempts": 1}
+        for rejected_at, labelled in [("a", []), ("b", [("/api/videos/a", {"vocal": "on"})])]:
+            atlas = FakeAtlas()
+            # 被拒的这条上次失败过一次：这次不能变成第 2 次
+            state = {rejected_at: dict(earlier)}
+            requested = []
+
+            def fetch(entry):
+                requested.append(entry["id"])
+                if entry["id"] == rejected_at:
+                    raise Rejected("HTTP 412")
+                return (lambda: None), entry["id"]
+
+            items = [item("a"), item("b"), item("c"), item("d")]
+            process(atlas, items, state, fetch, lambda path, policy: {"mean": ON, "durationSec": OK_DURATION}, threading.Event())
+            self.assertEqual(requested[-1], rejected_at, "被拒之后一个请求都不再发")
+            self.assertEqual(atlas.stored, {rejected_at: earlier}, "被拒的不记失败，其余没做的也不记")
+            self.assertEqual(atlas.labels(), labelled)
+
+
+class Reply(io.BytesIO):
+    def __init__(self, body, headers=None):
+        super().__init__(body if isinstance(body, bytes) else json.dumps(body).encode())
+        self.headers = headers or {}
+
+
+def upstream(playurl, files=None):
+    """假的 B 站：播放地址接口回 playurl，音频地址回 files 里的内容（异常就抛出）；记下请求过的地址。"""
+    calls = []
+
+    def open_url(url):
+        calls.append(url)
+        answer = playurl if url.startswith(PLAYURL + "?") else (files or {})[url]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer if isinstance(answer, Reply) else Reply(answer)
+
+    return open_url, calls
+
+
+def http_error(code, headers=None):
+    return urllib.error.HTTPError("https://bilibili", code, "error", headers or {}, io.BytesIO(b""))
+
+
+def tracks(*audio):
+    return {"code": 0, "data": {"dash": {"audio": list(audio)}}}
+
+
+class Download(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+
+    def download(self, open_url):
+        return download_audio("BV1a", 100, self.directory.name, open_url=open_url)
+
+    def test_按bvid和cid读接口_下载码率最高的音轨(self):
+        open_url, calls = upstream(
+            tracks(
+                {"bandwidth": 67000, "baseUrl": "https://cdn/low"},
+                {"bandwidth": 192000, "baseUrl": "https://cdn/high"},
+                {"bandwidth": 132000, "baseUrl": "https://cdn/mid"},
+            ),
+            {"https://cdn/high": b"high audio"},
+        )
+        path = self.download(open_url)
+        self.assertEqual(Path(path).read_bytes(), b"high audio")
+        self.assertIn("bvid=BV1a", calls[0])
+        self.assertIn("cid=100", calls[0])
+        self.assertEqual(calls[1:], ["https://cdn/high"], "不读视频页，也不碰别的音轨")
+
+    def test_主地址失败时用备用地址(self):
+        open_url, calls = upstream(
+            tracks({"bandwidth": 1, "baseUrl": "https://cdn/main", "backupUrl": ["https://cdn/backup"]}),
+            {"https://cdn/main": urllib.error.URLError("连接被重置"), "https://cdn/backup": b"backup audio"},
+        )
+        self.assertEqual(Path(self.download(open_url)).read_bytes(), b"backup audio")
+        self.assertEqual(calls[1:], ["https://cdn/main", "https://cdn/backup"])
+
+    def test_没有音轨或地址都失败时算下载失败(self):
+        for playurl, files in [
+            ({"code": 0, "data": {"durl": [{"url": "https://cdn/video"}]}}, {}),
+            ({"code": -404, "message": "啥都木有"}, {}),
+            (tracks({"bandwidth": 1, "baseUrl": "https://cdn/main"}), {"https://cdn/main": urllib.error.URLError("超时")}),
+        ]:
+            open_url, _ = upstream(playurl, files)
+            with self.assertRaises(RuntimeError):
+                self.download(open_url)
+
+    def test_和本站一样判定B站拒绝_主地址被拒不换备用地址(self):
+        main = {"bandwidth": 1, "baseUrl": "https://cdn/main", "backupUrl": ["https://cdn/backup"]}
+        voucher = {"x-bili-gaia-vvoucher": "challenge"}
+        for playurl, files in [
+            (http_error(412), {}),
+            (http_error(429), {}),
+            (http_error(403, voucher), {}),
+            ({"code": -352}, {}),
+            ({"code": -412}, {}),
+            ({"code": -509}, {}),
+            ({"code": 0, "data": {"v_voucher": "challenge"}}, {}),
+            (Reply(tracks(main), voucher), {}),
+            (tracks(main), {"https://cdn/main": http_error(412), "https://cdn/backup": b"audio"}),
+        ]:
+            open_url, calls = upstream(playurl, files)
+            with self.assertRaises(Rejected):
+                self.download(open_url)
+            self.assertNotIn("https://cdn/backup", calls)
+
+    def test_其他失败不算被拒(self):
+        main = {"bandwidth": 1, "baseUrl": "https://cdn/main", "backupUrl": ["https://cdn/backup"]}
+        for playurl, files in [
+            (http_error(503), {}),
+            ({"code": -400, "message": "请求错误"}, {}),
+            # 境外 IP 读音频 CDN 是 567：换备用地址，都不行就是普通的下载失败
+            (tracks(main), {"https://cdn/main": http_error(567), "https://cdn/backup": http_error(567)}),
+        ]:
+            open_url, _ = upstream(playurl, files)
+            with self.assertRaises(Exception) as caught:
+                self.download(open_url)
+            self.assertNotIsInstance(caught.exception, Rejected)
 
 
 class Run(unittest.TestCase):

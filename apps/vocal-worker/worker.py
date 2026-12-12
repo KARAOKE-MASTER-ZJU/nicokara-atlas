@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+from download import Rejected
 from scoring import POLICY, classify
 
 VERSION = "0.3.0"
@@ -104,29 +105,43 @@ def pick(videos, state, at=None):
                 continue
             if at - datetime.fromisoformat(seen["at"]) < RETRY_AFTER:
                 continue
-        page = video.get("page", 1)
-        todo.append({
-            "id": key,
-            "url": f"https://www.bilibili.com/video/{video['bvid']}/" + (f"?p={page}" if page > 1 else ""),
-        })
+        todo.append({"id": key, "bvid": video["bvid"], "cid": video["cid"], "page": video.get("page", 1)})
     return todo
 
 
+class Halted(Exception):
+    """这一轮已被 B 站拒绝，预取的下一个不再请求。"""
+
+
 def process(atlas, todo, state, fetch, score, stop, tick=lambda: None):
-    """逐个下载、打分、判定；推理这一个时已在下载下一个（下载只用一个线程）。"""
+    """逐个下载、打分、判定；推理这一个时已在下载下一个（下载只用一个线程）。
+    B 站拒绝时这一轮停下：剩下的不再请求，被拒的这条不记失败，下一轮再读。"""
     from concurrent.futures import ThreadPoolExecutor
+
+    halted = threading.Event()
+
+    def guarded(item):
+        # 下载只有一个线程：被拒时在这里就标记，排在后面的预取发请求前一定看得到
+        if halted.is_set():
+            raise Halted()
+        try:
+            return fetch(item)
+        except Rejected:
+            halted.set()
+            raise
 
     done = 0
     with ThreadPoolExecutor(1) as downloads:
-        pending = downloads.submit(fetch, todo[0]["url"]) if todo else None
+        pending = downloads.submit(guarded, todo[0]) if todo else None
         for index, item in enumerate(todo):
             if stop.is_set():
                 break
             tick()
             started = time.time()
             current = pending
-            pending = downloads.submit(fetch, todo[index + 1]["url"]) if index + 1 < len(todo) else None
+            pending = downloads.submit(guarded, todo[index + 1]) if index + 1 < len(todo) else None
             cleanup = None
+            rejected = False
             try:
                 cleanup, audio = current.result()
                 result = score(audio, POLICY)
@@ -138,6 +153,9 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda: None):
                 else:
                     state[item["id"]] = {"result": "undecided", "model": POLICY["model"], "at": now().isoformat(), "mean": result.get("mean")}
                     note = "拿不准，留给人"
+            except Rejected as error:  # 被 B 站拒绝：不算在这条资源头上
+                rejected = True
+                note = f"被 B 站拒绝（{error}），这一轮停下，下一轮再读"
             except Exception as error:  # 下载或推理失败：记下来，隔天再试
                 seen = state.get(item["id"]) or {}
                 attempts = seen.get("attempts", 0) + 1 if seen.get("result") == "failed" else 1
@@ -149,7 +167,9 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda: None):
             done += 1
             if done % SAVE_EVERY == 0:
                 save_state(atlas, state)
-            print(f"[{done}/{len(todo)}] {item['url']} {note} ({time.time() - started:.1f}s)", flush=True)
+            print(f"[{done}/{len(todo)}] {item['bvid']} P{item['page']} {note} ({time.time() - started:.1f}s)", flush=True)
+            if rejected:
+                break
         if pending:  # 停下时预取的那个不用了
             try:
                 cleanup, _ = pending.result()
@@ -206,14 +226,14 @@ def main():
     interval = float(os.environ.get("VOCAL_INTERVAL_SECONDS", "2"))
     last = [0.0]
 
-    def fetch(url):
+    def fetch(item):
         wait = last[0] + interval - time.time()
         if wait > 0:
             time.sleep(wait)
         last[0] = time.time()
         directory = tempfile.TemporaryDirectory(prefix="atlas-vocal-")
         try:
-            return directory.cleanup, download_audio(url, directory.name)
+            return directory.cleanup, download_audio(item["bvid"], item["cid"], directory.name)
         except BaseException:
             directory.cleanup()
             raise
