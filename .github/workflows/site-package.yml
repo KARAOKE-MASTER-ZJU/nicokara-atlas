@@ -1,0 +1,82 @@
+name: Site package
+on:
+  push: { branches: [main], tags: ["v*"] }
+  pull_request: { branches: [main] }
+concurrency:
+  group: site-package-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    env:
+      REVISION: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v6
+        with: { node-version-file: .node-version }
+      - uses: pnpm/action-setup@v6
+        with: { cache: true }
+      - name: Build site package
+        run: ops/package/build.sh "$REVISION"
+      - name: Smoke test with the packaged database configuration
+        shell: bash
+        env:
+          COMPOSE_FILE: ops/compose.yaml
+          POSTGRES_DATA_DIR: ${{ runner.temp }}/atlas-package-db
+          DB_PORT: "0"
+          NODE_ENV: production
+          PORT: "8788"
+          ALLOWED_ORIGINS: http://127.0.0.1:8788
+        run: |
+          cd "outputs/site-package/$REVISION"
+          sha256sum -c SHA256SUMS
+          mkdir "$RUNNER_TEMP/site"
+          tar -xzf "nicokara-atlas-$REVISION.tar.gz" -C "$RUNNER_TEMP/site"
+          cd "$RUNNER_TEMP/site"
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          ATLAS_DB_PASSWORD=$(openssl rand -hex 32)
+          export POSTGRES_PASSWORD ATLAS_DB_PASSWORD
+          cleanup() {
+            if [[ -n ${pid:-} ]]; then kill "$pid" || true; fi
+            docker compose down --volumes
+          }
+          trap cleanup EXIT
+          docker compose up -d --wait --wait-timeout 120 db
+          db=$(docker compose port db 5432)
+          DATABASE_URL="postgresql://atlas:$ATLAS_DB_PASSWORD@$db/atlas" node server/dist/main.js &
+          pid=$!
+          origin="http://127.0.0.1:$PORT"
+          curl -fsS --retry 15 --retry-delay 1 --retry-connrefused "$origin/api/health" | jq -e '.success == true'
+          curl -fsS "$origin/" | grep -Eo 'src="/assets/[^"]+\.js"'
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: site-package
+          path: outputs/site-package/${{ env.REVISION }}/
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: site-package }
+      - name: Publish the tested package
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          package="nicokara-atlas-$tag.tar.gz"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            if [[ $tag == *-* ]]; then gh release edit "$tag" --prerelease; fi
+            gh release upload "$tag" "$package" SHA256SUMS --clobber
+          else
+            gh release create "$tag" "$package" SHA256SUMS --verify-tag --title "$tag" --notes "" \
+              --prerelease="${{ contains(github.ref_name, '-') }}"
+          fi
