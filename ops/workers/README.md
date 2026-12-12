@@ -9,7 +9,7 @@
 
 ## 安装
 
-以 root 执行（路径与 ECS 一致：Node 在 `/opt/node-v24.19.0-linux-x64`，运行账号 `nicokara`；别的机器改服务文件里对应的几行即可）：
+以下步骤以 root 执行，服务启动时由 systemd 分配运行账号。企划导入使用 `/opt/nicokara-atlas/node/bin/node`。与站点同机时可共用 Node，单独部署时按[发布包部署说明](../package/README.md)安装。
 
 ```sh
 # 1. 仓库检出（只读，属 root）
@@ -18,10 +18,15 @@ git clone <仓库地址> /opt/nicokara-workers
 python3 -m venv /opt/nicokara-workers/apps/vocal-worker/.venv
 /opt/nicokara-workers/apps/vocal-worker/.venv/bin/pip install -r /opt/nicokara-workers/apps/vocal-worker/requirements.txt
 # 3. 环境文件：网站「导入」页「添加工作程序」，一台一个 Key，按用途勾选
-install -m 0600 -o nicokara -g nicokara /dev/null /etc/nicokara-atlas/importer.env
-install -m 0600 -o nicokara -g nicokara /dev/null /etc/nicokara-atlas/vocal-worker.env
+mkdir -p /etc/nicokara-atlas
+(
+  cd /etc/nicokara-atlas || exit 1
+  touch importer.env vocal-worker.env
+  chown root:root importer.env vocal-worker.env
+  chmod 0600 importer.env vocal-worker.env
+)
 #    两个文件各写：
-#    ATLAS_URL=https://nicokara-atlas.top
+#    ATLAS_URL=https://atlas.example.org
 #    ATLAS_API_KEY=atk_…
 # 4. 安装并启动
 install -m 0644 /opt/nicokara-workers/ops/workers/nicokara-*.service /etc/systemd/system/
