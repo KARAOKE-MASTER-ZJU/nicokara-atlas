@@ -3,6 +3,53 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Http } from "./model.ts";
 
+const connectionErrors: Record<string, string> = {
+  ETIMEDOUT: "连接超时",
+  UND_ERR_CONNECT_TIMEOUT: "连接超时",
+  ENETUNREACH: "网络不可达",
+  EHOSTUNREACH: "主机不可达",
+  ECONNREFUSED: "连接被拒绝",
+  ECONNRESET: "连接被重置",
+  ENOTFOUND: "找不到主机",
+  EAI_AGAIN: "域名解析暂时失败",
+};
+
+function networkReason(error: unknown): string {
+  // Node 会把同一主机多个地址的连接错误一起放进 AggregateError。
+  if (error instanceof AggregateError && error.errors.length)
+    return [...new Set(error.errors.map(networkReason))].join("、");
+  const { name, cause, code, message } = (error ?? {}) as NodeJS.ErrnoException;
+  if (name === "TimeoutError") return "请求超时";
+  if (cause) return networkReason(cause);
+  if (code && connectionErrors[code]) return connectionErrors[code];
+  return (
+    message || code || (typeof error === "string" ? error : "网络请求失败")
+  );
+}
+
+/** 请求并读完响应正文。采集器和本站客户端共用同一套网络错误提示。 */
+export async function fetchText(
+  fetcher: typeof fetch,
+  url: string,
+  init: RequestInit,
+) {
+  try {
+    const response = await fetcher(url, init);
+    return {
+      ok: response.ok,
+      status: response.status,
+      body: await response.text(),
+    };
+  } catch (error) {
+    const { signal } = init;
+    if (signal?.aborted && signal.reason?.name !== "TimeoutError") throw error;
+    const host = URL.parse(url)?.host;
+    if (!host) throw error;
+    const reason = networkReason(signal?.aborted ? signal.reason : error);
+    throw new Error(`连不上 ${host}：${reason}`, { cause: error });
+  }
+}
+
 /**
  * 对外部数据库的礼貌请求：同时最多 concurrency 个请求（默认 1，即串行）、两次请求开始之间至少隔 interval 毫秒、单次超时、
  * 遇到验证码或拦截页直接报错停下，不重试硬闯。可选本地缓存，减少重复抓取
@@ -57,12 +104,12 @@ export function createHttp({
   }
 
   async function request(url: string, init: RequestInit) {
-    const response = await fetcher(url, {
+    const response = await fetchText(fetcher, url, {
       ...init,
       headers: { "User-Agent": userAgent, ...init.headers },
       signal: AbortSignal.timeout(timeout),
     });
-    const body = await response.text();
+    const { body } = response;
     if (/captcha|access denied|just a moment/i.test(body.slice(0, 2000)))
       throw new Error(`被拦截：${url} HTTP ${response.status}`);
     if (!response.ok)
