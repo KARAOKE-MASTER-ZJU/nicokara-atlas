@@ -2,7 +2,7 @@
 
 推送 `v*` 标签后，GitHub Releases 会附带站点发布包 `nicokara-atlas-<版本>.tar.gz` 和校验文件 `SHA256SUMS`。也可以在仓库根目录运行 `ops/package/build.sh [版本]` 本地构建，产物在 `outputs/site-package/<版本>/`。
 
-发布包内自带构建好的后端、前端和 `ops/` 目录（`compose.yaml`、`init-db.sql`、`site.env.example`、`nicokara-atlas.service`、`switch.sh`），服务器上不需要克隆仓库，也不需要安装 pnpm 或编译依赖。
+发布包内自带构建好的后端、前端和 `ops/` 目录（`compose.yaml`、`init-db.sql`、`site.env.example`、`nicokara-atlas.service`、`switch.sh`、`nginx.conf`），服务器上不需要克隆仓库，也不需要安装 pnpm 或编译依赖。
 
 ## 首次部署
 
@@ -86,9 +86,10 @@ sudo sh ops/switch.sh ./nicokara-atlas-<版本>.tar.gz
 
 > **登录前必须先配好 HTTPS。** 站点登录 Cookie 使用 `__Host-` 前缀并带 `Secure` 属性，浏览器只在 HTTPS 下保存和发送；在 HTTP 下注册或登录后无法保持登录状态。
 
-将 [Nginx 示例](../docker/nginx.conf) 的内容写入 `/etc/nginx/conf.d/nicokara-atlas.conf`，把 `atlas.example.org` 替换为实际域名（若 `site.env` 中修改了 `PORT`，同步调整 `proxy_pass`），然后重载 Nginx 并用 Certbot 申请证书、开启自动跳转 HTTPS：
+安装 [Nginx 示例](nginx.conf)（发布包内为 `ops/nginx.conf`），把 `atlas.example.org` 替换为实际域名（若 `site.env` 中修改了 `PORT`，同步调整 `proxy_pass`），然后重载 Nginx 并用 Certbot 申请证书、开启自动跳转 HTTPS：
 
 ```sh
+sudo install -m 644 ops/nginx.conf /etc/nginx/conf.d/nicokara-atlas.conf
 sudoedit /etc/nginx/conf.d/nicokara-atlas.conf
 sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx --redirect -d atlas.example.org

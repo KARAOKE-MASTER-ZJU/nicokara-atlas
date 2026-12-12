@@ -14,7 +14,7 @@ packages/
 ├── shared/               # 跨端纯业务规则（@atlas/shared/rules/*）与 Node 工具（@atlas/shared/node/*）
 └── bilibili/             # 运行时无关的 B 站上游查询、分页、限速与缓存库
 ops/
-├── docker/               # 站点部署用的 Compose、数据库初始化和 Nginx 示例
+├── package/              # 站点发布包构建脚本、数据库 Compose、systemd 服务与 Nginx 示例
 └── workers/              # 两个工作程序的 systemd 服务与安装说明
 scripts/                  # 本地开发、构建与检查
 tests/                    # 跨应用集成测试、共用夹具与测试工具
@@ -100,15 +100,15 @@ pnpm dev:backend
 
 在 [SQL 迁移目录](apps/server/resources/migrations/) 中取下一个连续的四位编号，后接小写英文、数字和下划线组成的名称，例如 `0002_add_song_refs.sql`。文件使用 UTF-8 和 LF。每份文件只写可在事务内执行的 SQL，建表和回填可放在一起，事务由服务统一开启和提交。上线后保持已执行文件的名称和内容，修订写入下一份迁移。
 
-写完后运行 `pnpm test`，验证从空库按顺序执行。涉及已有数据时，在留有代表性数据的本地开发库运行 `pnpm dev:backend` 并检查升级结果。要验证镜像中的迁移，在独立的 Compose 项目中用空库启动 `db` 和 `web`，再检查 `/api/health`。
+写完后运行 `pnpm test`，验证从空库按顺序执行。涉及已有数据时，在留有代表性数据的本地开发库运行 `pnpm dev:backend` 并检查升级结果。要验证发布包中的迁移，用 `ops/package/build.sh` 打包并在空库按发布包方式启动，再检查 `/api/health`。
 
 #### 配置文件速查
 
-| 示例文件                  | 使用位置              | 用途                                         |
-| ------------------------- | --------------------- | -------------------------------------------- |
-| `.env.local.example`      | `.env.local`          | 前端开发与本地服务的代理配置（从根目录读取） |
-| `.env.server.example`     | `.env.server.local`   | 本地 Fastify 后端与 PostgreSQL 连接配置      |
-| `ops/docker/.env.example` | ECS 部署目录的 `.env` | 镜像版本、数据库、允许的来源和备份配置       |
+| 示例文件                       | 使用位置                       | 用途                                                |
+| ------------------------------ | ------------------------------ | --------------------------------------------------- |
+| `.env.local.example`           | `.env.local`                   | 前端开发与本地服务的代理配置（从根目录读取）        |
+| `.env.server.example`          | `.env.server.local`            | 本地 Fastify 后端与 PostgreSQL 连接配置             |
+| `ops/package/site.env.example` | `/opt/nicokara-atlas/site.env` | 站点运行环境、数据库连接、允许的来源和 B 站等级门槛 |
 
 ## 常用命令
 
@@ -154,7 +154,7 @@ git diff --check
 
 ## 打包与发布
 
-[镜像工作流](.github/workflows/site-image.yml)会在推送到 `main` 分支或推送 `v*` 标签时构建并测试站点镜像，通过后发布到 GHCR。要在本机构建镜像，或在 ECS 上手动部署、升级和回滚，请按 [Docker Compose 部署步骤](ops/docker/README.md)操作。
+[发布包工作流](.github/workflows/site-package.yml)会在推送到 `main` 分支、提交 PR 或推送 `v*` 标签时构建并冒烟测试站点发布包，打标签时附到 GitHub Releases。要在本地构建发布包，或在服务器上手动部署、升级和回滚，请按 [发布包部署说明](ops/package/README.md) 操作。
 
 ## 跨电脑协作
 

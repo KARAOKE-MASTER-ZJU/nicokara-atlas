@@ -1,4 +1,4 @@
-# 随站点发布包分发：打包时与 ops/docker/init-db.sql 放进同一个 ops/ 目录。
+# 部署时将本文件和 init-db.sql 放在同一目录。
 name: nicokara-atlas
 
 services:
