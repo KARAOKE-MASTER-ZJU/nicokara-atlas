@@ -21,6 +21,8 @@ function networkReason(error: unknown): string {
   const { name, cause, code, message } = (error ?? {}) as NodeJS.ErrnoException;
   if (name === "TimeoutError") return "请求超时";
   if (cause) return networkReason(cause);
+  if (code === "UND_ERR_SOCKET" && message === "other side closed")
+    return "连接被对方关闭";
   if (code && connectionErrors[code]) return connectionErrors[code];
   return (
     message || code || (typeof error === "string" ? error : "网络请求失败")
