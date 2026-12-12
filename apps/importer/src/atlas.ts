@@ -1,3 +1,4 @@
+import { fetchText } from "./http.ts";
 import type { Catalog, Progress } from "./model.ts";
 
 /** 本站分给导入程序的任务（POST /api/workers/jobs/claim） */
@@ -29,7 +30,7 @@ export function createAtlas({
     timeout = 60_000,
     signal?: AbortSignal,
   ): Promise<T | null> {
-    const response = await fetcher(base + path, {
+    const response = await fetchText(fetcher, base + path, {
       method,
       headers: {
         Authorization: "Bearer " + key,
@@ -41,9 +42,12 @@ export function createAtlas({
         : AbortSignal.timeout(timeout),
     });
     if (response.status === 204) return null;
-    const data = (await response.json().catch(() => ({}))) as {
-      message?: string;
-    };
+    let data: { message?: string };
+    try {
+      data = JSON.parse(response.body);
+    } catch {
+      data = {};
+    }
     if (!response.ok)
       throw Object.assign(
         new Error(data.message || "本站返回 HTTP " + response.status),

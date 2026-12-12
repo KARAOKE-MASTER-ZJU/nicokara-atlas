@@ -3,9 +3,63 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Http } from "./model.ts";
 
+class RetryableNetworkError extends Error {}
+
+const connectionErrors: Record<string, string> = {
+  ETIMEDOUT: "连接超时",
+  UND_ERR_CONNECT_TIMEOUT: "连接超时",
+  ENETUNREACH: "网络不可达",
+  EHOSTUNREACH: "主机不可达",
+  ECONNREFUSED: "连接被拒绝",
+  ECONNRESET: "连接被重置",
+  ENOTFOUND: "找不到主机",
+  EAI_AGAIN: "域名解析暂时失败",
+};
+
+function networkReason(error: unknown): string {
+  // Node 会把同一主机多个地址的连接错误一起放进 AggregateError。
+  if (error instanceof AggregateError && error.errors.length)
+    return [...new Set(error.errors.map(networkReason))].join("、");
+  const { name, cause, code, message } = (error ?? {}) as NodeJS.ErrnoException;
+  if (name === "TimeoutError") return "请求超时";
+  if (cause) return networkReason(cause);
+  if (code === "UND_ERR_SOCKET" && message === "other side closed")
+    return "连接被对方关闭";
+  if (code && connectionErrors[code]) return connectionErrors[code];
+  return (
+    message || code || (typeof error === "string" ? error : "网络请求失败")
+  );
+}
+
+/** 请求并读完响应正文。采集器和本站客户端共用同一套网络错误提示。 */
+export async function fetchText(
+  fetcher: typeof fetch,
+  url: string,
+  init: RequestInit,
+) {
+  let response: Response | undefined;
+  try {
+    response = await fetcher(url, init);
+    return {
+      ok: response.ok,
+      status: response.status,
+      body: await response.text(),
+    };
+  } catch (error) {
+    const { signal } = init;
+    if (signal?.aborted && signal.reason?.name !== "TimeoutError") throw error;
+    const host = URL.parse(url)?.host;
+    if (!host) throw error;
+    const reason = networkReason(signal?.aborted ? signal.reason : error);
+    // 已收到 HTTP 错误时，即使读正文中断也不重试。
+    const Failure = response?.ok === false ? Error : RetryableNetworkError;
+    throw new Failure(`连不上 ${host}：${reason}`, { cause: error });
+  }
+}
+
 /**
  * 对外部数据库的礼貌请求：同时最多 concurrency 个请求（默认 1，即串行）、两次请求开始之间至少隔 interval 毫秒、单次超时、
- * 遇到验证码或拦截页直接报错停下，不重试硬闯。可选本地缓存，减少重复抓取
+ * 连接失败或超时最多重试两次，遇到拦截页或 HTTP 错误直接报错。可选本地缓存，减少重复抓取
  */
 export function createHttp({
   fetcher = fetch,
@@ -29,16 +83,17 @@ export function createHttp({
   const waiting: (() => void)[] = [];
   // 排队拿到一个空位，再按间隔错开开始时间
   async function slot() {
-    if (active >= concurrency)
-      await new Promise<void>((resolve) => waiting.push(resolve));
-    active++;
+    if (active < concurrency) active++;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
     const start = Math.max(Date.now(), last + interval);
     last = start;
     if (start > Date.now()) await sleep(start - Date.now());
   }
   const release = () => {
-    active--;
-    waiting.shift()?.();
+    // 把名额直接交给队首，重试时重新排队。
+    const next = waiting.shift();
+    if (next) next();
+    else active--;
   };
   const cacheFile = (url: string) =>
     path.join(
@@ -57,12 +112,12 @@ export function createHttp({
   }
 
   async function request(url: string, init: RequestInit) {
-    const response = await fetcher(url, {
+    const response = await fetchText(fetcher, url, {
       ...init,
       headers: { "User-Agent": userAgent, ...init.headers },
       signal: AbortSignal.timeout(timeout),
     });
-    const body = await response.text();
+    const { body } = response;
     if (/captcha|access denied|just a moment/i.test(body.slice(0, 2000)))
       throw new Error(`被拦截：${url} HTTP ${response.status}`);
     if (!response.ok)
@@ -80,12 +135,18 @@ export function createHttp({
       const hit = await cached(url, cacheDays);
       if (hit !== undefined) return hit;
     }
-    await slot();
     let body: string;
-    try {
-      body = await request(url, init);
-    } finally {
-      release();
+    for (let attempt = 1; ; attempt++) {
+      await slot();
+      try {
+        body = await request(url, init);
+        break;
+      } catch (error) {
+        if (!(error instanceof RetryableNetworkError) || attempt === 3)
+          throw error;
+      } finally {
+        release();
+      }
     }
     if (cacheable) {
       await mkdir(cacheDir!, { recursive: true });

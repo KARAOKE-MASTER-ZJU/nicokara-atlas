@@ -1,4 +1,5 @@
 import { writeFile } from "node:fs/promises";
+import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import { createAtlas } from "./atlas.ts";
 import { createHttp } from "./http.ts";
 import { collectors, findCollector } from "./sources/index.ts";
@@ -29,6 +30,8 @@ function atlasFromEnv() {
 }
 
 async function main(args: string[]) {
+  // 跨地域连接可能超过默认的 250 毫秒，给每个候选地址留出 2 秒。
+  setDefaultAutoSelectFamilyAttemptTimeout(2_000);
   const [command, source] = args;
   if (command === "worker") {
     const stop = new AbortController();
