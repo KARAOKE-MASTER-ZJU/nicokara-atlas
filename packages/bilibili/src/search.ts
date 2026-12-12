@@ -9,11 +9,9 @@ import type {
   SearchStorage,
   UpstreamEnvelope,
 } from "./model.js";
-import type { BilibiliRequestPolicy } from "./request-policy.js";
 import type { BilibiliGateway } from "./gateway.js";
 
 export interface SearchRuntime {
-  searchPolicy: BilibiliRequestPolicy;
   searchStorage: SearchStorage;
   gateway: BilibiliGateway;
 }
@@ -343,7 +341,7 @@ async function handleSearch(
   io: SearchIo,
   runtime: SearchRuntime,
 ): Promise<BilibiliResult<SearchResult>> {
-  const { searchPolicy, searchStorage } = runtime;
+  const { searchStorage } = runtime;
   const started = Date.now();
   signal.throwIfAborted();
   const keyword = (input || "").trim();
@@ -452,7 +450,6 @@ async function handleSearch(
         success: false,
         message: "主搜索失败：" + (error?.message || "服务不可用"),
         searchRejected: !!error.searchRejected,
-        searchStrategy: searchPolicy.snapshot(searchUrl),
       },
       502,
     );

@@ -15,18 +15,34 @@ export function serializeSearchJson(data: unknown) {
   );
 }
 
+function validTimeOrCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 /**
- * 从数据库读取 B 站自适应搜索限速策略的持久化状态
+ * 从数据库恢复各个 B 站接口的暂停时间和连续被拒次数
  * @param db 数据库查询对象
  * @returns 已保存的策略状态及状态回写函数
  */
 export async function restoreSearchPolicy(db: DatabaseQuery) {
   // 每个上游接口路径一行，键里带路径。
-  const { rows } = await db.query<{ id: string; data: SearchPolicyState }>(
-    "SELECT id, data FROM search_runtime_state WHERE id LIKE '%/%'",
-  );
+  const { rows } = await db.query<{
+    id: string;
+    data: Partial<SearchPolicyState> | null;
+  }>("SELECT id, data FROM search_runtime_state WHERE id LIKE '%/%'");
+  const states = new Map<string, SearchPolicyState>();
+  for (const { id, data } of rows) {
+    if (!data) continue;
+    const { rejections, pausedUntil, lastFinishedAt } = data;
+    if (
+      validTimeOrCount(rejections) &&
+      validTimeOrCount(pausedUntil) &&
+      validTimeOrCount(lastFinishedAt)
+    )
+      states.set(id, { rejections, pausedUntil, lastFinishedAt });
+  }
   return {
-    states: new Map(rows.map(({ id, data }) => [id, data])),
+    states,
     async save(id: string, data: SearchPolicyState) {
       await db.query(
         "INSERT INTO search_runtime_state(id,data) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET data=EXCLUDED.data",

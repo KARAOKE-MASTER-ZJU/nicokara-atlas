@@ -69,6 +69,10 @@ test("voucher is failure, successful pages persist and resume, only complete res
     assert.equal(storage.has("result-v7-attribution:Resume"), false);
     reject = false;
     const before = calls.length;
+    const paused = await client.fetch(request(), io);
+    assert.equal((await paused.json()).searchRejected, true);
+    assert.equal(calls.length, before);
+    clock += 10_000;
     const response = await client.fetch(request(), io);
     assert.equal(response.status, 200);
     assert.equal((await response.json()).items.length, 1);

@@ -32,7 +32,7 @@ const answers = {
     }),
 };
 
-function fixture({ states } = {}) {
+function fixture() {
   const state = {
     clock: 1000,
     visitor: "three",
@@ -65,7 +65,6 @@ function fixture({ states } = {}) {
     sleep: async (ms) => {
       state.clock += ms;
     },
-    states,
   });
   return {
     state,
@@ -164,7 +163,7 @@ test("session requests always pass the rate policy; unlimited reads stay outside
   assert(keys().includes(detailsKey));
 });
 
-test("a rejected read discards the session without retrying; the next read rebuilds it", async () => {
+test("a real rejection discards its session; a locally paused read sends nothing and keeps the shared session", async () => {
   const f = fixture();
   await f.client.videoDetails("BV1qs411Z7KX");
   f.state.respond = () => new Response("blocked", { status: 412 });
@@ -174,9 +173,25 @@ test("a rejected read discards the session without retrying; the next read rebui
   );
   assert.equal(f.count(detailsPath), 2);
   assert.equal(f.count("home"), 1);
+  const read = () =>
+    f.client.videoDetails("BV1qs411Z7KX", { allowUnavailable: true });
+  const requestCount = f.calls.length;
+  await assert.rejects(read(), {
+    code: "BILIBILI_REQUEST_REJECTED",
+    searchRejected: true,
+    retryable: true,
+    stage: "视频详情",
+  });
+  assert.equal(f.calls.length, requestCount);
+
   f.state.visitor = "renewed";
   f.state.respond = (url) => answers[url.pathname](url);
-  await f.client.videoDetails("BV1qs411Z7KX");
+  await f.client.readUserCard("1");
+  const withNewSession = f.calls.length;
+  await assert.rejects(read(), /视频详情暂时受限/);
+  assert.equal(f.calls.length, withNewSession);
+  f.state.clock += 10_000;
+  assert.equal((await read()).data.title, "Song");
   assert.equal(f.count("home"), 2);
   assert.match(f.calls.at(-1).cookie, /buvid3=renewed/);
 });
@@ -241,6 +256,7 @@ test("a failed session build is a retryable error and the next read builds again
     (error) => error.stage === "匿名访客标识" && error.retryable === true,
   );
   assert.equal(f.count(detailsPath), 0);
+  f.state.clock += 10_000;
   f.state.finger = finger;
   assert.equal(
     (await f.client.videoDetails("BV1qs411Z7KX")).data.title,
@@ -297,42 +313,16 @@ test("unavailable videos return their code when allowed; an aborted read sends n
   assert.equal(f.calls.length, before);
 });
 
-test("rejected reads reach the rate policy and never mark a video unavailable", async () => {
+test("a missing video returns its business code and preserves the next backoff", async () => {
   const f = fixture();
-  f.state.respond = () => new Response("blocked", { status: 412 });
-  for (let i = 0; i < 3; i++)
-    await assert.rejects(
-      f.client.videoDetails("BV1qs411Z7KX", { allowUnavailable: true }),
-      (error) => error.searchRejected === true,
-    );
-  const snapshot = f.policy.snapshot("https://api.bilibili.com" + detailsPath);
-  assert.equal(snapshot.cooldownUntil, f.state.clock + 180000);
-  assert.equal(snapshot.tier, 4);
-});
-
-test("sustained signed successes recover a persisted slow policy and retain request spacing", async () => {
-  const f = fixture({
-    states: new Map([
-      [
-        detailsKey,
-        {
-          tier: 4,
-          recent: Array.from({ length: 20 }, (_, i) => Boolean(i % 2)),
-        },
-      ],
-    ]),
-  });
-  const url = "https://api.bilibili.com" + detailsPath;
-  const slowMinimum = f.policy.snapshot(url).intervalSeconds[0] * 1000;
-  for (let i = 0; i < 45; i++)
-    await f.client.videoDetails("BV" + String(i).padStart(10, "0"));
-  const snapshot = f.policy.snapshot(url);
-  assert.equal(snapshot.tier, 0);
-  assert.equal(snapshot.rejected, 0);
-  const minimum = snapshot.intervalSeconds[0] * 1000;
-  const details = f.calls.filter((call) => call.path === detailsPath);
-  const gaps = details.slice(1).map((call, i) => call.at - details[i].at);
-  assert.ok(gaps[0] >= slowMinimum);
-  assert.ok(gaps.at(-1) < slowMinimum);
-  assert.ok(gaps.every((ms) => ms >= minimum));
+  const read = () =>
+    f.client.videoDetails("BV1qs411Z7KX", { allowUnavailable: true });
+  f.state.respond = () => new Response(null, { status: 429 });
+  await assert.rejects(read(), { httpStatus: 429 });
+  f.state.clock += 10_000;
+  f.state.respond = () => Response.json({ code: -404 });
+  assert.equal((await read()).code, -404);
+  f.state.respond = () => new Response(null, { status: 429 });
+  await assert.rejects(read(), { httpStatus: 429 });
+  await assert.rejects(read(), /约 20 秒后再试/);
 });

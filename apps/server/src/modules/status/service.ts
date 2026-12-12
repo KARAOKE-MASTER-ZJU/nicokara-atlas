@@ -1,4 +1,3 @@
-import { SEARCH_INTERVALS, type SearchPolicySnapshot } from "@atlas/bilibili";
 import { bilibili } from "@/infra/bilibili/runtime.js";
 import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
@@ -31,10 +30,9 @@ export interface TaskRun {
 export interface SiteStatus {
   generatedAt: string;
   service: { startedAt: string; readOnly: boolean; backgroundJobs: boolean };
-  // ok：正常；slow：最近被拒过，放慢了请求；limited：被限流，暂停到 until
+  // limited：部分接口暂停，until 是当中最晚的恢复时间
   bilibili: {
-    state: "ok" | "slow" | "limited";
-    intervalSeconds: number[];
+    state: "ok" | "limited";
     until: string | null;
     affected: string[];
   };
@@ -105,7 +103,7 @@ interface BilibiliFeature {
 }
 
 const otherFeature: BilibiliFeature = { name: "其他接口", paths: [] };
-// 功能顺序也是同档、同恢复时间时的显示顺序。
+// 功能顺序也是同恢复时间时的显示顺序。
 const bilibiliFeatures: BilibiliFeature[] = [
   { name: "搜索", paths: ["api.bilibili.com/x/web-interface/search/type"] },
   { name: "视频详情", paths: ["api.bilibili.com/x/web-interface/wbi/view"] },
@@ -126,52 +124,22 @@ const bilibiliFeatures: BilibiliFeature[] = [
   otherFeature,
 ];
 
-/** 冷却排在慢档前。同为冷却比截止时间，同为慢档比间隔。 */
-function severity(
-  a: SearchPolicySnapshot,
-  b: SearchPolicySnapshot,
-  now: number,
-) {
-  const untilA = a.cooldownUntil > now ? a.cooldownUntil : 0;
-  const untilB = b.cooldownUntil > now ? b.cooldownUntil : 0;
-  if (untilA || untilB) return untilA - untilB;
-  return a.tier - b.tier;
-}
-
 function bilibiliStatus(now: number): SiteStatus["bilibili"] {
-  const grouped = new Map<BilibiliFeature, SearchPolicySnapshot>();
-  for (const [key, path] of bilibili.policy.snapshots()) {
+  const pauses = new Map<BilibiliFeature, number>();
+  for (const [key, { pausedUntil }] of bilibili.policy.snapshots()) {
     const feature =
       bilibiliFeatures.find(({ paths }) => paths.includes(key)) ?? otherFeature;
-    const current = grouped.get(feature);
-    const rank = current && severity(path, current, now);
-    if (rank === undefined || rank > 0) grouped.set(feature, path);
+    pauses.set(feature, Math.max(pausedUntil, pauses.get(feature) ?? 0));
   }
   const affected = bilibiliFeatures
-    .flatMap((feature) => {
-      const path = grouped.get(feature);
-      return path && (path.cooldownUntil > now || path.tier > 0)
-        ? [{ name: feature.name, path }]
-        : [];
-    })
-    .sort((a, b) => severity(b.path, a.path, now));
-  const worst = affected[0]?.path;
-  if (!worst)
-    return {
-      state: "ok",
-      intervalSeconds: SEARCH_INTERVALS[0]!.map((ms) => ms / 1000),
-      until: null,
-      affected: [],
-    };
-  const limited = worst.cooldownUntil > now;
-  const visible = limited
-    ? affected.filter(({ path }) => path.cooldownUntil > now)
-    : affected;
+    .map((feature) => ({ name: feature.name, until: pauses.get(feature) ?? 0 }))
+    .filter(({ until }) => until > now)
+    .sort((a, b) => b.until - a.until);
+  const latest = affected[0]?.until;
   return {
-    state: limited ? "limited" : "slow",
-    intervalSeconds: worst.intervalSeconds,
-    until: limited ? iso(worst.cooldownUntil) : null,
-    affected: visible.map(({ name }) => name),
+    state: latest ? "limited" : "ok",
+    until: latest ? iso(latest) : null,
+    affected: affected.map(({ name }) => name),
   };
 }
 
@@ -202,9 +170,11 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
       ORDER BY coalesce(finished_at,started_at) DESC LIMIT ${RECENT_RUNS}`,
   );
   const next = await db.query<{ name: string; due_at: string }>(
-    `SELECT name,to_json(coalesce(last_run_at + interval_hours*interval '1 hour',now()))#>>'{}' AS due_at
-      FROM subscriptions WHERE enabled AND running_since IS NULL
-      ORDER BY last_run_at + interval_hours*interval '1 hour' NULLS FIRST,id LIMIT 1`,
+    `SELECT name,to_json(coalesce(due,now()))#>>'{}' AS due_at
+      FROM (SELECT id,name,CASE WHEN cursor ? 'resume' THEN NULL
+              ELSE last_run_at + interval_hours*interval '1 hour' END AS due
+            FROM subscriptions WHERE enabled AND running_since IS NULL) pending
+      ORDER BY due NULLS FIRST,id LIMIT 1`,
   );
   // 后台每隔一轮才去看有没有到期的任务，实际开始时间不早于下一轮
   const nextRound = backgroundJobs.enabled ? backgroundJobs.nextRoundAt : 0;

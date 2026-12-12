@@ -1,5 +1,6 @@
 import { transaction } from "@/infra/db/database.js";
 import type { Pool } from "pg";
+import { isBilibiliRejection } from "@atlas/bilibili";
 import type { DetailedVideo, SourceResult } from "@atlas/bilibili";
 import type { CatalogChange } from "@atlas/shared/rules/catalog";
 import type { Actor } from "@/modules/accounts/model.js";
@@ -34,7 +35,7 @@ export type SourceReader = (query: {
   signal?: AbortSignal;
 }) => Promise<SourceResult>;
 
-/** 视频是否还在：ok 带现有分 P；gone 为确定失效；unknown 为这次没能确认（不改动） */
+/** 视频是否还在：ok 带现有分 P；gone 为确定失效；unknown 为这次没能确认；limited 留到下一轮 */
 export type Availability =
   | {
       readonly status: "ok";
@@ -44,7 +45,8 @@ export type Availability =
       }[];
     }
   | { readonly status: "gone"; readonly reason: string }
-  | { readonly status: "unknown" };
+  | { readonly status: "unknown" }
+  | { readonly status: "limited" };
 export type AvailabilityReader = (
   bvid: string,
   signal?: AbortSignal,
@@ -118,7 +120,7 @@ export async function submitLinks(
     return { line, ...target };
   });
 
-  const results = await collectVideos(pool, targets, {
+  const { results } = await collectVideos(pool, targets, {
     actor,
     readers,
     status: reviewed ? "reviewed" : "unreviewed",
@@ -143,6 +145,7 @@ export async function collectVideos(
     actor,
     readers,
     status = "unreviewed",
+    stopOnRejection = false,
     songId = null,
     source,
     signal,
@@ -150,11 +153,12 @@ export async function collectVideos(
     actor: Actor;
     readers: SubmissionReaders;
     status?: "reviewed" | "unreviewed";
+    stopOnRejection?: boolean;
     songId?: string | null;
     source: string;
     signal?: AbortSignal;
   },
-): Promise<PartResult[]> {
+): Promise<{ results: PartResult[]; rejection?: Error }> {
   const songs = (
     await pool.query<SongIdentity>(
       "SELECT id,title,artists,aliases FROM songs WHERE status<>'excluded'",
@@ -170,6 +174,8 @@ export async function collectVideos(
       video = await readers.video(target.id, signal);
     } catch (error) {
       signal?.throwIfAborted();
+      if (stopOnRejection && isBilibiliRejection(error))
+        return { results, rejection: error };
       results.push({
         link: target.line,
         status: "failed",
@@ -342,7 +348,7 @@ export async function collectVideos(
       });
     }
   }
-  return results;
+  return { results };
 }
 
 /**

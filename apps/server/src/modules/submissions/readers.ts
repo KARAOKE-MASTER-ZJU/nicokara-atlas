@@ -1,3 +1,4 @@
+import { isBilibiliRejection } from "@atlas/bilibili";
 import { bilibili } from "@/infra/bilibili/runtime.js";
 import type { SubmissionReaders } from "./service.js";
 
@@ -40,9 +41,9 @@ export const bilibiliReaders: SubmissionReaders = {
         allowUnavailable: true,
         signal,
       });
-    } catch {
+    } catch (error) {
       signal?.throwIfAborted();
-      return { status: "unknown" };
+      return { status: isBilibiliRejection(error) ? "limited" : "unknown" };
     }
     // 下架、不存在、仅 UP 主自己可见
     if ([-404, 62002, 62004, 62012].includes(body.code))

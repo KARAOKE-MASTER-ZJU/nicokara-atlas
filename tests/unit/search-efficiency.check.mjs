@@ -95,7 +95,14 @@ function searchClient(view, candidates = () => [collection]) {
       globalThis.fetch = original;
     }
   };
-  return { storage, details, search };
+  return {
+    storage,
+    details,
+    search,
+    advance: (ms) => {
+      clock += ms;
+    },
+  };
 }
 
 test("same video in different song searches reuses metadata without replacing search fields", async () => {
@@ -172,7 +179,7 @@ test("empty, truncated or duplicate page directories are incomplete and not cach
 test("a rejected collection detail stops further reads and leaves the full search available to retry", async () => {
   const ids = ["BVfirst", "BVsecond", "BVthird"];
   let refused = true;
-  const { search, details } = searchClient(
+  const { search, details, advance } = searchClient(
     () =>
       refused
         ? new Response(null, { status: 429 })
@@ -200,6 +207,11 @@ test("a rejected collection detail stops further reads and leaves the full searc
   );
 
   refused = false;
+  const paused = await search("Song");
+  assert.equal(paused.incomplete, true);
+  assert.deepEqual(paused.failedBvids, ids);
+  assert.equal(details.length, 1);
+  advance(10_000);
   const retried = await search("Song");
   assert.deepEqual(
     retried.items.map((item) => item.bvid),

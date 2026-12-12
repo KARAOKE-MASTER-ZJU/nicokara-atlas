@@ -4,31 +4,29 @@ export type Fetcher = typeof fetch;
 export type Wait = (ms: number, signal?: AbortSignal) => Promise<void>;
 
 export interface SearchPolicyState {
-  recent: boolean[];
-  tier: number;
-  successStreak: number;
-  rejectionStreak: number;
-  cooldownUntil: number;
+  rejections: number;
+  pausedUntil: number;
   lastFinishedAt: number;
-}
-export interface SearchPolicySnapshot extends SearchPolicyState {
-  intervalSeconds: number[];
-  rejected: number;
-  samples: number;
-  rejectionRate: number;
 }
 export interface SearchPolicyOptions {
   now?: () => number;
   random?: () => number;
   sleep?: Wait;
-  state?: Partial<SearchPolicyState>;
-  save?: (state: SearchPolicySnapshot) => Promise<void>;
+  state?: SearchPolicyState;
+  save?: (state: SearchPolicyState) => Promise<void>;
+}
+export interface RequestContext<T> {
+  label: string;
+  /** 有些业务错误需要原样返回给读取器，它们保留当前退避次数。 */
+  isSuccess?: (result: T) => boolean;
 }
 export interface SearchAdmission {
+  assertAvailable?(url: string, label: string): void;
   run<T>(
     operation: () => T | Promise<T>,
     signal: AbortSignal | undefined,
     url: string,
+    context?: RequestContext<T>,
   ): Promise<T>;
 }
 export interface SearchStorage {
@@ -119,7 +117,6 @@ export interface SearchResult {
   keyword?: string;
   source?: string;
   failedBvids?: string[];
-  searchStrategy?: SearchPolicySnapshot;
 }
 export interface BilibiliFailure {
   hasVoucher?: boolean;

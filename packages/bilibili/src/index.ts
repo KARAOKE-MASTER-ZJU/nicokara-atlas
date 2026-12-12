@@ -11,14 +11,10 @@ import { readVideoDetails } from "./video-details.js";
 
 export { createSearchCache } from "./cache.js";
 export { searchCacheKey } from "./search.js";
-export {
-  AdaptiveSearchPolicy,
-  SEARCH_INTERVALS,
-  abortableSleep,
-  rejectionTier,
-} from "./search-policy.js";
+export { AdaptiveSearchPolicy, abortableSleep } from "./search-policy.js";
 export { BilibiliRequestPolicy } from "./request-policy.js";
 export type { RequestPolicyOptions } from "./request-policy.js";
+export { isBilibiliRejection } from "./result.js";
 export { readSearchPage } from "./search-results.js";
 export { detectImportSource, parseImportSource } from "./source-import.js";
 export { buildVisitorCookie } from "./gateway.js";
@@ -54,7 +50,6 @@ export function createBilibiliClient({
 } = {}): BilibiliClient {
   const gateway = createBilibiliGateway({ fetcher, policy });
   const search = createSearch({
-    searchPolicy: policy,
     searchStorage: storage,
     gateway,
   });

@@ -26,8 +26,7 @@ export interface SiteStatus {
     readonly backgroundJobs: boolean;
   };
   readonly bilibili: {
-    readonly state: "ok" | "slow" | "limited";
-    readonly intervalSeconds: readonly number[];
+    readonly state: "ok" | "limited";
     readonly until: string | null;
     readonly affected: readonly string[];
   };

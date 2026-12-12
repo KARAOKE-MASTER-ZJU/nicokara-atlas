@@ -43,6 +43,11 @@ export async function updateRun(
   );
 }
 
+/** 丢弃受限后没有取得进度的这次运行记录。 */
+export async function deleteRun(db: DatabaseQuery, id: string) {
+  await db.query("DELETE FROM task_runs WHERE id=$1::bigint", [id]);
+}
+
 /** 结束一条运行记录；error 不为空即为失败 */
 export async function finishRun(
   db: DatabaseQuery,

@@ -37,6 +37,16 @@ export function duration(iso: string, now = Date.now()) {
   return Math.floor(hours / 24) + " 天";
 }
 
+/** 预计多久后恢复（B 站通道暂停时间，最长 5 分钟） */
+export function remain(iso: string, now = Date.now()) {
+  const ms = Date.parse(iso) - now;
+  if (!Number.isFinite(ms)) return "";
+  if (ms <= 0) return "即将恢复";
+  const seconds = Math.ceil(ms / 1000);
+  if (seconds < 60) return "约 " + seconds + " 秒后恢复";
+  return "约 " + Math.ceil(seconds / 60) + " 分钟后恢复";
+}
+
 export function runTitle(run: TaskRun) {
   if (run.kind === "subscription") return "订阅「" + run.label + "」";
   if (run.kind === "availability") return "失效检查";

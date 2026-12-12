@@ -126,7 +126,7 @@ function failure(
     hasVoucher?: boolean;
   } = {},
 ): BilibiliError {
-  // 全站只在这里判定「被拒」：按路径限速据此降速，会话据此作废。
+  // 全站只在这里判定「被拒」：按路径限速据此暂停，会话据此作废。
   const rejected =
     [412, 429].includes(httpStatus!) ||
     [-352, -412, -509].includes(upstreamCode!) ||
@@ -290,6 +290,7 @@ export function createBilibiliGateway({
       },
       undefined,
       home,
+      { label: "匿名访客初始化" },
     );
     const cookie = await buildVisitorCookie(
       setCookies,
@@ -304,6 +305,7 @@ export function createBilibiliGateway({
               ),
             undefined,
             fingerUrl,
+            { label: "匿名访客标识" },
           )
         ).data,
       now,
@@ -316,6 +318,7 @@ export function createBilibiliGateway({
         }),
       undefined,
       navUrl,
+      { label: "访客签名密钥" },
     );
     signingSalt(nav.data?.wbi_img);
     return { cookie, images: nav.data.wbi_img, expiresAt: now() + sessionMs };
@@ -334,7 +337,7 @@ export function createBilibiliGateway({
    * 带访客会话发出一个 B 站请求，返回原始 JSON。
    * 被拒时丢弃这次用到的会话，下一次请求重建；当次不重试，退避交给按路径限速。
    */
-  const get = async <T>(
+  const get = async <T extends { code: number }>(
     url: string,
     {
       label,
@@ -347,6 +350,7 @@ export function createBilibiliGateway({
     }: GatewayRequest,
   ): Promise<T> => {
     signal?.throwIfAborted();
+    if (limited) policy.assertAvailable?.(url, label);
     // 先在排队之外拿到会话，建会话的失败不记到这个请求的路径上。
     const ready = await session(signal);
     const request = async () => {
@@ -368,7 +372,12 @@ export function createBilibiliGateway({
         throw error;
       }
     };
-    return limited ? policy.run(request, signal, url) : request();
+    return limited
+      ? policy.run(request, signal, url, {
+          label,
+          isSuccess: (body) => body.code === 0,
+        })
+      : request();
   };
 
   return { get };

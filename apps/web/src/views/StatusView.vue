@@ -12,6 +12,7 @@ import {
   ago,
   clock,
   duration,
+  remain,
   runAnchor,
   runSummary,
   runTitle,
@@ -105,18 +106,17 @@ onActivated(() => {
 onDeactivated(stopPolling);
 onBeforeUnmount(stopPolling);
 
-type Tone = "ok" | "warn" | "bad" | "off";
+type Tone = "ok" | "bad" | "off";
 const health = computed(() => {
   const s = status.value;
   if (!s) return [];
   const access = s.bilibili;
-  const [low, high] = access.intervalSeconds;
-  const gap = "请求间隔 " + low + "–" + high + " 秒";
   const affected = access.affected;
   const names =
     affected.length <= 2
       ? affected.join("、")
       : affected[0] + "、" + affected[1] + "等 " + affected.length + " 项";
+  const recovery = access.until ? remain(access.until, now.value) : "";
   return [
     {
       key: "service",
@@ -146,27 +146,12 @@ const health = computed(() => {
       key: "bilibili",
       icon: "wifi" as const,
       label: "B 站通道",
-      tone: (access.state === "ok"
-        ? "ok"
-        : access.state === "slow"
-          ? "warn"
-          : "bad") as Tone,
-      value:
-        access.state === "ok"
-          ? "访问正常"
-          : access.state === "slow"
-            ? "部分降速"
-            : "部分受限",
+      tone: (access.state === "ok" ? "ok" : "bad") as Tone,
+      value: access.state === "ok" ? "访问正常" : "部分受限",
       detail:
         access.state === "limited"
-          ? names +
-            "受限" +
-            (access.until
-              ? "，约 " + clock(access.until, now.value) + " 恢复"
-              : "")
-          : access.state === "slow"
-            ? names + "降速"
-            : gap + "，未触发限流",
+          ? names + "受限" + (recovery ? "，" + recovery : "")
+          : "未触发限流",
     },
   ];
 });
@@ -885,9 +870,6 @@ const songText = (video: RunVideo) =>
     block-size: 7px;
     border-radius: 50%;
     background: var(--success);
-  }
-  .dot[data-tone="warn"] {
-    background: var(--warning);
   }
   .dot[data-tone="bad"] {
     background: var(--danger);

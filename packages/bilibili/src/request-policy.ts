@@ -1,4 +1,5 @@
 import type {
+  RequestContext,
   SearchAdmission,
   SearchPolicyOptions,
   SearchPolicyState,
@@ -19,7 +20,7 @@ function pathKey(address: string) {
 }
 
 /**
- * 每个上游接口路径各有一套节奏：自己排队，被拒只让自己降速或冷却。
+ * 每个上游接口路径各有一套节奏：自己排队，被拒后只暂停这个路径。
  * 键是主机名加路径，查询参数不计入。
  */
 export class BilibiliRequestPolicy implements SearchAdmission {
@@ -47,13 +48,22 @@ export class BilibiliRequestPolicy implements SearchAdmission {
     return path;
   }
 
+  assertAvailable(address: string, label: string) {
+    this.paths.get(pathKey(address))?.assertAvailable(label);
+  }
+
   run<T>(
     operation: () => T | Promise<T>,
     signal: AbortSignal | undefined,
     address: string,
+    context?: RequestContext<T>,
   ) {
     const key = pathKey(address);
-    return (this.paths.get(key) ?? this.add(key)).run(operation, signal);
+    return (this.paths.get(key) ?? this.add(key)).run(
+      operation,
+      signal,
+      context,
+    );
   }
 
   snapshot(address: string) {

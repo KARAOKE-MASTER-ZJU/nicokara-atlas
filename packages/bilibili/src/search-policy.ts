@@ -1,32 +1,11 @@
 import type {
   BilibiliFailure,
+  RequestContext,
   SearchPolicyOptions,
-  SearchPolicySnapshot,
   SearchPolicyState,
   Wait,
 } from "./model.js";
 
-export const SEARCH_INTERVALS = [
-  [1000, 2000],
-  [2000, 3000],
-  [3000, 5000],
-  [5000, 8000],
-  [8000, 12000],
-];
-export function rejectionTier(recent: readonly boolean[]) {
-  const rate = recent.length
-    ? recent.filter((x) => !x).length / recent.length
-    : 0;
-  return rate === 0
-    ? 0
-    : rate <= 0.05
-      ? 1
-      : rate <= 0.15
-        ? 2
-        : rate <= 0.25
-          ? 3
-          : 4;
-}
 export const abortableSleep: Wait = (ms, signal) =>
   new Promise<void>((resolve, reject) => {
     signal?.throwIfAborted();
@@ -40,122 +19,124 @@ export const abortableSleep: Wait = (ms, signal) =>
     }, ms);
     signal?.addEventListener("abort", abort, { once: true });
   });
+
+function pausedError(label: string, remainingMs: number) {
+  const remaining =
+    remainingMs < 60_000
+      ? Math.ceil(remainingMs / 1000) + " 秒"
+      : Math.ceil(remainingMs / 60_000) + " 分钟";
+  return Object.assign(
+    new Error(`${label}暂时受限：B 站刚拦截过这类请求，约 ${remaining}后再试`),
+    {
+      code: "BILIBILI_REQUEST_REJECTED",
+      searchRejected: true,
+      retryable: true,
+      stage: label,
+    },
+  );
+}
+
+/** 同一接口的请求串行执行；收到上游拦截时，立即通知正在排队的调用方。 */
 export class AdaptiveSearchPolicy {
-  declare private now: () => number;
-  declare private random: () => number;
-  declare private sleep: Wait;
-  declare private save: (state: SearchPolicySnapshot) => Promise<void>;
-  declare private state: SearchPolicyState;
-  declare private tail: Promise<void>;
-  declare private recordTail: Promise<void>;
+  private readonly now: () => number;
+  private readonly random: () => number;
+  private readonly sleep: Wait;
+  private readonly save: NonNullable<SearchPolicyOptions["save"]>;
+  private state?: SearchPolicyState;
+  private running = false;
+  private readonly waiting: {
+    start: () => void;
+    pause: (ms: number) => void;
+  }[] = [];
+
   constructor({
     now = Date.now,
     random = Math.random,
     sleep = abortableSleep,
-    state = {},
+    state,
     save = async () => {},
   }: SearchPolicyOptions = {}) {
     this.now = now;
     this.random = random;
     this.sleep = sleep;
     this.save = save;
-    this.state = {
-      recent: [],
-      tier: 0,
-      successStreak: 0,
-      rejectionStreak: 0,
-      cooldownUntil: 0,
-      lastFinishedAt: 0,
-      ...state,
-    };
-    this.tail = Promise.resolve();
-    this.recordTail = Promise.resolve();
+    this.state = state && { ...state };
   }
-  snapshot(): SearchPolicySnapshot {
-    const s = this.state;
-    return {
-      ...s,
-      intervalSeconds: SEARCH_INTERVALS[s.tier].map((ms) => ms / 1000),
-      rejected: s.recent.filter((x) => !x).length,
-      samples: s.recent.length,
-      rejectionRate: s.recent.length
-        ? s.recent.filter((x) => !x).length / s.recent.length
-        : 0,
-    };
+
+  snapshot(): SearchPolicyState {
+    return this.state
+      ? { ...this.state }
+      : { rejections: 0, pausedUntil: 0, lastFinishedAt: 0 };
   }
-  async run<T>(operation: () => T | Promise<T>, signal?: AbortSignal) {
-    const previous = this.tail;
-    let release!: () => void;
-    this.tail = new Promise((resolve) => (release = resolve));
-    await previous;
+
+  assertAvailable(label: string) {
+    const remaining = (this.state?.pausedUntil ?? 0) - this.now();
+    if (remaining > 0) throw pausedError(label, remaining);
+  }
+
+  private async record(outcome: "success" | "rejected" | "failed") {
+    const state = this.snapshot();
+    state.lastFinishedAt = this.now();
+    if (outcome === "rejected") {
+      state.rejections++;
+      const delay = Math.min(10_000 * 2 ** (state.rejections - 1), 300_000);
+      state.pausedUntil = state.lastFinishedAt + delay;
+      for (const waiter of this.waiting.splice(0)) waiter.pause(delay);
+    } else if (outcome === "success") {
+      state.rejections = 0;
+      state.pausedUntil = 0;
+    }
+    this.state = state;
+    await this.save({ ...state });
+  }
+
+  async run<T>(
+    operation: () => T | Promise<T>,
+    signal?: AbortSignal,
+    context?: RequestContext<T>,
+  ) {
+    signal?.throwIfAborted();
+    const label = context?.label ?? "请求";
+    this.assertAvailable(label);
+    if (this.running) {
+      await new Promise<void>((start, reject) =>
+        this.waiting.push({
+          start,
+          pause: (ms) =>
+            reject(signal?.aborted ? signal.reason : pausedError(label, ms)),
+        }),
+      );
+    } else {
+      this.running = true;
+    }
     try {
       signal?.throwIfAborted();
-      const s = this.state,
-        [min, max] = SEARCH_INTERVALS[s.tier];
-      const gap = min + Math.floor(this.random() * (max - min + 1));
-      const until = Math.max(
-        s.cooldownUntil,
-        s.lastFinishedAt ? s.lastFinishedAt + gap : 0,
-      );
-      if (until > this.now()) await this.sleep(until - this.now(), signal);
+      if (this.state) {
+        const gap = 1000 + Math.floor(this.random() * 1001);
+        const wait = this.state.lastFinishedAt + gap - this.now();
+        if (wait > 0) await this.sleep(wait, signal);
+      }
       signal?.throwIfAborted();
+      let result: T;
       try {
-        const result = await operation();
-        await this.record(true);
-        return result;
+        result = await operation();
       } catch (error) {
-        if (!signal?.aborted)
-          await this.record(
-            (error as BilibiliFailure).searchRejected ? false : null,
-          );
+        signal?.throwIfAborted();
+        await this.record(
+          (error as BilibiliFailure | null)?.searchRejected
+            ? "rejected"
+            : "failed",
+        );
         throw error;
       }
+      await this.record(
+        context?.isSuccess && !context.isSuccess(result) ? "failed" : "success",
+      );
+      return result;
     } finally {
-      release();
-    }
-  }
-  async record(success: boolean | null) {
-    const previous = this.recordTail;
-    let release!: () => void;
-    this.recordTail = new Promise((resolve) => (release = resolve));
-    await previous;
-    try {
-      const s = this.state;
-      s.lastFinishedAt = this.now();
-      if (success !== null) {
-        s.recent = [...s.recent, success].slice(-20);
-      }
-      if (success === false) {
-        s.successStreak = 0;
-        s.rejectionStreak++;
-        s.tier = Math.max(s.tier, rejectionTier(s.recent));
-        if (s.rejectionStreak >= 3) {
-          s.cooldownUntil = this.now() + 180000;
-          s.tier = 4;
-          s.rejectionStreak = 0;
-        }
-      } else if (success === true) {
-        s.rejectionStreak = 0;
-        s.successStreak++;
-        if (s.cooldownUntil <= this.now()) s.cooldownUntil = 0;
-        // Ten consecutive successes are fresh recovery evidence even if the older
-        // half of the rolling window still contains rejections from a blocked route.
-        // In-flight successes must never accelerate requests during active cooldown.
-        if (
-          s.successStreak >= 10 &&
-          s.cooldownUntil <= this.now() &&
-          s.tier > 0
-        ) {
-          s.tier--;
-          s.successStreak = 0;
-        }
-      } else {
-        s.successStreak = 0;
-        s.rejectionStreak = 0;
-      }
-      await this.save(this.snapshot());
-    } finally {
-      release();
+      const next = this.waiting.shift();
+      if (next) next.start();
+      else this.running = false;
     }
   }
 }
