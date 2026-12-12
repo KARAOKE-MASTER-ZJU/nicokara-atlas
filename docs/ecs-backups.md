@@ -1,53 +1,20 @@
 # ECS PostgreSQL 备份与恢复
 
-ECS 上的 `nicokara-backup.timer` 每日通过 Compose 的 `backup` 服务运行[备份程序](../apps/server/src/operations/backup/backup.ts)。凭据与 AES-256-GCM 密钥保存在 ECS，备份上传到私有 Supabase 存储桶。手动触发定时任务时，运行 `systemctl start --no-block nicokara-backup.service`，使用 `journalctl -u nicokara-backup.service` 查看日志。
+[备份程序](../apps/server/src/operations/backup/backup.ts)与[恢复校验程序](../apps/server/src/operations/backup/restore-check.ts)仍在仓库中（对应脚本 `pnpm server:backup`、`pnpm server:restore-check`），备份加密后上传到私有 Supabase 存储桶。发布包部署下的定时备份尚未安排，待单独接入后补充部署与恢复命令。
 
-## Docker Compose
+## 运行要求
 
-在 ECS 的 `/opt/nicokara-atlas/compose` 目录运行本节命令。在 `.env` 填写 `SUPABASE_URL`、`SUPABASE_SERVICE_KEY`，私有存储桶默认为 `nicokara-ecs-backups`，可通过 `BACKUP_BUCKET` 更改。
+运行备份或恢复校验需要 PostgreSQL 17 的 `pg_dump` 与 `pg_restore`（默认路径 `/usr/pgsql-17/bin/pg_dump` 和 `/usr/pgsql-17/bin/pg_restore`，可通过 `PG_DUMP`、`PG_RESTORE` 指定），以及以下环境变量：
 
-`BACKUP_DIR` 和 `BACKUP_KEY_FILE` 分别指定主机上的备份目录和密钥文件。容器用户（UID 1000）需要能写入目录、读取密钥。已有备份的主机请沿用原密钥。新机器可按默认路径创建目录和密钥，并将密钥另存一份供恢复使用。
-
-```sh
-sudo install -d -m 700 -o 1000 -g 1000 /var/lib/nicokara-atlas/backups
-sudo mkdir -p /etc/nicokara-atlas
-sudo sh -c 'set -C; umask 077; openssl rand -hex 32 > /etc/nicokara-atlas/backup.key'
-sudo chown 1000:1000 /etc/nicokara-atlas/backup.key
-sudo chmod 400 /etc/nicokara-atlas/backup.key
-```
-
-手动备份运行 `docker compose run --rm -T backup`。检查主机上 `BACKUP_DIR` 下的 `status.json`，确认 `checkedAt` 是本次备份时间。`verified:true` 表示本地解密成功，远端分片和清单也已下载并通过校验。要比对恢复后的数据，请执行下方恢复演练。
-
-### 切换旧定时器
-
-保留 `nicokara-backup.timer` 原有的执行时间。运行 `sudo systemctl edit nicokara-backup.service`，填入以下内容。服务账号需要能读取 Compose 目录的 `.env` 并运行 Docker。
-
-```ini
-[Service]
-Type=oneshot
-WorkingDirectory=/opt/nicokara-atlas/compose
-EnvironmentFile=
-ExecStart=
-ExecStart=/usr/bin/docker compose run --rm -T backup
-```
-
-运行 `sudo systemctl daemon-reload` 和 `sudo systemctl start nicokara-backup.service`。通过 `journalctl -u nicokara-backup.service` 核对结果后，执行 `sudo systemctl enable --now nicokara-backup.timer`。
-
-### 恢复到空库
-
-在维护窗口暂停其他对源库的写入。以下命令停掉站点并做一份新备份，在同一个 PostgreSQL 实例创建演练库，再用站点镜像恢复和比对。命令结束时重新启动站点。
-
-```sh
-(
-  set -e
-  restore=atlas_restore_$(date +%Y%m%d_%H%M%S)
-  docker compose stop web
-  trap 'docker compose up -d --wait web' EXIT
-  docker compose run --rm -T backup
-  docker compose exec -T db createdb -U postgres -O atlas "$restore"
-  docker compose run --rm -T -e RESTORE_DATABASE="$restore" backup node server/dist/operations/backup/restore-check.js
-)
-```
+| 变量                                   | 说明                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------- |
+| `DATABASE_URL`                         | PostgreSQL 连接串                                                               |
+| `SUPABASE_URL`、`SUPABASE_SERVICE_KEY` | 私有 Supabase 存储桶地址与服务密钥                                              |
+| `BACKUP_BUCKET`                        | 存储桶名，默认 `nicokara-ecs-backups`                                           |
+| `BACKUP_DIR`                           | 本地备份与 `status.json` 目录，默认 `/var/lib/nicokara-atlas/backups`           |
+| `BACKUP_KEY_FILE`                      | 32 字节十六进制 AES-256-GCM 密钥文件路径，默认 `/etc/nicokara-atlas/backup.key` |
+| `PG_DUMP`、`PG_RESTORE`                | 可选，指定 `pg_dump` / `pg_restore` 17 的可执行文件路径                         |
+| `RESTORE_DATABASE`                     | 仅恢复校验需要，须以 `atlas_restore_` 开头且不同于源库名                        |
 
 ## 验证恢复
 
