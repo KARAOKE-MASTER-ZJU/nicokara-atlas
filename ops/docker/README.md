@@ -4,7 +4,7 @@
 
 ## 选择镜像版本
 
-推送到 `main` 分支或推送 `v*` 标签时，GitHub Actions 会在冒烟测试通过后将镜像发布到 `ghcr.io/nsh1ro/nicokara-atlas`。
+推送到 `main` 分支或推送 `v*` 标签时，GitHub Actions 会在冒烟测试通过后将镜像发布到 `ghcr.io/karaoke-master-zju/nicokara-atlas`。
 
 | 部署目标                         | `SITE_IMAGE` 的标签  |
 | -------------------------------- | -------------------- |
@@ -12,7 +12,7 @@
 | 指定版本，例如 Git 标签 `v1.2.0` | `v1.2.0`             |
 | 指定一次发布的提交               | `sha-<完整提交 SHA>` |
 
-镜像标签保留 ASCII 字母、数字、`.`、`_` 和 `-`，其余连续字符换成一个 `-`，最多取前 128 个字符。部署时在 ECS 的 `.env` 中填写完整镜像名，例如 `SITE_IMAGE=ghcr.io/nsh1ro/nicokara-atlas:v1.2.0`。
+镜像标签保留 ASCII 字母、数字、`.`、`_` 和 `-`，其余连续字符换成一个 `-`，最多取前 128 个字符。部署时在 ECS 的 `.env` 中填写完整镜像名，例如 `SITE_IMAGE=ghcr.io/karaoke-master-zju/nicokara-atlas:v1.2.0`。
 
 ## 首次部署
 
@@ -75,6 +75,6 @@ docker compose up -d --wait web
 curl -fsS http://127.0.0.1:8788/api/health
 ```
 
-回滚时将 `SITE_IMAGE` 设为原镜像摘要（`ghcr.io/nsh1ro/nicokara-atlas@sha256:…`），重跑上述命令。如果新版本已应用旧镜像不认识的数据库迁移，旧服务会拒绝启动。此时部署包含这些迁移的修正版，或按[备份与恢复说明](../../docs/ecs-backups.md)恢复到匹配的数据库版本。
+回滚时将 `SITE_IMAGE` 设为原镜像摘要（`ghcr.io/karaoke-master-zju/nicokara-atlas@sha256:…`），重跑上述命令。如果新版本已应用旧镜像不认识的数据库迁移，旧服务会拒绝启动。此时部署包含这些迁移的修正版，或按[备份与恢复说明](../../docs/ecs-backups.md)恢复到匹配的数据库版本。
 
 运行 `docker compose ps` 查看服务健康状态，运行 `docker compose logs --tail=100 web db` 查看启动和迁移日志。
