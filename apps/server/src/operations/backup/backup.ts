@@ -1,5 +1,3 @@
-import { MAX_BACKUP_PARTS, MAX_MANIFEST_BYTES } from "./backup-restore.js";
-import { configuredRemote, type BackupStorage } from "./remote-storage.js";
 import { databaseEnvironment, runPostgresTool } from "./postgres-tools.js";
 import {
   mkdir,
@@ -11,7 +9,6 @@ import {
   readdir,
   unlink,
   open,
-  stat,
 } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
@@ -55,14 +52,6 @@ export function decryptBackup(data: Buffer, key: Buffer) {
   decipher.setAuthTag(data.subarray(16, 32));
   return Buffer.concat([decipher.update(data.subarray(32)), decipher.final()]);
 }
-
-/**
- * 计算字节数组的十六进制 SHA-256 摘要
- * @param data 二进制数据
- * @returns SHA-256 十六进制字符串
- */
-const digest = (data: Uint8Array) =>
-  createHash("sha256").update(data).digest("hex");
 
 /**
  * 流式计算本地文件的 SHA-256 摘要，避免整文件读入内存
@@ -124,112 +113,6 @@ export async function encryptBackupFile(
     throw new Error("Local backup decryption mismatch");
 }
 
-/** 按块比对远端回读的内容，遇到额外字节立即结束。 */
-async function matchesObject(
-  storage: BackupStorage,
-  object: string,
-  expected: Buffer,
-) {
-  let offset = 0;
-  for await (const chunk of await storage.get(object)) {
-    if (!expected.subarray(offset, offset + chunk.length).equals(chunk))
-      return false;
-    offset += chunk.length;
-  }
-  return offset === expected.length;
-}
-
-/** 上传分片并逐一回读校验。最后发布清单，完成的备份才能被恢复和轮换。 */
-export async function uploadBackupFile(
-  file: string,
-  storage: BackupStorage,
-  log = console.log,
-) {
-  const chunkBytes = Math.min(16 * 1024 * 1024, storage.maxObjectBytes);
-  const bytes = (await stat(file)).size,
-    name = path.basename(file),
-    parts = [],
-    verifiedHash = createHash("sha256");
-  if (Math.ceil(bytes / chunkBytes) > MAX_BACKUP_PARTS)
-    throw new Error("Backup exceeds manifest part limit");
-  const handle = await open(file, "r");
-  try {
-    for (let offset = 0, index = 0; offset < bytes; index++) {
-      const chunk = Buffer.alloc(Math.min(chunkBytes, bytes - offset));
-      const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset);
-      if (bytesRead !== chunk.length)
-        throw new Error("Backup file changed during upload");
-      const object = `database/${name}.part-${String(index).padStart(5, "0")}`,
-        sha256 = digest(chunk);
-      for (let attempt = 1; ; attempt++) {
-        try {
-          await storage.put(object, chunk);
-          if (!(await matchesObject(storage, object, chunk)))
-            throw new Error("Remote backup checksum mismatch");
-          verifiedHash.update(chunk);
-          break;
-        } catch (error) {
-          if (attempt === 3) throw error;
-          log(
-            `Backup part ${index + 1} retry ${attempt}: ${(error as Error).message}`,
-          );
-        }
-      }
-      parts.push({ object, bytes: chunk.length, sha256 });
-      offset += chunk.length;
-      log(`Backup part ${index + 1} verified (${offset}/${bytes} bytes)`);
-    }
-  } finally {
-    await handle.close();
-  }
-  const sha256 = await fileHash(file);
-  if (verifiedHash.digest("hex") !== sha256)
-    throw new Error("Remote backup checksum mismatch");
-  const object = `database/${name}.manifest.json`;
-  const body = JSON.stringify({
-    format: "NKA1-chunks-v1",
-    bytes,
-    sha256,
-    parts,
-  });
-  if (
-    Buffer.byteLength(body) >
-    Math.min(storage.maxObjectBytes, MAX_MANIFEST_BYTES)
-  )
-    throw new Error("Backup manifest exceeds object size limit");
-  await storage.put(object, body);
-  if (!(await matchesObject(storage, object, Buffer.from(body))))
-    throw new Error("Remote backup manifest mismatch");
-  return { object, bytes, sha256, parts: parts.length };
-}
-
-/** 清理超过保留数量的完整备份及其分片，其他对象不参与计数。 */
-export async function pruneRemoteBackups(storage: BackupStorage, keep = 30) {
-  const objects = await storage.list("database");
-  const obsolete = objects
-    .filter((name) =>
-      /^database\/atlas-[\w-]+\.dump\.enc(?:\.manifest\.json)?$/.test(name),
-    )
-    .sort()
-    .reverse()
-    .slice(keep);
-  const remove = [];
-  for (const object of obsolete) {
-    remove.push(object);
-    if (object.endsWith(".manifest.json")) {
-      const prefix = object.slice(0, -".manifest.json".length) + ".part-";
-      remove.push(
-        ...objects.filter(
-          (part) =>
-            part.startsWith(prefix) &&
-            /^\d{5}$/.test(part.slice(prefix.length)),
-        ),
-      );
-    }
-  }
-  if (remove.length) await storage.remove(remove);
-}
-
 /** 只有加密且回读校验成功的文件才以 .dump.enc 发布，按时间从新到旧排列。 */
 export async function localBackups(directory: string) {
   return (await readdir(directory, { withFileTypes: true }))
@@ -241,13 +124,11 @@ export async function localBackups(directory: string) {
     .reverse();
 }
 
-/** 导出并验证本地加密备份，再按配置上传远端。上传失败时保留已验证的本地归档。 */
+/** 导出数据库，校验加密文件并保留最近 30 份备份。 */
 export async function backup({
   env = process.env,
   execute = runPostgresTool,
-  fetcher = fetch,
 } = {}) {
-  const openRemote = configuredRemote(env, fetcher);
   const directory = env.BACKUP_DIR || "/var/lib/nicokara-atlas/backups";
   const key = Buffer.from(
     (
@@ -288,25 +169,17 @@ export async function backup({
     for (const file of (await localBackups(directory)).slice(30))
       await rm(path.join(directory, file), { force: true });
 
-    const storage = openRemote
-      ? await openRemote({ createIfMissing: true })
-      : null;
-    const uploaded = storage
-      ? await uploadBackupFile(localFile, storage)
-      : null;
     const status = {
       success: true,
       checkedAt: new Date().toISOString(),
       localFile,
       verified: true,
-      ...uploaded,
     };
     const statusFile = path.join(temporary, "status.json");
     await writeFile(statusFile, JSON.stringify(status, null, 2), {
       mode: 0o600,
     });
     await rename(statusFile, path.join(directory, "status.json"));
-    if (storage) await pruneRemoteBackups(storage);
     return status;
   } finally {
     await rm(temporary, { recursive: true, force: true });
