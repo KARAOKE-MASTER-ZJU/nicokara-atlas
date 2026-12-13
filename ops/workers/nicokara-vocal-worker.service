@@ -1,5 +1,5 @@
 # 人声检测工作程序（apps/vocal-worker）。要放在国内机器上（B 站音频 CDN 拒绝境外 IP）。
-# 安装与升级见同目录 README.md
+# 安装与升级见仓库的 ops/workers/README.md
 [Unit]
 Description=Nicokara vocal detection (worker)
 Wants=network-online.target
@@ -8,11 +8,11 @@ After=network-online.target
 [Service]
 Type=simple
 DynamicUser=yes
-WorkingDirectory=/opt/nicokara-workers/apps/vocal-worker
+WorkingDirectory=/opt/nicokara-workers/current/vocal-worker
 # ATLAS_URL、ATLAS_API_KEY（勾「人声检测」的 Key）
 EnvironmentFile=/etc/nicokara-atlas/vocal-worker.env
 Environment=VOCAL_THREADS=2
-ExecStart=/opt/nicokara-workers/apps/vocal-worker/.venv/bin/python worker.py
+ExecStart=/opt/nicokara-workers/venv/bin/python worker.py
 Restart=on-failure
 RestartSec=30
 # 收到 SIGTERM 做完手上这一首就停（一首几秒），没做完的资源回到队列

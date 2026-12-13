@@ -20,6 +20,27 @@ jobs:
         with: { cache: true }
       - name: Build site package
         run: ops/package/build.sh "$REVISION"
+      - name: Build worker package
+        run: ops/workers/build.sh "$REVISION"
+      - name: Collect release files
+        run: |
+          site="outputs/site-package/$REVISION"
+          workers="outputs/worker-package/$REVISION"
+          release="$RUNNER_TEMP/release"
+          mkdir "$release"
+          cp "$site/nicokara-atlas-$REVISION.tar.gz" "$workers/nicokara-workers-$REVISION.tar.gz" "$release/"
+          cat "$site/SHA256SUMS" "$workers/SHA256SUMS" > "$release/SHA256SUMS"
+          (cd "$release" && sha256sum -c --ignore-missing SHA256SUMS)
+      - name: Smoke test the worker package
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/workers"
+          tar -xzf "$RUNNER_TEMP/release/nicokara-workers-$REVISION.tar.gz" -C "$RUNNER_TEMP/workers"
+          cd "$RUNNER_TEMP/workers"
+          node importer/src/cli.ts | grep -F '用法：'
+          cd vocal-worker
+          python3 -c 'import worker, analyze, download, scoring'
+          test -s models/singing-mobilenetv2.onnx
       - name: Smoke test with the packaged database configuration
         shell: bash
         env:
@@ -30,8 +51,7 @@ jobs:
           PORT: "8788"
           ALLOWED_ORIGINS: http://127.0.0.1:8788
         run: |
-          cd "outputs/site-package/$REVISION"
-          sha256sum -c SHA256SUMS
+          cd "$RUNNER_TEMP/release"
           mkdir "$RUNNER_TEMP/site"
           tar -xzf "nicokara-atlas-$REVISION.tar.gz" -C "$RUNNER_TEMP/site"
           cd "$RUNNER_TEMP/site"
@@ -54,7 +74,7 @@ jobs:
         if: github.event_name == 'push'
         with:
           name: site-package
-          path: outputs/site-package/${{ env.REVISION }}/
+          path: ${{ runner.temp }}/release/
           if-no-files-found: error
           compression-level: 0
 
@@ -72,11 +92,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag=$GITHUB_REF_NAME
-          package="nicokara-atlas-$tag.tar.gz"
+          assets=("nicokara-atlas-$tag.tar.gz" "nicokara-workers-$tag.tar.gz" SHA256SUMS)
           if gh release view "$tag" >/dev/null 2>&1; then
             if [[ $tag == *-* ]]; then gh release edit "$tag" --prerelease; fi
-            gh release upload "$tag" "$package" SHA256SUMS --clobber
+            gh release upload "$tag" "${assets[@]}" --clobber
           else
-            gh release create "$tag" "$package" SHA256SUMS --verify-tag --title "$tag" --notes "" \
+            gh release create "$tag" "${assets[@]}" --verify-tag --title "$tag" --notes "" \
               --prerelease="${{ contains(github.ref_name, '-') }}"
           fi
