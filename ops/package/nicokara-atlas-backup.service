@@ -1,7 +1,6 @@
 [Unit]
 Description=Nicokara Atlas database backup
-Wants=network-online.target
-After=docker.service network-online.target
+After=docker.service
 
 [Service]
 Type=oneshot
@@ -11,7 +10,6 @@ Environment=BACKUP_COMPOSE_DIR=/opt/nicokara-atlas/db
 Environment=PG_DUMP=/opt/nicokara-atlas/current/ops/pg_dump
 Environment=PG_RESTORE=/opt/nicokara-atlas/current/ops/pg_restore
 EnvironmentFile=/opt/nicokara-atlas/site.env
-EnvironmentFile=-/opt/nicokara-atlas/backup.env
 ExecStart=/opt/nicokara-atlas/node/bin/node server/dist/operations/backup/backup.js
 StateDirectory=nicokara-atlas/backups
 StateDirectoryMode=0700

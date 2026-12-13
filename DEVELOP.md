@@ -178,7 +178,7 @@ git switch --no-track -c refactor/my-task upstream/main
 | [架构导航](docs/architecture.md)        | 全仓模块分工、依赖关系与入口定位         |
 | [重构设计](docs/redesign.md)            | 数据模型、审核、收录流水线与实施步骤     |
 | [ECS 运维说明](apps/server/README.md)   | 线上进程、日志、发布前后检查与回滚       |
-| [备份与恢复](docs/ecs-backups.md)       | 加密分片备份、定时任务与独立空库恢复演练 |
+| [备份与恢复](docs/ecs-backups.md)       | 加密备份、定时任务、恢复到空库与恢复演练 |
 | [KTV 点歌](apps/server/KTV.md)          | 点歌平台接口、单首与分批点歌、测试说明   |
 | [企划导入](docs/importer.md)            | 导入程序、工作程序协议、目录与导入       |
 | [人声检测](apps/vocal-worker/README.md) | 人声检测工作程序、模型与运行             |

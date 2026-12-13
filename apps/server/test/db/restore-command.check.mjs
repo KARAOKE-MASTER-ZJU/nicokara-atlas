@@ -36,7 +36,6 @@ async function fixture(t) {
       query: db.query.bind(db),
       end: async () => {},
     }),
-    fetcher: () => assert.fail("选择本地文件后不能访问远端"),
     execute: async (_cmd, _args, { input, env }) => {
       assert.equal(env.PGDATABASE, name);
       const rows = JSON.parse(await input.readFile("utf8"));
@@ -98,14 +97,13 @@ test("目标 public 已有任何表就拒绝恢复，保留原表和数据", asy
   );
 });
 
-test("指定本地旧备份时使用该文件，即便配置了远端", async (t) => {
+test("指定本地旧备份时使用该文件", async (t) => {
   const { db, options, archive } = await fixture(t);
   const oldRows = [{ id: 1, title: "旧标题" }];
   const file = await archive("2026-01-01", oldRows);
   await archive("2026-01-02", [{ id: 1, title: "新标题" }]);
   const result = await restore({
     ...options,
-    env: { ...options.env, BACKUP_REMOTE: "supabase" },
     file,
   });
   assert.equal(result.localBackup, file);

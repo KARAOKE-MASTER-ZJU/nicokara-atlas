@@ -21,4 +21,4 @@
 
 ## 备份、恢复与检查
 
-备份默认只存本地，可在 `/opt/nicokara-atlas/backup.env` 开启远端存储。日志看 `journalctl -u nicokara-atlas-backup`，结果看备份目录下 `status.json` 的 `checkedAt`、`verified`。定时任务安装、恢复到空库和恢复演练（须在独立空库且比较期间无写入时运行）见 [备份与恢复说明](../../docs/ecs-backups.md)。自动化测试见[测试说明](../../tests/README.md)。
+备份以加密文件保存在本地目录，保留最近 30 份。日志看 `journalctl -u nicokara-atlas-backup`，结果看备份目录下 `status.json` 的 `checkedAt`、`verified`。定时任务安装、异地存放、恢复到空库和恢复演练（须在独立空库且比较期间无写入时运行）见 [备份与恢复说明](../../docs/ecs-backups.md)。自动化测试见[测试说明](../../tests/README.md)。

@@ -1,27 +1,48 @@
-import { open, readFile } from "node:fs/promises";
+import { createDecipheriv } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdir, mkdtemp, open, readFile, rm } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { createPool } from "@/infra/db/database.js";
 import { localBackups } from "./backup.js";
-import {
-  type BackupSource,
-  remoteBackupStatus,
-  withBackupDump,
-} from "./backup-restore.js";
 import { databaseEnvironment, runPostgresTool } from "./postgres-tools.js";
-import { configuredRemote } from "./remote-storage.js";
+
+/**
+ * 流式解密 NKA1 格式的 AES-256-GCM 密文文件并校验认证标签
+ * @param source 密文文件路径
+ * @param target 明文 dump 输出路径（独占创建，权限 0600）
+ * @param key 32 字节解密密钥
+ */
+async function decryptFile(source: string, target: string, key: Buffer) {
+  // 读取前 32 字节文件头：魔数(4B) + Nonce(12B) + AuthTag(16B)
+  const handle = await open(source, "r"),
+    header = Buffer.alloc(32);
+  try {
+    const { bytesRead } = await handle.read(header, 0, 32, 0);
+    if (bytesRead !== 32 || header.subarray(0, 4).toString() !== "NKA1")
+      throw new Error("Invalid encrypted backup");
+  } finally {
+    await handle.close();
+  }
+  const decipher = createDecipheriv("aes-256-gcm", key, header.subarray(4, 16));
+  decipher.setAuthTag(header.subarray(16, 32));
+  await pipeline(
+    createReadStream(source, { start: 32 }),
+    decipher,
+    createWriteStream(target, { flags: "wx", mode: 0o600 }),
+  );
+}
 
 /** 两个命令共用备份选择、认证解密和 pg_restore。file 指定要使用的本地归档。 */
 export async function restoreArchive({
   env,
   pg,
   file,
-  openRemote,
   execute,
 }: {
   env: NodeJS.ProcessEnv;
   pg: ReturnType<typeof databaseEnvironment>;
   file?: string;
-  openRemote: ReturnType<typeof configuredRemote>;
   execute: typeof runPostgresTool;
 }) {
   const directory = env.BACKUP_DIR || "/var/lib/nicokara-atlas/backups";
@@ -34,18 +55,20 @@ export async function restoreArchive({
     ).trim(),
     "hex",
   );
-  let source: BackupSource;
+  let localFile: string;
   if (file !== undefined) {
-    source = { localFile: path.resolve(file) };
-  } else if (openRemote) {
-    const storage = await openRemote({ createIfMissing: false });
-    source = { storage, status: await remoteBackupStatus(directory, storage) };
+    localFile = path.resolve(file);
   } else {
     const [name] = await localBackups(directory);
     if (!name) throw new Error("No local backup found in " + directory);
-    source = { localFile: path.join(directory, name) };
+    localFile = path.join(directory, name);
   }
-  await withBackupDump({ directory, key, ...source }, async (dumpFile) => {
+  if (key.length !== 32) throw new Error("Invalid backup key");
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const temporary = await mkdtemp(path.join(directory, "restore-"));
+  try {
+    const dumpFile = path.join(temporary, "backup.dump");
+    await decryptFile(localFile, dumpFile, key);
     const input = await open(dumpFile, "r");
     try {
       await execute(
@@ -63,27 +86,24 @@ export async function restoreArchive({
     } finally {
       await input.close();
     }
-  });
-  return "storage" in source
-    ? { remoteBackup: source.status.object }
-    : { localBackup: source.localFile };
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+  return { localBackup: localFile };
 }
 
 /** 先检查目标库的 public 模式是否有表，再读取备份并恢复。 */
 export async function restore({
   env = process.env,
   file,
-  fetcher = fetch,
   execute = runPostgresTool,
   poolFactory = createPool,
 }: {
   env?: NodeJS.ProcessEnv;
   file?: string;
-  fetcher?: typeof fetch;
   execute?: typeof runPostgresTool;
   poolFactory?: typeof createPool;
 } = {}) {
-  const openRemote = file === undefined ? configuredRemote(env, fetcher) : null;
   if (!env.DATABASE_URL) throw new Error("DATABASE_URL is required");
   const pg = databaseEnvironment(env);
   const pool = poolFactory(env.DATABASE_URL);
@@ -104,7 +124,7 @@ export async function restore({
   } finally {
     await pool.end();
   }
-  const source = await restoreArchive({ env, pg, file, openRemote, execute });
+  const source = await restoreArchive({ env, pg, file, execute });
   return { success: true, database: pg.PGDATABASE, ...source };
 }
 

@@ -1,5 +1,4 @@
 import { createPool } from "@/infra/db/database.js";
-import { configuredRemote } from "./remote-storage.js";
 import { databaseEnvironment, runPostgresTool } from "./postgres-tools.js";
 import { restoreArchive } from "./restore.js";
 
@@ -22,17 +21,15 @@ const comparedTables = [
 ];
 
 /**
- * 将选定来源的备份恢复到隔离验证库，并逐表比对源库与验证库的核心业务表数据
- * @param options 可选的环境变量、对象存储请求、pg_restore 执行器与数据库连接池工厂（便于测试注入）
+ * 将最新的本地备份恢复到隔离验证库，并逐表比对源库与验证库的核心业务表数据
+ * @param options 可选的环境变量、pg_restore 执行器与数据库连接池工厂（便于测试注入）
  * @returns 恢复演练校验结果（含所用备份名、比对表数与一致标记）
  */
 export async function restoreCheck({
   env = process.env,
-  fetcher = fetch,
   execute = runPostgresTool,
   poolFactory = createPool,
 } = {}) {
-  const openRemote = configuredRemote(env, fetcher);
   // 强制要求目标库名带 atlas_restore_ 前缀且不同于源库，防止误覆盖生产库
   const target = env.RESTORE_DATABASE!;
   if (!/^atlas_restore_[a-z0-9_]+$/.test(target || ""))
@@ -43,7 +40,6 @@ export async function restoreCheck({
   const source = await restoreArchive({
     env,
     pg: { ...databaseEnvironment(env), PGDATABASE: target },
-    openRemote,
     execute,
   });
   // 同时连接源库与验证库，逐表按规范化顺序汇总行数据并比对是否完全一致

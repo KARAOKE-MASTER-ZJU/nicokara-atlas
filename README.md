@@ -8,7 +8,7 @@
 
 </div>
 
-Nicokara Song Atlas 是面向日系歌曲与 Nicokara 伴奏的资料库，支持曲库检索、多维标签筛选、B 站资源搜索与导入、账户收藏和 KTV 点歌。后端基于 Fastify 与 PostgreSQL，备份加密后存放在对象存储中。
+Nicokara Song Atlas 是面向日系歌曲与 Nicokara 伴奏的资料库，支持曲库检索、多维标签筛选、B 站资源搜索与导入、账户收藏和 KTV 点歌。后端基于 Fastify 与 PostgreSQL，内置定时本地加密备份与恢复校验。
 
 ## 功能
 
