@@ -1,6 +1,6 @@
 # 项目协作约定
 
-- 站点发布包由 GitHub Actions 构建并附在 GitHub Releases。部署与回滚由维护者手动执行，步骤见 [发布包部署说明](ops/package/README.md)。
+- 站点发布包和工作程序发布包由 GitHub Actions 构建并附在 GitHub Releases。部署与回滚由维护者手动执行，步骤见 [发布包部署说明](ops/package/README.md) 和 [工作程序部署说明](ops/workers/README.md)。
 - 更换版本后，核对 `/api/health` 和本次发布涉及的功能。
 - 常规发布沿用已有账号和数据库。重置账号或数据库需要单独授权。
 - 主仓库（`https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas`）为公开仓库，代码、提交说明、PR、评论和文档中均不写入凭据、个人信息、服务器地址和私有域名。

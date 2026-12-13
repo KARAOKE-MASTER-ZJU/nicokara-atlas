@@ -15,7 +15,7 @@ packages/
 └── bilibili/             # 运行时无关的 B 站上游查询、分页、限速与缓存库
 ops/
 ├── package/              # 站点发布包构建脚本、数据库 Compose、systemd 服务与 Nginx 示例
-└── workers/              # 两个工作程序的 systemd 服务与安装说明
+└── workers/              # 工作程序发布包构建脚本、systemd 服务与部署说明
 scripts/                  # 本地开发、构建与检查
 tests/                    # 跨应用集成测试、共用夹具与测试工具
 docs/                     # 架构与运维文档
@@ -154,7 +154,7 @@ git diff --check
 
 ## 打包与发布
 
-[发布包工作流](.github/workflows/site-package.yml)会在推送到 `main` 分支、提交 PR 或推送 `v*` 标签时构建并冒烟测试站点发布包，打标签时附到 GitHub Releases。要在本地构建发布包，或在服务器上手动部署、升级和回滚，请按 [发布包部署说明](ops/package/README.md) 操作。
+[发布包工作流](.github/workflows/site-package.yml)会在推送到 `main` 分支、提交 PR 或推送 `v*` 标签时构建并检查站点发布包和工作程序发布包，打标签时一起附到 GitHub Releases。要在本地构建，或在服务器上手动部署、升级和回滚，站点按 [发布包部署说明](ops/package/README.md) 操作，工作程序按 [工作程序部署说明](ops/workers/README.md) 操作。
 
 ## 跨电脑协作
 
@@ -182,5 +182,5 @@ git switch --no-track -c refactor/my-task upstream/main
 | [KTV 点歌](apps/server/KTV.md)          | 点歌平台接口、单首与分批点歌、测试说明   |
 | [企划导入](docs/importer.md)            | 导入程序、工作程序协议、目录与导入       |
 | [人声检测](apps/vocal-worker/README.md) | 人声检测工作程序、模型与运行             |
-| [工作程序服务](ops/workers/README.md)   | 两个工作程序的 systemd 安装与升级        |
+| [工作程序部署](ops/workers/README.md)   | 两个工作程序的发布包、安装与升级         |
 | [测试说明](tests/README.md)             | 离线、浏览器与本地启动检查入口           |
