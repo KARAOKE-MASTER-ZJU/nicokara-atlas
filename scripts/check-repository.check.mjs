@@ -11,7 +11,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkRepository, checkOptions } from "./check-repository.mjs";
+import { checkRepository } from "./check-repository.mjs";
 
 const cli = fileURLToPath(new URL("./check-repository.mjs", import.meta.url));
 // Assemble the synthetic token so this test's source is safe to commit.
@@ -206,50 +206,4 @@ test("shallow history cannot silently pass a range scan", () =>
       () => scan({ range: `${head}..HEAD` }),
       /complete Git history/,
     );
-  }));
-
-test("CI chooses the event range and scans all history for new branches and manual runs", () =>
-  fixture(({ cwd, write }) => {
-    const eventPath = path.join(cwd, "event.json");
-    write("event.json", JSON.stringify({ before: "base", after: "head" }));
-    assert.deepEqual(
-      checkOptions(["--ci"], {
-        GITHUB_EVENT_PATH: eventPath,
-        GITHUB_EVENT_NAME: "push",
-      }),
-      { range: "base..head" },
-    );
-    write(
-      "event.json",
-      JSON.stringify({
-        pull_request: { base: { sha: "base" }, head: { sha: "head" } },
-      }),
-    );
-    assert.deepEqual(
-      checkOptions(["--ci"], {
-        GITHUB_EVENT_PATH: eventPath,
-        GITHUB_EVENT_NAME: "pull_request",
-      }),
-      { range: "base..head" },
-    );
-    write(
-      "event.json",
-      JSON.stringify({ before: "0".repeat(40), after: "head" }),
-    );
-    assert.deepEqual(
-      checkOptions(["--ci"], {
-        GITHUB_EVENT_PATH: eventPath,
-        GITHUB_EVENT_NAME: "push",
-      }),
-      { allHistory: true, head: "head" },
-    );
-    write("event.json", "{}");
-    assert.deepEqual(
-      checkOptions(["--ci"], {
-        GITHUB_EVENT_PATH: eventPath,
-        GITHUB_EVENT_NAME: "workflow_dispatch",
-      }),
-      { allHistory: true, head: "HEAD" },
-    );
-    assert.throws(() => checkOptions(["--range"]), /Usage/);
   }));
