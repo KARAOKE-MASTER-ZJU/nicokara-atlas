@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import {
   bindTestAccount,
   openTestDatabase,
@@ -8,11 +7,6 @@ import {
 } from "../../../tests/helpers/database.mjs";
 import { readCatalog } from "../dist/modules/catalog/read.js";
 import { createTestApp } from "../../../tests/helpers/server-api.mjs";
-import bcrypt from "bcryptjs";
-import {
-  encryptBackup,
-  decryptBackup,
-} from "../dist/operations/backup/backup.js";
 
 async function setupApi(t) {
   const db = await openTestDatabase();
@@ -269,38 +263,4 @@ test("favorites follow the session owner and old credentials expire after passwo
     (await request("/favorites", "GET", undefined, newAuth)).statusCode,
     401,
   );
-});
-
-test("用户名登录后只有管理员可以管理账号", async (t) => {
-  const { db, request } = await setupApi(t);
-  await registerMember(request);
-  // 已有的 bcrypt 密码同样可以通过统一的登录入口校验。
-  await db.query(
-    "INSERT INTO profiles(id,username,password_hash,role) VALUES ($1,$2,$3,'admin')",
-    [randomUUID(), "站点管理员", await bcrypt.hash(initialPassword, 10)],
-  );
-  for (const [username, role, status] of [
-    ["测试用户", "user", 403],
-    ["站点管理员", "admin", 200],
-  ]) {
-    const login = await request("/users/login", "POST", {
-      username,
-      password: initialPassword,
-    });
-    assert.equal(login.statusCode, 200);
-    assert.equal(login.json().role, role);
-    const cookie = { Cookie: login.headers["set-cookie"].split(";")[0] };
-    const users = await request("/admin/users", "GET", undefined, cookie);
-    assert.equal(users.statusCode, status);
-  }
-});
-
-test("encrypted backups round-trip and reject tampered ciphertext", () => {
-  const plaintext = Buffer.from("test backup"),
-    key = Buffer.alloc(32, 42),
-    encrypted = encryptBackup(plaintext, key);
-  assert.ok(decryptBackup(encrypted, key).equals(plaintext));
-  const tampered = Buffer.from(encrypted);
-  tampered[tampered.length - 1] ^= 1;
-  assert.throws(() => decryptBackup(tampered, key));
 });

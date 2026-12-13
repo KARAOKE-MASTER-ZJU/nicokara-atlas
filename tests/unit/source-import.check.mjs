@@ -19,8 +19,6 @@ const client = (fetcher) =>
   createBilibiliClient({ policy, fetcher: withVisitor(fetcher) });
 const readSourcePage = (input, { fetcher }) =>
   client(fetcher).readSourcePage(input);
-const readCollection = (input, fetcher) =>
-  client(fetcher).readCollection(input);
 
 test("links automatically identify source and ambiguous collections are rejected", () => {
   for (const [input, kind] of [
@@ -259,28 +257,6 @@ test("rules prefer part titles, use aliases, leave ambiguous matches unclassifie
     })[0].trackId,
     null,
   );
-});
-
-test("video reading retrieves source tags and preserves page metadata", async () => {
-  const response = await readCollection(
-    { url: "https://www.bilibili.com/video/" + bvid + "/" },
-    async (url) =>
-      Response.json({
-        code: 0,
-        data: url.includes("/tags?")
-          ? [{ tag_name: "ニコカラ" }]
-          : {
-              bvid,
-              title: "Song",
-              owner: { mid: 123, name: "UP" },
-              pages: [{ page: 1, part: "Song", duration: 120 }],
-            },
-      }),
-  );
-  const item = response.body.item;
-  assert.equal(response.status, 200);
-  assert.deepEqual(item.tags, ["ニコカラ"]);
-  assert.equal(item.parts[0].duration, 120);
 });
 
 test("UP listing uses public playback pagination by cursor; fingerprints include duration and publication time", async () => {

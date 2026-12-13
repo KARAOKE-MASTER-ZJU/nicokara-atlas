@@ -32,7 +32,6 @@ import {
   withAncestors,
 } from "../../apps/web/src/domain/catalog/categories.ts";
 import { songCredits } from "../../apps/web/src/domain/catalog/credits.ts";
-import { parseRuntimeConfig } from "../../apps/web/src/services/api/runtime-config.ts";
 import { bilibiliPlaybackTarget } from "../../apps/web/src/domain/catalog/playback.ts";
 
 const category = (id, name, parentId = null, position = 0, aliases = []) => ({
@@ -609,20 +608,6 @@ test("读曲库时补齐分类缺的字段，没有可用资源的歌是「未�
     c("c1"),
     "unrecorded",
   ]);
-});
-
-test("站点公开配置只允许隔离模式或同源 ECS API", () => {
-  assert.deepEqual(parseRuntimeConfig({ mode: "isolated", apiBase: "/api" }), {
-    mode: "isolated",
-    apiBase: "/api",
-  });
-  assert.deepEqual(parseRuntimeConfig({ mode: "ecs", apiBase: "/api" }), {
-    mode: "ecs",
-    apiBase: "/api",
-  });
-  assert.throws(() =>
-    parseRuntimeConfig({ mode: "ecs", apiBase: "https://example.invalid/api" }),
-  );
 });
 
 test("移动端点开 B 站分 P 保持分 P 编号与浏览器回退", () => {

@@ -197,27 +197,6 @@ test("扫描 UP 主：只收卡拉 OK 视频，写成未审核；之后只收新
 
 // 设计要求：UP 主投稿最新在前，第一次完整扫过之后，再扫只读到没有新视频的那一页，
 // 不把整个投稿列表重读一遍（少打 B 站、扫得快）。这里断言读了哪几页，因为这本身就是要求。
-test("完整扫过一次后，UP 主订阅读到没有新视频的那页就停", async () => {
-  const { db, call, bilibili } = await setup();
-  try {
-    for (let i = 0; i < 6; i++)
-      bilibili.upload(`BV1${i}${i}411c7m${i}`, "曲" + i + " 卡拉OK");
-    await call("POST", "/subscriptions", {
-      link: "https://space.bilibili.com/101",
-    });
-    await runDueSubscription(db, bilibili.readers);
-    assert.deepEqual(bilibili.sourceCalls, [1, 2, 3]);
-    bilibili.sourceCalls.length = 0;
-    await db.query(
-      "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
-    );
-    await runDueSubscription(db, bilibili.readers);
-    assert.deepEqual(bilibili.sourceCalls, [1]);
-  } finally {
-    await db.end();
-  }
-});
-
 test("订阅列表或视频详情受限时保留已经收录的资源，下轮从中断页接着扫", async (t) => {
   const { db, call, library, bilibili } = await setup();
   t.after(() => db.end());

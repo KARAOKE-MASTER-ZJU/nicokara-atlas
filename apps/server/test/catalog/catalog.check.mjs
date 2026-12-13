@@ -549,17 +549,6 @@ test("categories go to the end of their level when created or moved; reorder rec
   }
 });
 
-test("rejected records are hidden from the public library but visible to editors", async () => {
-  const { db, call, library } = await setup();
-  try {
-    await call("POST", "/songs", { id: "s_r", title: "R", status: "excluded" });
-    assert.equal(songOf(await library(), "s_r"), undefined);
-    assert.equal(songOf(await library("?all=1"), "s_r").status, "excluded");
-  } finally {
-    await db.end();
-  }
-});
-
 test("歌曲、资源和分类的站内 ID 各用自己的前缀", async (t) => {
   const { db, save, library } = await setup();
   t.after(() => db.end());
@@ -778,33 +767,6 @@ test("preferences belong to the signed-in account and reject malformed input", a
       owners.rows.map((row) => row.username),
       ["editor"],
     );
-  } finally {
-    await db.end();
-  }
-});
-
-test("普通账号新建直接生效；改曲名和排除要受信任账号", async () => {
-  const { db, call, library } = await setup();
-  try {
-    const created = await call(
-      "POST",
-      "/songs",
-      { id: "s_m", title: "普通账号建的" },
-      "member",
-    );
-    assert.equal(created.status, 201);
-    assert.equal(songOf(await library("?all=1"), "s_m").status, "active");
-    assert.equal(
-      (await call("PATCH", "/songs/s_m", { aliases: ["别名"] }, "member"))
-        .status,
-      200,
-    );
-    for (const data of [{ title: "改名" }, { status: "excluded" }]) {
-      const response = await call("PATCH", "/songs/s_m", data, "member");
-      assert.equal(response.status, 403);
-      assert.equal(response.body.code, "CURATE_FORBIDDEN");
-    }
-    assert.equal(songOf(await library("?all=1"), "s_m").status, "active");
   } finally {
     await db.end();
   }

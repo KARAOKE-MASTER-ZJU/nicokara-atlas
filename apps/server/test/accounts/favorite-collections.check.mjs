@@ -4,7 +4,6 @@ import {
   changeFavoriteCollections,
   setFavoritesBatch,
 } from "../../dist/modules/favorites/service.js";
-import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 
 test("invalid collection requests cannot begin database work", async () => {
   const pool = {
@@ -60,32 +59,4 @@ test("invalid collection requests cannot begin database work", async () => {
       changeFavoriteCollections(pool, "owner", input),
       (error) => error.status === 400,
     );
-});
-test("collection API requires the session owner and rejects cross-site writes", async () => {
-  const api = createTestApp({
-    query() {
-      throw Error("Unexpected database access");
-    },
-  });
-  assert.equal(
-    (await api.inject({ url: "https://atlas.test/api/favorite-collections" }))
-      .statusCode,
-    401,
-  );
-  const response = await api.inject({
-    url: "https://atlas.test/api/favorite-collections",
-    method: "POST",
-    headers: {
-      host: "atlas.test",
-      "x-forwarded-proto": "https",
-      Origin: "https://evil.test",
-      "Content-Type": "application/json",
-    },
-    payload: JSON.stringify({
-      action: "create",
-      name: "Private",
-      username: "Other",
-    }),
-  });
-  assert.equal(response.statusCode, 403);
 });

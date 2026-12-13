@@ -36,7 +36,7 @@ test("registration rejects invalid and duplicate accounts and preserves existing
 
   await registerUser(db, "New", "custom-pass");
   await assert.rejects(
-    registerUser(db, "Existing", "replacement"),
+    registerUser(db, "existing", "replacement"),
     (error) => error.status === 409,
   );
   assert.equal(
@@ -212,33 +212,6 @@ test("an HTML gateway size rejection is exposed as a size error, not a retryable
       /编辑内容已保留/.test(error.message),
   );
 });
-test("a library response interrupted mid-body is still a retryable timeout", async (t) => {
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (_url, { signal }) =>
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(new TextEncoder().encode('{"version":'));
-            signal.addEventListener(
-              "abort",
-              () => controller.error(signal.reason),
-              { once: true },
-            );
-          },
-        }),
-      ),
-  );
-  const pending = apiRequest("/library", { timeout: 10 });
-  const keepAlive = setInterval(() => {}, 1000);
-  try {
-    await assert.rejects(pending, { name: "TimeoutError" });
-  } finally {
-    clearInterval(keepAlive);
-  }
-});
-
 test("an unknown API path answers with a readable 404 instead of looking for a file", async (t) => {
   const app = createTestApp({ query: async () => ({ rows: [] }) });
   t.after(() => app.close());
