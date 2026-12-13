@@ -1,6 +1,6 @@
 # 用发布包部署站点
 
-推送 `v*` 标签后，GitHub Releases 会附带站点发布包 `nicokara-atlas-<版本>.tar.gz` 和校验文件 `SHA256SUMS`。也可以在仓库根目录运行 `ops/package/build.sh [版本]` 本地构建，产物在 `outputs/site-package/<版本>/`。
+推送 `v*` 标签后，GitHub Releases 会附带站点发布包 `nicokara-atlas-<版本>.tar.gz`、工作程序发布包 `nicokara-workers-<版本>.tar.gz`（部署见 [工作程序部署说明](../workers/README.md)）和包含两份校验值的 `SHA256SUMS`。也可以在仓库根目录运行 `ops/package/build.sh [版本]` 本地构建站点包，产物在 `outputs/site-package/<版本>/`。
 
 发布包内自带构建好的后端、前端和 `ops/` 目录（站点与数据库配置、`switch.sh`、`nginx.conf`，以及备份服务、定时器和 `pg_dump`/`pg_restore` 包装脚本），服务器上不需要克隆仓库，也不需要安装 pnpm 或编译依赖。
 
@@ -13,7 +13,7 @@
 将发布包和 `SHA256SUMS` 放到服务器同一目录并进入该目录，先校验并解出其中的 `ops/`（「首次部署」后续命令均在此目录执行）：
 
 ```sh
-sha256sum -c SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
 tar -xzf nicokara-atlas-<版本>.tar.gz ops
 ```
 
