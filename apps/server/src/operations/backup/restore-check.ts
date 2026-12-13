@@ -1,14 +1,7 @@
-import { open, readFile } from "node:fs/promises";
 import { createPool } from "@/infra/db/database.js";
-import path from "node:path";
-import { localBackups } from "./backup.js";
 import { configuredRemote } from "./remote-storage.js";
 import { databaseEnvironment, runPostgresTool } from "./postgres-tools.js";
-import {
-  type BackupSource,
-  remoteBackupStatus,
-  withBackupDump,
-} from "./backup-restore.js";
+import { restoreArchive } from "./restore.js";
 
 const comparedTables = [
   "schema_migrations",
@@ -47,69 +40,36 @@ export async function restoreCheck({
   const url = new URL(env.DATABASE_URL!);
   if (decodeURIComponent(url.pathname.slice(1)) === target)
     throw new Error("Restore target must differ from the source database");
-  // 读取最新备份状态与 32 字节解密密钥
-  const directory = env.BACKUP_DIR || "/var/lib/nicokara-atlas/backups";
-  const key = Buffer.from(
-    (
-      await readFile(
-        env.BACKUP_KEY_FILE || "/etc/nicokara-atlas/backup.key",
-        "utf8",
-      )
-    ).trim(),
-    "hex",
-  );
-  let source: BackupSource;
-  if (openRemote) {
-    const storage = await openRemote({ createIfMissing: false });
-    source = { storage, status: await remoteBackupStatus(directory, storage) };
-  } else {
-    const [name] = await localBackups(directory);
-    if (!name) throw new Error("No local backup found in " + directory);
-    source = { localFile: path.join(directory, name) };
-  }
-  return withBackupDump({ directory, key, ...source }, async (file) => {
-    // 调用 pg_restore 将明文 dump 恢复到隔离验证库
-    const dump = await open(file, "r");
-    try {
-      await execute(
-        env.PG_RESTORE || "pg_restore",
-        ["--no-owner", "--no-acl", "--exit-on-error", "--dbname", target],
-        {
-          env: { ...databaseEnvironment(env), PGDATABASE: target },
-          timeout: 120000,
-          input: dump,
-        },
-      );
-    } finally {
-      await dump.close();
-    }
-    // 同时连接源库与验证库，逐表按规范化顺序汇总行数据并比对是否完全一致
-    const pools = [];
-    try {
-      const live = poolFactory(env.DATABASE_URL);
-      pools.push(live);
-      url.pathname = "/" + target;
-      const restored = poolFactory(url.toString());
-      pools.push(restored);
-      for (const table of comparedTables) {
-        const query = `SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text), '[]'::jsonb) AS data FROM ${table} t`;
-        const a = (await live.query(query)).rows[0].data,
-          b = (await restored.query(query)).rows[0].data;
-        if (JSON.stringify(a) !== JSON.stringify(b))
-          throw new Error("Restored table differs: " + table);
-      }
-      return {
-        success: true,
-        ...("storage" in source
-          ? { remoteBackup: source.status.object }
-          : { localBackup: source.localFile }),
-        restoredTables: comparedTables.length,
-        identical: true, // 源库与验证库数据完全一致
-      };
-    } finally {
-      await Promise.all(pools.map((pool) => pool.end()));
-    }
+  const source = await restoreArchive({
+    env,
+    pg: { ...databaseEnvironment(env), PGDATABASE: target },
+    openRemote,
+    execute,
   });
+  // 同时连接源库与验证库，逐表按规范化顺序汇总行数据并比对是否完全一致
+  const pools = [];
+  try {
+    const live = poolFactory(env.DATABASE_URL);
+    pools.push(live);
+    url.pathname = "/" + target;
+    const restored = poolFactory(url.toString());
+    pools.push(restored);
+    for (const table of comparedTables) {
+      const query = `SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text), '[]'::jsonb) AS data FROM ${table} t`;
+      const a = (await live.query(query)).rows[0].data,
+        b = (await restored.query(query)).rows[0].data;
+      if (JSON.stringify(a) !== JSON.stringify(b))
+        throw new Error("Restored table differs: " + table);
+    }
+    return {
+      success: true,
+      ...source,
+      restoredTables: comparedTables.length,
+      identical: true, // 源库与验证库数据完全一致
+    };
+  } finally {
+    await Promise.all(pools.map((pool) => pool.end()));
+  }
 }
 
 /**
