@@ -19,7 +19,11 @@ cp -R apps/server/resources/migrations "$stage/server/migrations"
 cp -R dist "$stage/dist"
 mkdir "$stage/ops"
 cp ops/package/compose.yaml ops/package/site.env.example ops/package/nicokara-atlas.service \
-  ops/package/switch.sh ops/package/init-db.sql ops/package/nginx.conf "$stage/ops/"
+  ops/package/switch.sh ops/package/init-db.sql ops/package/nginx.conf \
+  ops/package/nicokara-atlas-backup.service ops/package/nicokara-atlas-backup.timer \
+  ops/package/pg-tool.sh "$stage/ops/"
+ln -s pg-tool.sh "$stage/ops/pg_dump"
+ln -s pg-tool.sh "$stage/ops/pg_restore"
 printf '%s\n' "$revision" >"$stage/REVISION"
 
 native=$(find "$stage" -name '*.node' -print)

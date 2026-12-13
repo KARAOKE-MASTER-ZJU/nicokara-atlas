@@ -7,8 +7,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-User=nicokara
-Group=nicokara
+DynamicUser=yes
 WorkingDirectory=/opt/nicokara-workers/apps/vocal-worker
 # ATLAS_URL、ATLAS_API_KEY（勾「人声检测」的 Key）
 EnvironmentFile=/etc/nicokara-atlas/vocal-worker.env

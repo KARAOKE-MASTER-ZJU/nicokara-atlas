@@ -8,7 +8,7 @@
 
 </div>
 
-Nicokara Song Atlas 是面向日系歌曲与 Nicokara 伴奏的资料库，支持曲库检索、多维标签筛选、B 站资源搜索与导入、账户收藏和 KTV 点歌。线上由阿里云 ECS 与 PostgreSQL 提供服务，Supabase 仅用于存放加密备份。
+Nicokara Song Atlas 是面向日系歌曲与 Nicokara 伴奏的资料库，支持曲库检索、多维标签筛选、B 站资源搜索与导入、账户收藏和 KTV 点歌。后端基于 Fastify 与 PostgreSQL，备份加密后存放在对象存储中。
 
 ## 功能
 
@@ -38,10 +38,8 @@ pnpm dev
 
 项目基于 **Vue 3 + TypeScript + Vite** 和 **Node.js 24 + Fastify 5 + PostgreSQL** 构建，使用 **pnpm workspace** 管理。
 
-工程目录、本地前后端联调、命令速查、测试、打包发布与跨电脑协作见[开发说明](DEVELOP.md)，模块分工见[架构导航](docs/architecture.md)，早期建站记录见[历史建站方案](docs/history/README-before-github.md)。
+工程目录、本地前后端联调、命令速查、测试、打包发布与跨电脑协作见[开发说明](DEVELOP.md)，模块分工见[架构导航](docs/architecture.md)。
 
 ## 仓库与说明
 
-本项目为私有仓库，未添加开源许可证，也未完成曲库与素材的公开授权审查。
-
-组织主仓为 [KARAOKE-MASTER-ZJU/nicokara-atlas](https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas)，日常开发在个人私有 fork 进行。协作背景与内部规范见[组织飞书首页](https://jcntv1iqoo5s.feishu.cn/wiki/SG9vw1JOViCrQfkl9tbcNqClnXe)、[内部开发说明](https://jcntv1iqoo5s.feishu.cn/wiki/FozEw4uCki4Q2ik4vcYc1znknAe)与[点歌项目说明](https://jcntv1iqoo5s.feishu.cn/wiki/C8wvw4bGYi5cokkMFJDcAar3nZg)。
+组织主仓为 [KARAOKE-MASTER-ZJU/nicokara-atlas](https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas)。协作背景与内部规范见[组织飞书首页](https://jcntv1iqoo5s.feishu.cn/wiki/SG9vw1JOViCrQfkl9tbcNqClnXe)、[内部开发说明](https://jcntv1iqoo5s.feishu.cn/wiki/FozEw4uCki4Q2ik4vcYc1znknAe)与[点歌项目说明](https://jcntv1iqoo5s.feishu.cn/wiki/C8wvw4bGYi5cokkMFJDcAar3nZg)。

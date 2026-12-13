@@ -16,7 +16,7 @@ ops/
   workers/    工作程序的 systemd 服务
 scripts/      本机启动、构建与检查工具
 tests/        跨应用契约、夹具与共用工具
-docs/         开发、运维与历史记录
+docs/         开发与运维
 ```
 
 | 要改什么                       | 去哪里                                                                                                                                             |

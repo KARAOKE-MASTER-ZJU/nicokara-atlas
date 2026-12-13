@@ -1,0 +1,22 @@
+[Unit]
+Description=Nicokara Atlas database backup
+Wants=network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+# 访问 Docker 套接字等同于取得主机 root 权限，此服务以系统服务默认的 root 身份运行。
+WorkingDirectory=/opt/nicokara-atlas/current
+Environment=BACKUP_COMPOSE_DIR=/opt/nicokara-atlas/db
+Environment=PG_DUMP=/opt/nicokara-atlas/current/ops/pg_dump
+Environment=PG_RESTORE=/opt/nicokara-atlas/current/ops/pg_restore
+EnvironmentFile=/opt/nicokara-atlas/site.env
+EnvironmentFile=-/opt/nicokara-atlas/backup.env
+ExecStart=/opt/nicokara-atlas/node/bin/node server/dist/operations/backup/backup.js
+StateDirectory=nicokara-atlas/backups
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict

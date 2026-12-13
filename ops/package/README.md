@@ -2,7 +2,7 @@
 
 推送 `v*` 标签后，GitHub Releases 会附带站点发布包 `nicokara-atlas-<版本>.tar.gz` 和校验文件 `SHA256SUMS`。也可以在仓库根目录运行 `ops/package/build.sh [版本]` 本地构建，产物在 `outputs/site-package/<版本>/`。
 
-发布包内自带构建好的后端、前端和 `ops/` 目录（`compose.yaml`、`init-db.sql`、`site.env.example`、`nicokara-atlas.service`、`switch.sh`、`nginx.conf`），服务器上不需要克隆仓库，也不需要安装 pnpm 或编译依赖。
+发布包内自带构建好的后端、前端和 `ops/` 目录（站点与数据库配置、`switch.sh`、`nginx.conf`，以及备份服务、定时器和 `pg_dump`/`pg_restore` 包装脚本），服务器上不需要克隆仓库，也不需要安装 pnpm 或编译依赖。
 
 ## 首次部署
 
@@ -140,6 +140,10 @@ ls -l /opt/nicokara-atlas/current /opt/nicokara-atlas/releases
   ```
 
 如果新版本已经执行过旧版本不认识的数据库迁移，旧版服务会在启动校验时拒绝启动；此时应部署包含这些迁移的修正版。
+
+## 备份
+
+发布包自带每日定时备份的 systemd 服务（`ops/nicokara-atlas-backup.service`、`ops/nicokara-atlas-backup.timer`）和数据库容器工具包装脚本（`ops/pg_dump`、`ops/pg_restore`），默认只存本机并保留最近 30 份，可在 `/opt/nicokara-atlas/backup.env` 开启远端存储。安装、手动备份、恢复到空库和恢复演练步骤见 [备份与恢复说明](../../docs/ecs-backups.md)。
 
 ## 看日志
 
