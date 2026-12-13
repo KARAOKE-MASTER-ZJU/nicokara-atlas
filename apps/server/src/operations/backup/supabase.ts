@@ -27,7 +27,6 @@ export async function openSupabaseBucket(
         ...options,
         signal: AbortSignal.timeout(120000),
         headers: { ...credentials, ...options.headers },
-        redirect: "error",
       });
     } catch (cause) {
       throw new Error(`${operation}: ${(cause as Error).message}`, { cause });
