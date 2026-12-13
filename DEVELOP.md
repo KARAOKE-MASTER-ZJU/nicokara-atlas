@@ -122,7 +122,7 @@ pnpm dev:backend
 | `pnpm --filter=@atlas/web run build` | 检查前端类型并构建网页及所需的共享包                                       |
 | `pnpm lint`                          | 运行全仓 ESLint 检查                                                       |
 | `pnpm typecheck`                     | 运行服务端、共享包、工具脚本、企划导入程序与前端 `vue-tsc` 类型检查        |
-| `pnpm test`                          | 先编译服务端，再运行离线测试                                               |
+| `pnpm test [目录或文件…]`            | 先编译服务端，再运行全部或指定范围的离线测试                               |
 | `pnpm test:local`                    | 验证本地隔离模式、显式代理与构建产物的运行配置                             |
 | `pnpm test:browser`                  | 运行 Chromium 根页与公共弹窗浏览器契约检查                                 |
 | `pnpm check:repository`              | 检查工作区与暂存区的仓库安全与隐私规范                                     |
@@ -133,9 +133,17 @@ pnpm dev:backend
 
 > 已安装 pnpm 依赖后，原有的 `npm start` / `npm run ...` 入口也可继续调用。直接运行编译后的服务端脚本或独立数据库检查前，请先执行 `pnpm build:server`。
 
-## 测试与 CI
+## 测试与检查
 
-提交前推荐在根目录依次执行：
+开发时可按目录或文件只跑改动涉及的离线测试，目录和文件可以混着传：
+
+```bash
+pnpm test                                                       # 全部离线测试
+pnpm test apps/server/test/catalog                              # 只跑该目录下的测试
+pnpm test apps/web/test packages/shared/test/search-rules.check.mjs
+```
+
+合并前在根目录跑一次全量检查；改动共享规则（`packages/shared`）或数据库迁移会牵连其他模块，也应跑全量：
 
 ```bash
 pnpm lint
@@ -147,10 +155,10 @@ pnpm check:repository
 git diff --check
 ```
 
-- **离线测试**：`pnpm test` 无需账号、后端或数据库即可运行。
-- **浏览器与 PostgreSQL 专项检查**：配置与运行方式见 [测试说明](tests/README.md)。
+- **离线测试**：`pnpm test` 无需账号、后端或数据库即可运行；各模块测试放在各自应用或共享包的 `test/` 目录（本地代理测试在 `scripts/dev/`）。
+- **浏览器与启动检查**：配置与运行方式见 [测试说明](tests/README.md)。
 - **仓库检查**：`pnpm check:repository` 默认检查工作区与暂存区；提交后可用 `pnpm check:push` 或 `pnpm check:repository --range <base>..<head>` 核验提交范围。
-- **CI 工作流**：详见 [Checks 工作流](.github/workflows/checks.yml)。在 Linux 和 Windows 上基于同一份 `pnpm-lock.yaml` 构建，Linux 额外执行 Chromium 契约检查，工作流不执行部署。直接 push 触发分支为 `main` 和 `codex/**`，其他分支可通过指向 `main` 的 PR 或 **Actions → Checks → Run workflow** 手动触发；纯 `README.md`、`DEVELOP.md` 或 `docs/` Markdown 变动仅跑快速检查。
+- **GitHub Actions**：只有 [发布包工作流](.github/workflows/site-package.yml)，在 PR 和推送时构建两个发布包并做启动检查。测试、lint、类型和浏览器检查都在本地运行。
 
 ## 打包与发布
 

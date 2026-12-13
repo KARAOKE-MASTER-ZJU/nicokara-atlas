@@ -2,11 +2,19 @@
 
 | 命令                                          | 验证范围                                                                                                                    |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test`                                   | 先编译服务端，再运行离线领域、API 和 B 站访问检查。无需数据库或常驻进程                                                     |
+| `pnpm test [目录或文件…]`                     | 先编译服务端，再运行全部或指定目录/文件的离线检查。无需数据库或常驻进程                                                     |
 | `pnpm run test:browser`                       | Chromium 检查曲库、公共弹窗与添加资源。先运行 `pnpm --filter=@atlas/web exec playwright install chromium`，不需要预编译后端 |
 | `pnpm run build` 后运行 `pnpm run test:local` | 默认隔离启动、显式回环代理、构建产物的同源 API 配置与静态资源                                                               |
 
-新增离线测试放在应用或共享包的 `test/`、`scripts/` 或 `tests/unit/`，用 `node:test` 编写，文件名以 `.check.mjs` 结尾。服务端和共享包的测试导入编译产物。API 契约可用 Fastify `app.inject()` 验证状态与响应，涉及压缩、超限或断开连接时用真实本机连接。夹具使用合成数据或公开数据，临时回放、截图和日志留在仓库外。
+开发时可按目录或单个测试文件局部运行，目录和文件可以混着传。改动共享规则（`packages/shared`）或数据库迁移时，以及合并前，跑一次不带参数的 `pnpm test`：
+
+```sh
+pnpm test                                                       # 全部离线测试
+pnpm test apps/server/test/catalog                              # 只跑该目录下的测试
+pnpm test apps/web/test packages/shared/test/search-rules.check.mjs
+```
+
+新增离线测试放在所属应用或共享包的 `test/` 下（脚本工具的测试放在 `scripts/` 对应目录，如 `scripts/dev/`），用 `node:test` 编写，文件名以 `.check.mjs` 结尾。`tests/` 仅保留共用测试工具（`helpers/`）与本地启动检查（`integration/`）。服务端和共享包的测试导入编译产物。API 契约可用 Fastify `app.inject()` 验证状态与响应，涉及压缩、超限或断开连接时用真实本机连接。夹具使用合成数据或公开数据，临时回放、截图和日志留在仓库外。
 
 离线检查里需要真实 SQL 行为的（曲库读写、乐观锁、撤回、收藏偏好），用 [`helpers/database.mjs`](helpers/database.mjs) 打开内存 PostgreSQL（PGlite），通过服务启动入口执行完整的 SQL 迁移链，随 `pnpm test` 一起运行，不需要本机数据库。
 
