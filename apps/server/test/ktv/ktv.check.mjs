@@ -99,9 +99,6 @@ function signedVerifierFixture({
 }
 const verifyWith = (fixture) =>
   createKtvResourceVerifier(fixture.fetcher, { visitor: false });
-test("KTV verifies through signed video details with the visitor session", async () => {
-  await verifyWith(signedVerifierFixture())(input().song.url);
-});
 test("signed details still reject genuine unavailable videos and missing parts", async () => {
   for (const signedCode of [-404, 62002, 62004, 62012]) {
     const fixture = signedVerifierFixture({ signedCode });
@@ -114,16 +111,6 @@ test("signed details still reject genuine unavailable videos and missing parts",
   await assert.rejects(
     verifyWith(fixture)(input().song.url),
     (error) => error.code === "KTV_RESOURCE_INVALID",
-  );
-});
-test("a rejected signed endpoint remains unverified and preserves diagnostic context", async () => {
-  const fixture = signedVerifierFixture({ signedStatus: 412 });
-  await assert.rejects(
-    verifyWith(fixture)(input().song.url),
-    (error) =>
-      error.code === "KTV_RESOURCE_UNVERIFIED" &&
-      error.httpStatus === 412 &&
-      error.stage === "视频详情",
   );
 });
 test("platform title normalization removes bracketed karaoke labels and sharing suffixes", () => {

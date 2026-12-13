@@ -6,7 +6,6 @@ import {
 } from "node:crypto";
 import type { ScryptOptions } from "node:crypto";
 import { promisify } from "node:util";
-import bcrypt from "bcryptjs";
 
 // Promise 化的 scrypt 密钥派生函数
 const scrypt = promisify(scryptCallback) as (
@@ -41,27 +40,22 @@ export async function hashPassword(password: string) {
 }
 
 /**
- * 校验明文密码与库中哈希是否匹配，兼容 bcrypt、旧版 scrypt 与 scrypt-v2
+ * 校验明文密码与库中的 scrypt-v2 哈希是否匹配
  * @param password 待校验的明文密码
  * @param encoded 数据库中存储的密码哈希串
  * @returns 密码是否匹配
  */
 export async function verifyPassword(password: string, encoded: string | null) {
   const stored = encoded || "";
-  // 兼容历史迁移账号使用的 bcrypt 哈希
-  if (/^\$2[aby]\$/.test(stored)) return bcrypt.compare(password, stored);
-  if (!/^scrypt(?:-v2)?:/.test(stored)) return false;
-  // 按格式拆分盐值与摘要，并区分 scrypt-v2 与旧版默认参数
+  if (!stored.startsWith("scrypt-v2:")) return false;
   const [, salt, hash] = stored.split(":");
   const expected = Buffer.from(hash || "", "hex");
-  const actual = await scrypt(
-    password,
-    salt,
-    64,
-    stored.startsWith("scrypt-v2:")
-      ? { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }
-      : {},
-  );
+  const actual = await scrypt(password, salt, 64, {
+    N: 32768,
+    r: 8,
+    p: 3,
+    maxmem: 64 * 1024 * 1024,
+  });
   // 使用常量时间比较防止时序侧信道泄露
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }

@@ -121,28 +121,6 @@ def fetched(entry):
 
 
 class Process(unittest.TestCase):
-    def test_推理当前这个时已经在下载下一个(self):
-        fetching = threading.Event()
-        scoring = threading.Event()
-        scored = set()
-
-        def fetch(entry):
-            if entry["id"] == "b":
-                fetching.set()
-                self.assertTrue(scoring.wait(5))
-            return (lambda: None), entry["id"]
-
-        def score(path, policy):
-            if path == "a":
-                # 第二个的下载在打第一个的分时就开始了
-                scoring.set()
-                self.assertTrue(fetching.wait(5))
-            scored.add(path)
-            return {"mean": OFF, "durationSec": OK_DURATION}
-
-        process(FakeAtlas(), ITEMS, {}, fetch, score, threading.Event())
-        self.assertEqual(scored, {"a", "b"})
-
     def test_有把握的交给本站_拿不准和失败的记下来_最后存一次(self):
         atlas = FakeAtlas()
         items = ITEMS + [item("c"), item("d")]

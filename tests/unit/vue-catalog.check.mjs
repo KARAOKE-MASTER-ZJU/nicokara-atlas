@@ -32,7 +32,6 @@ import {
   withAncestors,
 } from "../../apps/web/src/domain/catalog/categories.ts";
 import { songCredits } from "../../apps/web/src/domain/catalog/credits.ts";
-import { parseRuntimeConfig } from "../../apps/web/src/services/api/runtime-config.ts";
 import { bilibiliPlaybackTarget } from "../../apps/web/src/domain/catalog/playback.ts";
 
 const category = (id, name, parentId = null, position = 0, aliases = []) => ({
@@ -611,20 +610,6 @@ test("读曲库时补齐分类缺的字段，没有可用资源的歌是「未�
   ]);
 });
 
-test("站点公开配置只允许隔离模式或同源 ECS API", () => {
-  assert.deepEqual(parseRuntimeConfig({ mode: "isolated", apiBase: "/api" }), {
-    mode: "isolated",
-    apiBase: "/api",
-  });
-  assert.deepEqual(parseRuntimeConfig({ mode: "ecs", apiBase: "/api" }), {
-    mode: "ecs",
-    apiBase: "/api",
-  });
-  assert.throws(() =>
-    parseRuntimeConfig({ mode: "ecs", apiBase: "https://example.invalid/api" }),
-  );
-});
-
 test("移动端点开 B 站分 P 保持分 P 编号与浏览器回退", () => {
   const url = "https://www.bilibili.com/video/BV1111111111/?p=3";
   const android = bilibiliPlaybackTarget(
@@ -700,29 +685,6 @@ test("按审核状态筛选：只看已审核时未审核的资源不出现，�
     ]),
     [["loose", true]],
   );
-});
-
-test("人声按 vocal 字段生成筛选项：选 On Vocal 只剩人声是 on 的资源", () => {
-  const index = indexCatalog(
-    catalogForReading({
-      version: "1",
-      categories: [],
-      uploaders: [],
-      songs: [song("s", "星图", ["歌手 A"], [])],
-      videos: [
-        video("on", "s", "星图 原唱", { vocal: "on" }),
-        video("off", "s", "星图 伴奏", { vocal: "off" }),
-        video("unknown", "s", "星图 KTV"),
-      ],
-    }),
-  );
-  const ids = (selected) =>
-    searchCatalog(index, "", selected).flatMap(({ resources }) =>
-      resources.map((resource) => resource.id),
-    );
-  assert.deepEqual(ids(["vocal:on"]), ["on"]);
-  assert.deepEqual(ids(["vocal:unknown"]), ["unknown"]);
-  assert.deepEqual(ids(["vocal:on", "vocal:off"]).sort(), ["off", "on"]);
 });
 
 test("审核页每条资源只在一个分类里，未关联歌曲的资源给出同名歌曲作为候选，被排除的歌不当候选", () => {

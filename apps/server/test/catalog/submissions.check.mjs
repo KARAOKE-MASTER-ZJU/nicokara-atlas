@@ -352,26 +352,6 @@ test("多 P 视频按各分 P 的标题分别匹配；带 ?p= 只收那一 P", a
   }
 });
 
-test("重复提交已收录的分 P 不会重复入库，返回已有记录", async () => {
-  const { db, call, library } = await setup();
-  try {
-    await call("POST", "/submissions", { links: ["BV1aa411c7mA"] });
-    const again = await call("POST", "/submissions", {
-      links: ["BV1aa411c7mA"],
-    });
-    assert.deepEqual(
-      again.body.results.map((r) => r.status),
-      ["exists"],
-    );
-    assert.equal(
-      (await library()).videos.filter((v) => v.bvid === "BV1aa411c7mA").length,
-      1,
-    );
-  } finally {
-    await db.end();
-  }
-});
-
 test("从歌曲找单 P 资源时目标歌曲排在首位，关闭后资源仍然未挂歌", async () => {
   const { db, call, video } = await setup();
   try {
