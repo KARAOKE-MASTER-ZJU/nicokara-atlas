@@ -143,7 +143,7 @@ ls -l /opt/nicokara-atlas/current /opt/nicokara-atlas/releases
 
 ## 备份
 
-发布包自带每日定时备份的 systemd 服务（`ops/nicokara-atlas-backup.service`、`ops/nicokara-atlas-backup.timer`）和数据库容器工具包装脚本（`ops/pg_dump`、`ops/pg_restore`），默认只存本机并保留最近 30 份，可在 `/opt/nicokara-atlas/backup.env` 开启远端存储。安装、手动备份、恢复到空库和恢复演练步骤见 [备份与恢复说明](../../docs/ecs-backups.md)。
+发布包自带每日定时备份的 systemd 服务（`ops/nicokara-atlas-backup.service`、`ops/nicokara-atlas-backup.timer`）和数据库容器工具包装脚本（`ops/pg_dump`、`ops/pg_restore`），每天在本机生成加密备份并保留最近 30 份。安装、异地存放、手动备份、恢复到空库和恢复演练步骤见 [备份与恢复说明](../../docs/ecs-backups.md)。
 
 ## 看日志
 
