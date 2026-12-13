@@ -7,7 +7,7 @@ import {
   runAnchor,
   runSummary,
   runTitle,
-} from "../../apps/web/src/domain/status/format.ts";
+} from "../src/domain/status/format.ts";
 
 const run = (kind, progress, extra = {}) => ({
   id: "1",

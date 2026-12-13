@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AdaptiveSearchPolicy, BilibiliRequestPolicy } from "@atlas/bilibili";
-import { restoreSearchPolicy } from "#atlas-server/dist/infra/bilibili/storage.js";
-import { openTestDatabase } from "../helpers/database.mjs";
+import { restoreSearchPolicy } from "../../dist/infra/bilibili/storage.js";
+import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
 
 function clock(time = 1000) {
   return {

@@ -3,36 +3,33 @@ import assert from "node:assert/strict";
 import {
   formatSearchFilter,
   parseSearchQuery,
-} from "../../apps/web/src/domain/catalog/query.ts";
+} from "../src/domain/catalog/query.ts";
 import {
   catalogChoices,
   suggestSearch,
-} from "../../apps/web/src/domain/catalog/suggestions.ts";
-import { indexCatalog } from "../../apps/web/src/domain/catalog/index.ts";
+} from "../src/domain/catalog/suggestions.ts";
+import { indexCatalog } from "../src/domain/catalog/index.ts";
 import {
   catalogForReading,
   parseCatalog,
-} from "../../apps/web/src/domain/catalog/snapshot.ts";
+} from "../src/domain/catalog/snapshot.ts";
 import {
   excludedSongs,
   reviewCounts,
   reviewQueue,
-} from "../../apps/web/src/domain/review/queue.ts";
-import {
-  countFacets,
-  searchCatalog,
-} from "../../apps/web/src/domain/catalog/search.ts";
+} from "../src/domain/review/queue.ts";
+import { countFacets, searchCatalog } from "../src/domain/catalog/search.ts";
 import {
   countFilterOptions,
   makeFilterGroups,
-} from "../../apps/web/src/domain/catalog/facets.ts";
+} from "../src/domain/catalog/facets.ts";
 import {
   ancestorsOf,
   categoryTree,
   withAncestors,
-} from "../../apps/web/src/domain/catalog/categories.ts";
-import { songCredits } from "../../apps/web/src/domain/catalog/credits.ts";
-import { bilibiliPlaybackTarget } from "../../apps/web/src/domain/catalog/playback.ts";
+} from "../src/domain/catalog/categories.ts";
+import { songCredits } from "../src/domain/catalog/credits.ts";
+import { bilibiliPlaybackTarget } from "../src/domain/catalog/playback.ts";
 
 const category = (id, name, parentId = null, position = 0, aliases = []) => ({
   id,

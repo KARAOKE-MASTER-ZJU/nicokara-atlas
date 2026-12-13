@@ -6,7 +6,7 @@ import {
   calculateVideoWeight,
   createBilibiliClient,
 } from "@atlas/bilibili";
-import { withVisitor } from "../helpers/bilibili-visitor.mjs";
+import { withVisitor } from "../../../tests/helpers/bilibili-visitor.mjs";
 
 const quickPolicy = new BilibiliRequestPolicy({
   sleep: () => Promise.resolve(),

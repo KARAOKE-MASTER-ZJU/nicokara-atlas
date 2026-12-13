@@ -111,7 +111,7 @@ try {
   );
 
   await page.setViewportSize({ width: 800, height: 600 });
-  await page.goto(origin + "/tests/fixtures/vue-dialog.html");
+  await page.goto(origin + "/test/fixtures/vue-dialog.html");
   const opener = page.getByRole("button", { name: "打开普通弹窗" });
   const modal = page.getByRole("dialog", { name: "编辑面板" });
   const close = modal.getByRole("button", { name: "关闭弹窗" });
@@ -221,7 +221,7 @@ try {
     return route.fulfill({ json: { records: [] } });
   });
   await page.setViewportSize({ width: 960, height: 844 });
-  await page.goto(origin + "/tests/fixtures/add-resources.html");
+  await page.goto(origin + "/test/fixtures/add-resources.html");
   const linking = page.getByRole("dialog", { name: "关联歌曲" });
   const collect = async () => {
     await page.getByRole("button", { name: "打开添加" }).click();
