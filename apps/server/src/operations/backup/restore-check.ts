@@ -1,8 +1,7 @@
-import { readFile } from "node:fs/promises";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { open, readFile } from "node:fs/promises";
 import { createPool } from "@/infra/db/database.js";
-import { databaseEnvironment, storageRequest } from "./backup.js";
+import { storageRequest } from "./backup.js";
+import { databaseEnvironment, runPostgresTool } from "./postgres-tools.js";
 import { withBackupDump } from "./backup-restore.js";
 
 const comparedTables = [
@@ -31,7 +30,7 @@ const comparedTables = [
 export async function restoreCheck({
   env = process.env,
   request = storageRequest,
-  execute = promisify(execFile),
+  execute = runPostgresTool,
   poolFactory = createPool,
 } = {}) {
   // 强制要求目标库名带 atlas_restore_ 前缀且不同于源库，防止误覆盖生产库
@@ -63,15 +62,20 @@ export async function restoreCheck({
     },
     async (file) => {
       // 调用 pg_restore 将明文 dump 恢复到隔离验证库
-      const environment = {
-        ...databaseEnvironment(env.DATABASE_URL!),
-        PGDATABASE: target,
-      };
-      await execute(
-        env.PG_RESTORE || "/usr/pgsql-17/bin/pg_restore",
-        ["--no-owner", "--no-acl", "--exit-on-error", "--dbname", target, file],
-        { env: environment, timeout: 120000 },
-      );
+      const dump = await open(file, "r");
+      try {
+        await execute(
+          env.PG_RESTORE || "pg_restore",
+          ["--no-owner", "--no-acl", "--exit-on-error", "--dbname", target],
+          {
+            env: { ...databaseEnvironment(env), PGDATABASE: target },
+            timeout: 120000,
+            input: dump,
+          },
+        );
+      } finally {
+        await dump.close();
+      }
       // 同时连接源库与验证库，逐表按规范化顺序汇总行数据并比对是否完全一致
       const pools = [];
       try {

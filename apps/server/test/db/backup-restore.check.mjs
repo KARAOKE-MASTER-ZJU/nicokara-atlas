@@ -105,7 +105,7 @@ async function runRestoreCheck(options, keyFile, poolFactory) {
       assert.match(command, /pg_restore$/);
       assert.equal(args[args.indexOf("--dbname") + 1], "atlas_restore_test");
       assert.equal(config.env.PGDATABASE, "atlas_restore_test");
-      restored.push(await readFile(args.at(-1)));
+      restored.push(await config.input.readFile());
     },
     poolFactory,
   });

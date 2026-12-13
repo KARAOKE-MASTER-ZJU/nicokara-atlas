@@ -1,5 +1,4 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { databaseEnvironment, runPostgresTool } from "./postgres-tools.js";
 import {
   mkdir,
   readFile,
@@ -18,24 +17,6 @@ import {
   createHash,
 } from "node:crypto";
 import path from "node:path";
-const execute = promisify(execFile);
-
-/**
- * 将 PostgreSQL 连接串拆解为 pg_dump/pg_restore 可识别的 PG* 环境变量
- * @param connectionString PostgreSQL 连接字符串
- * @returns 合并当前进程环境后的环境变量字典
- */
-export function databaseEnvironment(connectionString: string) {
-  const url = new URL(connectionString);
-  return {
-    ...process.env,
-    PGHOST: url.hostname,
-    PGPORT: url.port || "5432",
-    PGDATABASE: decodeURIComponent(url.pathname.slice(1)),
-    PGUSER: decodeURIComponent(url.username),
-    PGPASSWORD: decodeURIComponent(url.password),
-  };
-}
 
 /**
  * 在内存中使用 AES-256-GCM 加密备份数据，输出格式为：NKA1(4B) + Nonce(12B) + AuthTag(16B) + 密文
@@ -342,14 +323,22 @@ export async function backup() {
     localFile = path.join(directory, name),
     dumpFile = localFile + ".tmp";
   // 导出明文 dump 并立即加密验证，无论成败都删除临时明文文件
+  const dump = await open(dumpFile, "wx", 0o600);
   try {
-    await writeFile(dumpFile, "", { mode: 0o600 });
-    console.log("Backup: exporting PostgreSQL to disk");
-    await execute(
-      process.env.PG_DUMP || "/usr/pgsql-17/bin/pg_dump",
-      ["--format=custom", "--no-owner", "--no-acl", "--file", dumpFile],
-      { env: databaseEnvironment(process.env.DATABASE_URL!), timeout: 600000 },
-    );
+    try {
+      console.log("Backup: exporting PostgreSQL to disk");
+      await runPostgresTool(
+        process.env.PG_DUMP || "pg_dump",
+        ["--format=custom", "--no-owner", "--no-acl"],
+        {
+          env: databaseEnvironment(process.env),
+          timeout: 600000,
+          output: dump,
+        },
+      );
+    } finally {
+      await dump.close();
+    }
     console.log("Backup: encrypting and verifying local dump");
     await encryptBackupFile(dumpFile, localFile, key);
   } finally {
