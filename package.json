@@ -10,7 +10,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
-    "test": "pnpm run build:server && node --test --test-timeout=30000 --import ./tests/helpers/web-source-alias.mjs \"{apps/*/test,packages/*/test,scripts}/**/*.check.mjs\"",
+    "test": "pnpm run build:server && node scripts/run-tests.mjs",
     "typecheck": "pnpm run build:shared && tsc -p tsconfig.tools.json && tsc -p apps/importer/tsconfig.json && pnpm -r run typecheck",
     "start": "pnpm run build && pnpm --filter=@atlas/web exec vite preview",
     "dev:backend": "pnpm run build:server && node --env-file=.env.server.local apps/server/dist/main.js",
