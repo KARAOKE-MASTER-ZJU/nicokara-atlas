@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, open, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rm } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { createHash, createDecipheriv } from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import path from "node:path";
-import { storageRequest } from "./backup.js";
+import type { BackupStorage } from "./remote-storage.js";
 
 // 单个备份分片或单文件对象的元信息
 interface Part {
@@ -22,7 +22,9 @@ interface Manifest {
   sha256: string;
   parts: Part[];
 }
-type Storage = typeof storageRequest;
+
+export const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
+export const MAX_BACKUP_PARTS = 100_000;
 
 const sha256Pattern = /^[a-f0-9]{64}$/;
 const validSize = (value: number) => Number.isSafeInteger(value) && value > 0;
@@ -61,7 +63,7 @@ function validateManifest(manifest: Manifest, status: Status, base: string) {
     manifest.sha256 !== status.sha256 ||
     !Array.isArray(manifest.parts) ||
     !manifest.parts.length ||
-    manifest.parts.length > 100000 ||
+    manifest.parts.length > MAX_BACKUP_PARTS ||
     (status.parts !== undefined && status.parts !== manifest.parts.length)
   )
     throw new Error("Invalid backup manifest");
@@ -84,47 +86,63 @@ function validateManifest(manifest: Manifest, status: Status, base: string) {
 
 /**
  * 读取并解析远端 manifest 响应体（上限 16MB，防止异常大清单耗尽内存）
- * @param response 对象存储返回的 HTTP 响应
+ * @param body 远端对象的内容流
  * @returns 解析后的 Manifest 对象
  */
-async function readManifest(response: Response): Promise<Manifest> {
+async function readManifest(
+  body: ReadableStream<Uint8Array>,
+): Promise<Manifest> {
   const chunks = [];
   let bytes = 0;
-  for await (const chunk of response.body!) {
+  for await (const chunk of body) {
     bytes += chunk.length;
-    if (bytes > 16 * 1024 * 1024)
+    if (bytes > MAX_MANIFEST_BYTES)
       throw new Error("Backup manifest exceeds size limit");
     chunks.push(Buffer.from(chunk));
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-/**
- * 从对象存储流式下载备份（兼容单文件与分片格式），边下边验每片与整文件的大小和 SHA-256
- * @param status 备份状态记录
- * @param bucket 存储桶名称
- * @param target 合并写入的目标密文文件路径
- * @param request 对象存储请求函数
- */
+/** 有状态文件时按记录核对远端。换机或上次只备份到本地时，从桶中选最近完成的分片清单。 */
+export async function remoteBackupStatus(
+  directory: string,
+  storage: BackupStorage,
+): Promise<Status> {
+  try {
+    const status = JSON.parse(
+      await readFile(path.join(directory, "status.json"), "utf8"),
+    );
+    if (status.object) {
+      validateStatus(status);
+      return status;
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  const [object] = (await storage.list("database"))
+    .filter((name) =>
+      /^database\/atlas-[\w-]+\.dump\.enc\.manifest\.json$/.test(name),
+    )
+    .sort()
+    .reverse();
+  if (!object) throw new Error("No verified remote backup manifest found");
+  const manifest = await readManifest(await storage.get(object));
+  const status = { object, bytes: manifest.bytes, sha256: manifest.sha256 };
+  validateStatus(status);
+  return status;
+}
+
+/** 依序下载分片（或旧单文件），边写边校验大小和 SHA-256。 */
 async function downloadBackup(
   status: Status,
-  bucket: string,
   target: string,
-  request: Storage,
+  storage: BackupStorage,
 ) {
   const { base, multipart } = validateStatus(status);
-  if (!/^[A-Za-z0-9_-]+$/.test(bucket || ""))
-    throw new Error("Invalid backup bucket");
-  const get = async (object: string) => {
-    const response = await request(`/object/authenticated/${bucket}/${object}`);
-    if (!response.ok || !response.body)
-      throw new Error(`Backup download failed: HTTP ${response.status}`);
-    return response;
-  };
   // 分片模式先下载并校验 manifest，单文件模式直接构造单片列表
   const parts = multipart
     ? validateManifest(
-        await readManifest(await get(status.object)),
+        await readManifest(await storage.get(status.object)),
         status,
         base,
       )
@@ -133,11 +151,11 @@ async function downloadBackup(
   let total = 0;
   // 按序流式下载各分片，首片以 wx 独占创建文件，后续分片追加写入
   for (const [index, part] of parts.entries()) {
-    const response = await get(part.object),
+    const body = await storage.get(part.object),
       hash = createHash("sha256");
     let bytes = 0;
     await pipeline(
-      response.body!,
+      body,
       async function* (source: AsyncIterable<Uint8Array>) {
         for await (const chunk of source) {
           bytes += chunk.length;
@@ -189,45 +207,32 @@ async function decryptFile(source: string, target: string, key: Buffer) {
   );
 }
 
-/**
- * 在隔离临时目录中下载、校验并解密远端备份，将明文 dump 路径交给回调使用，结束时自动清理临时目录
- * @param options 恢复配置（备份状态、存储桶、临时根目录、32 字节密钥及可选请求函数）
- * @param consume 接收明文 dump 文件路径的业务回调
- * @returns 回调函数的返回值
- */
+export type BackupSource =
+  { storage: BackupStorage; status: Status } | { localFile: string };
+
+/** 在私有临时目录里解密备份，通过认证后交给恢复程序，结束时清理明文。 */
 export async function withBackupDump<T>(
-  {
-    status,
-    bucket,
-    directory,
-    key,
-    request = storageRequest,
-  }: {
-    status: Status;
-    bucket: string;
-    directory: string;
-    key: Buffer;
-    request?: Storage;
-  },
+  options: { directory: string; key: Buffer } & BackupSource,
   consume: (file: string) => Promise<T>,
 ) {
-  validateStatus(status);
+  const { directory, key } = options;
   if (!Buffer.isBuffer(key) || key.length !== 32)
-    throw new Error("Backup key must contain 32 bytes");
-  // 在限定目录内创建本次恢复专用的受限权限临时目录
+    throw new Error("Invalid backup key");
   const root = path.resolve(directory);
   await mkdir(root, { recursive: true, mode: 0o700 });
   const temporary = await mkdtemp(path.join(root, "restore-"));
-  if (!path.resolve(temporary).startsWith(root + path.sep))
-    throw new Error("Invalid restore temporary directory");
   try {
-    const encrypted = path.join(temporary, "backup.enc"),
-      dump = path.join(temporary, "backup.dump");
-    await downloadBackup(status, bucket, encrypted, request);
+    let encrypted: string;
+    if ("storage" in options) {
+      encrypted = path.join(temporary, "backup.enc");
+      await downloadBackup(options.status, encrypted, options.storage);
+    } else {
+      encrypted = options.localFile;
+    }
+    const dump = path.join(temporary, "backup.dump");
     await decryptFile(encrypted, dump, key);
     return await consume(dump);
   } finally {
-    // 无论恢复成败都彻底删除明文与密文临时文件
     await rm(temporary, { recursive: true, force: true });
   }
 }

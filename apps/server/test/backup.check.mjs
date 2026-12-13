@@ -1,3 +1,7 @@
+import {
+  storageFetch,
+  testBucket,
+} from "../../../tests/helpers/backup-storage.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
@@ -58,11 +62,11 @@ test("multipart backup obeys size limit, retries, and publishes a verified resto
       }
       return new Response(objects.get(object));
     };
-    const status = await uploadBackupFile(file, "bucket", {
-      request,
-      chunkBytes: 4096,
-      log: () => {},
-    });
+    const status = await uploadBackupFile(
+      file,
+      await testBucket(storageFetch(request)),
+      () => {},
+    );
     assert.equal(status.parts, 3);
     const manifest = JSON.parse(objects.get(status.object));
     assert.equal(manifest.format, "NKA1-chunks-v1");
@@ -76,11 +80,11 @@ test("multipart backup obeys size limit, retries, and publishes a verified resto
         ? request(route, options)
         : new Response("corrupt");
     await assert.rejects(
-      uploadBackupFile(file, "bucket", {
-        request: corrupted,
-        chunkBytes: 4096,
-        log: () => {},
-      }),
+      uploadBackupFile(
+        file,
+        await testBucket(storageFetch(corrupted)),
+        () => {},
+      ),
       /checksum mismatch/,
     );
   } finally {
@@ -108,7 +112,7 @@ test("retention paginates and removes only obsolete complete backups and their p
     }
     return Response.json(rows.slice(body.offset, body.offset + body.limit));
   };
-  await pruneRemoteBackups("bucket", { request });
+  await pruneRemoteBackups(await testBucket(storageFetch(request)));
   const expected = backups
     .slice(30)
     .flat()

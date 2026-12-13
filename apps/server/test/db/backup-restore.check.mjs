@@ -1,3 +1,8 @@
+import {
+  remoteEnv,
+  storageFetch,
+  testBucket,
+} from "../../../../tests/helpers/backup-storage.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, readdir, rm } from "node:fs/promises";
@@ -5,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import {
+  backup,
   encryptBackup,
   uploadBackupFile,
 } from "../../dist/operations/backup/backup.js";
@@ -23,6 +29,12 @@ async function fixture(operation) {
     const file = path.join(directory, "atlas-test.dump.enc");
     await writeFile(file, encrypted);
     const request = async (route, options = {}) => {
+      if (route === "/object/list/bucket")
+        return Response.json(
+          [...objects.keys()].map((object) => ({
+            name: object.slice("database/".length),
+          })),
+        );
       const object = route.replace(
         /^\/object\/(?:authenticated\/)?bucket\//,
         "",
@@ -35,12 +47,10 @@ async function fixture(operation) {
         ? new Response(objects.get(object))
         : new Response(null, { status: 404 });
     };
-    const status = await uploadBackupFile(file, "bucket", {
-      request,
-      chunkBytes: 4096,
-      log: () => {},
-    });
-    const options = { status, key, directory, bucket: "bucket", request };
+    const fetcher = storageFetch(request);
+    const storage = await testBucket(fetcher);
+    const status = await uploadBackupFile(file, storage, () => {});
+    const options = { status, key, directory, storage, fetcher };
     const manifest = () => JSON.parse(objects.get(status.object));
     const update = (value) =>
       objects.set(status.object, Buffer.from(JSON.stringify(value)));
@@ -97,9 +107,9 @@ async function runRestoreCheck(options, keyFile, poolFactory) {
       RESTORE_DATABASE: "atlas_restore_test",
       BACKUP_DIR: options.directory,
       BACKUP_KEY_FILE: keyFile,
-      BACKUP_BUCKET: "bucket",
+      ...remoteEnv,
     },
-    request: options.request,
+    fetcher: options.fetcher,
     execute: async (command, args, config) => {
       // 只允许恢复到演练库，绝不碰源库
       assert.match(command, /pg_restore$/);
@@ -170,14 +180,15 @@ test("legacy single-object backups still restore using a streamed download", () 
       bytes: encrypted.length,
       sha256: createHash("sha256").update(encrypted).digest("hex"),
     };
-    const request = async (...args) => {
-      const response = await options.request(...args);
+    const fetcher = async (...args) => {
+      const response = await options.fetcher(...args);
       response.arrayBuffer = () => {
         throw new Error("Full-file buffering is forbidden");
       };
       return response;
     };
-    await withBackupDump({ ...options, status, request }, async (file) =>
+    const storage = await testBucket(fetcher);
+    await withBackupDump({ ...options, status, storage }, async (file) =>
       assert.deepEqual(await readFile(file), plain),
     );
     await clean();
@@ -335,9 +346,9 @@ test("restore removes plaintext when pg_restore fails", () =>
           RESTORE_DATABASE: "atlas_restore_test",
           BACKUP_DIR: options.directory,
           BACKUP_KEY_FILE: keyFile,
-          BACKUP_BUCKET: "bucket",
+          ...remoteEnv,
         },
-        request: options.request,
+        fetcher: options.fetcher,
         execute: async () => {
           throw new Error("synthetic pg_restore failure");
         },
@@ -365,3 +376,119 @@ test("restore rejects the source database as its target before reading files", a
     /isolated database/,
   );
 });
+
+test("只存本地也能保留最近 30 份，解密归档后恢复到校验库并逐表比对", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "atlas-local-backup-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const env = {
+    BACKUP_DIR: directory,
+    BACKUP_KEY_FILE: path.join(directory, "key"),
+    DATABASE_URL: "postgresql://127.0.0.1/atlas_test",
+    RESTORE_DATABASE: "atlas_restore_test",
+  };
+  const key = randomBytes(32);
+  await writeFile(env.BACKUP_KEY_FILE, key.toString("hex"));
+  for (let i = 0; i < 30; i++)
+    await writeFile(
+      path.join(directory, `atlas-2000-${String(i).padStart(2, "0")}.dump.enc`),
+      encryptBackup(Buffer.from("{}"), key),
+    );
+  await writeFile(path.join(directory, "other.dump.enc"), "keep");
+  const fetcher = () =>
+    assert.fail("Local backup and restore must run offline");
+  const tables = { atlas_test: sameRows, atlas_restore_test: {} };
+  const plain = Buffer.from(JSON.stringify(tables.atlas_test));
+  const result = await backup({
+    env,
+    fetcher,
+    execute: async (_cmd, _args, { output }) => output.writeFile(plain),
+  });
+  assert.equal(result.success, true);
+  assert.notDeepEqual(await readFile(result.localFile), plain);
+  const files = await readdir(directory);
+  assert.equal(
+    files.filter(
+      (name) => name.startsWith("atlas-") && name.endsWith(".dump.enc"),
+    ).length,
+    30,
+  );
+  assert.ok(!files.includes("atlas-2000-00.dump.enc"));
+  assert.ok(files.includes("other.dump.enc"));
+  const check = await restoreCheck({
+    env,
+    fetcher,
+    poolFactory: databases(tables).poolFactory,
+    execute: async (_cmd, _args, { env: pg, input }) => {
+      assert.equal(pg.PGDATABASE, "atlas_restore_test");
+      tables.atlas_restore_test = JSON.parse(await input.readFile("utf8"));
+    },
+  });
+  assert.equal(check.localBackup, result.localFile);
+  assert.equal(check.identical, true);
+  assert.deepEqual(tables.atlas_restore_test, sameRows);
+});
+
+test("指定未知远端时，备份和恢复都在读库或凭据之前报出可选值", async () => {
+  const env = { BACKUP_REMOTE: "unknown" };
+  for (const run of [backup, restoreCheck])
+    await assert.rejects(run({ env }), /BACKUP_REMOTE.*local.*supabase/);
+});
+
+test("远端桶拒绝写入时保留本地归档，恢复按选择的来源读取", async (t) => {
+  const directory = await mkdtemp(
+    path.join(tmpdir(), "atlas-backup-remote-failure-"),
+  );
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const env = {
+    ...remoteEnv,
+    BACKUP_DIR: directory,
+    BACKUP_KEY_FILE: path.join(directory, "key"),
+    DATABASE_URL: "postgresql://127.0.0.1/atlas_test",
+    RESTORE_DATABASE: "atlas_restore_test",
+  };
+  await writeFile(env.BACKUP_KEY_FILE, randomBytes(32).toString("hex"));
+  const plain = Buffer.from("archive");
+  const fetcher = async () => Response.json({ public: true });
+  await assert.rejects(
+    backup({
+      env,
+      fetcher,
+      execute: async (_cmd, _args, { output }) => output.writeFile(plain),
+    }),
+    /bucket must be private/,
+  );
+  const execute = async (_cmd, _args, { input }) =>
+    assert.deepEqual(await input.readFile(), plain);
+  const poolFactory = databases({
+    atlas_test: sameRows,
+    atlas_restore_test: sameRows,
+  }).poolFactory;
+  await assert.rejects(
+    restoreCheck({ env, fetcher, execute, poolFactory }),
+    /bucket must be private/,
+  );
+  delete env.BACKUP_REMOTE;
+  assert.equal(
+    (await restoreCheck({ env, fetcher, execute, poolFactory })).identical,
+    true,
+  );
+});
+
+test("本机没有归档和状态文件时，从私有桶的分片清单恢复", () =>
+  fixture(async ({ options, plain, clean }) => {
+    const keyFile = await prepareKey(options);
+    await rm(path.join(options.directory, "status.json"));
+    await rm(path.join(options.directory, "atlas-test.dump.enc"));
+    const db = databases({
+      atlas_test: sameRows,
+      atlas_restore_test: sameRows,
+    });
+    const { result, restored } = await runRestoreCheck(
+      options,
+      keyFile,
+      db.poolFactory,
+    );
+    assert.equal(result.remoteBackup, options.status.object);
+    assert.deepEqual(restored, [plain]);
+    await clean();
+  }));
