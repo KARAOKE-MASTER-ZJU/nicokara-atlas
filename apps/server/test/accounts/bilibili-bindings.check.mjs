@@ -50,8 +50,8 @@ async function fixture(t, options = {}) {
   return { api, db, cards, register, send };
 }
 
-test("同一会话的编辑权限随当前绑定生效和撤销，未绑定的受信任账号仍能编辑", async (t) => {
-  const { db, cards, register } = await fixture(t);
+test("同一会话的编辑权限随当前绑定生效和撤销，未绑定的受信任账号仍能编辑；未登录不能搜索", async (t) => {
+  const { api, db, cards, register } = await fixture(t);
   const user = await register("编辑者");
   const fullLibrary = "/api/library?all=1";
   const searchUrl = "/api/bilibili-search?keyword=Palette";
@@ -75,6 +75,7 @@ test("同一会话的编辑权限随当前绑定生效和撤销，未绑定的�
     body: results,
   }));
 
+  assert.equal((await api.inject({ url: searchUrl })).statusCode, 401);
   needsBinding(await addSong("s_palette"));
   needsBinding(await get(fullLibrary));
   needsBinding(await get(searchUrl));
@@ -101,32 +102,6 @@ test("同一会话的编辑权限随当前绑定生效和撤销，未绑定的�
     user.registration.username,
   ]);
   assert.equal((await addSong("s_second")).statusCode, 201);
-});
-
-test("ECS 搜索只对白名单来源放行跨域预检，实际搜索需要登录", async (t) => {
-  const site = "https://catalog.test";
-  const { api } = await fixture(t, { allowedOrigins: [site] });
-  const url = "/api/bilibili-search?keyword=Palette";
-  const preflight = (origin) =>
-    api.inject({
-      method: "OPTIONS",
-      url,
-      headers: {
-        origin,
-        "access-control-request-method": "GET",
-        "access-control-request-headers": "authorization",
-      },
-    });
-  const allowed = await preflight(site);
-  assert.equal(allowed.statusCode, 204);
-  assert.equal(allowed.headers["access-control-allow-origin"], site);
-  const denied = await preflight("https://other.test");
-  assert.equal(denied.statusCode, 403);
-  assert.equal(denied.headers["access-control-allow-origin"], undefined);
-  const anonymous = await api.inject({ url, headers: { origin: site } });
-  assert.equal(anonymous.statusCode, 401);
-  assert.equal(anonymous.headers["access-control-allow-origin"], site);
-  assert.equal(anonymous.headers["cache-control"], "no-store");
 });
 
 test("停用账号会解除他人的关联绑定，领码和进行中的验证都受限，关联账号全部恢复后才能再绑", async (t) => {

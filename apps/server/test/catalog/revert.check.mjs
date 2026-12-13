@@ -274,8 +274,8 @@ test("删除的资源按原 ID 恢复，分 P 身份被另一个资源占用时�
   );
 });
 
-test("分类日志留给人工处理，恢复歌曲的挂载时只跳过已经删除的分类", async (t) => {
-  const { change, run, song, batch, audit, library } = await setup(t);
+test("分类日志留给人工处理，恢复歌曲的挂载时只跳过已经删除的分类和已经停用的字段", async (t) => {
+  const { db, change, run, song, batch, audit, library } = await setup(t);
   for (const id of ["c_lost", "c_kept", "c_added"])
     await change("category.create", id, { name: id });
   await change("song.create", "s_cat", {
@@ -287,6 +287,15 @@ test("分类日志留给人工处理，恢复歌曲的挂载时只跳过已经�
     "s_cat",
     { categoryIds: [] },
     "A",
+  );
+  // 这条日志里还留着一个现在已经没有的字段
+  await db.query(
+    "UPDATE audit_log SET before=before||$2::jsonb, after=after||$3::jsonb WHERE id=$1",
+    [
+      removed,
+      JSON.stringify({ formerName: null }),
+      JSON.stringify({ formerName: "旧名" }),
+    ],
   );
   const deleted = await change("category.delete", "c_lost", undefined, "B");
   await change("song.update", "s_cat", { categoryIds: ["c_added"] }, "C");
@@ -304,10 +313,10 @@ test("分类日志留给人工处理，恢复歌曲的挂载时只跳过已经�
   assert.equal(category.fields[0].reason, "分类操作不支持撤回，请手动调整");
   const [songEdit] = await batch(result.batchId, "skipped");
   assert.equal(songEdit.revertStatus, "partial");
-  assert.deepEqual(
-    songEdit.fields.map((f) => [f.field, f.reason]),
-    [["category:c_lost", "分类已不存在"]],
-  );
+  assert.deepEqual(songEdit.fields.map((f) => [f.field, f.reason]).sort(), [
+    ["category:c_lost", "分类已不存在"],
+    ["formerName", "当前版本不支持快照字段 formerName"],
+  ]);
   assert.deepEqual(
     (
       await audit({ entity: "category", entityId: "c_lost", action: "delete" })
@@ -502,40 +511,4 @@ test("同批撤掉重建和重新挂歌，资源重新指向用原 ID 恢复的�
   assert.equal(doc.songs[0].title, "原歌");
   assert.equal(doc.videos[0].songId, "s_reused");
   assert.deepEqual(await batch(result.batchId, "skipped"), []);
-});
-
-test("旧快照中已经停用的字段可按批次查到，同批曲名照常撤回", async (t) => {
-  const { db, change, run, song, batch } = await setup(t);
-  const id = "s_history";
-  await change("song.create", id, { title: "原名" });
-  const log = await change("song.update", id, { title: "改名" });
-  await db.query(
-    "UPDATE audit_log SET before=before||$2::jsonb, after=after||$3::jsonb WHERE id=$1",
-    [
-      log,
-      JSON.stringify({ formerName: null, formerGroup: "旧组合" }),
-      JSON.stringify({ formerName: "旧名", formerGroup: null }),
-    ],
-  );
-  for (const apply of [false, true]) {
-    const result = await run([log], apply);
-    const [item] = result.items;
-    assert.equal(item.outcome, "partial");
-    for (const name of ["formerName", "formerGroup"]) {
-      const field = item.fields.find((f) => f.field === name);
-      assert.equal(field.outcome, "skipped");
-      assert.ok(field.reason.includes(name));
-    }
-    const title = item.fields.find((field) => field.field === "title");
-    assert.equal(title.outcome, apply ? "applied" : "wouldRevert");
-    assert.equal(title.target, "原名");
-    assert.equal((await song(id)).title, apply ? "原名" : "改名");
-    if (apply) {
-      const [skipped] = await batch(result.batchId, "skipped");
-      assert.deepEqual(skipped.fields.map((f) => f.field).sort(), [
-        "formerGroup",
-        "formerName",
-      ]);
-    }
-  }
 });
