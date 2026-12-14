@@ -820,8 +820,8 @@ try {
         title: "待审核 KTV",
         partTitle: "",
         uploaderMid: 12345678,
-        duration: 180,
-        vocal: "off",
+        durationSec: 180,
+        vocal: "unknown",
         available: true,
         priority: 0,
         status: "unreviewed",
@@ -850,12 +850,19 @@ try {
     ],
   };
 
-  reviewLibrary.videos.push({
-    ...reviewLibrary.videos.find((video) => video.id === "v_unrev_1"),
-    id: "v_unrev_2",
-    bvid: "BV1xx411c7m4",
-    cid: 4,
-  });
+  const unreviewed = reviewLibrary.videos.find(
+    (video) => video.id === "v_unrev_1",
+  );
+  reviewLibrary.videos.push(
+    { ...unreviewed, id: "v_mark_approve", bvid: "BV1xx411c7m5", cid: 5 },
+    {
+      ...unreviewed,
+      id: "v_unrev_2",
+      bvid: "BV1xx411c7m4",
+      cid: 4,
+      vocal: "off",
+    },
+  );
   let libraryReads = 0,
     queueReads = 0;
   const archiveReads = [];
@@ -1070,7 +1077,38 @@ try {
   await keepPage
     .locator("[data-review-tab=unreviewed][aria-current=page]")
     .waitFor();
+  // 标人声后在原位置继续通过；重新进入标签才采用新的完整度顺序。
+  const reviewRows = keepPage.locator("[data-review-item]");
+  const rowOrder = () =>
+    reviewRows.evaluateAll((rows) => rows.map((row) => row.dataset.reviewItem));
+  const markVocal = async (id, value) => {
+    await keepPage.locator(`[data-vocal-video=${id}]`).selectOption(value);
+    await keepPage
+      .locator(`[data-vocal-video=${id}][data-vocal=${value}]:enabled`)
+      .waitFor();
+  };
+  await keepPage.locator("[data-approve-video=v_mark_approve]").waitFor();
+  const initialOrder = ["v_mark_approve", "v_unrev_1", "v_unrev_2"];
+  assert.deepEqual(await rowOrder(), initialOrder);
+  await markVocal("v_mark_approve", "on");
+  assert.deepEqual(await rowOrder(), initialOrder);
+  await reviewRows
+    .first()
+    .getByRole("button", { name: "通过", exact: true })
+    .click();
+  await keepPage
+    .locator("[data-review-item=v_mark_approve]")
+    .waitFor({ state: "detached" });
+  await markVocal("v_unrev_1", "off");
+  assert.deepEqual(await rowOrder(), ["v_unrev_1", "v_unrev_2"]);
+  await keepPage.locator("[data-review-tab=pending]").click();
+  await keepPage.locator("[data-review-item=v_pend_1]").waitFor();
+  await keepPage.locator("[data-review-tab=unreviewed]").click();
+  await keepPage.locator("[data-review-item=v_unrev_2]").waitFor();
+  assert.deepEqual(await rowOrder(), ["v_unrev_2", "v_unrev_1"]);
+
   // 第一条仍在保存时，第二条可以独立排除并先消失。
+  const beforeReject = changeRequests.length;
   const firstReject = keepPage.locator("[data-reject-video=v_unrev_1]");
   const secondReject = keepPage.locator("[data-reject-video=v_unrev_2]");
   await firstReject.waitFor();
@@ -1084,7 +1122,9 @@ try {
   holdFirstReject.resolve();
   await firstReject.waitFor({ state: "detached" });
   assert.deepEqual(
-    changeRequests.map((change) => [change.id, change.data.status]),
+    changeRequests
+      .slice(beforeReject)
+      .map((change) => [change.id, change.data.status]),
     [
       ["v_unrev_1", "rejected"],
       ["v_unrev_2", "rejected"],
