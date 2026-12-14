@@ -1,14 +1,17 @@
 import { writeFile } from "node:fs/promises";
 import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
+import { relative } from "node:path";
 import { createAtlas } from "./atlas.ts";
 import { createHttp } from "./http.ts";
 import { collectors, findCollector } from "./sources/index.ts";
 import { runWorker } from "./worker.ts";
 
+// 在仓库里和在工作程序发布包里，入口路径不同；按实际启动的路径显示
+const self = relative(process.cwd(), process.argv[1]);
 const usage = `用法：
-  node apps/importer/src/cli.ts worker
+  node ${self} worker
       常驻运行：心跳、领任务、采集、交目录（环境变量 ATLAS_URL、ATLAS_API_KEY、IMPORTER_CACHE）
-  node apps/importer/src/cli.ts run <企划> [--dry-run] [--full] [--out 文件]
+  node ${self} run <企划> [--dry-run] [--full] [--out 文件]
       手动采集一次。设置了 ATLAS_URL 时只读本站还没有的新歌，--full 全部重读；
       --dry-run 只打印结果、不交给本站；--out 把目录写成 JSON 文件
 企划：${collectors.map((c) => c.source).join("、")}`;

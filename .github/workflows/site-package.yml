@@ -73,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'push'
         with:
-          name: site-package
+          name: release-packages
           path: ${{ runner.temp }}/release/
           if-no-files-found: error
           compression-level: 0
@@ -85,7 +85,7 @@ jobs:
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@v8
-        with: { name: site-package }
+        with: { name: release-packages }
       - name: Publish the tested package
         env:
           GH_REPO: ${{ github.repository }}
