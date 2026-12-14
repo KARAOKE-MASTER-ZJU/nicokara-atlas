@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import {
   computed,
+  nextTick,
   onActivated,
   onBeforeUnmount,
   onDeactivated,
   ref,
+  useTemplateRef,
 } from "vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import { useNotice } from "@/composables/notice.ts";
@@ -38,6 +40,13 @@ const loaded = ref(false),
   name = ref(""),
   adding = ref(false),
   pending = ref("");
+const subList = useTemplateRef<HTMLUListElement>("subList");
+const editingId = ref(""),
+  draftName = ref(""),
+  savingName = ref(false),
+  editError = ref("");
+const rowBusy = (id: string) =>
+  pending.value === id || (savingName.value && editingId.value === id);
 let timer: ReturnType<typeof setTimeout> | undefined;
 // 维护设置：表单里的值与服务器上的值分开，改了才显示保存
 const settings = ref<MaintenanceSettings | null>(null);
@@ -102,6 +111,12 @@ async function load() {
     ]);
     if (ticket !== request) return;
     list.value = subscriptions;
+    if (
+      editingId.value &&
+      !savingName.value &&
+      !list.value.some((entry) => entry.id === editingId.value)
+    )
+      cancelEdit();
     status.value = maintenance.status;
     if (!settings.value || !settingsDirty.value)
       form.value = { ...maintenance.settings };
@@ -125,6 +140,7 @@ function stopPolling() {
   active = false;
   request++;
   clearTimeout(timer);
+  if (!savingName.value) cancelEdit();
 }
 onActivated(() => {
   active = true;
@@ -184,12 +200,64 @@ async function remove(item: Subscription) {
   pending.value = item.id;
   try {
     await deleteSubscription(item.id);
+    if (editingId.value === item.id) cancelEdit();
     list.value = list.value.filter((entry) => entry.id !== item.id);
     notify("已取消订阅");
   } catch (cause) {
     notify(errorMessage(cause), "error");
   } finally {
     pending.value = "";
+  }
+}
+
+function focusEditControl(selector: string, select = false) {
+  void nextTick(() => {
+    const el = subList.value?.querySelector<HTMLElement>(selector);
+    if (!el) return;
+    el.focus();
+    if (select && el instanceof HTMLInputElement) el.select();
+  });
+}
+function startEdit(item: Subscription) {
+  if (savingName.value || pending.value === item.id) return;
+  editingId.value = item.id;
+  draftName.value = item.name;
+  editError.value = "";
+  focusEditControl(`[data-edit-name-input="${CSS.escape(item.id)}"]`, true);
+}
+function cancelEdit(restoreFocus = false) {
+  if (savingName.value) return;
+  const prev = editingId.value;
+  editingId.value = "";
+  draftName.value = "";
+  editError.value = "";
+  if (restoreFocus && prev)
+    focusEditControl(`[data-edit-name="${CSS.escape(prev)}"]`);
+}
+async function saveName(item: Subscription) {
+  if (savingName.value) return;
+  const next = draftName.value.trim();
+  if (!next) return;
+  if (next === item.name) {
+    cancelEdit(true);
+    return;
+  }
+  savingName.value = true;
+  editError.value = "";
+  try {
+    const updated = await updateSubscription(item.id, { name: next });
+    list.value = list.value.map((entry) =>
+      entry.id === updated.id ? updated : entry,
+    );
+    editingId.value = "";
+    draftName.value = "";
+    notify("已更名为「" + updated.name + "」");
+    focusEditControl(`[data-edit-name="${CSS.escape(item.id)}"]`);
+  } catch (cause) {
+    editError.value = errorMessage(cause);
+    focusEditControl(`[data-edit-name-input="${CSS.escape(item.id)}"]`);
+  } finally {
+    savingName.value = false;
   }
 }
 
@@ -419,12 +487,15 @@ const statusTone = computed(() => {
         <strong>还没有订阅</strong>
         <p>在上面粘贴链接，来源里的新投稿会定期收录到审核页。</p>
       </div>
-      <ul v-else class="sub-list">
+      <ul v-else ref="subList" class="sub-list">
         <li
           v-for="item in list"
           :key="item.id"
           class="sub-item"
-          :class="{ 'is-disabled': !item.enabled }"
+          :class="{
+            'is-disabled': !item.enabled,
+            'is-editing': editingId === item.id,
+          }"
           :data-subscription="item.id"
         >
           <div class="sub-top">
@@ -435,7 +506,55 @@ const statusTone = computed(() => {
                   !item.enabled ? 'off' : item.lastError ? 'error' : 'on'
                 "
               ></span>
-              <span class="sub-name">{{ item.name }}</span>
+              <form
+                v-if="editingId === item.id"
+                class="sub-name-edit"
+                :data-edit-name-form="item.id"
+                @submit.prevent="saveName(item)"
+              >
+                <input
+                  v-model="draftName"
+                  class="sub-name-input"
+                  :class="{ 'is-error': !!editError }"
+                  type="text"
+                  name="subscriptionName"
+                  maxlength="100"
+                  aria-label="订阅名称"
+                  :data-edit-name-input="item.id"
+                  :disabled="savingName"
+                  @input="editError = ''"
+                  @keydown.escape.prevent="cancelEdit(true)"
+                />
+                <button
+                  type="submit"
+                  class="btn-inline-save"
+                  :data-edit-name-save="item.id"
+                  :disabled="savingName || !draftName.trim()"
+                >
+                  {{ savingName ? "保存中…" : "保存" }}
+                </button>
+                <button
+                  type="button"
+                  class="btn-inline-cancel"
+                  :data-edit-name-cancel="item.id"
+                  :disabled="savingName"
+                  @click="cancelEdit(true)"
+                >
+                  取消
+                </button>
+              </form>
+              <button
+                v-else
+                type="button"
+                class="sub-name-btn"
+                :aria-label="'编辑订阅名称：' + item.name"
+                :data-edit-name="item.id"
+                :disabled="savingName || pending === item.id"
+                @click="startEdit(item)"
+              >
+                <span class="sub-name-text">{{ item.name }}</span
+                ><AtlasIcon name="edit" class="sub-name-pencil" />
+              </button>
               <span class="kind-tag">{{ kindNames[item.kind] }}</span>
               <a
                 v-if="sourceLink(item)"
@@ -447,6 +566,14 @@ const statusTone = computed(() => {
                 ><AtlasIcon name="external"
               /></a>
               <span v-else class="sub-link">{{ sourceLabel(item) }}</span>
+              <p
+                v-if="editingId === item.id && editError"
+                class="sub-edit-error"
+                role="alert"
+                data-edit-name-error
+              >
+                <AtlasIcon name="alert" /><span>{{ editError }}</span>
+              </p>
             </div>
             <div class="sub-controls">
               <button
@@ -455,7 +582,7 @@ const statusTone = computed(() => {
                 role="switch"
                 :aria-checked="item.enabled"
                 :aria-label="item.enabled ? '停用订阅' : '启用订阅'"
-                :disabled="pending === item.id"
+                :disabled="rowBusy(item.id)"
                 @click="change(item, { enabled: !item.enabled })"
               ></button>
               <span class="divider-v"></span>
@@ -463,7 +590,7 @@ const statusTone = computed(() => {
                 type="button"
                 class="btn-soft"
                 :data-run="item.id"
-                :disabled="item.running || pending === item.id"
+                :disabled="item.running || rowBusy(item.id)"
                 @click="run(item)"
               >
                 <AtlasIcon name="refresh" />{{
@@ -476,7 +603,7 @@ const statusTone = computed(() => {
                 :data-remove="item.id"
                 aria-label="取消订阅"
                 title="取消订阅"
-                :disabled="pending === item.id"
+                :disabled="rowBusy(item.id)"
                 @click="remove(item)"
               >
                 <AtlasIcon name="trash" />
@@ -513,7 +640,7 @@ const statusTone = computed(() => {
                 type="button"
                 class="chip-toggle"
                 :aria-pressed="item.keywordFilter"
-                :disabled="pending === item.id"
+                :disabled="rowBusy(item.id)"
                 title="只收标题含卡拉 OK 关键词（ニコカラ、纯k、KTV 等）的视频"
                 @click="change(item, { keywordFilter: !item.keywordFilter })"
               >
@@ -524,7 +651,7 @@ const statusTone = computed(() => {
                 class="soft-select"
                 aria-label="扫描间隔"
                 :value="item.intervalHours"
-                :disabled="pending === item.id"
+                :disabled="rowBusy(item.id)"
                 @change="
                   change(item, {
                     intervalHours: Number(
@@ -887,7 +1014,7 @@ const statusTone = computed(() => {
   .sub-item + .sub-item {
     border-block-start: 1px solid var(--line);
   }
-  .sub-item.is-disabled .sub-identity,
+  .sub-item.is-disabled:not(.is-editing) .sub-identity,
   .sub-item.is-disabled .sub-foot-left {
     opacity: 0.52;
   }
@@ -897,11 +1024,19 @@ const statusTone = computed(() => {
     justify-content: space-between;
     gap: 16px;
   }
+  .sub-item.is-editing .sub-top {
+    align-items: flex-start;
+  }
   .sub-identity {
     display: flex;
+    flex: 1 1 auto;
     align-items: center;
     gap: 9px;
     min-inline-size: 0;
+  }
+  .sub-item.is-editing .sub-identity {
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
   .status-dot {
     flex: none;
@@ -921,10 +1056,113 @@ const statusTone = computed(() => {
   .status-dot[data-state="busy"] {
     background: var(--warning);
   }
-  .sub-name {
+  .sub-name-btn {
+    min-block-size: 28px;
+    max-inline-size: 100%;
+    margin-inline: -6px -4px;
+    padding: 2px 6px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
     color: var(--ink);
+    font-size: var(--text-body);
     font-weight: 600;
+    line-height: 1.35;
+  }
+  .sub-name-btn:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .sub-name-text {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .subs-page .sub-name-btn :deep(.sub-name-pencil) {
+    inline-size: 13px;
+    block-size: 13px;
+    color: var(--muted);
+    opacity: 0.55;
+    transition:
+      opacity 120ms var(--ease-out),
+      color 120ms var(--ease-out);
+  }
+  .sub-name-btn:hover:not(:disabled) :deep(.sub-name-pencil),
+  .sub-name-btn:focus-visible :deep(.sub-name-pencil) {
+    color: var(--accent);
+    opacity: 1;
+  }
+  .sub-name-edit {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  .sub-name-input {
+    inline-size: clamp(148px, 24ch, 240px);
+    min-block-size: 30px;
+    block-size: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--accent);
+    border-radius: 7px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: var(--text-body);
+    font-weight: 600;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .sub-name-input.is-error {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 14%, transparent);
+  }
+  .sub-name-input:disabled {
+    opacity: 0.6;
+    background: var(--subtle);
+  }
+  .btn-inline-save,
+  .btn-inline-cancel {
+    min-block-size: 30px;
+    padding: 0 11px;
+    border-radius: 7px;
+    font-size: var(--text-small);
+    white-space: nowrap;
+  }
+  .btn-inline-save {
+    border: 0;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+  .btn-inline-save:hover:not(:disabled) {
+    background: var(--accent-hover);
+    color: var(--on-accent);
+  }
+  .btn-inline-save:disabled {
+    opacity: 1;
+    background: var(--hover);
+    color: var(--muted);
+  }
+  .btn-inline-cancel {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--secondary);
+  }
+  .sub-edit-error {
+    display: flex;
+    flex: 1 0 100%;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding-inline-start: 16px;
+    color: var(--danger);
+    font-size: var(--text-small);
+  }
+  .sub-edit-error :deep(svg) {
+    inline-size: 14px;
+    block-size: 14px;
+    flex: none;
   }
   .kind-tag {
     flex: none;
@@ -1287,9 +1525,24 @@ const statusTone = computed(() => {
     .add-tray {
       grid-template-columns: minmax(0, 1fr);
     }
+    .sub-item {
+      padding: 14px;
+    }
     .sub-top,
-    .sub-foot {
+    .sub-foot,
+    .sub-identity,
+    .sub-foot-right {
       flex-wrap: wrap;
+    }
+    .sub-name-edit {
+      flex: 1 1 calc(100% - 20px);
+    }
+    .sub-name-input {
+      flex: 1 1 120px;
+      inline-size: auto;
+    }
+    .sub-edit-error {
+      padding-inline-start: 0;
     }
     .setting-row {
       grid-template-columns: minmax(0, 1fr);

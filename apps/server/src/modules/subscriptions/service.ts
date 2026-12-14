@@ -141,7 +141,7 @@ export async function listSubscriptions(pool: Pool, actor: Actor) {
 /**
  * 新建订阅
  * @param input { link, name?, intervalHours?, keywordFilter? }
- * @param readers 订阅视频分 P 时读取视频标题作为默认名称
+ * @param readers 未填写名称时读取视频标题或来源名称
  */
 export async function createSubscription(
   pool: Pool,
@@ -159,11 +159,17 @@ export async function createSubscription(
       : parsed;
   const fields = parseFields(input);
   let name = fields.name;
-  if (!name && target.kind === "video" && readers)
-    name = await readers
-      .video(target.input)
-      .then((video) => video.title.slice(0, 100))
-      .catch(() => undefined);
+  if (!name && readers) {
+    try {
+      const title =
+        target.kind === "video"
+          ? (await readers.video(target.input)).title
+          : await readers.sourceTitle?.(target.kind, target.input);
+      name = title?.trim().slice(0, 100) || undefined;
+    } catch {
+      // 来源名称暂时读不到时，仍用类型和编号创建订阅。
+    }
+  }
   const id = newId("u");
   try {
     await pool.query(
@@ -235,6 +241,7 @@ export async function updateSubscription(
   const key = checkId(id);
   if (!isRecord(input)) throw fail(400, "修改格式不正确");
   const fields = parseFields(input);
+  if (input.name !== undefined && !fields.name) throw fail(400, "名称不能为空");
   const result = await pool.query(
     `UPDATE subscriptions SET
       name=coalesce($2,name),enabled=coalesce($3,enabled),

@@ -8,6 +8,7 @@ import type {
   UpstreamEnvelope,
 } from "./model.js";
 import type { BilibiliGateway } from "./gateway.js";
+import { readUserCard } from "./user-card.js";
 
 interface ParsedSource {
   url?: string;
@@ -35,12 +36,15 @@ interface SourcePageWire {
   medias?: SourceArchive[] | null;
   archives?: SourceArchive[];
   has_more?: boolean | number;
-  info?: { media_count?: number } | null;
+  info?: { media_count?: number; title?: string } | null;
+  meta?: { name?: string } | null;
 }
 import { jsonResult as json } from "./result.js";
 
 const favoriteListPath = "/x/v3/fav/resource/list";
 const favoriteInfoPath = "/x/v3/fav/folder/info";
+const titleText = (value: unknown) =>
+  typeof value === "string" ? value.trim() || undefined : undefined;
 function uploaderLength(seconds: unknown) {
   const n = Math.max(0, Math.floor(Number(seconds) || 0));
   return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
@@ -153,6 +157,35 @@ export function parseImportSource(
   );
 }
 
+/** 添加订阅时识别名称。系列的分页接口只返回视频，名称要从系列元数据读取。 */
+export async function readSourceTitle(
+  gateway: BilibiliGateway,
+  kind: Exclude<SourceKind, "video">,
+  input: string,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  if (kind === "uploader") {
+    const { mid } = parseImportSource(kind, input);
+    return (await readUserCard(gateway, mid!, signal))?.name;
+  }
+  if (kind === "series") {
+    const { series_id } = parseImportSource(kind, input);
+    const { data } = await gateway.get<
+      UpstreamEnvelope<Pick<SourcePageWire, "meta"> | null>
+    >(
+      "https://api.bilibili.com/x/series/series?" +
+        new URLSearchParams({ series_id: series_id! }),
+      { label: "列表名称", signal },
+    );
+    return titleText(data?.meta?.name);
+  }
+  const { body } = await readSourcePage(
+    { kind, input, page: 1, signal },
+    gateway,
+  );
+  return body.title;
+}
+
 /**
  * 读取指定 B 站来源（UP 主投稿/收藏夹/合集/视频列表）的一页视频
  * @param query 来源类型、链接/ID、页码和 UP 主分页游标（after）
@@ -231,7 +264,8 @@ export async function readSourcePage(
     return body.data;
   };
   try {
-    let rows: SourceArchive[] | null | undefined,
+    let title: string | undefined,
+      rows: SourceArchive[] | null | undefined,
       total: number | null | undefined,
       hasMore: boolean | number | undefined,
       nextSourceCursor: string | undefined;
@@ -298,6 +332,7 @@ export async function readSourcePage(
         if (data === null && folder === null) throw sourceNotFound(0);
         throw Error("收藏夹未返回视频列表，请稍后继续");
       }
+      title = titleText(data?.info?.title);
       rows = data?.medias;
       total = Number(data?.info?.media_count);
       hasMore = data?.has_more;
@@ -308,6 +343,7 @@ export async function readSourcePage(
         page_size: 30,
         sort_reverse: false,
       });
+      title = titleText(data.meta?.name);
       rows = data.archives;
       total = Number(data.page?.total);
     } else {
@@ -335,6 +371,7 @@ export async function readSourcePage(
           : rows.length < size;
     if (!rows.length && !finished) throw Error("分页结果不完整，请稍后继续");
     return json({
+      ...(title ? { title } : {}),
       ...(nextSourceCursor ? { nextSourceCursor } : {}),
       items: rows.map((row) => ({
         bvid: row.bvid,
