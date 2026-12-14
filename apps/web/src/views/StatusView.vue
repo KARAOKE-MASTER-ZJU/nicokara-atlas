@@ -1133,6 +1133,7 @@ const songText = (video: RunVideo) =>
   }
   .recent-main {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 5px;
     min-inline-size: 0;
   }

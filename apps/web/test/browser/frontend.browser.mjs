@@ -807,6 +807,22 @@ try {
     recent: [],
     editors: [],
   };
+  const longRunVideos = [
+    {
+      id: "v_long_title",
+      bvid: "BV1Lt411x7aa",
+      page: 1,
+      title:
+        "【KTV字幕 麻枝准，再见了】一番の宝物（Yui final ver）『Angel Beats! IN | LiSA | 2MV』".repeat(
+          3,
+        ),
+      partTitle: "1 由依 on vocal",
+      status: "pending",
+      available: true,
+      songTitle: null,
+      songArtists: null,
+    },
+  ];
   const reviewLibrary = {
     ...sampleLibrary,
     videos: [
@@ -1010,6 +1026,10 @@ try {
       }
       return route.fulfill({ json: statusPayload });
     }
+    if (url.pathname === "/api/status/runs/run_long")
+      return route.fulfill({
+        json: { run: statusPayload.recent[0], videos: longRunVideos },
+      });
     if (url.pathname === "/api/admin/users") {
       if (usersHold) {
         const wait = usersHold;
@@ -1219,6 +1239,37 @@ try {
   await biliTile
     .getByText(/^UP 主投稿列表、搜索等 3 项受限，约 \d+ 分钟后恢复$/)
     .waitFor();
+
+  // 最近动态展开很长的资源标题时，收起按钮和时间仍在卡片里
+  statusPayload.recent = [
+    {
+      id: "run_long",
+      kind: "subscription",
+      label: "红莲wind",
+      status: "done",
+      progress: { created: 1 },
+      videoCount: 1,
+      error: null,
+      startedAt: stamp,
+      updatedAt: stamp,
+      finishedAt: stamp,
+    },
+  ];
+  await refreshStatus.click();
+  const longRun = keepPage.locator("[data-recent-run=run_long]");
+  await longRun.locator(".run-toggle").click();
+  await longRun.locator(".video-item").waitFor();
+  const recentCard = await keepPage
+    .locator("[data-recent]")
+    .evaluate((el) => el.getBoundingClientRect().right);
+  for (const part of [".run-toggle", ".recent-time", ".video-right"])
+    assert(
+      (await longRun
+        .locator(part)
+        .evaluate((el) => el.getBoundingClientRect().right)) <= recentCard,
+      part,
+    );
+  statusPayload.recent = [];
 
   // 4. 退出并切换账号后清空 KeepAlive 缓存，新账号切进用户页时看不到上一个账号的 mika_updated
   await keepPage.locator("[data-account]").click();
