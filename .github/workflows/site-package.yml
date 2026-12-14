@@ -13,7 +13,7 @@ jobs:
       REVISION: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
     steps:
       - uses: actions/checkout@v6
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@v6
         with: { node-version-file: .node-version }
       - uses: pnpm/action-setup@v6
@@ -93,10 +93,15 @@ jobs:
         run: |
           tag=$GITHUB_REF_NAME
           assets=("nicokara-atlas-$tag.tar.gz" "nicokara-workers-$tag.tar.gz" SHA256SUMS)
-          if gh release view "$tag" >/dev/null 2>&1; then
-            if [[ $tag == *-* ]]; then gh release edit "$tag" --prerelease; fi
+          mark=$(tar -xzOf "nicokara-workers-$tag.tar.gz" REVISION)
+          note="工作程序：\`$mark\`"
+          if notes=$(gh release view "$tag" --json body --jq .body); then
+            notes=$(sed -E "/^工作程序：\`[0-9a-f]+\`[[:space:]]*$/d" <<< "$notes")
+            edit=(--notes "${notes:+$notes$'\n\n'}$note")
+            if [[ $tag == *-* ]]; then edit+=(--prerelease); fi
             gh release upload "$tag" "${assets[@]}" --clobber
+            gh release edit "$tag" "${edit[@]}"
           else
-            gh release create "$tag" "${assets[@]}" --verify-tag --title "$tag" --notes "" \
+            gh release create "$tag" "${assets[@]}" --verify-tag --title "$tag" --notes "$note" \
               --prerelease="${{ contains(github.ref_name, '-') }}"
           fi
