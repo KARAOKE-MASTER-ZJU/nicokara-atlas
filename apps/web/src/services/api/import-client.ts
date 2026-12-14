@@ -39,7 +39,8 @@ export interface CatalogSummary {
   readonly newSongs: number;
   readonly reviews: number;
   readonly failures: number;
-  readonly status: "pending" | "imported" | "discarded" | "superseded";
+  readonly status:
+    "pending" | "imported" | "discarded" | "completed" | "superseded";
   readonly result: { created: number; existing: number } | null;
   readonly receivedAt: string;
   readonly decidedAt: string | null;
@@ -65,17 +66,29 @@ export interface ImportSong {
   readonly note: string;
 }
 
+export interface ImportReviewEntry {
+  readonly kind: string;
+  readonly ref?: string;
+  readonly title?: string;
+  readonly detail?: string;
+  readonly artists?: readonly string[];
+  readonly aliases?: readonly string[];
+  readonly categories?: readonly (readonly string[])[];
+  readonly note?: string;
+  readonly actionable?: boolean;
+  readonly matches?: readonly string[];
+  readonly songId?: string | null;
+}
+
 export interface CatalogPreview extends Omit<
   CatalogSummary,
   "reviews" | "failures"
 > {
   readonly songs: readonly ImportSong[];
-  readonly reviews: readonly {
-    kind: string;
-    ref?: string;
-    title?: string;
-    detail?: string;
-  }[];
+  readonly reviews: readonly ImportReviewEntry[];
+  readonly incomplete?: readonly ImportReviewEntry[];
+  readonly automatic?: readonly ImportReviewEntry[];
+  readonly ignored?: readonly ImportReviewEntry[];
   readonly failures: readonly {
     stage?: string;
     url?: string;
@@ -130,3 +143,21 @@ export const discardCatalog = async (id: string) =>
   (await apiRequest("/import/catalogs/" + encodeURIComponent(id) + "/discard", {
     body: {},
   })) as CatalogSummary;
+export const ignoreReview = async (sourceId: string, ref: string) => {
+  await apiRequest(
+    "/import/sources/" + encodeURIComponent(sourceId) + "/ignored",
+    {
+      method: "PUT",
+      body: { ref },
+    },
+  );
+};
+export const restoreReview = async (sourceId: string, ref: string) => {
+  await apiRequest(
+    "/import/sources/" + encodeURIComponent(sourceId) + "/ignored",
+    {
+      method: "DELETE",
+      body: { ref },
+    },
+  );
+};

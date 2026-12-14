@@ -31,10 +31,48 @@ const submissions = useSubmissionStore(),
   catalog = useCatalogStore(),
   notify = useNotice();
 const song = submissions.adding?.song;
+const prefill = submissions.adding?.prefill;
+const fold = (value: string) => value.normalize("NFKC").trim().toLowerCase();
+function resolveCategoryPaths(paths: readonly (readonly string[])[]) {
+  const nodes = catalog.index.tree;
+  let chosen: string[] = [];
+  for (const path of paths) {
+    let parentId: string | null = null;
+    for (const segment of path) {
+      const target = fold(segment);
+      const match = nodes.find(
+        (node) =>
+          node.parentId === parentId &&
+          (fold(node.category.name) === target ||
+            node.category.aliases.some((alias) => fold(alias) === target)),
+      );
+      if (!match) break;
+      parentId = match.category.id;
+      chosen = withAncestors(
+        chosen,
+        match.category.id,
+        catalog.index.categories,
+      );
+    }
+  }
+  return chosen;
+}
+const prefillLink = computed(() => {
+  const note = prefill?.note?.trim();
+  return note && /^https?:\/\//i.test(note) ? note : "";
+});
+const initialSong = {
+  title: prefill?.title ?? "",
+  artists: prefill?.artists.join("、") ?? "",
+  aliases: prefill?.aliases.join("、") ?? "",
+};
+const initialCategoryIds = prefill
+  ? resolveCategoryPaths(prefill.categories)
+  : [];
 // 「添加」弹窗两栏：添加资源，或单独新建一首歌（还没有资源也可以先建好）
-const mode = ref<"resources" | "song">("resources");
-const newSong = ref({ title: "", artists: "", aliases: "" });
-const categoryIds = ref<string[]>([]);
+const mode = ref<"resources" | "song">(prefill ? "song" : "resources");
+const newSong = ref({ ...initialSong });
+const categoryIds = ref<string[]>([...initialCategoryIds]);
 // 分类，新建时可以直接勾上
 const categoryNodes = computed(() => catalog.index.tree);
 // 分类多时才给搜索框；搜索时只列命中的分类和它们的上级，并且总是展开
@@ -118,7 +156,6 @@ function chooseCategory(event: Event, id: string) {
 }
 const dropCategory = (id: string) =>
   (categoryIds.value = categoryIds.value.filter((item) => item !== id));
-const fold = (value: string) => value.normalize("NFKC").trim().toLowerCase();
 // 曲名与演唱者都相同的歌已经有了，就不再建
 const duplicate = computed(() => {
   const title = fold(newSong.value.title),
@@ -134,13 +171,13 @@ const duplicate = computed(() => {
     ) ?? null
   );
 });
-const songDirty = computed(() =>
-  Boolean(
-    newSong.value.title ||
-    newSong.value.artists ||
-    newSong.value.aliases ||
-    categoryIds.value.length,
-  ),
+const songDirty = computed(
+  () =>
+    newSong.value.title !== initialSong.title ||
+    newSong.value.artists !== initialSong.artists ||
+    newSong.value.aliases !== initialSong.aliases ||
+    categoryIds.value.length !== initialCategoryIds.length ||
+    categoryIds.value.some((id, index) => id !== initialCategoryIds[index]),
 );
 
 async function createSong() {
@@ -165,11 +202,18 @@ async function createSong() {
           artists: splitWords(newSong.value.artists),
           aliases: splitWords(newSong.value.aliases),
           categoryIds: categoryIds.value,
+          ...(prefill?.ref ? { externalRef: prefill.ref } : {}),
+          ...(prefill?.note ? { note: prefill.note } : {}),
         },
       },
     ]);
     await catalog.reload();
     notify("已新建歌曲「" + title + "」");
+    try {
+      await prefill?.onCreated?.();
+    } catch {
+      // 歌曲已经保存，刷新导入明细出错由导入页自行提示
+    }
     close();
   } catch (failure) {
     error.value = errorMessage(failure);
@@ -384,7 +428,13 @@ function close() {
   <AppDialog
     v-model="open"
     :title="
-      results ? '关联歌曲' : song ? '为「' + song.title + '」找资源' : '添加'
+      results
+        ? '关联歌曲'
+        : song
+          ? '为「' + song.title + '」找资源'
+          : prefill
+            ? '新建歌曲'
+            : '添加'
     "
     form-action="#add-resources"
     wide
@@ -397,7 +447,7 @@ function close() {
     @submit="submit"
   >
     <div
-      v-if="!song && !results"
+      v-if="!song && !prefill && !results"
       class="mode-tabs"
       role="tablist"
       aria-label="添加什么"
@@ -422,6 +472,20 @@ function close() {
       </button>
     </div>
     <template v-if="mode === 'song' && !song">
+      <div v-if="prefill" class="source-banner" data-prefill-source>
+        <div class="source-banner-left">
+          <strong>{{ prefill.sourceName }}</strong>
+          <span class="source-tag">{{ prefill.kindLabel }}</span>
+          <code>{{ prefill.ref }}</code>
+        </div>
+        <a
+          v-if="prefillLink"
+          :href="prefillLink"
+          target="_blank"
+          rel="noreferrer"
+          >查看来源页<AtlasIcon name="arrow-up-right"
+        /></a>
+      </div>
       <div class="song-fields">
         <label class="dialog-field"
           >曲名<input
@@ -429,11 +493,20 @@ function close() {
             name="songTitle"
             autocomplete="off"
         /></label>
-        <label class="dialog-field"
+        <label
+          class="dialog-field"
+          :class="{
+            'field-needed': prefill?.needArtists && !newSong.artists.trim(),
+          }"
           >演唱者（多位用顿号分隔）<input
             v-model="newSong.artists"
             name="songArtists"
             autocomplete="off"
+            :placeholder="
+              prefill?.needArtists && !newSong.artists.trim()
+                ? '请补充演唱者，多位用顿号分隔'
+                : undefined
+            "
         /></label>
       </div>
       <label class="dialog-field"
@@ -1024,6 +1097,64 @@ function close() {
   }
   .dialog-hint.bad {
     color: var(--danger);
+  }
+  .source-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    padding: 9px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--subtle);
+    font-size: var(--text-small);
+    color: var(--secondary);
+  }
+  .source-banner-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-inline-size: 0;
+  }
+  .source-tag {
+    flex: none;
+    padding: 1px 7px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+    color: var(--warning);
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+  .source-banner code {
+    font-family:
+      ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .source-banner a {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.78rem;
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    white-space: nowrap;
+  }
+  .source-banner a:hover {
+    color: var(--accent-hover);
+    text-decoration-color: currentColor;
+  }
+  .source-banner a svg {
+    inline-size: 13px;
+    block-size: 13px;
+  }
+  .field-needed input {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent-soft) 35%, var(--surface));
   }
   @media (max-width: 560px) {
     .song-fields {

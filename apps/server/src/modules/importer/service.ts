@@ -1,3 +1,13 @@
+import {
+  automaticImportReviewKinds,
+  importReviewDefinition,
+  importedWithoutArtistSource,
+} from "@atlas/shared/rules/import-reviews";
+import {
+  openReviewRows,
+  previewReviewColumns,
+  type ReviewEntry,
+} from "./reviews.js";
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { transaction, type DatabaseQuery } from "@/infra/db/database.js";
@@ -63,7 +73,7 @@ export interface CatalogSummary {
   newSongs: number;
   reviews: number;
   failures: number;
-  status: "pending" | "imported" | "discarded" | "superseded";
+  status: "pending" | "imported" | "discarded" | "superseded" | "completed";
   result: { created: number; existing: number } | null;
   receivedAt: string;
   decidedAt: string | null;
@@ -71,10 +81,11 @@ export interface CatalogSummary {
 
 const sourceColumns = `id,name,enabled,interval_hours AS "intervalHours",
   auto_import AS "autoImport",to_json(last_requested_at)#>>'{}' AS "lastRequestedAt"`;
-const summaryColumns = `id::text,source,total,jsonb_array_length(songs) AS "newSongs",
-  jsonb_array_length(reviews) AS reviews,jsonb_array_length(failures) AS failures,
-  status,result,to_json(received_at)#>>'{}' AS "receivedAt",
-  to_json(decided_at)#>>'{}' AS "decidedAt"`;
+const catalogColumns = `c.id::text,c.source,c.total,jsonb_array_length(c.songs) AS "newSongs",
+  c.status,c.result,to_json(c.received_at)#>>'{}' AS "receivedAt",
+  to_json(c.decided_at)#>>'{}' AS "decidedAt"`;
+const summaryColumns = `${catalogColumns},jsonb_array_length(c.failures) AS failures,
+  (SELECT count(*)::int FROM (${openReviewRows}) pending) AS reviews`;
 
 function requireAdmin(actor: Actor) {
   if (!canManage(actor))
@@ -95,17 +106,15 @@ const text = (value: unknown, label: string, max: number, required = false) => {
   return trimmed.slice(0, max);
 };
 
+const validRef = (ref: unknown): ref is string =>
+  typeof ref === "string" && ref.length <= 120 && externalRefPattern.test(ref);
+
 /** 校验一首歌；不合法的整份目录不收，错误里带上第几首 */
 function parseSong(value: unknown, index: number): ImportSong {
   try {
     if (!isRecord(value)) throw fail(400, "格式不正确");
     const ref = value.ref;
-    if (
-      typeof ref !== "string" ||
-      ref.length > 120 ||
-      !externalRefPattern.test(ref)
-    )
-      throw fail(400, "外部编号格式不正确");
+    if (!validRef(ref)) throw fail(400, "外部编号格式不正确");
     const group =
       value.group === undefined || value.group === null
         ? null
@@ -143,9 +152,47 @@ function parseSong(value: unknown, index: number): ImportSong {
   }
 }
 
-/** 需要人看的情况与采集失败：只做展示，原样保存（限制大小） */
+// 每份目录最多接收 2000 条提示、2000 处失败。
 const notes = (value: unknown) =>
   Array.isArray(value) ? value.slice(0, 2000).filter(isRecord) : [];
+
+function parseReview(
+  value: Record<string, unknown>,
+  index: number,
+): ReviewEntry {
+  const kind = text(value.kind, "核对原因", 100);
+  const detail = text(value.detail, "核对说明", 2000);
+  const definition = importReviewDefinition(kind);
+  // 旧目录没有可用于补录的完整字段，按只读记录保存。
+  if (
+    !definition ||
+    !Array.isArray(value.artists) ||
+    !Array.isArray(value.aliases) ||
+    !Array.isArray(value.categories) ||
+    typeof value.note !== "string"
+  ) {
+    return {
+      kind,
+      detail,
+      ref: text(value.ref, "外部编号", 120),
+      title: text(value.title, "曲名", 200),
+    };
+  }
+  const song = parseSong(value, index);
+  const matches = value.matches;
+  if (
+    matches !== undefined &&
+    (!Array.isArray(matches) || !matches.every(validRef))
+  )
+    throw fail(400, "候选歌曲编号格式不正确");
+  return {
+    ...song,
+    kind,
+    detail,
+    section: definition.section,
+    ...(matches === undefined ? {} : { matches }),
+  };
+}
 
 export async function listSources(db: DatabaseQuery, actor: Actor) {
   requireAdmin(actor);
@@ -156,8 +203,11 @@ export async function listSources(db: DatabaseQuery, actor: Actor) {
   ).rows;
   const latest = (
     await db.query<CatalogSummary>(
-      `SELECT DISTINCT ON (source) ${summaryColumns} FROM import_catalogs
-        ORDER BY source,received_at DESC,id DESC`,
+      `SELECT ${summaryColumns} FROM (
+         SELECT DISTINCT ON (source) * FROM import_catalogs
+         ORDER BY source,received_at DESC,id DESC
+       ) c`,
+      [automaticImportReviewKinds],
     )
   ).rows;
   return sources.map((source) => ({
@@ -282,14 +332,15 @@ export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
     Number.isInteger(input.total) && (input.total as number) >= songs.length
       ? (input.total as number)
       : songs.length;
-  const reviews = notes(input.reviews);
-  // 同一份目录里编号重复的，只留第一首，其余记进需要人看
+  const rawReviews = notes(input.reviews);
+  // 同一份目录里编号重复的只留第一首，其余列入已自动处理。
   const seen = new Set<string>();
   const unique = songs.filter((song) => {
     if (!seen.has(song.ref)) return seen.add(song.ref);
-    reviews.push({ kind: "duplicate_ref", ref: song.ref, title: song.title });
+    rawReviews.push({ ...song, kind: "duplicate_ref" });
     return false;
   });
+  const reviews = rawReviews.map(parseReview);
   const known = new Set(
     (
       await pool.query<{ ref: string }>(
@@ -310,8 +361,8 @@ export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
   );
   const id = (
     await pool.query<{ id: string }>(
-      `INSERT INTO import_catalogs(source,job_id,total,songs,reviews,failures)
-        VALUES($1,$2,$3,$4,$5,$6) RETURNING id::text`,
+      `INSERT INTO import_catalogs(source,job_id,total,songs,reviews,failures,status,decided_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7='completed' THEN now() END) RETURNING id::text`,
       [
         source.id,
         jobId,
@@ -319,6 +370,7 @@ export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
         JSON.stringify(fresh),
         JSON.stringify(reviews),
         JSON.stringify(failures),
+        fresh.length ? "pending" : "completed",
       ],
     )
   ).rows[0]!.id;
@@ -331,8 +383,8 @@ export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
 async function readSummary(db: DatabaseQuery, id: string) {
   const row = (
     await db.query<CatalogSummary>(
-      `SELECT ${summaryColumns} FROM import_catalogs WHERE id=$1::bigint`,
-      [id],
+      `SELECT ${summaryColumns} FROM import_catalogs c WHERE c.id=$2::bigint`,
+      [automaticImportReviewKinds, id],
     )
   ).rows[0];
   if (!row) throw fail(404, "没有这份目录");
@@ -348,17 +400,75 @@ export async function readCatalogPreview(
   requireAdmin(actor);
   if (!/^\d{1,18}$/.test(id)) throw fail(404, "没有这份目录");
   const row = (
-    await db.query<{
-      songs: ImportSong[];
-      reviews: unknown[];
-      failures: unknown[];
-    }>(
-      "SELECT songs,reviews,failures FROM import_catalogs WHERE id=$1::bigint",
-      [id],
+    await db.query<
+      Omit<CatalogSummary, "reviews" | "failures"> & {
+        songs: ImportSong[];
+        reviews: ReviewEntry[];
+        incomplete: ReviewEntry[];
+        ignored: ReviewEntry[];
+        reported: ReviewEntry[];
+        failures: unknown[];
+      }
+    >(
+      `SELECT ${catalogColumns}, c.songs,c.reviews AS reported,c.failures,
+        ${previewReviewColumns}
+       FROM import_catalogs c WHERE c.id=$2::bigint`,
+      [
+        automaticImportReviewKinds,
+        id,
+        importedWithoutArtistSource.id,
+        importedWithoutArtistSource.refPrefix,
+      ],
     )
   ).rows[0];
   if (!row) throw fail(404, "没有这份目录");
-  return { ...(await readSummary(db, id)), ...row };
+  const { reported, ...preview } = row;
+  return {
+    ...preview,
+    automatic: reported.filter(
+      (item) => importReviewDefinition(item.kind)?.section === "automatic",
+    ),
+  };
+}
+
+export async function setReviewIgnored(
+  db: DatabaseQuery,
+  source: string,
+  input: unknown,
+  ignored: boolean,
+  actor: Actor,
+) {
+  requireAdmin(actor);
+  if (!isRecord(input) || !validRef(input.ref))
+    throw fail(400, "外部编号格式不正确");
+  const ref = input.ref;
+  const found = await db.query("SELECT id FROM import_sources WHERE id=$1", [
+    source,
+  ]);
+  if (!found.rowCount) throw fail(404, "没有这个企划");
+  if (!ignored) {
+    await db.query(
+      "DELETE FROM import_ignored_refs WHERE source=$1 AND ref=$2",
+      [source, ref],
+    );
+    return;
+  }
+  const inserted = await db.query(
+    `INSERT INTO import_ignored_refs(source,ref,catalog_id)
+       SELECT c.source,$2,c.id FROM (
+         SELECT id,source,reviews FROM import_catalogs WHERE source=$1 ORDER BY received_at DESC,id DESC LIMIT 1
+       ) c WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(c.reviews) n(entry)
+                         WHERE n.entry->>'ref'=$2 AND n.entry->>'section'='reviews')
+             AND NOT EXISTS (SELECT 1 FROM songs s WHERE s.external_ref=$2)
+       ON CONFLICT (source,ref) DO NOTHING`,
+    [source, ref],
+  );
+  if (inserted.rowCount) return;
+  const previous = await db.query(
+    "SELECT 1 FROM import_ignored_refs WHERE source=$1 AND ref=$2",
+    [source, ref],
+  );
+  if (!previous.rowCount) throw fail(404, "没有可处理的核对项");
 }
 
 // 同曲组的编号换成本站的组 id（只能是字母数字）

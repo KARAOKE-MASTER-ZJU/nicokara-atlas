@@ -84,6 +84,8 @@ test("一首歌：演唱者是关联偶像，标签为偶像大师与品牌；�
     toSong({ ...row(14165, "総選挙曲", "cg"), member: [] }, reviews).artists,
     [],
   );
+  assert.equal(reviews[0].kind, "imported_without_artist");
+  assert.deepEqual(reviews[0].categories, [["偶像大师", "シンデレラガールズ"]]);
   assert.deepEqual(
     reviews.map((r) => r.ref),
     ["fujiwarahaji:music:14165"],

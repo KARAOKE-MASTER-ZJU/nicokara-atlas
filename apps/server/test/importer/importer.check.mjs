@@ -389,6 +389,8 @@ test("API Key 只能调用导入程序接口：交目录、查已有编号可以
       ["POST", "/import/catalogs/" + id + "/apply", {}],
       ["GET", "/import/sources"],
       ["PATCH", "/import/sources/lovelive", { autoImport: true }],
+      ["PUT", "/import/sources/lovelive/ignored", { ref: "llfans:song:1" }],
+      ["DELETE", "/import/sources/lovelive/ignored", { ref: "llfans:song:1" }],
       [
         "POST",
         "/changes",
@@ -515,4 +517,200 @@ test("LoveLive! 合唱可用一位成员挂歌，组合名和同歌的不同原�
   } finally {
     await db.end();
   }
+});
+
+test("零首新歌自动完成，预览分开显示自动处理、人工核对和失败", async (t) => {
+  const { db, call, importer } = await setup();
+  t.after(() => db.end());
+  const draft = {
+    ...song(1),
+    ref: "moenotes:music:1",
+    group: null,
+    note: "https://example.org/song/1",
+  };
+  const received = await importer("POST", "/import/catalogs", {
+    source: "bandori",
+    songs: [],
+    reviews: [
+      {
+        ...draft,
+        kind: "ambiguous_match",
+        matches: ["bestdori:music:1", "bestdori:music:2"],
+      },
+      { ...draft, ref: "bestdori:music:2", kind: "duplicate_entry" },
+      { kind: "legacy_reason", title: "旧条目" },
+      {
+        kind: "type_conflict",
+        ref: "bestdori:music:1",
+        title: "旧目录的已处理项",
+      },
+    ],
+    failures: [{ stage: "song", reason: "HTTP 503" }],
+  });
+  assert.equal(received.status, 200, JSON.stringify(received.body));
+  assert.equal(received.body.status, "completed");
+  assert.equal(received.body.newSongs, 0);
+  assert.equal(received.body.reviews, 2);
+  assert.ok(received.body.decidedAt);
+  const url = "/import/catalogs/" + received.body.id;
+  const { body, status } = await call("GET", url);
+  assert.equal(status, 200, JSON.stringify(body));
+  const manual = body.reviews.find((item) => item.ref === draft.ref);
+  assert.equal(manual.actionable, true);
+  assert.deepEqual(manual.matches, ["bestdori:music:1", "bestdori:music:2"]);
+  assert.equal(manual.note, draft.note);
+  assert.equal(
+    body.reviews.find((item) => item.title === "旧条目").actionable,
+    false,
+  );
+  assert.deepEqual(body.automatic.map((item) => item.kind).sort(), [
+    "duplicate_entry",
+    "type_conflict",
+  ]);
+  assert.equal(body.failures[0].reason, "HTTP 503");
+  assert.equal((await call("POST", url + "/apply", {})).status, 409);
+  assert.equal((await call("POST", url + "/discard", {})).status, 409);
+
+  const pending = (
+    await importer("POST", "/import/catalogs", {
+      source: "bandori",
+      songs: [draft, draft],
+    })
+  ).body;
+  assert.equal(pending.reviews, 0);
+  const pendingUrl = "/import/catalogs/" + pending.id;
+  await call("POST", pendingUrl + "/discard", {});
+  const discarded = (await call("GET", pendingUrl)).body;
+  assert.equal(discarded.status, "discarded");
+  assert.equal(discarded.songs.length, 1);
+  assert.deepEqual(
+    discarded.automatic.map((item) => [item.kind, item.ref, item.note]),
+    [["duplicate_ref", draft.ref, draft.note]],
+  );
+});
+
+test("忽略与恢复按企划和编号生效，手工收录后从人工核对和新歌中消失", async (t) => {
+  const { db, call, importer } = await setup();
+  t.after(() => db.end());
+  const ref = "bestdori:music:273",
+    draft = {
+      ...song(1),
+      ref,
+      title: "[原曲] final phase",
+      note: "https://example.org/273",
+      kind: "missing_artist",
+      artists: [],
+    };
+  const submit = async (source, reviews = [draft], songs = []) => {
+    const res = await importer("POST", "/import/catalogs", {
+      source,
+      songs,
+      reviews,
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    return "/import/catalogs/" + res.body.id;
+  };
+  await submit("bandori");
+  const other = await submit("lovelive");
+  const action = "/import/sources/bandori/ignored";
+  const count = async () =>
+    (await call("GET", "/import/sources")).body.find((s) => s.id === "bandori")
+      .latest.reviews;
+  assert.equal(
+    (await call("PUT", action, { ref: "bestdori:music:99" })).status,
+    404,
+  );
+  assert.equal((await call("PUT", action, { ref })).status, 204);
+  assert.equal((await call("PUT", action, { ref })).status, 204);
+  assert.equal(await count(), 0);
+  assert.equal((await call("GET", other)).body.reviews.length, 1);
+  let url = await submit("bandori", []);
+  assert.deepEqual(
+    (await call("GET", url)).body.ignored.map((r) => [r.ref, r.title]),
+    [[ref, draft.title]],
+  );
+  url = await submit("bandori", [{ ...draft, title: "新标题" }]);
+  assert.equal((await call("GET", url)).body.reviews.length, 0);
+  assert.equal((await call("DELETE", action, { ref })).status, 204);
+  const restored = (await call("GET", url)).body;
+  assert.equal(restored.ignored.length, 0);
+  assert.deepEqual(
+    restored.reviews.map((r) => [r.ref, r.title]),
+    [[ref, "新标题"]],
+  );
+  assert.equal(await count(), 1);
+  const created = await call("POST", "/changes", {
+    changes: [
+      {
+        type: "song.create",
+        data: {
+          title: draft.title,
+          artists: ["补上的演唱者"],
+          externalRef: ref,
+        },
+      },
+    ],
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal((await call("GET", url)).body.reviews.length, 0);
+  assert.equal(await count(), 0);
+  assert.ok(
+    (
+      await importer("GET", "/import/known?prefix=bestdori:music:")
+    ).body.refs.includes(ref),
+  );
+  url = await submit("bandori", [draft], [draft]);
+  const again = (await call("GET", url)).body;
+  assert.equal(again.status, "completed");
+  assert.equal(again.songs.length, 0);
+  assert.equal(again.reviews.length, 0);
+});
+
+test("信息不全从当前曲库读取：入库前没有跳转，增量采集后仍可补全，补好立即移出", async (t) => {
+  const { db, call, importer } = await setup();
+  t.after(() => db.end());
+  const draft = {
+    ...song(1),
+    ref: "fujiwarahaji:music:14165",
+    title: "総選挙曲",
+    artists: [],
+    categories: [["偶像大师", "765AS"]],
+    note: "https://example.org/14165",
+  };
+  const received = await importer("POST", "/import/catalogs", {
+    source: "imas",
+    songs: [draft],
+    reviews: [{ ...draft, kind: "imported_without_artist" }],
+  });
+  assert.equal(received.status, 200, JSON.stringify(received.body));
+  const url = "/import/catalogs/" + received.body.id;
+  const pending = (await call("GET", url)).body;
+  assert.equal(received.body.reviews, 0);
+  assert.deepEqual(
+    pending.incomplete.map((r) => [r.ref, r.songId]),
+    [[draft.ref, null]],
+  );
+  assert.equal((await call("POST", url + "/apply", {})).status, 200);
+  const applied = (await call("GET", url)).body;
+  const id = applied.incomplete[0].songId;
+  assert.ok(id);
+  const latest = (
+    await importer("POST", "/import/catalogs", {
+      source: "imas",
+      songs: [],
+      reviews: [],
+    })
+  ).body;
+  const latestUrl = "/import/catalogs/" + latest.id;
+  const current = (await call("GET", latestUrl)).body;
+  assert.deepEqual(
+    current.incomplete.map((r) => [r.title, r.songId]),
+    [[draft.title, id]],
+  );
+  assert.deepEqual(current.reviews, []);
+  assert.equal(
+    (await call("PATCH", "/songs/" + id, { artists: ["补上的演唱者"] })).status,
+    200,
+  );
+  assert.deepEqual((await call("GET", latestUrl)).body.incomplete, []);
 });

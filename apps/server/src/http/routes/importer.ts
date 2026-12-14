@@ -6,6 +6,7 @@ import {
   knownRefs,
   readCatalogPreview,
   receiveCatalog,
+  setReviewIgnored,
   runSource,
   updateSource,
 } from "@/modules/importer/service.js";
@@ -37,6 +38,22 @@ export const importerRoutes: FastifyPluginAsync<ApiOptions> = async (
     reply.code(202);
     return runSource(pool, request.params.id, await account(pool, request));
   });
+  for (const method of ["PUT", "DELETE"] as const) {
+    app.route<IdRoute>({
+      method,
+      url: "/api/import/sources/:id/ignored",
+      async handler(request, reply) {
+        await setReviewIgnored(
+          pool,
+          request.params.id,
+          request.body,
+          method === "PUT",
+          await account(pool, request),
+        );
+        return reply.code(204).send();
+      },
+    });
+  }
   // 本站已有的外部编号（导入程序只读新歌的详情）
   app.get<QueryRoute>("/api/import/known", async (request) =>
     knownRefs(

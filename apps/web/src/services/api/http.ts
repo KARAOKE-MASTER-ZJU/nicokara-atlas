@@ -79,6 +79,7 @@ export async function apiRequest(
     signal: AbortSignal.timeout(options.timeout ?? (library ? 60000 : 15000)),
   });
   if (response.status === 413 && library) throw requestTooLarge();
+  if (response.status === 204) return undefined;
   let data: unknown;
   try {
     data = await response.json();
