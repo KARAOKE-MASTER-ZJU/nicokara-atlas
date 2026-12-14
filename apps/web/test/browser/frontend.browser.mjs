@@ -1092,6 +1092,10 @@ try {
   const ignoreCalls = [];
   const restoreCalls = [];
   const createdChanges = [];
+  let importSourcesReads = 0;
+  let bandoriPreviewReads = 0;
+  const ignoreHold = defer();
+  const sourcePatchHold = defer();
 
   const bandoriAllReviews = [
     {
@@ -1103,6 +1107,17 @@ try {
       aliases: ["final phase"],
       categories: [["BanG Dream!", "Afterglow"]],
       note: "https://bestdori.com/info/songs/273",
+      actionable: true,
+    },
+    {
+      kind: "missing_artist",
+      ref: "bestdori:music:274",
+      title: "Abracadabra",
+      detail: "来源未标注演唱者，未自动收录",
+      artists: [],
+      aliases: [],
+      categories: [["BanG Dream!"]],
+      note: "https://bestdori.com/info/songs/274",
       actionable: true,
     },
     {
@@ -1123,7 +1138,7 @@ try {
       (item) => ignoredRefs.has(item.ref) && !collectedRefs.has(item.ref),
     );
 
-  await importPage.route("**/*", (route) => {
+  await importPage.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/src/runtime-config.json")
@@ -1151,7 +1166,8 @@ try {
     if (url.pathname === "/api/workers") return route.fulfill({ json: [] });
     if (url.pathname === "/api/workers/jobs")
       return route.fulfill({ json: [] });
-    if (url.pathname === "/api/import/sources")
+    if (url.pathname === "/api/import/sources") {
+      importSourcesReads++;
       return route.fulfill({
         json: [
           {
@@ -1216,7 +1232,51 @@ try {
           },
         ],
       });
-    if (url.pathname === "/api/import/catalogs/102")
+    }
+    if (
+      url.pathname === "/api/import/sources/lovelive" &&
+      route.request().method() === "PATCH"
+    ) {
+      await sourcePatchHold.promise;
+      return route.fulfill({ status: 500, json: { message: "计划更新失败" } });
+    }
+    if (
+      url.pathname === "/api/import/sources/bandori" &&
+      route.request().method() === "PATCH"
+    ) {
+      const body = route.request().postDataJSON();
+      return route.fulfill({
+        json: {
+          id: "bandori",
+          name: "BanG Dream!",
+          enabled: body.enabled ?? true,
+          intervalHours: body.intervalHours ?? 168,
+          autoImport: body.autoImport ?? false,
+          lastRequestedAt: stamp,
+        },
+      });
+    }
+    if (
+      url.pathname === "/api/import/catalogs/101/discard" &&
+      route.request().method() === "POST"
+    ) {
+      return route.fulfill({
+        json: {
+          id: "101",
+          source: "lovelive",
+          total: 1200,
+          newSongs: 2,
+          reviews: 1,
+          failures: 0,
+          status: "discarded",
+          result: null,
+          receivedAt: stamp,
+          decidedAt: stamp,
+        },
+      });
+    }
+    if (url.pathname === "/api/import/catalogs/102") {
+      bandoriPreviewReads++;
       return route.fulfill({
         json: {
           id: "102",
@@ -1242,6 +1302,7 @@ try {
           failures: [],
         },
       });
+    }
     if (url.pathname === "/api/import/catalogs/103")
       return route.fulfill({
         json: {
@@ -1280,6 +1341,10 @@ try {
       const body = route.request().postDataJSON();
       if (route.request().method() === "PUT") {
         ignoreCalls.push(body);
+        if (body.ref === "bestdori:music:274") {
+          await ignoreHold.promise;
+          return route.fulfill({ status: 500, json: { message: "忽略失败" } });
+        }
         ignoredRefs.add(body.ref);
         return route.fulfill({ status: 204, body: "" });
       }
@@ -1311,7 +1376,7 @@ try {
   // 2 首新歌加 1 条没处理的核对项
   await llCard.getByText("待确认 3 首", { exact: true }).waitFor();
   assert.equal(await llCard.locator("[data-apply=lovelive]").count(), 1);
-  await bdCard.getByText("待确认 2 首", { exact: true }).waitFor();
+  await bdCard.getByText("待确认 3 首", { exact: true }).waitFor();
   assert.equal(await bdCard.locator("[data-apply=bandori]").count(), 0);
   assert.equal(await bdCard.locator("[data-discard=bandori]").count(), 0);
   await imasCard.locator("[data-preview=imas]").getByText("查看明细").waitFor();
@@ -1333,16 +1398,51 @@ try {
       .count(),
     0,
   );
-  await bdCard.locator('[data-ignore-ref="bestdori:music:273"]').click();
+  // 忽略按行锁定且本地移动不重下预览：连点两条不用等，第一条失败保持原样，第二条成功就地移入已忽略
+  const sourcesBeforeActions = importSourcesReads;
+  const previewBeforeActions = bandoriPreviewReads;
+  const ignore274 = bdCard.locator('[data-ignore-ref="bestdori:music:274"]');
+  const ignore273 = bdCard.locator('[data-ignore-ref="bestdori:music:273"]');
+  await ignore274.click();
+  assert(await ignore274.isDisabled());
+  assert(!(await ignore273.isDisabled()));
+  await ignore273.click();
   await bdCard
     .locator('[data-review-ref="bestdori:music:273"]')
     .waitFor({ state: "hidden" });
-  assert.deepEqual(ignoreCalls, [{ ref: "bestdori:music:273" }]);
+  await bdCard.getByText("待确认 2 首", { exact: true }).waitFor();
   await bdCard.getByText("已忽略 1 条", { exact: true }).waitFor();
+  ignoreHold.resolve();
+  await importPage.getByText("忽略失败", { exact: true }).waitFor();
+  await bdCard.locator('[data-review-ref="bestdori:music:274"]').waitFor();
+  assert.deepEqual(ignoreCalls, [
+    { ref: "bestdori:music:274" },
+    { ref: "bestdori:music:273" },
+  ]);
   await bdCard.locator("[data-toggle-ignored=bandori]").click();
   await bdCard.locator('[data-restore-ref="bestdori:music:273"]').click();
   await bdCard.locator('[data-review-ref="bestdori:music:273"]').waitFor();
+  await bdCard.getByText("待确认 3 首", { exact: true }).waitFor();
   assert.deepEqual(restoreCalls, [{ ref: "bestdori:music:273" }]);
+  assert.equal(importSourcesReads, sourcesBeforeActions);
+  assert.equal(bandoriPreviewReads, previewBeforeActions);
+
+  // 企划开关按企划锁定且本地更新不重读：LoveLive 请求挂起时可直接切 BanG Dream；LoveLive 失败维持原状
+  const llSwitch = llCard.getByRole("switch", { name: "LoveLive! 定时采集" });
+  const bdSwitch = bdCard.getByRole("switch", { name: "BanG Dream! 定时采集" });
+  await llSwitch.click();
+  assert(await llSwitch.isDisabled());
+  assert(!(await bdSwitch.isDisabled()));
+  await bdSwitch.click();
+  await bdCard.locator("button[role=switch][aria-checked=false]").waitFor();
+  sourcePatchHold.resolve();
+  await importPage.getByText("计划更新失败", { exact: true }).waitFor();
+  assert.equal(await llSwitch.getAttribute("aria-checked"), "true");
+  await llCard.locator("[data-discard=lovelive]").click();
+  await llCard.getByText("已放弃", { exact: true }).waitFor();
+  await llCard.getByText("待确认 1 首", { exact: true }).waitFor();
+  assert.equal(importSourcesReads, sourcesBeforeActions);
+  assert.equal(bandoriPreviewReads, previewBeforeActions);
 
   // 点「收录」打开预填新建歌曲弹窗：无模式切换栏，提交带上 externalRef 后该项移出
   await bdCard.locator('[data-collect-ref="bestdori:music:273"]').click();
