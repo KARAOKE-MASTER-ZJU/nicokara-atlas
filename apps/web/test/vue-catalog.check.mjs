@@ -135,6 +135,51 @@ test("分类取交集；人声、审核状态、UP 主组内取并集、组间�
   );
 });
 
+test("已失效按资源筛，与无可用资源同时选择时只列出资源全部失效的歌", () => {
+  const index = indexCatalog({
+    version: "1",
+    categories: [],
+    uploaders: [],
+    songs: [
+      song("empty", "没有资源", [], []),
+      song("expired", "全部失效", [], []),
+      song("mixed", "部分失效", [], []),
+    ],
+    videos: [
+      video("a1", "expired", "失效伴奏一", { available: false }),
+      video("a2", "expired", "失效伴奏二", { available: false }),
+      video("b1", "mixed", "失效伴奏三", { available: false }),
+      video("b2", "mixed", "可用伴奏"),
+    ],
+  });
+  const groups = makeFilterGroups(
+    index.facets,
+    index.tree,
+    new Set(),
+    "",
+    "attributes",
+    countFacets(index, searchCatalog(index, "", [])),
+  );
+  const [coverage, links] = groups.slice(-2);
+  assert.deepEqual([coverage.name, links.name], ["曲目资源", "链接状态"]);
+  const noUsable = coverage.labels.find((item) => item.name === "无可用资源");
+  const [expired] = links.labels;
+  assert.deepEqual(
+    [expired.name, expired.songs, expired.resources],
+    ["已失效", 2, 3],
+  );
+  const rows = (...selected) =>
+    searchCatalog(index, "", selected).map(({ song, resources }) => [
+      song.id,
+      resources.map((resource) => resource.id),
+    ]);
+  assert.deepEqual(rows(expired.id), [
+    ["expired", ["a1", "a2"]],
+    ["mixed", ["b1"]],
+  ]);
+  assert.deepEqual(rows(noUsable.id, expired.id), [["expired", ["a1", "a2"]]]);
+});
+
 test("不认识的筛选项（旧版本留下的标签 id、已删除的分类）直接忽略", () => {
   const all = songs();
   assert.deepEqual(songs("off", "uploader-1", "review-reviewed"), all);
@@ -223,6 +268,7 @@ test("每项的数字去掉它自己所在的组来算；零结果行保留", ()
       ["vocal:off", 0, 0],
       ["status:reviewed", 1, 1],
       ["status:unreviewed", 0, 0],
+      ["unavailable", 0, 0],
     ],
   );
   assert.deepEqual(numbers(options("uploaders", ["uploader:1", "vocal:off"])), [
@@ -487,7 +533,7 @@ test("假名可以互搜，曲名和别名、演唱者、关键词、资源标�
   assert.deepEqual(ids("きゃっとこる"), []);
 });
 
-test("筛选计数让资源继承歌曲的分类，不可用资源不计入资源数，分类别名可搜", () => {
+test("筛选计数让可用资源继承歌曲的分类，分类别名可搜", () => {
   const counts = countFacets(catalog, results("vocal:off"));
   assert.deepEqual(
     [counts.songs.get("vocal:off"), counts.resources.get("vocal:off")],
@@ -581,7 +627,7 @@ test("歌曲副标题只列最下层的分类", () => {
   );
 });
 
-test("读曲库时补齐分类缺的字段，没有可用资源的歌是「未收录」，未挂歌的资源卡片不算", () => {
+test("读曲库时补齐分类缺的字段，「无可用资源」只筛歌曲，未挂歌的资源卡片不算", () => {
   const snapshot = parseCatalog({
     version: "1",
     categories: [{ id: "c1", name: "旧分类" }],

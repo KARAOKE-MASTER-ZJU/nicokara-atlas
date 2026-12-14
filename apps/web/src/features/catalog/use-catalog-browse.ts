@@ -38,7 +38,7 @@ export function useCatalogBrowse(
   const expanded = ref(new Set<string>());
 
   // 默认不显示还没有任何资源的歌，免得找歌时被一大片空卡片挡住；
-  // 可以打开显示，编辑模式、收藏页和筛「未收录」时总是显示
+  // 可以打开显示，编辑模式、收藏页和筛「无可用资源」时总是显示
   const showEmpty = ref(readPreference("nicokara-show-empty") === "1");
   const hideEmpty = computed(
     () =>
@@ -65,8 +65,8 @@ export function useCatalogBrowse(
       : unfiltered.value;
   }
   /**
-   * 筛选项上的数字按显示出来的歌算；被隐藏的歌都没有资源、都带「未收录」，
-   * 把它们加回「未收录」的数字里，选它时列出的就是这么多
+   * 筛选项上的数字按显示出来的歌算；被隐藏的歌都没有资源、都带「无可用资源」，
+   * 把它们加回「无可用资源」的数字里，选它时列出的就是这么多
    */
   function countsFor(shown: readonly CatalogResult[], hidden: number) {
     const counts = countFacets(index(), shown);
