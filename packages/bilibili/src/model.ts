@@ -144,6 +144,8 @@ export interface SourceItem {
   unavailable?: boolean;
 }
 export interface SourcePage {
+  /** 来源自身的标题，与列表中每个视频的标题分开。 */
+  title?: string;
   page: number;
   items: SourceItem[];
   finished: boolean;
@@ -191,6 +193,11 @@ export interface BilibiliClient {
     input: CollectionQuery,
   ): Promise<BilibiliResult<CollectionResult>>;
   readSourcePage(input: SourceQuery): Promise<BilibiliResult<SourceResult>>;
+  readSourceTitle(
+    kind: Exclude<SourceKind, "video">,
+    input: string,
+    signal?: AbortSignal,
+  ): Promise<string | undefined>;
   videoDetails(
     id: string,
     options?: VideoDetailsOptions,

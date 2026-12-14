@@ -109,6 +109,45 @@ async function setup() {
   return { db, call, library, bilibili };
 }
 
+test("添加时留空才查来源名称，失败可用默认名创建，改名须填写名称", async (t) => {
+  const { db, call, bilibili } = await setup();
+  t.after(() => db.end());
+  const lookedUp = [];
+  bilibili.readers.sourceTitle = bilibiliReaders.sourceTitle;
+  t.mock.method(upstream, "readSourceTitle", async (kind, input) => {
+    lookedUp.push([kind, input]);
+    if (input === "456") throw new Error("B 站暂时受限");
+    return "  字幕组甲  ";
+  });
+  const subscribe = async (body) => {
+    const result = await call("POST", "/subscriptions", body);
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    return result.body;
+  };
+  const named = await subscribe({ link: "123", name: "  " });
+  assert.equal(named.name, "字幕组甲");
+  assert.equal((await subscribe({ link: "456" })).name, "UP 主 456");
+  assert.equal(
+    (await subscribe({ link: "789", name: " 我的别名 " })).name,
+    "我的别名",
+  );
+  assert.deepEqual(lookedUp, [
+    ["uploader", "123"],
+    ["uploader", "456"],
+  ]);
+
+  const url = "/subscriptions/" + named.id;
+  assert.equal(
+    (await call("PATCH", url, { name: " 收藏 " })).body.name,
+    "收藏",
+  );
+  assert.equal((await call("PATCH", url, { name: "  " })).status, 400);
+  const saved = (await call("GET", "/subscriptions")).body.find(
+    (row) => row.id === named.id,
+  );
+  assert.equal(saved.name, "收藏");
+});
+
 test("只有管理员能管理订阅；同一来源不能订阅两次", async () => {
   const { db, call } = await setup();
   try {

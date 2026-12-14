@@ -148,6 +148,63 @@ function favoritePage(list, folder) {
   );
 }
 
+test("来源名称取 UP 主昵称、合集或收藏夹标题，以及指定系列的名称", async () => {
+  const list = "https://space.bilibili.com/123/lists/456";
+  const reader = client(async (url) => {
+    const { pathname, searchParams } = new URL(url);
+    let data;
+    switch (pathname) {
+      case "/x/web-interface/card":
+        assert.equal(searchParams.get("mid"), "123");
+        data = {
+          card: {
+            mid: 123,
+            name: "字幕组甲",
+            sign: "",
+            level_info: { current_level: 4 },
+          },
+        };
+        break;
+      case "/x/polymer/web-space/seasons_archives_list":
+        assert.equal(searchParams.get("season_id"), "456");
+        data = {
+          meta: { name: "歌曲合集" },
+          archives: [{ bvid, title: "第一首歌" }],
+          page: { total: 1 },
+        };
+        break;
+      case "/x/v3/fav/resource/list":
+        assert.equal(searchParams.get("media_id"), "789");
+        data = {
+          info: { title: "我的收藏", media_count: 0 },
+          medias: null,
+          has_more: false,
+        };
+        break;
+      case "/x/series/series":
+        assert.equal(searchParams.get("series_id"), "456");
+        data = { meta: { name: "演出列表" }, recent_aids: [] };
+        break;
+      default:
+        throw Error("意外的请求：" + pathname);
+    }
+    return Response.json({ code: 0, data });
+  });
+  assert.equal(
+    await reader.readSourceTitle("uploader", "https://space.bilibili.com/123"),
+    "字幕组甲",
+  );
+  assert.equal(
+    await reader.readSourceTitle("season", list + "?type=season"),
+    "歌曲合集",
+  );
+  assert.equal(await reader.readSourceTitle("favorite", "789"), "我的收藏");
+  assert.equal(
+    await reader.readSourceTitle("series", list + "?type=series"),
+    "演出列表",
+  );
+});
+
 test("the favorite reader confirms missing folders and keeps other lookup failures retryable", async () => {
   const noData = { code: 0, data: null };
   const noInfo = {

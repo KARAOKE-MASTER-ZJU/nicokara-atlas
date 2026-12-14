@@ -1,7 +1,11 @@
 import { transaction } from "@/infra/db/database.js";
 import type { Pool } from "pg";
 import { isBilibiliRejection } from "@atlas/bilibili";
-import type { DetailedVideo, SourceResult } from "@atlas/bilibili";
+import type {
+  BilibiliClient,
+  DetailedVideo,
+  SourceResult,
+} from "@atlas/bilibili";
 import type { CatalogChange } from "@atlas/shared/rules/catalog";
 import type { Actor } from "@/modules/accounts/model.js";
 import { applyChanges } from "@/modules/catalog/changes.js";
@@ -55,6 +59,7 @@ export type AvailabilityReader = (
 export interface SubmissionReaders {
   readonly video: VideoReader;
   readonly source: SourceReader;
+  readonly sourceTitle?: BilibiliClient["readSourceTitle"];
   readonly availability: AvailabilityReader;
 }
 

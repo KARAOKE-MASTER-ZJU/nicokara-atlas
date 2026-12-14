@@ -116,6 +116,7 @@ const bilibiliFeatures: BilibiliFeature[] = [
     paths: [
       "api.bilibili.com/x/polymer/web-space/seasons_archives_list",
       "api.bilibili.com/x/series/archives",
+      "api.bilibili.com/x/series/series",
       "api.bilibili.com/x/v3/fav/resource/list",
       "api.bilibili.com/x/v3/fav/folder/info",
     ],

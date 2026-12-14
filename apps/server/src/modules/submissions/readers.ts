@@ -20,6 +20,8 @@ function hasUniqueCids(parts: readonly { cid?: number }[]) {
 
 /** 线上使用的 B 站读取：走共享限速与缓存 */
 export const bilibiliReaders: SubmissionReaders = {
+  sourceTitle: (kind, input, signal) =>
+    bilibili.readSourceTitle(kind, input, signal),
   async video(id, signal) {
     const result = await bilibili.readCollection({
       url: "https://www.bilibili.com/video/" + id + "/",
