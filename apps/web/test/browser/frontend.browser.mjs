@@ -326,6 +326,7 @@ try {
     bilibili_name: null,
   };
   let reportsRequests = 0;
+  let libraryRequests = 0;
   let sessionRequests = 0;
   let challengeMids = [];
   let verifyAttempts = 0;
@@ -379,8 +380,10 @@ try {
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/src/runtime-config.json")
       return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
-    if (url.pathname === "/api/library")
+    if (url.pathname === "/api/library") {
+      libraryRequests++;
       return route.fulfill({ json: sampleLibrary });
+    }
     if (url.pathname === "/api/favorites")
       return route.fulfill({ json: { itemIds: [] } });
     if (url.pathname === "/api/favorite-collections")
@@ -403,6 +406,8 @@ try {
         },
       });
     if (url.pathname === "/api/reports") {
+      if (route.request().method() === "POST")
+        return route.fulfill({ json: { success: true } });
       reportsRequests++;
       return route.fulfill({ json: [] });
     }
@@ -649,6 +654,24 @@ try {
   await bindDialog.waitFor({ state: "hidden" });
   await bindPage.locator("[data-page=review]").waitFor();
   await bindPage.locator("[data-find-resources=s_bind_01]").waitFor();
+
+  // 报错提交后不重下曲库，审核页标签数字就地加一
+  const libraryBeforeReport = libraryRequests;
+  const toggleBtn = bindPage.locator("[data-toggle-resources=s_bind_01]");
+  if ((await toggleBtn.getAttribute("aria-expanded")) !== "true")
+    await toggleBtn.click();
+  await bindPage.locator("[data-report-video=v_bind_01]").click();
+  await reportDialog.waitFor();
+  await reportDialog.locator('select[name="kind"]').selectOption("wrong_song");
+  await reportDialog
+    .getByRole("button", { name: "提交报错", exact: true })
+    .click();
+  await reportDialog.waitFor({ state: "hidden" });
+  await bindPage
+    .locator("[data-page=review]")
+    .getByText("1", { exact: true })
+    .waitFor();
+  assert.equal(libraryRequests, libraryBeforeReport);
 
   // 解绑确认 → 解绑后审核入口和「为这首歌找资源」同时消失
   await bindPage.locator("[data-account]").click();
@@ -1069,6 +1092,10 @@ try {
   const ignoreCalls = [];
   const restoreCalls = [];
   const createdChanges = [];
+  let importSourcesReads = 0;
+  let bandoriPreviewReads = 0;
+  const ignoreHold = defer();
+  const sourcePatchHold = defer();
 
   const bandoriAllReviews = [
     {
@@ -1080,6 +1107,17 @@ try {
       aliases: ["final phase"],
       categories: [["BanG Dream!", "Afterglow"]],
       note: "https://bestdori.com/info/songs/273",
+      actionable: true,
+    },
+    {
+      kind: "missing_artist",
+      ref: "bestdori:music:274",
+      title: "Abracadabra",
+      detail: "来源未标注演唱者，未自动收录",
+      artists: [],
+      aliases: [],
+      categories: [["BanG Dream!"]],
+      note: "https://bestdori.com/info/songs/274",
       actionable: true,
     },
     {
@@ -1100,7 +1138,7 @@ try {
       (item) => ignoredRefs.has(item.ref) && !collectedRefs.has(item.ref),
     );
 
-  await importPage.route("**/*", (route) => {
+  await importPage.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/src/runtime-config.json")
@@ -1128,7 +1166,8 @@ try {
     if (url.pathname === "/api/workers") return route.fulfill({ json: [] });
     if (url.pathname === "/api/workers/jobs")
       return route.fulfill({ json: [] });
-    if (url.pathname === "/api/import/sources")
+    if (url.pathname === "/api/import/sources") {
+      importSourcesReads++;
       return route.fulfill({
         json: [
           {
@@ -1193,7 +1232,51 @@ try {
           },
         ],
       });
-    if (url.pathname === "/api/import/catalogs/102")
+    }
+    if (
+      url.pathname === "/api/import/sources/lovelive" &&
+      route.request().method() === "PATCH"
+    ) {
+      await sourcePatchHold.promise;
+      return route.fulfill({ status: 500, json: { message: "计划更新失败" } });
+    }
+    if (
+      url.pathname === "/api/import/sources/bandori" &&
+      route.request().method() === "PATCH"
+    ) {
+      const body = route.request().postDataJSON();
+      return route.fulfill({
+        json: {
+          id: "bandori",
+          name: "BanG Dream!",
+          enabled: body.enabled ?? true,
+          intervalHours: body.intervalHours ?? 168,
+          autoImport: body.autoImport ?? false,
+          lastRequestedAt: stamp,
+        },
+      });
+    }
+    if (
+      url.pathname === "/api/import/catalogs/101/discard" &&
+      route.request().method() === "POST"
+    ) {
+      return route.fulfill({
+        json: {
+          id: "101",
+          source: "lovelive",
+          total: 1200,
+          newSongs: 2,
+          reviews: 1,
+          failures: 0,
+          status: "discarded",
+          result: null,
+          receivedAt: stamp,
+          decidedAt: stamp,
+        },
+      });
+    }
+    if (url.pathname === "/api/import/catalogs/102") {
+      bandoriPreviewReads++;
       return route.fulfill({
         json: {
           id: "102",
@@ -1219,6 +1302,7 @@ try {
           failures: [],
         },
       });
+    }
     if (url.pathname === "/api/import/catalogs/103")
       return route.fulfill({
         json: {
@@ -1257,6 +1341,10 @@ try {
       const body = route.request().postDataJSON();
       if (route.request().method() === "PUT") {
         ignoreCalls.push(body);
+        if (body.ref === "bestdori:music:274") {
+          await ignoreHold.promise;
+          return route.fulfill({ status: 500, json: { message: "忽略失败" } });
+        }
         ignoredRefs.add(body.ref);
         return route.fulfill({ status: 204, body: "" });
       }
@@ -1288,7 +1376,7 @@ try {
   // 2 首新歌加 1 条没处理的核对项
   await llCard.getByText("待确认 3 首", { exact: true }).waitFor();
   assert.equal(await llCard.locator("[data-apply=lovelive]").count(), 1);
-  await bdCard.getByText("待确认 2 首", { exact: true }).waitFor();
+  await bdCard.getByText("待确认 3 首", { exact: true }).waitFor();
   assert.equal(await bdCard.locator("[data-apply=bandori]").count(), 0);
   assert.equal(await bdCard.locator("[data-discard=bandori]").count(), 0);
   await imasCard.locator("[data-preview=imas]").getByText("查看明细").waitFor();
@@ -1310,16 +1398,51 @@ try {
       .count(),
     0,
   );
-  await bdCard.locator('[data-ignore-ref="bestdori:music:273"]').click();
+  // 忽略按行锁定且本地移动不重下预览：连点两条不用等，第一条失败保持原样，第二条成功就地移入已忽略
+  const sourcesBeforeActions = importSourcesReads;
+  const previewBeforeActions = bandoriPreviewReads;
+  const ignore274 = bdCard.locator('[data-ignore-ref="bestdori:music:274"]');
+  const ignore273 = bdCard.locator('[data-ignore-ref="bestdori:music:273"]');
+  await ignore274.click();
+  assert(await ignore274.isDisabled());
+  assert(!(await ignore273.isDisabled()));
+  await ignore273.click();
   await bdCard
     .locator('[data-review-ref="bestdori:music:273"]')
     .waitFor({ state: "hidden" });
-  assert.deepEqual(ignoreCalls, [{ ref: "bestdori:music:273" }]);
+  await bdCard.getByText("待确认 2 首", { exact: true }).waitFor();
   await bdCard.getByText("已忽略 1 条", { exact: true }).waitFor();
+  ignoreHold.resolve();
+  await importPage.getByText("忽略失败", { exact: true }).waitFor();
+  await bdCard.locator('[data-review-ref="bestdori:music:274"]').waitFor();
+  assert.deepEqual(ignoreCalls, [
+    { ref: "bestdori:music:274" },
+    { ref: "bestdori:music:273" },
+  ]);
   await bdCard.locator("[data-toggle-ignored=bandori]").click();
   await bdCard.locator('[data-restore-ref="bestdori:music:273"]').click();
   await bdCard.locator('[data-review-ref="bestdori:music:273"]').waitFor();
+  await bdCard.getByText("待确认 3 首", { exact: true }).waitFor();
   assert.deepEqual(restoreCalls, [{ ref: "bestdori:music:273" }]);
+  assert.equal(importSourcesReads, sourcesBeforeActions);
+  assert.equal(bandoriPreviewReads, previewBeforeActions);
+
+  // 企划开关按企划锁定且本地更新不重读：LoveLive 请求挂起时可直接切 BanG Dream；LoveLive 失败维持原状
+  const llSwitch = llCard.getByRole("switch", { name: "LoveLive! 定时采集" });
+  const bdSwitch = bdCard.getByRole("switch", { name: "BanG Dream! 定时采集" });
+  await llSwitch.click();
+  assert(await llSwitch.isDisabled());
+  assert(!(await bdSwitch.isDisabled()));
+  await bdSwitch.click();
+  await bdCard.locator("button[role=switch][aria-checked=false]").waitFor();
+  sourcePatchHold.resolve();
+  await importPage.getByText("计划更新失败", { exact: true }).waitFor();
+  assert.equal(await llSwitch.getAttribute("aria-checked"), "true");
+  await llCard.locator("[data-discard=lovelive]").click();
+  await llCard.getByText("已放弃", { exact: true }).waitFor();
+  await llCard.getByText("待确认 1 首", { exact: true }).waitFor();
+  assert.equal(importSourcesReads, sourcesBeforeActions);
+  assert.equal(bandoriPreviewReads, previewBeforeActions);
 
   // 点「收录」打开预填新建歌曲弹窗：无模式切换栏，提交带上 externalRef 后该项移出
   await bdCard.locator('[data-collect-ref="bestdori:music:273"]').click();
@@ -1520,6 +1643,196 @@ try {
     { name: "星野奏卡拉OK频道" },
   ]);
   await subPage.close();
+
+  // 收藏与偏好资源：乐观更新、按项锁定可连点、失败回滚且不影响并发项、成功后不再重下收藏夹
+  const favPage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const favLibrary = {
+    version: "5",
+    categories: [],
+    uploaders: [{ mid: 12345678, name: "星野奏" }],
+    songs: [
+      {
+        id: "s_fav_1",
+        title: "第一首歌",
+        artists: ["星野奏"],
+        aliases: [],
+        keywords: [],
+        note: "",
+        categoryIds: [],
+        groupId: null,
+        status: "active",
+        updatedAt: stamp,
+      },
+      {
+        id: "s_fav_2",
+        title: "第二首歌",
+        artists: ["星野奏"],
+        aliases: [],
+        keywords: [],
+        note: "",
+        categoryIds: [],
+        groupId: null,
+        status: "active",
+        updatedAt: stamp,
+      },
+    ],
+    videos: [
+      {
+        id: "v_fav_1",
+        songId: "s_fav_1",
+        bvid: "BV1xx411c7m1",
+        cid: 11,
+        page: 1,
+        title: "第一首歌 KTV",
+        partTitle: "",
+        uploaderMid: 12345678,
+        duration: 210,
+        vocal: "off",
+        available: true,
+        priority: 0,
+        status: "reviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+      {
+        id: "v_fav_2",
+        songId: "s_fav_2",
+        bvid: "BV1xx411c7m2",
+        cid: 12,
+        page: 1,
+        title: "第二首歌 KTV",
+        partTitle: "",
+        uploaderMid: 12345678,
+        duration: 210,
+        vocal: "off",
+        available: true,
+        priority: 0,
+        status: "reviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+    ],
+  };
+  let favCollectionReads = 0;
+  let favFirstHold = defer();
+  let favFirstFailed = false;
+  let prefFirstHold = defer();
+  let prefFirstFailed = false;
+
+  await favPage.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: favLibrary });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "haruka",
+          role: "user",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/favorite-collections") {
+      favCollectionReads++;
+      return route.fulfill({
+        json: {
+          collections: [{ id: "default", name: "默认收藏夹", itemIds: [] }],
+          favorites: [],
+        },
+      });
+    }
+    if (url.pathname === "/api/favorites") {
+      const body = route.request().postDataJSON();
+      if (body.itemId === "s_fav_1" && !favFirstFailed) {
+        favFirstFailed = true;
+        await favFirstHold.promise;
+        return route.fulfill({
+          status: 500,
+          json: { message: "收藏写入失败" },
+        });
+      }
+      return route.fulfill({ json: { success: true } });
+    }
+    if (url.pathname === "/api/favorites/batch") {
+      const body = route.request().postDataJSON();
+      return route.fulfill({
+        json: { success: true, itemIds: body.itemIds, enabled: body.enabled },
+      });
+    }
+    if (url.pathname === "/api/resource-preferences") {
+      if (route.request().method() === "GET")
+        return route.fulfill({ json: {} });
+      const body = route.request().postDataJSON();
+      if (body.songId === "s_fav_1" && !prefFirstFailed) {
+        prefFirstFailed = true;
+        await prefFirstHold.promise;
+        return route.fulfill({
+          status: 500,
+          json: { message: "偏好写入失败" },
+        });
+      }
+      return route.fulfill({ json: { success: true } });
+    }
+    return route.continue();
+  });
+
+  await favPage.goto(origin + "/");
+  await favPage.locator("[data-account]").getByText("haruka").waitFor();
+  const fav1 = favPage.locator("[data-fav=s_fav_1]");
+  const fav2 = favPage.locator("[data-fav=s_fav_2]");
+  await fav1.waitFor();
+  const readsBeforeFav = favCollectionReads;
+
+  // 点第一首立即生效且只锁第一首，不等返回即可点第二首；第一首失败回滚不影响第二首
+  await fav1.click();
+  assert.equal(await fav1.getAttribute("aria-pressed"), "true");
+  assert(await fav1.isDisabled());
+  assert(!(await fav2.isDisabled()));
+  await fav2.click();
+  assert.equal(await fav2.getAttribute("aria-pressed"), "true");
+  favFirstHold.resolve();
+  await favPage.getByText(/收藏写入失败/).waitFor();
+  assert.equal(await fav1.getAttribute("aria-pressed"), "false");
+  assert.equal(await fav2.getAttribute("aria-pressed"), "true");
+  assert.equal(favCollectionReads, readsBeforeFav);
+
+  // 再收藏第一首后切到收藏页：新收藏追加在默认收藏夹末尾（顺序为 第二首 → 第一首）
+  await fav1.click();
+  assert.equal(await fav1.getAttribute("aria-pressed"), "true");
+  assert.equal(favCollectionReads, readsBeforeFav);
+  await favPage.locator("[data-page=favorites]").click();
+  await favPage.locator("article[data-track-id=s_fav_2]").waitFor();
+  const orderedIds = await favPage
+    .locator("article[data-track-id]")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("data-track-id")));
+  assert.deepEqual(orderedIds, ["s_fav_2", "s_fav_1"]);
+  assert.equal(favCollectionReads, readsBeforeFav);
+
+  // 偏好资源按曲目锁定：第一首请求未完时可直接点第二首；第一首失败回滚不影响第二首
+  await favPage.locator("nav [data-page=library]").click();
+  await favPage.locator("[data-toggle-resources=s_fav_1]").click();
+  await favPage.locator("[data-toggle-resources=s_fav_2]").click();
+  const pref1 = favPage.locator("[data-prefer-resource=v_fav_1]");
+  const pref2 = favPage.locator("[data-prefer-resource=v_fav_2]");
+  await pref1.click();
+  assert.equal(await pref1.getAttribute("aria-pressed"), "true");
+  assert(await pref1.isDisabled());
+  assert(!(await pref2.isDisabled()));
+  await pref2.click();
+  assert.equal(await pref2.getAttribute("aria-pressed"), "true");
+  prefFirstHold.resolve();
+  await favPage.getByText("偏好写入失败", { exact: true }).waitFor();
+  assert.equal(await pref1.getAttribute("aria-pressed"), "false");
+  assert.equal(await pref2.getAttribute("aria-pressed"), "true");
+  await favPage.close();
 
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",

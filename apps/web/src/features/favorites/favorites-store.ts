@@ -24,6 +24,72 @@ const empty: FavoriteSnapshot = {
   favorites: [],
 };
 type Scope = { username: string; epoch: number };
+type SavedPosition = { readonly collectionId: string; readonly index: number };
+
+/** 按服务端规则本地更新默认收藏夹与总收藏列表：新收藏追加到默认收藏夹末尾，取消收藏从全部合集移除 */
+function applyFavoritesChange(
+  current: FavoriteSnapshot,
+  ids: readonly string[],
+  enabled: boolean,
+): FavoriteSnapshot {
+  if (!ids.length) return current;
+  const target = new Set(ids);
+  if (enabled) {
+    const assigned = new Set(
+      current.collections.flatMap((folder) => folder.itemIds),
+    );
+    const additions = [...target].filter((id) => !assigned.has(id));
+    if (!additions.length) return current;
+    const hasDefault = current.collections.some(
+      (folder) => folder.id === "default",
+    );
+    const collections = hasDefault
+      ? current.collections.map((folder) =>
+          folder.id === "default"
+            ? { ...folder, itemIds: [...folder.itemIds, ...additions] }
+            : folder,
+        )
+      : [
+          { id: "default", name: "默认收藏夹", itemIds: additions },
+          ...current.collections,
+        ];
+    return {
+      collections,
+      favorites: [...new Set([...current.favorites, ...additions])],
+    };
+  }
+  return {
+    collections: current.collections.map((folder) => ({
+      ...folder,
+      itemIds: folder.itemIds.filter((id) => !target.has(id)),
+    })),
+    favorites: current.favorites.filter((id) => !target.has(id)),
+  };
+}
+
+/** 取消收藏失败时，仅把这一项按原位置插回它原本所在的合集，不影响并发改动过的其他项 */
+function restoreRemovedFavorite(
+  current: FavoriteSnapshot,
+  id: string,
+  positions: readonly SavedPosition[],
+): FavoriteSnapshot {
+  const byCollection = new Map(
+    positions.map((entry) => [entry.collectionId, entry.index]),
+  );
+  const collections = current.collections.map((folder) => {
+    const index = byCollection.get(folder.id);
+    if (index === undefined || folder.itemIds.includes(id)) return folder;
+    const items = [...folder.itemIds];
+    items.splice(Math.min(index, items.length), 0, id);
+    return { ...folder, itemIds: items };
+  });
+  return {
+    collections,
+    favorites: current.favorites.includes(id)
+      ? current.favorites
+      : [...current.favorites, id],
+  };
+}
 
 export const useFavoritesStore = defineStore("favorites", () => {
   const account = useAccountStore();
@@ -31,9 +97,12 @@ export const useFavoritesStore = defineStore("favorites", () => {
   const preferences = shallowRef<ReadonlyMap<string, string>>(new Map());
   const activeId = ref("default");
   const busy = ref(false),
+    batchBusy = ref(false),
     loading = ref(false),
-    preferenceBusy = ref(false),
     preferenceLoading = ref(false);
+  const pendingFavoriteIds = shallowRef<ReadonlySet<string>>(new Set());
+  const preferenceBusyIds = shallowRef<ReadonlySet<string>>(new Set());
+  const preferenceBusy = computed(() => preferenceBusyIds.value.size > 0);
   const loadError = ref("");
   const collections = computed(() => snapshot.value.collections);
   const active = computed(
@@ -52,6 +121,17 @@ export const useFavoritesStore = defineStore("favorites", () => {
       : null;
   const current = (scope: Scope) =>
     owner()?.epoch === scope.epoch && owner()?.username === scope.username;
+
+  function setFlag(
+    target: typeof pendingFavoriteIds,
+    id: string,
+    activeFlag: boolean,
+  ) {
+    const next = new Set(target.value);
+    if (activeFlag) next.add(id);
+    else next.delete(id);
+    target.value = next;
+  }
 
   function apply(value: FavoriteSnapshot) {
     snapshot.value = value;
@@ -107,10 +187,12 @@ export const useFavoritesStore = defineStore("favorites", () => {
       preferences.value = new Map();
       activeId.value = "default";
       busy.value =
+        batchBusy.value =
         loading.value =
-        preferenceBusy.value =
         preferenceLoading.value =
           false;
+      pendingFavoriteIds.value = new Set();
+      preferenceBusyIds.value = new Set();
       loadError.value = "";
       if (scope) {
         void loadResourcePreferences(scope);
@@ -201,54 +283,109 @@ export const useFavoritesStore = defineStore("favorites", () => {
     });
   }
 
-  function setFavorites(ids: readonly string[], enabled: boolean) {
-    return mutate(async (scope) => {
+  async function setFavorites(ids: readonly string[], enabled: boolean) {
+    const scope = owner();
+    if (!scope || busy.value || batchBusy.value) return false;
+    batchBusy.value = true;
+    try {
+      if (loading.value || loadedEpoch !== scope.epoch) await refresh(scope);
+      if (!current(scope)) return false;
       const remote = new Set(snapshot.value.favorites);
       const itemIds = [...new Set(ids)].filter(
         (id) => remote.has(id) !== enabled,
       );
-      if (itemIds.length)
-        try {
-          for (
-            let offset = 0;
-            offset < itemIds.length && current(scope);
-            offset += 500
-          ) {
-            await setDefaultFavorites(
-              itemIds.slice(offset, offset + 500),
-              enabled,
-            );
-          }
-        } finally {
-          if (current(scope)) await refresh(scope);
-        }
-    });
-  }
-
-  function toggleFavorite(id: string) {
-    return setFavorites([id], !favoriteIds.value.has(id));
-  }
-
-  async function togglePreference(songId: string, resourceId: string) {
-    const scope = owner();
-    if (!scope || preferenceBusy.value || preferenceLoading.value) return;
-    const videoId =
-      preferences.value.get(songId) === resourceId ? null : resourceId;
-    preferenceBusy.value = true;
-    try {
-      await setResourcePreference(songId, videoId);
-      if (!current(scope)) return;
-      const next = new Map(preferences.value);
-      if (videoId) next.set(songId, videoId);
-      else next.delete(songId);
-      preferences.value = next;
-      return videoId;
+      for (
+        let offset = 0;
+        offset < itemIds.length && current(scope);
+        offset += 500
+      ) {
+        const saved = await setDefaultFavorites(
+          itemIds.slice(offset, offset + 500),
+          enabled,
+        );
+        if (current(scope))
+          apply(applyFavoritesChange(snapshot.value, saved, enabled));
+      }
+      return current(scope);
     } catch (error) {
       if (current(scope) && error instanceof ApiError && error.status === 401)
         account.expire(scope.epoch);
       throw error;
     } finally {
-      if (current(scope)) preferenceBusy.value = false;
+      if (current(scope)) batchBusy.value = false;
+    }
+  }
+
+  async function toggleFavorite(id: string) {
+    const scope = owner();
+    if (!scope || busy.value || pendingFavoriteIds.value.has(id)) return false;
+    setFlag(pendingFavoriteIds, id, true);
+    let applied = false;
+    let enabled = false;
+    let previousPositions: SavedPosition[] = [];
+    try {
+      if (loading.value || loadedEpoch !== scope.epoch) await refresh(scope);
+      if (!current(scope)) return false;
+      enabled = !favoriteIds.value.has(id);
+      if (!enabled) {
+        previousPositions = snapshot.value.collections.flatMap((folder) => {
+          const index = folder.itemIds.indexOf(id);
+          return index >= 0 ? [{ collectionId: folder.id, index }] : [];
+        });
+      }
+      apply(applyFavoritesChange(snapshot.value, [id], enabled));
+      applied = true;
+      await setDefaultFavorites([id], enabled);
+      return current(scope);
+    } catch (error) {
+      if (current(scope)) {
+        if (applied) {
+          apply(
+            enabled
+              ? applyFavoritesChange(snapshot.value, [id], false)
+              : restoreRemovedFavorite(snapshot.value, id, previousPositions),
+          );
+        }
+        if (error instanceof ApiError && error.status === 401)
+          account.expire(scope.epoch);
+      }
+      throw error;
+    } finally {
+      if (current(scope)) setFlag(pendingFavoriteIds, id, false);
+    }
+  }
+
+  async function togglePreference(songId: string, resourceId: string) {
+    const scope = owner();
+    if (
+      !scope ||
+      preferenceLoading.value ||
+      preferenceBusyIds.value.has(songId)
+    )
+      return;
+    const previous = preferences.value.get(songId);
+    const videoId = previous === resourceId ? null : resourceId;
+    setFlag(preferenceBusyIds, songId, true);
+    const optimistic = new Map(preferences.value);
+    if (videoId) optimistic.set(songId, videoId);
+    else optimistic.delete(songId);
+    preferences.value = optimistic;
+    try {
+      await setResourcePreference(songId, videoId);
+      if (!current(scope)) return;
+      return videoId;
+    } catch (error) {
+      if (current(scope)) {
+        const reverted = new Map(preferences.value);
+        if (previous !== undefined) reverted.set(songId, previous);
+        else reverted.delete(songId);
+        preferences.value = reverted;
+        if (error instanceof ApiError && error.status === 401)
+          account.expire(scope.epoch);
+      }
+      throw error;
+    } finally {
+      if (current(scope)) setFlag(preferenceBusyIds, songId, false);
     }
   }
 
@@ -259,10 +396,13 @@ export const useFavoritesStore = defineStore("favorites", () => {
     activeIds,
     preferences,
     busy,
+    batchBusy,
     loading,
     preferenceBusy,
     preferenceLoading,
     loadError,
+    isFavoriteBusy: (id: string) => pendingFavoriteIds.value.has(id),
+    isPreferenceBusy: (songId: string) => preferenceBusyIds.value.has(songId),
     refresh,
     select,
     createCollection,

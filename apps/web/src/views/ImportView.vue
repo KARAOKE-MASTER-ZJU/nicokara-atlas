@@ -54,7 +54,7 @@ const runs = ref<TaskRun[]>([]);
 const loaded = ref(false);
 const loading = ref(true);
 const error = ref("");
-const pending = ref("");
+const pendingIds = reactive(new Set<string>());
 const now = ref(Date.now());
 
 // 有采集在跑时刷新快一些；切走或页面不可见时停止轮询与监听
@@ -124,17 +124,18 @@ async function act(
   id: string,
   operation: () => Promise<unknown>,
   done?: string,
+  onError?: () => void,
 ) {
-  if (pending.value) return;
-  pending.value = id;
+  if (pendingIds.has(id)) return;
+  pendingIds.add(id);
   try {
     await operation();
     if (done) notify(done);
-    await load();
   } catch (cause) {
+    onError?.();
     notify(errorMessage(cause), "error");
   } finally {
-    pending.value = "";
+    pendingIds.delete(id);
   }
 }
 
@@ -185,7 +186,10 @@ function revoke(worker: Worker) {
     return;
   void act(
     worker.id,
-    () => revokeWorker(worker.id),
+    async () => {
+      await revokeWorker(worker.id);
+      workers.value = workers.value.filter((item) => item.id !== worker.id);
+    },
     "已吊销「" + worker.name + "」",
   );
 }
@@ -252,13 +256,35 @@ function statusText(latest: NonNullable<ImportSource["latest"]>) {
 function change(
   source: ImportSource,
   data: Partial<Pick<ImportSource, "enabled" | "intervalHours" | "autoImport">>,
+  onError?: () => void,
 ) {
-  void act(source.id, () => updateSource(source.id, data));
+  void act(
+    source.id,
+    async () => {
+      const updated = await updateSource(source.id, data);
+      sources.value = sources.value.map((item) =>
+        item.id === source.id
+          ? { ...item, ...updated, latest: item.latest }
+          : item,
+      );
+    },
+    undefined,
+    onError,
+  );
 }
 function collect(source: ImportSource) {
   void act(
     source.id,
-    () => runSource(source.id),
+    async () => {
+      const job = await runSource(source.id);
+      jobs.value = [job, ...jobs.value.filter((item) => item.id !== job.id)];
+      sources.value = sources.value.map((item) =>
+        item.id === source.id
+          ? { ...item, lastRequestedAt: job.createdAt }
+          : item,
+      );
+      schedule();
+    },
     "已请求采集 " + source.name + "，导入程序领到后开始",
   );
 }
@@ -275,7 +301,7 @@ interface PreviewEntry {
 }
 const previews = reactive(new Map<string, PreviewEntry>());
 let previewTicket = 0;
-const rowBusy = ref("");
+const busyRows = reactive(new Set<string>());
 const rowKey = (sourceId: string, ref: string) => sourceId + "::" + ref;
 
 function defaultTab(data: CatalogPreview): Tab {
@@ -371,38 +397,103 @@ async function togglePreview(source: ImportSource) {
     notify(errorMessage(cause), "error");
   }
 }
-async function refreshAfterAction(sourceId: string) {
-  await load();
-  await refreshOpenPreviews();
-  const source = sources.value.find((item) => item.id === sourceId);
-  if (!source?.latest) previews.delete(sourceId);
+const compareReview = (a: ImportReviewEntry, b: ImportReviewEntry) =>
+  (a.title ?? "").localeCompare(b.title ?? "") ||
+  (a.ref ?? "").localeCompare(b.ref ?? "");
+
+function setSourceReviewCount(sourceId: string, count: number) {
+  sources.value = sources.value.map((item) =>
+    item.id === sourceId && item.latest
+      ? { ...item, latest: { ...item.latest, reviews: Math.max(0, count) } }
+      : item,
+  );
+}
+function moveReviewLocal(
+  sourceId: string,
+  item: ImportReviewEntry,
+  toIgnored: boolean,
+) {
+  const ref = item.ref;
+  if (!ref) return;
+  const entry = previews.get(sourceId);
+  if (entry?.data) {
+    const currentReviews = entry.data.reviews;
+    const currentIgnored = entry.data.ignored ?? [];
+    const nextReviews = toIgnored
+      ? currentReviews.filter((row) => row.ref !== ref)
+      : currentReviews.some((row) => row.ref === ref)
+        ? currentReviews
+        : [...currentReviews, { ...item, actionable: true }].sort(
+            compareReview,
+          );
+    const nextIgnored = toIgnored
+      ? currentIgnored.some((row) => row.ref === ref)
+        ? currentIgnored
+        : [...currentIgnored, item].sort(compareReview)
+      : currentIgnored.filter((row) => row.ref !== ref);
+    entry.data = {
+      ...entry.data,
+      reviews: nextReviews,
+      ignored: nextIgnored,
+    };
+    setSourceReviewCount(sourceId, nextReviews.length);
+    return;
+  }
+  const current =
+    sources.value.find((source) => source.id === sourceId)?.latest?.reviews ??
+    0;
+  setSourceReviewCount(sourceId, current + (toIgnored ? -1 : 1));
+}
+function removeReviewLocal(sourceId: string, ref: string) {
+  const entry = previews.get(sourceId);
+  if (entry?.data) {
+    const nextReviews = entry.data.reviews.filter((row) => row.ref !== ref);
+    const nextIgnored = (entry.data.ignored ?? []).filter(
+      (row) => row.ref !== ref,
+    );
+    entry.data = {
+      ...entry.data,
+      reviews: nextReviews,
+      ignored: nextIgnored,
+    };
+    setSourceReviewCount(sourceId, nextReviews.length);
+    return;
+  }
+  const current =
+    sources.value.find((source) => source.id === sourceId)?.latest?.reviews ??
+    0;
+  setSourceReviewCount(sourceId, current - 1);
 }
 async function ignoreItem(source: ImportSource, item: ImportReviewEntry) {
   const ref = item.ref;
-  if (!ref || rowBusy.value) return;
-  rowBusy.value = rowKey(source.id, ref);
+  if (!ref) return;
+  const key = rowKey(source.id, ref);
+  if (busyRows.has(key)) return;
+  busyRows.add(key);
   try {
     await ignoreReview(source.id, ref);
+    moveReviewLocal(source.id, item, true);
     notify("已忽略「" + (item.title || ref) + "」");
-    await refreshAfterAction(source.id);
   } catch (cause) {
     notify(errorMessage(cause), "error");
   } finally {
-    rowBusy.value = "";
+    busyRows.delete(key);
   }
 }
 async function restoreItem(source: ImportSource, item: ImportReviewEntry) {
   const ref = item.ref;
-  if (!ref || rowBusy.value) return;
-  rowBusy.value = rowKey(source.id, ref);
+  if (!ref) return;
+  const key = rowKey(source.id, ref);
+  if (busyRows.has(key)) return;
+  busyRows.add(key);
   try {
     await restoreReview(source.id, ref);
+    moveReviewLocal(source.id, item, false);
     notify("已恢复「" + (item.title || ref) + "」");
-    await refreshAfterAction(source.id);
   } catch (cause) {
     notify(errorMessage(cause), "error");
   } finally {
-    rowBusy.value = "";
+    busyRows.delete(key);
   }
 }
 function collectReview(source: ImportSource, item: ImportReviewEntry) {
@@ -421,7 +512,7 @@ function collectReview(source: ImportSource, item: ImportReviewEntry) {
     needArtists:
       (item.kind === "missing_artist" || item.kind === "no_vocal_version") &&
       !artists.length,
-    onCreated: () => refreshAfterAction(source.id),
+    onCreated: () => removeReviewLocal(source.id, ref),
   });
 }
 function reviewDetail(item: ImportReviewEntry) {
@@ -467,6 +558,9 @@ function apply(source: ImportSource) {
     return;
   void act(source.id, async () => {
     const result = await applyCatalog(latest.id);
+    sources.value = sources.value.map((item) =>
+      item.id === source.id ? { ...item, latest: result } : item,
+    );
     previews.delete(source.id);
     await catalog.reload();
     notify(
@@ -485,7 +579,10 @@ function discard(source: ImportSource) {
   void act(
     source.id,
     async () => {
-      await discardCatalog(latest.id);
+      const result = await discardCatalog(latest.id);
+      sources.value = sources.value.map((item) =>
+        item.id === source.id ? { ...item, latest: result } : item,
+      );
       previews.delete(source.id);
     },
     "已放弃这次的新歌，下次采集还会再列出来",
@@ -588,7 +685,7 @@ const linkOf = (note?: string) => {
             class="btn-icon-ghost"
             :aria-label="'吊销 ' + worker.name"
             title="吊销"
-            :disabled="pending === worker.id"
+            :disabled="pendingIds.has(worker.id)"
             @click="revoke(worker)"
           >
             <AtlasIcon name="trash" />
@@ -678,7 +775,7 @@ const linkOf = (note?: string) => {
                   role="switch"
                   :aria-checked="source.enabled"
                   :aria-label="source.name + ' 定时采集'"
-                  :disabled="pending === source.id"
+                  :disabled="pendingIds.has(source.id)"
                   @click="change(source, { enabled: !source.enabled })"
                 ></button
               ></label>
@@ -687,7 +784,7 @@ const linkOf = (note?: string) => {
                 type="button"
                 class="btn-soft"
                 :data-collect="source.id"
-                :disabled="!!activeJob(source) || pending === source.id"
+                :disabled="!!activeJob(source) || pendingIds.has(source.id)"
                 :title="
                   canCollect(source)
                     ? undefined
@@ -820,7 +917,7 @@ const linkOf = (note?: string) => {
                 type="button"
                 class="chip-toggle"
                 :aria-pressed="source.autoImport"
-                :disabled="pending === source.id"
+                :disabled="pendingIds.has(source.id)"
                 title="采集没有失败时，新歌直接导入，不用等确认"
                 @click="change(source, { autoImport: !source.autoImport })"
               >
@@ -831,13 +928,21 @@ const linkOf = (note?: string) => {
                 class="soft-select"
                 aria-label="采集间隔"
                 :value="source.intervalHours"
-                :disabled="pending === source.id"
+                :disabled="pendingIds.has(source.id)"
                 @change="
-                  change(source, {
-                    intervalHours: Number(
-                      ($event.target as HTMLSelectElement).value,
-                    ),
-                  })
+                  change(
+                    source,
+                    {
+                      intervalHours: Number(
+                        ($event.target as HTMLSelectElement).value,
+                      ),
+                    },
+                    () => {
+                      ($event.target as HTMLSelectElement).value = String(
+                        source.intervalHours,
+                      );
+                    },
+                  )
                 "
               >
                 <option
@@ -916,7 +1021,7 @@ const linkOf = (note?: string) => {
                   type="button"
                   class="btn-ghost"
                   :data-discard="source.id"
-                  :disabled="pending === source.id"
+                  :disabled="pendingIds.has(source.id)"
                   @click="discard(source)"
                 >
                   放弃
@@ -925,7 +1030,7 @@ const linkOf = (note?: string) => {
                   type="button"
                   class="btn-primary"
                   :data-apply="source.id"
-                  :disabled="pending === source.id"
+                  :disabled="pendingIds.has(source.id)"
                   @click="apply(source)"
                 >
                   导入这 {{ source.latest.newSongs.toLocaleString() }} 首
@@ -1085,7 +1190,9 @@ const linkOf = (note?: string) => {
                             type="button"
                             class="btn-ghost is-small"
                             :data-ignore-ref="item.ref"
-                            :disabled="rowBusy === rowKey(source.id, item.ref)"
+                            :disabled="
+                              busyRows.has(rowKey(source.id, item.ref))
+                            "
                             @click="ignoreItem(source, item)"
                           >
                             忽略
@@ -1094,7 +1201,9 @@ const linkOf = (note?: string) => {
                             type="button"
                             class="btn-soft is-small is-accent"
                             :data-collect-ref="item.ref"
-                            :disabled="rowBusy === rowKey(source.id, item.ref)"
+                            :disabled="
+                              busyRows.has(rowKey(source.id, item.ref))
+                            "
                             @click="collectReview(source, item)"
                           >
                             <AtlasIcon name="plus" />收录
@@ -1169,7 +1278,9 @@ const linkOf = (note?: string) => {
                             type="button"
                             class="btn-soft is-small"
                             :data-restore-ref="item.ref"
-                            :disabled="rowBusy === rowKey(source.id, item.ref)"
+                            :disabled="
+                              busyRows.has(rowKey(source.id, item.ref))
+                            "
                             @click="restoreItem(source, item)"
                           >
                             恢复
