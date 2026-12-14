@@ -2380,6 +2380,269 @@ try {
   );
   await groupPage.close();
 
+  // 审核页「忽略」：单条忽略发 video.delete、整组批量忽略删除全部分 P、被报错与已排除不提供忽略
+  const ignorePage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const ignoreErrors = [];
+  ignorePage.on("pageerror", (error) => ignoreErrors.push(error.message));
+  const ignoreVideos = [
+    {
+      id: "v_ign_p1",
+      songId: null,
+      bvid: "BV1xH4y1m7K3",
+      cid: 401,
+      page: 1,
+      title: "红莲wind 夜场唱K随录",
+      partTitle: "红莲华",
+      uploaderMid: 12345678,
+      durationSec: 238,
+      vocal: "unknown",
+      available: true,
+      priority: 0,
+      status: "unreviewed",
+      keywords: [],
+      sourceTags: [],
+      updatedAt: stamp,
+    },
+    {
+      id: "v_ign_p2",
+      songId: null,
+      bvid: "BV1xH4y1m7K3",
+      cid: 402,
+      page: 2,
+      title: "红莲wind 夜场唱K随录",
+      partTitle: "God knows...",
+      uploaderMid: 12345678,
+      durationSec: 279,
+      vocal: "unknown",
+      available: true,
+      priority: 0,
+      status: "unreviewed",
+      keywords: [],
+      sourceTags: [],
+      updatedAt: stamp,
+    },
+    {
+      id: "v_ign_linked",
+      songId: "s_bind_01",
+      bvid: "BV1gL411p7R2",
+      cid: 403,
+      page: 1,
+      title: "已关联待忽略资源",
+      partTitle: "",
+      uploaderMid: 12345678,
+      durationSec: 237,
+      vocal: "off",
+      available: true,
+      priority: 0,
+      status: "unreviewed",
+      keywords: [],
+      sourceTags: [],
+      updatedAt: stamp,
+    },
+    {
+      id: "v_ign_pend",
+      songId: null,
+      bvid: "BV1pN411k7Q1",
+      cid: 404,
+      page: 1,
+      title: "待入库忽略测试",
+      partTitle: "",
+      uploaderMid: 12345678,
+      durationSec: 45,
+      vocal: "unknown",
+      available: true,
+      priority: 0,
+      status: "pending",
+      keywords: [],
+      sourceTags: [],
+      updatedAt: stamp,
+    },
+    {
+      id: "v_ign_rep",
+      songId: "s_bind_01",
+      bvid: "BV1rT411z7M5",
+      cid: 405,
+      page: 1,
+      title: "被报错测试资源",
+      partTitle: "",
+      uploaderMid: 12345678,
+      durationSec: 215,
+      vocal: "off",
+      available: true,
+      priority: 0,
+      status: "reviewed",
+      keywords: [],
+      sourceTags: [],
+      updatedAt: stamp,
+    },
+  ];
+  const ignoreExcludedVideo = {
+    id: "v_ign_rej",
+    songId: null,
+    bvid: "BV1jK411a7B9",
+    cid: 406,
+    page: 1,
+    title: "已排除测试资源",
+    partTitle: "",
+    uploaderMid: 12345678,
+    durationSec: 198,
+    vocal: "unknown",
+    available: true,
+    priority: 0,
+    status: "rejected",
+    keywords: [],
+    sourceTags: [],
+    updatedAt: stamp,
+  };
+  const ignoreBatches = [];
+  let ignoreQueueReads = 0;
+  let ignoreVersion = 2;
+  await ignorePage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/status")
+      return route.fulfill({ json: statusPayload });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/review/queue") {
+      ignoreQueueReads++;
+      return route.fulfill({
+        json: {
+          version: String(ignoreVersion),
+          reports: [
+            {
+              id: 91,
+              videoId: "v_ign_rep",
+              kind: "wrong_song",
+              note: "挂错歌",
+              reporter: "user:tester",
+              createdAt: stamp,
+            },
+          ],
+          excludedCounts: { songs: 0, videos: 1 },
+          songs: sampleLibrary.songs,
+          uploaders: sampleLibrary.uploaders,
+          videos: ignoreVideos,
+        },
+      });
+    }
+    if (url.pathname === "/api/review/excluded") {
+      const kind = url.searchParams.get("kind");
+      return route.fulfill({
+        json: {
+          songs: [],
+          videos: kind === "video" ? [ignoreExcludedVideo] : [],
+          uploaders: sampleLibrary.uploaders,
+          nextCursor: null,
+        },
+      });
+    }
+    if (url.pathname === "/api/changes") {
+      const body = route.request().postDataJSON();
+      ignoreBatches.push(body.changes);
+      ignoreVersion++;
+      const records = body.changes.map((change) =>
+        change.type === "video.delete"
+          ? { id: change.id, updatedAt: null }
+          : {
+              ...ignoreVideos.find((v) => v.id === change.id),
+              ...change.data,
+              updatedAt: stamp,
+            },
+      );
+      return route.fulfill({
+        json: { version: String(ignoreVersion), records },
+      });
+    }
+    return route.continue();
+  });
+
+  await ignorePage.goto(origin + "/review");
+  const ignGroup = ignorePage.locator('[data-review-group="BV1xH4y1m7K3"]');
+  await ignGroup.waitFor();
+  await ignorePage.locator("[data-review-item=v_ign_linked]").waitFor();
+  // 390px 窄屏下展开多 P 行含「忽略」按钮不溢出
+  await ignGroup.locator('[data-toggle-group="BV1xH4y1m7K3"]').click();
+  await ignorePage.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await ignorePage.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  );
+  await ignorePage.setViewportSize({ width: 1200, height: 844 });
+  await ignGroup.locator('[data-toggle-group="BV1xH4y1m7K3"]').click();
+
+  // 单条忽略（已关联歌曲的资源）：行消失，发出 video.delete，不整页重载
+  await ignorePage.locator("[data-ignore-video=v_ign_linked]").click();
+  await ignorePage
+    .locator("[data-review-item=v_ign_linked]")
+    .waitFor({ state: "detached" });
+  assert.deepEqual(ignoreBatches[0], [
+    { type: "video.delete", id: "v_ign_linked", expected: stamp },
+  ]);
+  assert.equal(ignoreQueueReads, 1);
+
+  // 整组勾选后批量忽略：全部分 P 被删除
+  await ignorePage.locator('[data-check-group="BV1xH4y1m7K3"]').check();
+  await ignorePage.locator("[data-batch-ignore]").click();
+  await ignGroup.waitFor({ state: "detached" });
+  assert.deepEqual(
+    ignoreBatches[1].map((c) => [c.type, c.id, c.expected]).sort(),
+    [
+      ["video.delete", "v_ign_p1", stamp],
+      ["video.delete", "v_ign_p2", stamp],
+    ],
+  );
+  assert.equal(ignoreQueueReads, 1);
+
+  // 待入库也有忽略按钮且可忽略
+  await ignorePage.locator("[data-review-tab=pending]").click();
+  await ignorePage.locator("[data-ignore-video=v_ign_pend]").click();
+  await ignorePage
+    .locator("[data-review-item=v_ign_pend]")
+    .waitFor({ state: "detached" });
+  assert.deepEqual(ignoreBatches[2], [
+    { type: "video.delete", id: "v_ign_pend", expected: stamp },
+  ]);
+
+  // 被报错和已排除标签里没有单条忽略或批量忽略
+  await ignorePage.locator("[data-review-tab=reported]").click();
+  const ignRepRow = ignorePage.locator("[data-review-item=v_ign_rep]");
+  await ignRepRow.waitFor();
+  await ignRepRow.locator("input[type=checkbox]").check();
+  assert.equal(await ignorePage.locator("[data-ignore-video]").count(), 0);
+  assert.equal(await ignorePage.locator("[data-batch-ignore]").count(), 0);
+
+  await ignorePage.locator("[data-review-tab=rejected]").click();
+  const ignRejRow = ignorePage.locator("[data-review-item=v_ign_rej]");
+  await ignRejRow.waitFor();
+  await ignRejRow.locator("input[type=checkbox]").check();
+  assert.equal(await ignorePage.locator("[data-ignore-video]").count(), 0);
+  assert.equal(await ignorePage.locator("[data-batch-ignore]").count(), 0);
+  assert.deepEqual(ignoreErrors, []);
+  await ignorePage.close();
+
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
   );

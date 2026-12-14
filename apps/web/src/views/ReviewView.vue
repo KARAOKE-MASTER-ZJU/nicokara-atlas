@@ -78,7 +78,7 @@ const choosing = ref(""),
 const searchInput = ref<HTMLInputElement[]>([]);
 const titleInput = ref<HTMLInputElement[]>([]);
 
-// 排除、撤销排除、处理报错要受信任账号；普通账号在审核页只能通过和改关联、人声
+// 排除、忽略、撤销排除、处理报错要受信任账号；普通账号在审核页只能通过和改关联、人声
 const account = useAccountStore();
 const excludedCounts = ref({ songs: 0, videos: 0 });
 const counts = computed(() => ({
@@ -428,7 +428,7 @@ function applySaved(result: CatalogChangeResult) {
   const songs = new Map(bySong.value);
   let songsChanged = false;
   const videos = new Map(current.videos.map((video) => [video.id, video]));
-  const rejected = new Set<string>();
+  const closedReports = new Set<string>();
   for (const record of result.records) {
     for (const changed of archiveWrites.values()) changed.add(record.id);
     if ("artists" in record) {
@@ -449,13 +449,23 @@ function applySaved(result: CatalogChangeResult) {
         record.status === "rejected" &&
         videos.get(record.id)?.status !== "rejected"
       )
-        rejected.add(record.id);
+        closedReports.add(record.id);
       videos.set(record.id, withUrl(record));
+    } else if (record.updatedAt === null) {
+      const removed = videos.get(record.id);
+      if (removed) {
+        if (removed.status === "rejected") {
+          excludedCounts.value.videos--;
+          pages.video.ids = pages.video.ids.filter((id) => id !== record.id);
+        }
+        videos.delete(record.id);
+        closedReports.add(record.id);
+      }
     }
   }
-  if (rejected.size)
+  if (closedReports.size)
     reports.value = reports.value.filter(
-      (report) => !rejected.has(report.videoId),
+      (report) => !closedReports.has(report.videoId),
     );
   snapshot.value = {
     ...current,
@@ -508,6 +518,18 @@ function review(
     list.map((item) => item.video.id),
     list.map((item) => update(item, { status: value })),
     label + " " + list.length + " 个资源",
+  );
+}
+function ignore(list: readonly ReviewItem[]) {
+  if (!list.length) return;
+  void save(
+    list.map((item) => item.video.id),
+    list.map((item): CatalogChange => ({
+      type: "video.delete",
+      id: item.video.id,
+      expected: item.video.updatedAt,
+    })),
+    "已忽略 " + list.length + " 个资源",
   );
 }
 function resolve(list: readonly ReviewItem[]) {
@@ -735,6 +757,16 @@ const emptyText = {
                 @click="review(picked(), 'rejected')"
               >
                 批量排除
+              </button>
+              <button
+                v-if="account.canCurate"
+                type="button"
+                class="quiet-ignore"
+                data-batch-ignore
+                :disabled="!picked().length"
+                @click="ignore(picked())"
+              >
+                批量忽略
               </button>
             </template>
             <button
@@ -1321,7 +1353,7 @@ const emptyText = {
             </div>
 
             <div class="item-actions">
-              <!-- 窄屏：人声放到底部一行左侧，与通过 / 排除同排 -->
+              <!-- 窄屏：人声放到底部一行左侧，与通过 / 排除 / 忽略同排 -->
               <select
                 class="vocal-select narrow-only"
                 aria-label="人声"
@@ -1355,6 +1387,16 @@ const emptyText = {
                   @click="review([item], 'rejected')"
                 >
                   排除
+                </button>
+                <button
+                  v-if="account.canCurate"
+                  type="button"
+                  class="quiet-ignore"
+                  :data-ignore-video="item.video.id"
+                  :disabled="processing.has(item.video.id)"
+                  @click="ignore([item])"
+                >
+                  忽略
                 </button>
               </template>
               <button
@@ -1627,6 +1669,19 @@ const emptyText = {
   }
   .ghost.accent {
     color: var(--accent);
+  }
+  .quiet-ignore {
+    min-block-size: var(--control-height);
+    padding: 4px 9px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--text-small);
+    font-weight: 500;
+  }
+  .quiet-ignore:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
   }
   .small {
     min-block-size: 30px;
@@ -2077,6 +2132,9 @@ const emptyText = {
   .item-actions button {
     min-inline-size: 64px;
   }
+  .item-actions .quiet-ignore {
+    min-inline-size: 44px;
+  }
   .more {
     display: flex;
     margin: 8px auto 12px;
@@ -2117,6 +2175,10 @@ const emptyText = {
     .review-batch:not(:has(.picked)) {
       display: none;
     }
+    .picked {
+      padding-inline-start: 0;
+      border-inline-start: 0;
+    }
     .title-row {
       flex-wrap: wrap;
       row-gap: 4px;
@@ -2148,6 +2210,8 @@ const emptyText = {
     .item-actions {
       inline-size: 100%;
       justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 6px;
     }
     .item-check ~ .item-actions {
       padding-inline-start: 30px;
@@ -2155,6 +2219,14 @@ const emptyText = {
     .item-actions > .vocal-select {
       margin: 0 auto 0 0;
       min-block-size: 32px;
+    }
+    .item-actions button:not(.quiet-ignore) {
+      min-inline-size: 48px;
+      padding-inline: 8px;
+    }
+    .item-actions .quiet-ignore {
+      min-inline-size: 40px;
+      padding-inline: 6px;
     }
     .create-fields {
       grid-template-columns: minmax(0, 1fr);
