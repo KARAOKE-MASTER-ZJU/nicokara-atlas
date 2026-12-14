@@ -69,9 +69,34 @@ healthy() {
   return 1
 }
 
+prune_releases() {
+  # 当前版本和回退版本都占一个保留名额，相同版本只算一次。
+  keep=5
+  for dir in "$base/releases"/*; do
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    name=${dir##*/}
+    case "$name" in
+      [!a-zA-Z0-9]*|*[!a-zA-Z0-9._+-]*) continue ;;
+    esac
+    [ -f "$dir/REVISION" ] && [ "$(cat "$dir/REVISION")" = "$name" ] || continue
+    if [ "$dir" -ef "$base/current" ] || [ "$dir" -ef "$previous_dir" ]; then
+      keep=$((keep - 1))
+    else
+      LC_ALL=C find "$dir" -maxdepth 0 -printf '%T@ %f\n'
+    fi
+  done >"$stage/candidates"
+  LC_ALL=C sort -nr "$stage/candidates" >"$stage/newest-first"
+  tail -n "+$((keep + 1))" "$stage/newest-first" | while read -r _ name; do
+    rm -rf -- "$base/releases/$name"
+    echo "已清理旧版本 $name"
+  done
+}
+
 previous=
+previous_dir=
 if [ -L "$base/current" ]; then
   previous=$(readlink "$base/current")
+  previous_dir=$(realpath -m "$base/current")
   if [ "$(systemctl show --property=LoadState "$backup_unit")" = "LoadState=not-found" ]; then
     echo "未安装 $backup_unit，跳过升级前备份并继续切换"
   else
@@ -83,6 +108,7 @@ fi
 activate "$target"
 if systemctl restart "$unit" && healthy; then
   echo "站点已切换到 $revision"
+  prune_releases
   exit 0
 fi
 
