@@ -178,22 +178,6 @@ test("工作程序领到任务、报进度、报结束；进度和结果出现�
   }
 });
 
-test("长轮询：等待中的工作程序在任务建好后马上领到", async () => {
-  const { db, call } = await setup();
-  try {
-    const { as } = await worker(call);
-    const waiting = as("POST", "/workers/jobs/claim", { wait: 10 });
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    const started = Date.now();
-    await call("POST", "/workers/jobs", { kind: "import:lovelive" });
-    const claimed = await waiting;
-    assert.equal(claimed.status, 200);
-    assert.ok(Date.now() - started < 3000, "不用等到超时");
-  } finally {
-    await db.end();
-  }
-});
-
 test("只领自己报过的种类；没发心跳不能领；普通账号不能用", async () => {
   const { db, call } = await setup();
   try {

@@ -58,15 +58,9 @@ export function createAtlas({
   return {
     heartbeat: (version: string, capabilities: string[]) =>
       call("POST", "/workers/heartbeat", { version, capabilities }),
-    /** 长轮询领任务；没有任务返回 null */
-    claim: (wait: number, signal?: AbortSignal) =>
-      call<Job>(
-        "POST",
-        "/workers/jobs/claim",
-        { wait },
-        (wait + 15) * 1000,
-        signal,
-      ),
+    /** 领取一个任务，没有可领任务时返回 null。 */
+    claim: (signal?: AbortSignal) =>
+      call<Job>("POST", "/workers/jobs/claim", {}, undefined, signal),
     progress: (id: string, progress: Progress) =>
       call("PATCH", "/workers/jobs/" + id, { progress }),
     finish: (

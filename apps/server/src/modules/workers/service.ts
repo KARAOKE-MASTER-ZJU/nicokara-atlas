@@ -1,4 +1,3 @@
-import { EventEmitter } from "node:events";
 import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
 import {
@@ -13,7 +12,7 @@ import { canRunJob } from "@/modules/keys/permissions.js";
 /**
  * 外部工作程序协议（docs/importer.md §4.2）：工作程序主动连本站，本站从不连它。
  * 一个 API Key 就是一个工作程序：心跳、领任务、报进度都按 Key 认人，别的 Key 冒充不了。
- * 本站建任务 → 工作程序长轮询领走 → 报进度 → 报结束。进度与结果写进状态页的运行记录。
+ * 本站建任务 → 工作程序轮询领走 → 报进度 → 报结束。进度与结果写进状态页的运行记录。
  * 不只给企划导入用，以后别的独立进程也用同一套。
  */
 
@@ -23,8 +22,6 @@ export const OFFLINE_AFTER_SECONDS = 180;
 const STALE_MINUTES = 10;
 // 同一个任务最多被领几次
 const MAX_ATTEMPTS = 3;
-// 长轮询最多等多久
-export const MAX_WAIT_SECONDS = 25;
 // 任务种类：小写字母、数字、冒号、短横线，如 import:bandori
 const kindPattern = /^[a-z0-9][a-z0-9:-]{0,40}$/;
 
@@ -50,10 +47,6 @@ const jobColumns = `id::text,kind,label,params,status,requested_by AS "requested
   to_json(created_at)#>>'{}' AS "createdAt",
   to_json(claimed_at)#>>'{}' AS "claimedAt",
   to_json(finished_at)#>>'{}' AS "finishedAt"`;
-
-// 有新任务时叫醒正在长轮询的工作程序（同一进程内）
-const signals = new EventEmitter();
-signals.setMaxListeners(0);
 
 function requireAdmin(actor: Actor) {
   if (!canManage(actor))
@@ -144,7 +137,6 @@ export async function createJob(
       ],
     )
   ).rows[0]!;
-  signals.emit("job");
   return { job, created: true };
 }
 
@@ -206,7 +198,6 @@ export async function expireStaleJobs(db: DatabaseQuery) {
       [job.id, giveUp ? "failed" : "queued"],
     );
   }
-  if (stale.rows.length) signals.emit("job");
 }
 
 async function claimOne(db: DatabaseQuery, name: string, kinds: string[]) {
@@ -228,22 +219,9 @@ async function claimOne(db: DatabaseQuery, name: string, kinds: string[]) {
   return { ...job, runId };
 }
 
-/**
- * 领一个任务：只领心跳里报过的种类；没有就最多等 wait 秒（长轮询），仍没有返回 null
- * @param input { wait? }
- */
-export async function claimJob(
-  db: DatabaseQuery,
-  input: unknown,
-  actor: Actor,
-  signal?: AbortSignal,
-) {
+/** 领一个心跳里报过种类的任务，队列里没有可领任务就返回 null。 */
+export async function claimJob(db: DatabaseQuery, actor: Actor) {
   const name = requireWorker(actor);
-  if (!isRecord(input)) throw fail(400, "格式不正确");
-  const wait = Math.min(
-    Math.max(typeof input.wait === "number" ? input.wait : 0, 0),
-    MAX_WAIT_SECONDS,
-  );
   const worker = (
     await db.query<{ capabilities: string[] }>(
       `UPDATE api_keys SET last_seen_at=now() WHERE id=$1 AND last_seen_at IS NOT NULL
@@ -253,26 +231,8 @@ export async function claimJob(
   ).rows[0];
   if (!worker) throw fail(409, "请先发送心跳", "WORKER_UNKNOWN");
   if (!worker.capabilities.length) return null;
-  const deadline = Date.now() + wait * 1000;
-  for (;;) {
-    await expireStaleJobs(db);
-    const job = await claimOne(db, name, worker.capabilities);
-    if (job) return job;
-    const left = deadline - Date.now();
-    if (left <= 0 || signal?.aborted) return null;
-    // 等新任务的信号，或者最多等 5 秒再查一次（别的进程建的任务收不到信号）
-    await new Promise<void>((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        signals.off("job", done);
-        signal?.removeEventListener("abort", done);
-        resolve();
-      };
-      const timer = setTimeout(done, Math.min(left, 5000));
-      signals.on("job", done);
-      signal?.addEventListener("abort", done, { once: true });
-    });
-  }
+  await expireStaleJobs(db);
+  return claimOne(db, name, worker.capabilities);
 }
 
 const numbers = (value: unknown) =>
