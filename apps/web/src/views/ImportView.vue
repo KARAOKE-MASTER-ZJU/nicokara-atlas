@@ -239,6 +239,10 @@ const hasPendingSongs = (source: ImportSource) =>
   source.latest?.status === "pending" && source.latest.newSongs > 0;
 const hasPendingReviews = (source: ImportSource) =>
   (source.latest?.reviews ?? 0) > 0;
+// 待确认：还没导入的新歌，加上还没处理的核对项（每条也是一首歌）
+const pendingCount = (source: ImportSource) =>
+  (hasPendingSongs(source) ? source.latest!.newSongs : 0) +
+  (source.latest?.reviews ?? 0);
 function statusText(latest: NonNullable<ImportSource["latest"]>) {
   const label = statusNames[latest.status];
   return latest.status === "imported" && latest.result
@@ -662,11 +666,8 @@ const linkOf = (note?: string) => {
               <span v-if="activeJob(source)" class="soft-pill">{{
                 activeJob(source)!.status === "queued" ? "排队中" : "采集中"
               }}</span>
-              <span v-else-if="hasPendingSongs(source)" class="pending-note"
-                >待确认 {{ source.latest!.newSongs.toLocaleString() }} 首</span
-              >
-              <span v-else-if="hasPendingReviews(source)" class="review-pill"
-                >需人工核对 {{ source.latest!.reviews.toLocaleString() }}</span
+              <span v-else-if="pendingCount(source)" class="pending-note"
+                >待确认 {{ pendingCount(source).toLocaleString() }} 首</span
               >
             </div>
             <div class="proj-actions">
@@ -1993,15 +1994,6 @@ const linkOf = (note?: string) => {
   .soft-tag.is-warn {
     background: color-mix(in srgb, var(--warning) 10%, var(--surface));
     color: var(--warning);
-  }
-  .review-pill {
-    flex: none;
-    padding: 1px 7px;
-    border-radius: 5px;
-    background: color-mix(in srgb, var(--warning) 11%, var(--surface));
-    color: var(--warning);
-    font-size: 0.72rem;
-    font-weight: 600;
   }
   .btn-soft.is-accent {
     border-color: var(--accent-border);

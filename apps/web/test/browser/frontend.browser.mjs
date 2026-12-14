@@ -1285,13 +1285,10 @@ try {
   const llCard = importPage.locator("[data-source=lovelive]");
   const bdCard = importPage.locator("[data-source=bandori]");
   const imasCard = importPage.locator("[data-source=imas]");
-  await llCard.getByText("待确认 2 首", { exact: true }).waitFor();
+  // 2 首新歌加 1 条没处理的核对项
+  await llCard.getByText("待确认 3 首", { exact: true }).waitFor();
   assert.equal(await llCard.locator("[data-apply=lovelive]").count(), 1);
-  await bdCard
-    .locator(".review-pill")
-    .getByText("需人工核对 2", { exact: true })
-    .waitFor();
-  assert.equal(await bdCard.getByText(/待确认/).count(), 0);
+  await bdCard.getByText("待确认 2 首", { exact: true }).waitFor();
   assert.equal(await bdCard.locator("[data-apply=bandori]").count(), 0);
   assert.equal(await bdCard.locator("[data-discard=bandori]").count(), 0);
   await imasCard.locator("[data-preview=imas]").getByText("查看明细").waitFor();
