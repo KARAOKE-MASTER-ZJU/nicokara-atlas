@@ -8,11 +8,11 @@ After=network-online.target
 [Service]
 Type=simple
 DynamicUser=yes
-WorkingDirectory=/opt/nicokara-workers/current/vocal-worker
+WorkingDirectory=/opt/nicokara-vocal-worker/current/vocal-worker
 # ATLAS_URL、ATLAS_API_KEY（勾「人声检测」的 Key）
 EnvironmentFile=/etc/nicokara-atlas/vocal-worker.env
 Environment=VOCAL_THREADS=2
-ExecStart=/opt/nicokara-workers/venv/bin/python worker.py
+ExecStart=/opt/nicokara-vocal-worker/venv/bin/python worker.py
 Restart=on-failure
 RestartSec=30
 # 收到 SIGTERM 做完手上这一首就停（一首几秒），没做完的资源回到队列

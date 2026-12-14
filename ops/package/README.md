@@ -1,6 +1,6 @@
 # 用发布包部署站点
 
-推送 `v*` 标签后，GitHub Releases 会附带站点发布包 `nicokara-atlas-<版本>.tar.gz`、工作程序发布包 `nicokara-workers-<版本>.tar.gz`（部署见 [工作程序部署说明](../workers/README.md)）和包含两份校验值的 `SHA256SUMS`。也可以在仓库根目录运行 `ops/package/build.sh [版本]` 本地构建站点包，产物在 `outputs/site-package/<版本>/`。
+推送 `v*` 标签后，GitHub Releases 会附带站点发布包 `nicokara-atlas-<版本>.tar.gz`、企划导入发布包 `nicokara-importer-<版本>.tar.gz`、人声检测发布包 `nicokara-vocal-worker-<版本>.tar.gz`（两个工作程序的部署见 [工作程序部署说明](../workers/README.md)）和包含三份校验值的 `SHA256SUMS`。也可以在仓库根目录运行 `ops/package/build.sh [版本]` 本地构建站点包，产物在 `outputs/site-package/<版本>/`。
 
 发布包内自带构建好的后端、前端和 `ops/` 目录（站点与数据库配置、`switch.sh`、`nginx.conf`，以及备份服务、定时器和 `pg_dump`/`pg_restore` 包装脚本），服务器上不需要克隆仓库，也不需要安装 pnpm 或编译依赖。
 
@@ -10,13 +10,14 @@
 
 ### 1. 准备发布包和 Node
 
-新建或进入一个临时工作目录，从 GitHub Releases 下载发布包和 `SHA256SUMS`，校验并解出其中的 `ops/`（「首次部署」后续命令均在此目录执行；如果本机不部署工作程序，可省略下载 `nicokara-workers` 的那一行）：
+新建或进入一个临时工作目录，从 GitHub Releases 下载发布包和 `SHA256SUMS`，校验并解出其中的 `ops/`（「首次部署」后续命令均在此目录执行；本机不部署哪个工作程序就省略对应那一行）：
 
 ```sh
 VERSION=<版本>
 BASE="https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas/releases/download/${VERSION}"
 curl -fsSLO "${BASE}/nicokara-atlas-${VERSION}.tar.gz"
-curl -fsSLO "${BASE}/nicokara-workers-${VERSION}.tar.gz"
+curl -fsSLO "${BASE}/nicokara-importer-${VERSION}.tar.gz"
+curl -fsSLO "${BASE}/nicokara-vocal-worker-${VERSION}.tar.gz"
 curl -fsSLO "${BASE}/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
 tar -xzf "nicokara-atlas-${VERSION}.tar.gz" ops
@@ -115,13 +116,14 @@ sudo /opt/nicokara-atlas/node/bin/node \
 
 ## 升级
 
-从 GitHub Releases 下载新版本的站点包、工作程序包和 `SHA256SUMS` 到同一目录（Release 说明里会列出工作程序的标记，如「工作程序：`ebe3c23`」；本机不跑工作程序，或标记与本机 `/opt/nicokara-workers/current` 一致时，可省略 `nicokara-workers` 一行并跳过工作程序升级）：
+从 GitHub Releases 下载新版本的发布包和 `SHA256SUMS` 到同一目录（Release 说明里会分别列出「企划导入：`<标记>`」和「人声检测：`<标记>`」；本机不跑某个工作程序，或对应标记与本机 `/opt/nicokara-importer/current`、`/opt/nicokara-vocal-worker/current` 一致时，可省略对应那一行并跳过该程序升级）：
 
 ```sh
 VERSION=<版本>
 BASE="https://github.com/KARAOKE-MASTER-ZJU/nicokara-atlas/releases/download/${VERSION}"
 curl -fsSLO "${BASE}/nicokara-atlas-${VERSION}.tar.gz"
-curl -fsSLO "${BASE}/nicokara-workers-${VERSION}.tar.gz"
+curl -fsSLO "${BASE}/nicokara-importer-${VERSION}.tar.gz"
+curl -fsSLO "${BASE}/nicokara-vocal-worker-${VERSION}.tar.gz"
 curl -fsSLO "${BASE}/SHA256SUMS"
 ```
 

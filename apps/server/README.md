@@ -7,7 +7,7 @@
 | 站点 API 与静态文件           | [main.ts](src/main.ts)                   |
 | PostgreSQL 加密备份与恢复验证 | [备份与恢复命令](src/operations/backup/) |
 
-订阅扫描、失效检查和企划导入任务调度在可写站点的后台运行。`READ_ONLY=true` 时这些任务暂停。企划导入和人声检测是独立的工作程序（[企划导入](../importer/)、[人声检测](../vocal-worker/README.md)），安装步骤见 [systemd 服务说明](../../ops/workers/README.md)。
+订阅扫描、失效检查和企划导入任务调度在可写站点的后台运行。`READ_ONLY=true` 时这些任务暂停。企划导入和人声检测是各自独立打包的工作程序（[企划导入](../importer/)、[人声检测](../vocal-worker/README.md)），安装步骤见 [工作程序部署说明](../../ops/workers/README.md)。
 
 ## 发布与回滚
 
