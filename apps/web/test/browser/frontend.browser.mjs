@@ -879,6 +879,15 @@ try {
       vocal: "off",
     },
   );
+  let openReports = reviewLibrary.videos
+    .filter((video) => video.status === "unreviewed")
+    .map(({ id }) => ({
+      id: "report_" + id,
+      videoId: id,
+      kind: "wrong_vocal",
+      note: "",
+      createdAt: stamp,
+    }));
   let libraryReads = 0,
     queueReads = 0;
   const archiveReads = [];
@@ -940,7 +949,7 @@ try {
       return route.fulfill({
         json: {
           version: "2",
-          reports: [],
+          reports: openReports,
           excludedCounts: {
             songs: 1,
             videos: reviewLibrary.videos.filter((v) => v.status === "rejected")
@@ -999,7 +1008,16 @@ try {
       return route.fulfill({ json: { collections: [], favorites: [] } });
     if (url.pathname === "/api/resource-preferences")
       return route.fulfill({ json: {} });
-    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/reports")
+      return route.fulfill({ json: openReports });
+    if (url.pathname === "/api/reports/resolve") {
+      const { videoIds } = route.request().postDataJSON();
+      const before = openReports.length;
+      openReports = openReports.filter(
+        (report) => !videoIds.includes(report.videoId),
+      );
+      return route.fulfill({ json: { closed: before - openReports.length } });
+    }
     if (url.pathname === "/api/users/session")
       return currentUser
         ? route.fulfill({ json: currentUser })
@@ -1097,6 +1115,22 @@ try {
   await keepPage
     .locator("[data-review-tab=unreviewed][aria-current=page]")
     .waitFor();
+  // 逐条、批量处理报错后，原先未审核的资源回到待审核列表。
+  await keepPage.locator("[data-review-tab=reported]").click();
+  const reportedRow = keepPage.locator("[data-review-item=v_mark_approve]");
+  await reportedRow
+    .getByRole("button", { name: "已处理", exact: true })
+    .click();
+  await reportedRow.waitFor({ state: "detached" });
+  assert.deepEqual(
+    openReports.map((report) => report.videoId),
+    ["v_unrev_1", "v_unrev_2"],
+  );
+  await keepPage.getByRole("checkbox", { name: "全选", exact: true }).check();
+  await keepPage.getByRole("button", { name: "批量标为已处理" }).click();
+  await keepPage.getByText("没有未处理的报错", { exact: true }).waitFor();
+  assert.deepEqual(openReports, []);
+  await keepPage.locator("[data-review-tab=unreviewed]").click();
   // 标人声后在原位置继续通过；重新进入标签才采用新的完整度顺序。
   const reviewRows = keepPage.locator("[data-review-item]");
   const rowOrder = () =>

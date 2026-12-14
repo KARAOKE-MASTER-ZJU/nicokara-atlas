@@ -292,9 +292,9 @@ async function update(
   }
   if (entity === "song" && categoryIds)
     await repository.replaceCategories(client, current.id, categoryIds);
-  // 资源被排除后不再显示，它上面未处理的报错随之算作已解决
+  // 排除资源时一并关闭它的报错。
   if (entity === "video" && extra.reviewed_by && columns.status === "rejected")
-    await repository.resolveReports(client, [current.id], "resolved", actor);
+    await repository.resolveReports(client, [current.id], actor);
   const after = (await repository.readOne(client, entity, current.id))!;
   if (same(after, current)) return after;
   await repository.writeAudit(client, {
@@ -602,9 +602,9 @@ export async function reportVideo(
 }
 
 /**
- * 处理报错：把这些资源上未处理的报错标为已解决（改正了）或忽略（报错不成立）
- * @param input { videoIds, resolution: "resolved" | "ignored" }
- * @param actor 当前登录账号，须为管理员
+ * 关闭所选资源的所有未处理报错，保留资源的审核状态。
+ * @param input { videoIds }
+ * @param actor 有整理权限的登录账号
  */
 export async function resolveVideoReports(
   pool: Pick<Pool, "connect">,
@@ -621,13 +621,10 @@ export async function resolveVideoReports(
     throw fail(400, "请选择要处理的资源");
   if (input.videoIds.length > MAX_CHANGES)
     throw fail(400, `一次最多处理 ${MAX_CHANGES} 个资源`);
-  if (input.resolution !== "resolved" && input.resolution !== "ignored")
-    throw fail(400, "处理结果只能是已解决或忽略");
   useQuota(actor, input.videoIds.length);
   const ids = input.videoIds.map((id) => checkId(id, "资源"));
-  const resolution = input.resolution;
   const closed = await transaction(pool, (client) =>
-    repository.resolveReports(client, ids, resolution, actorKey(actor)),
+    repository.resolveReports(client, ids, actorKey(actor)),
   );
   return { closed };
 }

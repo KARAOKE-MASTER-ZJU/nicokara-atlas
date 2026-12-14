@@ -510,25 +510,19 @@ function review(
     label + " " + list.length + " 个资源",
   );
 }
-/** 报错的处理：已解决（改正了）或忽略（报错不成立），不改变审核状态 */
-function resolve(
-  list: readonly ReviewItem[],
-  resolution: "resolved" | "ignored",
-) {
+function resolve(list: readonly ReviewItem[]) {
   if (!list.length) return;
   const ids = list.map((item) => item.video.id);
   void act(
     ids,
     async () => {
-      await resolveReports(ids, resolution);
+      await resolveReports(ids);
       const closed = new Set(ids);
       reports.value = reports.value.filter(
         (report) => !closed.has(report.videoId),
       );
     },
-    (resolution === "resolved" ? "已标为解决：" : "已忽略：") +
-      list.length +
-      " 个资源的报错",
+    "已处理：" + list.length + " 个资源的报错",
   );
 }
 const picked = () =>
@@ -670,7 +664,7 @@ const hints: Record<ReviewTab, string> = {
   pending: "暂未在曲库显示，确认属于卡拉 OK 后放行或排除；排除后不会再收录",
   unreviewed: "未审核资源已在曲库显示，审核通过后移除「未审核」标记",
   reported:
-    "先在下方改正（例如更换关联歌曲），再标为已解决；报错不成立就忽略。处理报错不影响审核状态",
+    "先在下方改正（例如更换关联歌曲），再标为已处理。处理报错不影响审核状态",
   rejected:
     "被排除的歌曲和资源不在曲库显示，再次提交或导入也不会重新收录。资源撤销排除后回到待审核，歌曲直接恢复",
 };
@@ -743,25 +737,16 @@ const emptyText = {
                 批量排除
               </button>
             </template>
-            <template v-else-if="tab === 'reported' && account.canCurate">
-              <button
-                type="button"
-                class="good"
-                data-batch-resolve
-                :disabled="!picked().length"
-                @click="resolve(picked(), 'resolved')"
-              >
-                <AtlasIcon name="check" />批量标为已解决
-              </button>
-              <button
-                type="button"
-                data-batch-ignore
-                :disabled="!picked().length"
-                @click="resolve(picked(), 'ignored')"
-              >
-                批量忽略
-              </button>
-            </template>
+            <button
+              v-else-if="tab === 'reported' && account.canCurate"
+              type="button"
+              class="good"
+              data-batch-resolve
+              :disabled="!picked().length"
+              @click="resolve(picked())"
+            >
+              <AtlasIcon name="check" />批量标为已处理
+            </button>
             <button
               v-else-if="tab === 'rejected' && account.canCurate"
               type="button"
@@ -1372,27 +1357,16 @@ const emptyText = {
                   排除
                 </button>
               </template>
-              <template v-else-if="tab === 'reported' && account.canCurate">
-                <button
-                  type="button"
-                  class="good"
-                  :data-resolve-video="item.video.id"
-                  :disabled="processing.has(item.video.id)"
-                  title="已经改正，关闭报错"
-                  @click="resolve([item], 'resolved')"
-                >
-                  <AtlasIcon name="check" />已解决
-                </button>
-                <button
-                  type="button"
-                  :data-ignore-video="item.video.id"
-                  :disabled="processing.has(item.video.id)"
-                  title="报错不成立，关闭报错"
-                  @click="resolve([item], 'ignored')"
-                >
-                  忽略
-                </button>
-              </template>
+              <button
+                v-else-if="tab === 'reported' && account.canCurate"
+                type="button"
+                class="good"
+                :data-resolve-video="item.video.id"
+                :disabled="processing.has(item.video.id)"
+                @click="resolve([item])"
+              >
+                <AtlasIcon name="check" />已处理
+              </button>
               <button
                 v-else-if="tab === 'rejected' && account.canCurate"
                 type="button"

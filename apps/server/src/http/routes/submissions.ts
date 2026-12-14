@@ -46,7 +46,7 @@ export const submissionRoutes: FastifyPluginAsync<ApiOptions> = async (
     return reportVideo(pool, request.body, actor);
   });
 
-  // 处理报错：已解决或忽略（管理员）
+  // 有整理权限的账号可关闭报错。
   app.post<JsonRoute>("/api/reports/resolve", async (request) =>
     resolveVideoReports(pool, request.body, await account(pool, request)),
   );

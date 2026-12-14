@@ -432,9 +432,10 @@ test("报错需要登录，未绑定的普通账号也能提交。报错保留�
   const { db, call, video, memberId } = await setup({ boundMember: false });
   try {
     await call("POST", "/submissions", {
-      links: ["BV1aa411c7mA", "BV1bb411c7mB"],
+      links: ["BV1aa411c7mA"],
       reviewed: true,
     });
+    await call("POST", "/submissions", { links: ["BV1bb411c7mB"] });
     const a = (await video("BV1aa411c7mA")).id;
     const b = (await video("BV1bb411c7mB")).id;
     const guest = await call(
@@ -447,6 +448,7 @@ test("报错需要登录，未绑定的普通账号也能提交。报错保留�
     assert.equal(guest.body.message, "请先登录后再报错");
     for (const [videoId, kind] of [
       [a, "wrong_vocal"],
+      [a, "dead_link"],
       [b, "wrong_song"],
     ])
       assert.equal(
@@ -456,38 +458,31 @@ test("报错需要登录，未绑定的普通账号也能提交。报错保留�
     assert.equal((await video("BV1aa411c7mA")).status, "reviewed");
     assert.deepEqual(
       (await call("GET", "/reports")).body.map((r) => r.videoId).sort(),
-      [a, b].sort(),
+      [a, a, b].sort(),
     );
     await bindTestAccount(db, "member");
     const byMember = await call(
       "POST",
       "/reports/resolve",
-      { videoIds: [a], resolution: "resolved" },
+      { videoIds: [a] },
       "member",
     );
     assert.equal(byMember.status, 403);
     assert.equal(byMember.body.code, "CURATE_FORBIDDEN");
-    await call("POST", "/reports/resolve", {
-      videoIds: [a],
-      resolution: "resolved",
+    const handled = await call("POST", "/reports/resolve", {
+      videoIds: [a, b],
     });
-    await call("POST", "/reports/resolve", {
-      videoIds: [b],
-      resolution: "ignored",
-    });
+    assert.deepEqual(handled.body, { closed: 3 });
     assert.deepEqual((await call("GET", "/reports")).body, []);
+    assert.equal((await video("BV1aa411c7mA")).status, "reviewed");
+    assert.equal((await video("BV1bb411c7mB")).status, "unreviewed");
     const closed = await db.query(
-      "SELECT video_id,resolution,reporter FROM reports ORDER BY video_id",
+      "SELECT video_id FROM reports WHERE reporter=$1 AND resolved_at IS NOT NULL ORDER BY video_id",
+      ["user:" + memberId],
     );
-    const reporter = "user:" + memberId;
     assert.deepEqual(
-      closed.rows
-        .map((row) => [row.video_id, row.resolution, row.reporter])
-        .sort(),
-      [
-        [a, "resolved", reporter],
-        [b, "ignored", reporter],
-      ].sort(),
+      closed.rows.map((row) => row.video_id),
+      [a, a, b].sort(),
     );
     assert.equal(
       (await call("GET", "/reports", undefined, false)).status,

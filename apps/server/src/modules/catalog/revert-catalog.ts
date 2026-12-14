@@ -348,12 +348,7 @@ export async function writeCatalog(
               reviewed ? { reviewed_by: actor } : {},
             );
             if (reviewed && edits.status === "rejected")
-              await repository.resolveReports(
-                db,
-                [record.id],
-                "resolved",
-                actor,
-              );
+              await repository.resolveReports(db, [record.id], actor);
           }
         }
         if (
