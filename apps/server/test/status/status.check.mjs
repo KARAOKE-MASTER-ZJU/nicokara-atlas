@@ -302,11 +302,16 @@ test("失效检查是一条进行中的记录，暂停后接着累计进度，�
   }
 });
 
-test("服务重启时没跑完的扫描标为中断，失效检查继续", async () => {
-  const { db, status } = await setup();
+test("服务重启后中断的订阅可立即从断点续扫，失效检查继续", async () => {
+  const { db, call, status, bilibili } = await setup();
   try {
     await db.query(
-      `INSERT INTO task_runs(kind,label) VALUES('subscription','字幕组甲'),('availability','失效检查')`,
+      `INSERT INTO subscriptions(id,kind,target,name,running_since,last_run_at,cursor)
+        VALUES('u_resume','uploader','101','字幕组甲',now(),now(),'{"resume":{"page":3,"after":"cursor2"}}')`,
+    );
+    await db.query(
+      `INSERT INTO task_runs(kind,subject,label)
+        VALUES('subscription','u_resume','字幕组甲'),('availability',NULL,'失效检查')`,
     );
     await closeInterruptedRuns(db);
     const current = await status("admin-token");
@@ -314,7 +319,18 @@ test("服务重启时没跑完的扫描标为中断，失效检查继续", async
       current.running.map((r) => r.kind),
       ["availability"],
     );
+    assert.equal(current.recent[0].status, "failed");
     assert.equal(current.recent[0].error, "服务重启，扫描中断");
+    const [subscription] = (await call("GET", "/subscriptions")).body;
+    assert.equal(subscription.running, false);
+
+    const requests = [];
+    bilibili.readers.source = async ({ page, after }) => {
+      requests.push([page, after]);
+      return { page, items: [], finished: true };
+    };
+    await runDueSubscription(db, bilibili.readers);
+    assert.deepEqual(requests, [[3, "cursor2"]]);
   } finally {
     await db.end();
   }
