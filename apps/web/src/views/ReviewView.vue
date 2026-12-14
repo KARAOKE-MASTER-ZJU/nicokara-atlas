@@ -78,7 +78,7 @@ const choosing = ref(""),
 const searchInput = ref<HTMLInputElement[]>([]);
 const titleInput = ref<HTMLInputElement[]>([]);
 
-// 排除、撤销排除、处理报错要受信任账号；普通账号在审核页只能通过和改关联、人声
+// 排除、忽略、撤销排除、处理报错要受信任账号；普通账号在审核页只能通过和改关联、人声
 const account = useAccountStore();
 const excludedCounts = ref({ songs: 0, videos: 0 });
 const counts = computed(() => ({
@@ -428,7 +428,7 @@ function applySaved(result: CatalogChangeResult) {
   const songs = new Map(bySong.value);
   let songsChanged = false;
   const videos = new Map(current.videos.map((video) => [video.id, video]));
-  const rejected = new Set<string>();
+  const closedReports = new Set<string>();
   for (const record of result.records) {
     for (const changed of archiveWrites.values()) changed.add(record.id);
     if ("artists" in record) {
@@ -449,13 +449,23 @@ function applySaved(result: CatalogChangeResult) {
         record.status === "rejected" &&
         videos.get(record.id)?.status !== "rejected"
       )
-        rejected.add(record.id);
+        closedReports.add(record.id);
       videos.set(record.id, withUrl(record));
+    } else if (record.updatedAt === null) {
+      const removed = videos.get(record.id);
+      if (removed) {
+        if (removed.status === "rejected") {
+          excludedCounts.value.videos--;
+          pages.video.ids = pages.video.ids.filter((id) => id !== record.id);
+        }
+        videos.delete(record.id);
+        closedReports.add(record.id);
+      }
     }
   }
-  if (rejected.size)
+  if (closedReports.size)
     reports.value = reports.value.filter(
-      (report) => !rejected.has(report.videoId),
+      (report) => !closedReports.has(report.videoId),
     );
   snapshot.value = {
     ...current,
@@ -510,25 +520,31 @@ function review(
     label + " " + list.length + " 个资源",
   );
 }
-/** 报错的处理：已解决（改正了）或忽略（报错不成立），不改变审核状态 */
-function resolve(
-  list: readonly ReviewItem[],
-  resolution: "resolved" | "ignored",
-) {
+function ignore(list: readonly ReviewItem[]) {
+  if (!list.length) return;
+  void save(
+    list.map((item) => item.video.id),
+    list.map((item): CatalogChange => ({
+      type: "video.delete",
+      id: item.video.id,
+      expected: item.video.updatedAt,
+    })),
+    "已忽略 " + list.length + " 个资源",
+  );
+}
+function resolve(list: readonly ReviewItem[]) {
   if (!list.length) return;
   const ids = list.map((item) => item.video.id);
   void act(
     ids,
     async () => {
-      await resolveReports(ids, resolution);
+      await resolveReports(ids);
       const closed = new Set(ids);
       reports.value = reports.value.filter(
         (report) => !closed.has(report.videoId),
       );
     },
-    (resolution === "resolved" ? "已标为解决：" : "已忽略：") +
-      list.length +
-      " 个资源的报错",
+    "已处理：" + list.length + " 个资源的报错",
   );
 }
 const picked = () =>
@@ -670,7 +686,7 @@ const hints: Record<ReviewTab, string> = {
   pending: "暂未在曲库显示，确认属于卡拉 OK 后放行或排除；排除后不会再收录",
   unreviewed: "未审核资源已在曲库显示，审核通过后移除「未审核」标记",
   reported:
-    "先在下方改正（例如更换关联歌曲），再标为已解决；报错不成立就忽略。处理报错不影响审核状态",
+    "先在下方改正（例如更换关联歌曲），再标为已处理。处理报错不影响审核状态",
   rejected:
     "被排除的歌曲和资源不在曲库显示，再次提交或导入也不会重新收录。资源撤销排除后回到待审核，歌曲直接恢复",
 };
@@ -742,26 +758,27 @@ const emptyText = {
               >
                 批量排除
               </button>
-            </template>
-            <template v-else-if="tab === 'reported' && account.canCurate">
               <button
+                v-if="account.canCurate"
                 type="button"
-                class="good"
-                data-batch-resolve
-                :disabled="!picked().length"
-                @click="resolve(picked(), 'resolved')"
-              >
-                <AtlasIcon name="check" />批量标为已解决
-              </button>
-              <button
-                type="button"
+                class="quiet-ignore"
                 data-batch-ignore
                 :disabled="!picked().length"
-                @click="resolve(picked(), 'ignored')"
+                @click="ignore(picked())"
               >
                 批量忽略
               </button>
             </template>
+            <button
+              v-else-if="tab === 'reported' && account.canCurate"
+              type="button"
+              class="good"
+              data-batch-resolve
+              :disabled="!picked().length"
+              @click="resolve(picked())"
+            >
+              <AtlasIcon name="check" />批量标为已处理
+            </button>
             <button
               v-else-if="tab === 'rejected' && account.canCurate"
               type="button"
@@ -1336,7 +1353,7 @@ const emptyText = {
             </div>
 
             <div class="item-actions">
-              <!-- 窄屏：人声放到底部一行左侧，与通过 / 排除同排 -->
+              <!-- 窄屏：人声放到底部一行左侧，与通过 / 排除 / 忽略同排 -->
               <select
                 class="vocal-select narrow-only"
                 aria-label="人声"
@@ -1371,28 +1388,27 @@ const emptyText = {
                 >
                   排除
                 </button>
-              </template>
-              <template v-else-if="tab === 'reported' && account.canCurate">
                 <button
+                  v-if="account.canCurate"
                   type="button"
-                  class="good"
-                  :data-resolve-video="item.video.id"
-                  :disabled="processing.has(item.video.id)"
-                  title="已经改正，关闭报错"
-                  @click="resolve([item], 'resolved')"
-                >
-                  <AtlasIcon name="check" />已解决
-                </button>
-                <button
-                  type="button"
+                  class="quiet-ignore"
                   :data-ignore-video="item.video.id"
                   :disabled="processing.has(item.video.id)"
-                  title="报错不成立，关闭报错"
-                  @click="resolve([item], 'ignored')"
+                  @click="ignore([item])"
                 >
                   忽略
                 </button>
               </template>
+              <button
+                v-else-if="tab === 'reported' && account.canCurate"
+                type="button"
+                class="good"
+                :data-resolve-video="item.video.id"
+                :disabled="processing.has(item.video.id)"
+                @click="resolve([item])"
+              >
+                <AtlasIcon name="check" />已处理
+              </button>
               <button
                 v-else-if="tab === 'rejected' && account.canCurate"
                 type="button"
@@ -1653,6 +1669,19 @@ const emptyText = {
   }
   .ghost.accent {
     color: var(--accent);
+  }
+  .quiet-ignore {
+    min-block-size: var(--control-height);
+    padding: 4px 9px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--text-small);
+    font-weight: 500;
+  }
+  .quiet-ignore:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
   }
   .small {
     min-block-size: 30px;
@@ -2103,6 +2132,9 @@ const emptyText = {
   .item-actions button {
     min-inline-size: 64px;
   }
+  .item-actions .quiet-ignore {
+    min-inline-size: 44px;
+  }
   .more {
     display: flex;
     margin: 8px auto 12px;
@@ -2143,6 +2175,10 @@ const emptyText = {
     .review-batch:not(:has(.picked)) {
       display: none;
     }
+    .picked {
+      padding-inline-start: 0;
+      border-inline-start: 0;
+    }
     .title-row {
       flex-wrap: wrap;
       row-gap: 4px;
@@ -2174,6 +2210,8 @@ const emptyText = {
     .item-actions {
       inline-size: 100%;
       justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 6px;
     }
     .item-check ~ .item-actions {
       padding-inline-start: 30px;
@@ -2181,6 +2219,14 @@ const emptyText = {
     .item-actions > .vocal-select {
       margin: 0 auto 0 0;
       min-block-size: 32px;
+    }
+    .item-actions button:not(.quiet-ignore) {
+      min-inline-size: 48px;
+      padding-inline: 8px;
+    }
+    .item-actions .quiet-ignore {
+      min-inline-size: 40px;
+      padding-inline: 6px;
     }
     .create-fields {
       grid-template-columns: minmax(0, 1fr);

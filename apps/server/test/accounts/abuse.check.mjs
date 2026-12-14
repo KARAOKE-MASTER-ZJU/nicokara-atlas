@@ -383,7 +383,7 @@ test("普通账号只能补充曲库，整理要受信任账号，撤回只给�
       await call(
         "POST",
         "/reports/resolve",
-        { videoIds: ["v_member"], resolution: "ignored" },
+        { videoIds: ["v_member"] },
         "member",
       ),
       "处理报错",
@@ -427,7 +427,7 @@ test("普通账号只能补充曲库，整理要受信任账号，撤回只给�
         await call(
           "POST",
           "/reports/resolve",
-          { videoIds: ["v_member"], resolution: "ignored" },
+          { videoIds: ["v_member"] },
           "curator",
         )
       ).status,

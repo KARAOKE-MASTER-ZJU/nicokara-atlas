@@ -465,13 +465,12 @@ export async function insertReport(
 export async function resolveReports(
   client: PoolClient,
   videoIds: readonly string[],
-  resolution: "resolved" | "ignored",
   actor: string,
 ) {
   const result = await client.query(
-    `UPDATE reports SET resolved_at=now(),resolution=$2,resolved_by=$3
+    `UPDATE reports SET resolved_at=now(),resolved_by=$2
       WHERE video_id=ANY($1) AND resolved_at IS NULL`,
-    [videoIds, resolution, actor],
+    [videoIds, actor],
   );
   return result.rowCount ?? 0;
 }
