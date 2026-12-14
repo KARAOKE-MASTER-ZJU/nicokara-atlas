@@ -22,6 +22,8 @@ export interface BindDialogOptions {
 type Step = "input" | "verify" | "level" | "expired" | "success";
 
 const MAX_BIGINT = 9223372036854775807n;
+const BILIBILI_SPACE_URL = "https://space.bilibili.com/";
+const BILIBILI_SIGN_URL = "https://account.bilibili.com/account/setting";
 
 // 接受纯数字 UID 或个人空间链接（space.bilibili.com/数字、m.bilibili.com/space/数字）
 function parseBilibiliMid(raw: string): string | null {
@@ -223,17 +225,29 @@ defineExpose({ open: show, close });
       <p v-if="options.hint" class="dialog-hint" data-bind-hint>
         {{ options.hint }}
       </p>
-      <FormField
-        v-model="inputText"
-        label="B 站 UID"
-        name="bilibiliMid"
-        placeholder="UID 或个人空间链接"
-        autocomplete="off"
-        spellcheck="false"
-        autocorrect="off"
-        autocapitalize="none"
-        autofocus
-      />
+      <div class="uid-field">
+        <FormField
+          v-model="inputText"
+          label="B 站 UID"
+          name="bilibiliMid"
+          placeholder="UID 或个人空间链接"
+          autocomplete="off"
+          spellcheck="false"
+          autocorrect="off"
+          autocapitalize="none"
+          autofocus
+        />
+        <p class="dialog-hint">
+          <a
+            class="bind-link"
+            :href="BILIBILI_SPACE_URL"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-bind-space-link
+            >打开我的 B 站空间<AtlasIcon name="external"
+          /></a>
+        </p>
+      </div>
     </template>
 
     <template v-else-if="step === 'verify'">
@@ -258,7 +272,15 @@ defineExpose({ open: show, close });
         </button>
       </div>
       <p class="dialog-hint">
-        将验证码加入 B 站个人签名，保存后点击验证（15 分钟内有效）
+        将验证码加入
+        <a
+          class="bind-link"
+          :href="BILIBILI_SIGN_URL"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-bind-sign-link
+          >B 站个人签名<AtlasIcon name="external" /></a
+        >，保存后点击验证（15 分钟内有效）
       </p>
     </template>
 
@@ -303,7 +325,17 @@ defineExpose({ open: show, close });
           <span class="success-meta">UID {{ bound.mid }} · 已绑定</span>
         </div>
       </div>
-      <p class="dialog-hint">现在可恢复原有 B 站签名</p>
+      <p class="dialog-hint">
+        现在可恢复原有
+        <a
+          class="bind-link"
+          :href="BILIBILI_SIGN_URL"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-bind-sign-link
+          >B 站签名<AtlasIcon name="external"
+        /></a>
+      </p>
     </template>
 
     <StatusMessage
@@ -363,6 +395,36 @@ defineExpose({ open: show, close });
 
 <style scoped>
 @layer components {
+  .uid-field {
+    display: grid;
+    gap: 8px;
+  }
+  .bind-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    vertical-align: baseline;
+  }
+  .bind-link:hover {
+    color: var(--accent-hover);
+    text-decoration-color: currentColor;
+  }
+  .bind-link :deep(svg) {
+    inline-size: 13px;
+    block-size: 13px;
+    flex: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .bind-link {
+      transition:
+        color 150ms var(--ease-out),
+        text-decoration-color 150ms var(--ease-out);
+    }
+  }
   .uid-summary {
     display: flex;
     align-items: center;
