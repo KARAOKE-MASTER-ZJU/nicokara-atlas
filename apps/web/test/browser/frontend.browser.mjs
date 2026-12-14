@@ -2105,6 +2105,196 @@ try {
   assert.equal(await pref2.getAttribute("aria-pressed"), "true");
   await favPage.close();
 
+  // 审核页多 P 视频成组显示：默认收起、选部分呈半选态、整组选中后批量通过处理全部分 P
+  const groupPage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const groupVideos = [
+    {
+      id: "v_grp_p3",
+      songId: null,
+      bvid: "BV189wfzME8h",
+      cid: 303,
+      page: 3,
+      title: "打轴人难得聚在一起的上海anisong纯k局day2",
+      partTitle: "only my railgun",
+      uploaderMid: 12345678,
+      durationSec: 254,
+      vocal: "unknown",
+      available: true,
+      priority: 0,
+      status: "unreviewed",
+      keywords: [],
+      sourceTags: [],
+      updatedAt: stamp,
+    },
+    {
+      id: "v_grp_p1",
+      songId: null,
+      bvid: "BV189wfzME8h",
+      cid: 301,
+      page: 1,
+      title: "打轴人难得聚在一起的上海anisong纯k局day2",
+      partTitle: "开场 & 残酷な天使のテーゼ",
+      uploaderMid: 12345678,
+      durationSec: 180,
+      vocal: "unknown",
+      available: true,
+      priority: 0,
+      status: "unreviewed",
+      keywords: [],
+      sourceTags: [],
+      updatedAt: stamp,
+    },
+    {
+      id: "v_grp_p2",
+      songId: null,
+      bvid: "BV189wfzME8h",
+      cid: 302,
+      page: 2,
+      title: "打轴人难得聚在一起的上海anisong纯k局day2",
+      partTitle: "God knows...",
+      uploaderMid: 12345678,
+      durationSec: 257,
+      vocal: "unknown",
+      available: true,
+      priority: 0,
+      status: "unreviewed",
+      keywords: [],
+      sourceTags: [],
+      updatedAt: stamp,
+    },
+    {
+      id: "v_single_keep",
+      songId: "s_bind_01",
+      bvid: "BV1kA411z7x2",
+      cid: 304,
+      page: 1,
+      title: "普通单P卡拉OK",
+      partTitle: "",
+      uploaderMid: 12345678,
+      durationSec: 210,
+      vocal: "off",
+      available: true,
+      priority: 0,
+      status: "unreviewed",
+      keywords: [],
+      sourceTags: [],
+      updatedAt: stamp,
+    },
+  ];
+  const groupChangeBatches = [];
+  await groupPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/status")
+      return route.fulfill({ json: statusPayload });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/review/queue")
+      return route.fulfill({
+        json: {
+          version: "2",
+          reports: [],
+          excludedCounts: { songs: 0, videos: 0 },
+          songs: sampleLibrary.songs,
+          uploaders: sampleLibrary.uploaders,
+          videos: groupVideos,
+        },
+      });
+    if (url.pathname === "/api/changes") {
+      const body = route.request().postDataJSON();
+      groupChangeBatches.push(body.changes);
+      const records = body.changes.map((change) => {
+        const video = groupVideos.find((v) => v.id === change.id);
+        return { ...video, ...change.data, updatedAt: stamp };
+      });
+      return route.fulfill({ json: { version: "3", records } });
+    }
+    return route.continue();
+  });
+
+  await groupPage.goto(origin + "/review");
+  const groupItem = groupPage.locator('[data-review-group="BV189wfzME8h"]');
+  const groupCheck = groupPage.locator('[data-check-group="BV189wfzME8h"]');
+  await groupItem.waitFor();
+  await groupPage.locator("[data-review-item=v_single_keep]").waitFor();
+  // 默认收起，不渲染子分 P 行
+  assert.equal(await groupItem.locator("[data-review-item]").count(), 0);
+  await groupItem
+    .locator('[data-group-badge="BV189wfzME8h"]')
+    .getByText("3P", { exact: true })
+    .waitFor();
+
+  // 展开后按 P 号排，勾选其中一条时组头呈半选态
+  await groupItem.locator('[data-toggle-group="BV189wfzME8h"]').click();
+  const partIds = await groupItem
+    .locator("[data-review-item]")
+    .evaluateAll((els) => els.map((el) => el.dataset.reviewItem));
+  assert.deepEqual(partIds, ["v_grp_p1", "v_grp_p2", "v_grp_p3"]);
+  await groupItem
+    .locator("[data-review-item=v_grp_p1] input[type=checkbox]")
+    .check();
+  assert.deepEqual(
+    await groupCheck.evaluate((el) => ({
+      checked: el.checked,
+      indeterminate: el.indeterminate,
+    })),
+    { checked: false, indeterminate: true },
+  );
+  await groupItem
+    .locator('[data-group-badge="BV189wfzME8h"]')
+    .getByText("已选 1/3P", { exact: true })
+    .waitFor();
+  // 390px 窄屏无横向溢出
+  await groupPage.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await groupPage.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  );
+  await groupPage.setViewportSize({ width: 1200, height: 844 });
+
+  // 收起后再点组头复选框整组选中并批量通过：全部分 P 被处理，单 P 保留
+  await groupItem.locator('[data-toggle-group="BV189wfzME8h"]').click();
+  await groupCheck.check();
+  await groupItem
+    .locator('[data-group-badge="BV189wfzME8h"]')
+    .getByText("已选 3/3P", { exact: true })
+    .waitFor();
+  await groupPage.locator("[data-batch-approve]").click();
+  await groupItem.waitFor({ state: "detached" });
+  await groupPage.locator("[data-review-item=v_single_keep]").waitFor();
+  assert.equal(groupChangeBatches.length, 1);
+  assert.deepEqual(
+    groupChangeBatches[0].map((c) => [c.id, c.data.status]).sort(),
+    [
+      ["v_grp_p1", "reviewed"],
+      ["v_grp_p2", "reviewed"],
+      ["v_grp_p3", "reviewed"],
+    ],
+  );
+  await groupPage.close();
+
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
   );

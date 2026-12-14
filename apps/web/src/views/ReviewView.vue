@@ -67,6 +67,7 @@ const loaded = ref(false),
   processing = ref(new Set<string>()),
   error = ref("");
 const selected = ref(new Set<string>());
+const expandedGroups = ref(new Set<string>());
 const limit = ref(100);
 // 正在为哪条资源选歌 / 新建歌曲
 const choosing = ref(""),
@@ -157,8 +158,52 @@ watch(
   },
   { immediate: true },
 );
+type ReviewEntry =
+  | { readonly kind: "single"; readonly item: ReviewItem }
+  | {
+      readonly kind: "group";
+      readonly bvid: string;
+      readonly items: readonly ReviewItem[];
+    };
+
+// 同 BV 多分 P 聚成一组，位置取组里最靠前分 P 的原位，组内按 P 号排
+const entries = computed<ReviewEntry[]>(() => {
+  const byBvid = new Map<string, ReviewItem[]>();
+  for (const item of items.value) {
+    const list = byBvid.get(item.video.bvid);
+    if (list) list.push(item);
+    else byBvid.set(item.video.bvid, [item]);
+  }
+  const seen = new Set<string>();
+  const result: ReviewEntry[] = [];
+  for (const item of items.value) {
+    const peers = byBvid.get(item.video.bvid)!;
+    if (peers.length > 1) {
+      if (seen.has(item.video.bvid)) continue;
+      seen.add(item.video.bvid);
+      result.push({
+        kind: "group",
+        bvid: item.video.bvid,
+        items: [...peers].sort(
+          (a, b) =>
+            a.video.page - b.video.page || a.video.id.localeCompare(b.video.id),
+        ),
+      });
+    } else {
+      result.push({ kind: "single", item });
+    }
+  }
+  return result;
+});
+const visibleEntries = computed(() =>
+  tab.value === "rejected"
+    ? entries.value
+    : entries.value.slice(0, limit.value),
+);
 const visible = computed(() =>
-  tab.value === "rejected" ? items.value : items.value.slice(0, limit.value),
+  visibleEntries.value.flatMap((entry) =>
+    entry.kind === "group" ? entry.items : [entry.item],
+  ),
 );
 const songsOut = computed(() =>
   pages.song.ids.flatMap((id) => bySong.value.get(id) ?? []),
@@ -196,6 +241,7 @@ const matches = computed(() => {
 
 watch(tab, () => {
   selected.value = new Set();
+  expandedGroups.value = new Set();
   limit.value = 100;
   closeForms();
   archiveSearch.value = "";
@@ -261,6 +307,7 @@ onActivated(() => {
 });
 onDeactivated(() => {
   active = false;
+  expandedGroups.value = new Set();
   resetArchive();
   request++;
   reading = false;
@@ -291,6 +338,7 @@ function openArchive() {
 }
 function searchArchive() {
   selected.value.clear();
+  expandedGroups.value = new Set();
   closeForms();
   resetArchive();
   openArchive();
@@ -540,6 +588,45 @@ function toggleAll(checked: boolean) {
   selected.value = new Set(
     checked ? selectable.value.map((item) => item.video.id) : [],
   );
+}
+function groupSelection(group: Extract<ReviewEntry, { kind: "group" }>) {
+  const available = group.items.filter(
+    (item) => !processing.value.has(item.video.id),
+  );
+  const pickedCount = group.items.filter((item) =>
+    selected.value.has(item.video.id),
+  ).length;
+  const all =
+    available.length > 0 &&
+    available.every((item) => selected.value.has(item.video.id));
+  return {
+    pickedCount,
+    all,
+    some: pickedCount > 0 && !all,
+    disabled: !available.length,
+  };
+}
+function toggleGroup(
+  group: Extract<ReviewEntry, { kind: "group" }>,
+  checked: boolean,
+) {
+  const next = new Set(selected.value);
+  for (const item of group.items) {
+    if (processing.value.has(item.video.id)) continue;
+    if (checked) next.add(item.video.id);
+    else next.delete(item.video.id);
+  }
+  selected.value = next;
+}
+function toggleGroupOpen(bvid: string) {
+  const next = new Set(expandedGroups.value);
+  if (!next.delete(bvid)) next.add(bvid);
+  expandedGroups.value = next;
+}
+function groupUploader(group: Extract<ReviewEntry, { kind: "group" }>) {
+  const mid = group.items.find((item) => item.video.uploaderMid)?.video
+    .uploaderMid;
+  return mid ? uploaderName(uploaders.value, mid) : "";
 }
 
 const videoLink = (item: ReviewItem) =>
@@ -844,66 +931,416 @@ const emptyText = {
           资源 {{ excludedCounts.videos }}
         </h3>
       </template>
-      <ul v-if="visible.length" class="review-list">
+      <ul v-if="visibleEntries.length" class="review-list">
         <li
-          v-for="item in visible"
-          :key="item.video.id"
-          class="review-item"
-          :class="{ selected: selected.has(item.video.id) }"
-          :data-review-item="item.video.id"
+          v-for="entry in visibleEntries"
+          :key="
+            entry.kind === 'group' ? 'g:' + entry.bvid : entry.item.video.id
+          "
+          :class="entry.kind === 'group' ? 'review-group' : undefined"
+          :data-review-group="entry.kind === 'group' ? entry.bvid : undefined"
         >
-          <input
-            type="checkbox"
-            class="item-check"
-            :aria-label="'选择 ' + item.video.title"
-            :checked="selected.has(item.video.id)"
-            :disabled="processing.has(item.video.id)"
-            @change="
-              toggle(item.video.id, ($event.target as HTMLInputElement).checked)
-            "
-          />
-          <div class="item-main">
-            <div class="title-row">
-              <a
-                class="item-title"
-                :href="videoLink(item)"
-                target="_blank"
-                rel="noreferrer"
-                :title="item.video.title"
-                ><span
-                  >{{ item.video.title
-                  }}<template v-if="item.video.partTitle">
-                    · {{ item.video.partTitle }}</template
-                  ></span
-                ><AtlasIcon name="external"
-              /></a>
-              <span
-                v-for="reason in badgeReasons(item)"
-                :key="reason"
-                class="reason"
-                :data-reason="reason"
-                ><AtlasIcon name="alert" />{{ reasonText(item, reason) }}</span
-              >
+          <div
+            v-if="entry.kind === 'group'"
+            class="group-head"
+            :class="{ selected: groupSelection(entry).all }"
+          >
+            <input
+              type="checkbox"
+              class="item-check"
+              :aria-label="'选择整组 ' + entry.items[0]!.video.title"
+              :data-check-group="entry.bvid"
+              :checked="groupSelection(entry).all"
+              :indeterminate="groupSelection(entry).some"
+              :disabled="groupSelection(entry).disabled"
+              @change="
+                toggleGroup(entry, ($event.target as HTMLInputElement).checked)
+              "
+            />
+            <div class="item-main">
+              <div class="title-row">
+                <a
+                  class="item-title"
+                  :href="'https://www.bilibili.com/video/' + entry.bvid + '/'"
+                  target="_blank"
+                  rel="noreferrer"
+                  :title="entry.items[0]!.video.title"
+                  ><span>{{ entry.items[0]!.video.title }}</span
+                  ><AtlasIcon name="external"
+                /></a>
+                <span
+                  class="group-badge"
+                  :class="{
+                    'is-picked': groupSelection(entry).pickedCount > 0,
+                  }"
+                  :data-group-badge="entry.bvid"
+                  >{{
+                    groupSelection(entry).pickedCount > 0
+                      ? "已选 " +
+                        groupSelection(entry).pickedCount +
+                        "/" +
+                        entry.items.length +
+                        "P"
+                      : entry.items.length + "P"
+                  }}</span
+                >
+              </div>
+              <div class="item-meta">
+                <span v-if="groupUploader(entry)"
+                  ><span class="wide-only">UP 主：</span
+                  >{{ groupUploader(entry) }}</span
+                >
+                <span class="bvid">{{ entry.bvid }}</span>
+              </div>
             </div>
-            <div class="item-meta">
-              <span v-if="item.video.durationSec !== null">{{
-                duration(item.video.durationSec)
-              }}</span>
-              <span v-if="item.video.uploaderMid"
-                ><span class="wide-only">UP 主：</span
-                >{{ uploaderName(uploaders, item.video.uploaderMid) }}</span
+            <button
+              type="button"
+              class="group-toggle"
+              :aria-expanded="expandedGroups.has(entry.bvid)"
+              :data-toggle-group="entry.bvid"
+              @click="toggleGroupOpen(entry.bvid)"
+            >
+              {{
+                expandedGroups.has(entry.bvid)
+                  ? "收起"
+                  : "展开 " + entry.items.length + "P"
+              }}<AtlasIcon name="chevron" />
+            </button>
+          </div>
+          <div
+            v-for="item in entry.kind === 'group'
+              ? expandedGroups.has(entry.bvid)
+                ? entry.items
+                : []
+              : [entry.item]"
+            :key="item.video.id"
+            class="review-item"
+            :class="{
+              selected: selected.has(item.video.id),
+              'is-part': entry.kind === 'group',
+            }"
+            :data-review-item="item.video.id"
+          >
+            <input
+              type="checkbox"
+              class="item-check"
+              :aria-label="
+                '选择 ' +
+                (entry.kind === 'group'
+                  ? 'P' +
+                    item.video.page +
+                    ' ' +
+                    (item.video.partTitle || item.video.title)
+                  : item.video.title)
+              "
+              :checked="selected.has(item.video.id)"
+              :disabled="processing.has(item.video.id)"
+              @change="
+                toggle(
+                  item.video.id,
+                  ($event.target as HTMLInputElement).checked,
+                )
+              "
+            />
+            <div class="item-main">
+              <div class="title-row">
+                <span v-if="entry.kind === 'group'" class="part-tag"
+                  >P{{ item.video.page }}</span
+                >
+                <a
+                  class="item-title"
+                  :href="videoLink(item)"
+                  target="_blank"
+                  rel="noreferrer"
+                  :title="item.video.title"
+                  ><span v-if="entry.kind === 'group'">{{
+                    item.video.partTitle || item.video.title
+                  }}</span
+                  ><span v-else
+                    >{{ item.video.title
+                    }}<template v-if="item.video.partTitle">
+                      · {{ item.video.partTitle }}</template
+                    ></span
+                  ><AtlasIcon name="external"
+                /></a>
+                <span
+                  v-for="reason in badgeReasons(item)"
+                  :key="reason"
+                  class="reason"
+                  :data-reason="reason"
+                  ><AtlasIcon name="alert" />{{
+                    reasonText(item, reason)
+                  }}</span
+                >
+              </div>
+              <div class="item-meta">
+                <span v-if="item.video.durationSec !== null">{{
+                  duration(item.video.durationSec)
+                }}</span>
+                <template v-if="entry.kind !== 'group'">
+                  <span v-if="item.video.uploaderMid"
+                    ><span class="wide-only">UP 主：</span
+                    >{{ uploaderName(uploaders, item.video.uploaderMid) }}</span
+                  >
+                  <span class="bvid"
+                    >{{ item.video.bvid
+                    }}<template v-if="item.video.page > 1">
+                      P{{ item.video.page }}</template
+                    ></span
+                  >
+                </template>
+                <select
+                  class="vocal-select wide-only"
+                  aria-label="人声"
+                  :data-vocal="vocalOf(item)"
+                  :data-vocal-video="item.video.id"
+                  :value="vocalOf(item)"
+                  :disabled="processing.has(item.video.id)"
+                  @change="
+                    setVocal(item, ($event.target as HTMLSelectElement).value)
+                  "
+                >
+                  <option
+                    v-for="(name, id) in vocalNames"
+                    :key="id"
+                    :value="id"
+                  >
+                    {{ name }}
+                  </option>
+                </select>
+                <span
+                  v-if="
+                    tab === 'reported' && item.video.status === 'unreviewed'
+                  "
+                  class="state"
+                  >未审核，处理报错后回到待审核</span
+                >
+                <span
+                  v-if="
+                    !item.video.available &&
+                    !item.reasons.includes('unavailable')
+                  "
+                  class="dead"
+                  >链接已失效</span
+                >
+              </div>
+
+              <div
+                v-for="report in item.reports"
+                :key="report.id"
+                class="report-bar"
               >
-              <span class="bvid"
-                >{{ item.video.bvid
-                }}<template v-if="item.video.page > 1">
-                  P{{ item.video.page }}</template
-                ></span
+                <AtlasIcon name="flag" /><span
+                  ><b>{{
+                    reportKinds[report.kind as ReportKind] ?? report.kind
+                  }}</b
+                  >{{ report.note ? "：" + report.note : "" }}</span
+                >
+              </div>
+
+              <!-- 选择歌曲：搜索卡片接管关联槽 -->
+              <div
+                v-if="choosing === item.video.id"
+                class="slot search-card"
+                data-choose-song
               >
+                <div class="search-head">
+                  <AtlasIcon name="search" />
+                  <input
+                    ref="searchInput"
+                    v-model="query"
+                    :disabled="processing.has(item.video.id)"
+                    type="text"
+                    placeholder="输入歌名、别名或演唱者"
+                    aria-label="搜索歌曲"
+                    @keydown.esc="closeForms"
+                  />
+                  <button
+                    v-if="query"
+                    type="button"
+                    class="clear"
+                    :disabled="processing.has(item.video.id)"
+                    aria-label="清空"
+                    @click="query = ''"
+                  >
+                    <AtlasIcon name="close" />
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost"
+                    :disabled="processing.has(item.video.id)"
+                    @click="closeForms"
+                  >
+                    取消
+                  </button>
+                </div>
+                <ul v-if="matches.length" class="search-results">
+                  <li v-for="song in matches" :key="song.id">
+                    <button
+                      type="button"
+                      :disabled="
+                        processing.has(item.video.id) ||
+                        song.id === item.song?.id
+                      "
+                      @click="attach(item, song.id, song.title)"
+                    >
+                      <span class="song-name">
+                        <b>{{ song.title }}</b>
+                        <small v-if="song.artists.length">{{
+                          song.artists.join("、")
+                        }}</small>
+                      </span>
+                      <span class="link-text">{{
+                        song.id === item.song?.id ? "当前" : "关联"
+                      }}</span>
+                    </button>
+                  </li>
+                </ul>
+                <div class="search-foot">
+                  <span>{{
+                    query.trim()
+                      ? matches.length
+                        ? "找到 " + matches.length + " 首歌曲"
+                        : "没有找到"
+                      : "输入关键词搜索曲库"
+                  }}</span>
+                  <button
+                    type="button"
+                    class="ghost accent"
+                    :disabled="processing.has(item.video.id)"
+                    @click="startCreate(item)"
+                  >
+                    <AtlasIcon name="plus" />没有合适的？新建歌曲
+                  </button>
+                </div>
+              </div>
+
+              <!-- 新建歌曲 -->
+              <form
+                v-else-if="creating === item.video.id"
+                class="slot create-card"
+                @submit.prevent="create(item)"
+              >
+                <div class="create-head">新建歌曲并关联</div>
+                <div class="create-fields">
+                  <label
+                    >歌名<input
+                      ref="titleInput"
+                      v-model="newTitle"
+                      :disabled="processing.has(item.video.id)"
+                      name="songTitle"
+                      @keydown.esc="closeForms"
+                  /></label>
+                  <label
+                    >演唱者（多位用顿号分隔）<input
+                      v-model="newArtists"
+                      :disabled="processing.has(item.video.id)"
+                      name="songArtists"
+                      @keydown.esc="closeForms"
+                  /></label>
+                </div>
+                <div class="create-foot">
+                  <button
+                    type="button"
+                    :disabled="processing.has(item.video.id)"
+                    @click="closeForms"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    class="primary-button"
+                    :disabled="
+                      processing.has(item.video.id) || !newTitle.trim()
+                    "
+                  >
+                    新建并关联
+                  </button>
+                </div>
+              </form>
+
+              <!-- 已关联 -->
+              <div v-else-if="item.song" class="slot linked">
+                <AtlasIcon name="music" />
+                <span class="song-name inline">
+                  <b>{{ item.song.title }}</b>
+                  <small v-if="item.song.artists.length">{{
+                    item.song.artists.join("、")
+                  }}</small>
+                </span>
+                <button
+                  type="button"
+                  class="ghost"
+                  :disabled="processing.has(item.video.id)"
+                  @click="startChoose(item)"
+                >
+                  更换
+                </button>
+                <button
+                  type="button"
+                  class="ghost"
+                  :disabled="processing.has(item.video.id)"
+                  @click="detach(item)"
+                >
+                  解除
+                </button>
+              </div>
+
+              <!-- 未关联 -->
+              <div v-else class="slot unlinked">
+                <div class="unlinked-head">
+                  <span class="muted"
+                    ><AtlasIcon name="unlinked" />未关联歌曲</span
+                  >
+                  <button
+                    type="button"
+                    class="small"
+                    :disabled="processing.has(item.video.id)"
+                    @click="startChoose(item)"
+                  >
+                    <AtlasIcon name="search" />选择歌曲
+                  </button>
+                  <button
+                    type="button"
+                    class="small"
+                    data-create-song
+                    :disabled="processing.has(item.video.id)"
+                    @click="startCreate(item)"
+                  >
+                    <AtlasIcon name="plus" />新建歌曲
+                  </button>
+                </div>
+                <div
+                  v-for="song in item.candidates"
+                  :key="song.id"
+                  class="candidate"
+                >
+                  <span class="candidate-tag">同名候选</span>
+                  <span class="song-name inline">
+                    <b>{{ song.title }}</b>
+                    <small v-if="song.artists.length">{{
+                      song.artists.join("、")
+                    }}</small>
+                  </span>
+                  <button
+                    type="button"
+                    class="attach"
+                    :data-attach-to="song.id"
+                    :disabled="processing.has(item.video.id)"
+                    @click="attach(item, song.id, song.title)"
+                  >
+                    关联
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="item-actions">
+              <!-- 窄屏：人声放到底部一行左侧，与通过 / 排除同排 -->
               <select
-                class="vocal-select wide-only"
+                class="vocal-select narrow-only"
                 aria-label="人声"
                 :data-vocal="vocalOf(item)"
-                :data-vocal-video="item.video.id"
                 :value="vocalOf(item)"
                 :disabled="processing.has(item.video.id)"
                 @change="
@@ -914,294 +1351,58 @@ const emptyText = {
                   {{ name }}
                 </option>
               </select>
-              <span
-                v-if="tab === 'reported' && item.video.status === 'unreviewed'"
-                class="state"
-                >未审核，处理报错后回到待审核</span
-              >
-              <span
-                v-if="
-                  !item.video.available && !item.reasons.includes('unavailable')
-                "
-                class="dead"
-                >链接已失效</span
-              >
-            </div>
-
-            <div
-              v-for="report in item.reports"
-              :key="report.id"
-              class="report-bar"
-            >
-              <AtlasIcon name="flag" /><span
-                ><b>{{
-                  reportKinds[report.kind as ReportKind] ?? report.kind
-                }}</b
-                >{{ report.note ? "：" + report.note : "" }}</span
-              >
-            </div>
-
-            <!-- 选择歌曲：搜索卡片接管关联槽 -->
-            <div
-              v-if="choosing === item.video.id"
-              class="slot search-card"
-              data-choose-song
-            >
-              <div class="search-head">
-                <AtlasIcon name="search" />
-                <input
-                  ref="searchInput"
-                  v-model="query"
-                  :disabled="processing.has(item.video.id)"
-                  type="text"
-                  placeholder="输入歌名、别名或演唱者"
-                  aria-label="搜索歌曲"
-                  @keydown.esc="closeForms"
-                />
+              <template v-if="tab === 'unreviewed' || tab === 'pending'">
                 <button
-                  v-if="query"
                   type="button"
-                  class="clear"
+                  class="good"
+                  :data-approve-video="item.video.id"
                   :disabled="processing.has(item.video.id)"
-                  aria-label="清空"
-                  @click="query = ''"
+                  @click="review([item], 'reviewed')"
                 >
-                  <AtlasIcon name="close" />
+                  <AtlasIcon name="check" />通过
+                </button>
+                <button
+                  v-if="account.canCurate"
+                  type="button"
+                  class="neutral-danger"
+                  :data-reject-video="item.video.id"
+                  :disabled="processing.has(item.video.id)"
+                  @click="review([item], 'rejected')"
+                >
+                  排除
+                </button>
+              </template>
+              <template v-else-if="tab === 'reported' && account.canCurate">
+                <button
+                  type="button"
+                  class="good"
+                  :data-resolve-video="item.video.id"
+                  :disabled="processing.has(item.video.id)"
+                  title="已经改正，关闭报错"
+                  @click="resolve([item], 'resolved')"
+                >
+                  <AtlasIcon name="check" />已解决
                 </button>
                 <button
                   type="button"
-                  class="ghost"
+                  :data-ignore-video="item.video.id"
                   :disabled="processing.has(item.video.id)"
-                  @click="closeForms"
+                  title="报错不成立，关闭报错"
+                  @click="resolve([item], 'ignored')"
                 >
-                  取消
+                  忽略
                 </button>
-              </div>
-              <ul v-if="matches.length" class="search-results">
-                <li v-for="song in matches" :key="song.id">
-                  <button
-                    type="button"
-                    :disabled="
-                      processing.has(item.video.id) || song.id === item.song?.id
-                    "
-                    @click="attach(item, song.id, song.title)"
-                  >
-                    <span class="song-name">
-                      <b>{{ song.title }}</b>
-                      <small v-if="song.artists.length">{{
-                        song.artists.join("、")
-                      }}</small>
-                    </span>
-                    <span class="link-text">{{
-                      song.id === item.song?.id ? "当前" : "关联"
-                    }}</span>
-                  </button>
-                </li>
-              </ul>
-              <div class="search-foot">
-                <span>{{
-                  query.trim()
-                    ? matches.length
-                      ? "找到 " + matches.length + " 首歌曲"
-                      : "没有找到"
-                    : "输入关键词搜索曲库"
-                }}</span>
-                <button
-                  type="button"
-                  class="ghost accent"
-                  :disabled="processing.has(item.video.id)"
-                  @click="startCreate(item)"
-                >
-                  <AtlasIcon name="plus" />没有合适的？新建歌曲
-                </button>
-              </div>
-            </div>
-
-            <!-- 新建歌曲 -->
-            <form
-              v-else-if="creating === item.video.id"
-              class="slot create-card"
-              @submit.prevent="create(item)"
-            >
-              <div class="create-head">新建歌曲并关联</div>
-              <div class="create-fields">
-                <label
-                  >歌名<input
-                    ref="titleInput"
-                    v-model="newTitle"
-                    :disabled="processing.has(item.video.id)"
-                    name="songTitle"
-                    @keydown.esc="closeForms"
-                /></label>
-                <label
-                  >演唱者（多位用顿号分隔）<input
-                    v-model="newArtists"
-                    :disabled="processing.has(item.video.id)"
-                    name="songArtists"
-                    @keydown.esc="closeForms"
-                /></label>
-              </div>
-              <div class="create-foot">
-                <button
-                  type="button"
-                  :disabled="processing.has(item.video.id)"
-                  @click="closeForms"
-                >
-                  取消
-                </button>
-                <button
-                  type="submit"
-                  class="primary-button"
-                  :disabled="processing.has(item.video.id) || !newTitle.trim()"
-                >
-                  新建并关联
-                </button>
-              </div>
-            </form>
-
-            <!-- 已关联 -->
-            <div v-else-if="item.song" class="slot linked">
-              <AtlasIcon name="music" />
-              <span class="song-name inline">
-                <b>{{ item.song.title }}</b>
-                <small v-if="item.song.artists.length">{{
-                  item.song.artists.join("、")
-                }}</small>
-              </span>
+              </template>
               <button
+                v-else-if="tab === 'rejected' && account.canCurate"
                 type="button"
-                class="ghost"
+                :data-restore-video="item.video.id"
                 :disabled="processing.has(item.video.id)"
-                @click="startChoose(item)"
+                @click="review([item], 'unreviewed')"
               >
-                更换
-              </button>
-              <button
-                type="button"
-                class="ghost"
-                :disabled="processing.has(item.video.id)"
-                @click="detach(item)"
-              >
-                解除
+                撤销排除
               </button>
             </div>
-
-            <!-- 未关联 -->
-            <div v-else class="slot unlinked">
-              <div class="unlinked-head">
-                <span class="muted"
-                  ><AtlasIcon name="unlinked" />未关联歌曲</span
-                >
-                <button
-                  type="button"
-                  class="small"
-                  :disabled="processing.has(item.video.id)"
-                  @click="startChoose(item)"
-                >
-                  <AtlasIcon name="search" />选择歌曲
-                </button>
-                <button
-                  type="button"
-                  class="small"
-                  data-create-song
-                  :disabled="processing.has(item.video.id)"
-                  @click="startCreate(item)"
-                >
-                  <AtlasIcon name="plus" />新建歌曲
-                </button>
-              </div>
-              <div
-                v-for="song in item.candidates"
-                :key="song.id"
-                class="candidate"
-              >
-                <span class="candidate-tag">同名候选</span>
-                <span class="song-name inline">
-                  <b>{{ song.title }}</b>
-                  <small v-if="song.artists.length">{{
-                    song.artists.join("、")
-                  }}</small>
-                </span>
-                <button
-                  type="button"
-                  class="attach"
-                  :data-attach-to="song.id"
-                  :disabled="processing.has(item.video.id)"
-                  @click="attach(item, song.id, song.title)"
-                >
-                  关联
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="item-actions">
-            <!-- 窄屏：人声放到底部一行左侧，与通过 / 排除同排 -->
-            <select
-              class="vocal-select narrow-only"
-              aria-label="人声"
-              :data-vocal="vocalOf(item)"
-              :value="vocalOf(item)"
-              :disabled="processing.has(item.video.id)"
-              @change="
-                setVocal(item, ($event.target as HTMLSelectElement).value)
-              "
-            >
-              <option v-for="(name, id) in vocalNames" :key="id" :value="id">
-                {{ name }}
-              </option>
-            </select>
-            <template v-if="tab === 'unreviewed' || tab === 'pending'">
-              <button
-                type="button"
-                class="good"
-                :data-approve-video="item.video.id"
-                :disabled="processing.has(item.video.id)"
-                @click="review([item], 'reviewed')"
-              >
-                <AtlasIcon name="check" />通过
-              </button>
-              <button
-                v-if="account.canCurate"
-                type="button"
-                class="neutral-danger"
-                :data-reject-video="item.video.id"
-                :disabled="processing.has(item.video.id)"
-                @click="review([item], 'rejected')"
-              >
-                排除
-              </button>
-            </template>
-            <template v-else-if="tab === 'reported' && account.canCurate">
-              <button
-                type="button"
-                class="good"
-                :data-resolve-video="item.video.id"
-                :disabled="processing.has(item.video.id)"
-                title="已经改正，关闭报错"
-                @click="resolve([item], 'resolved')"
-              >
-                <AtlasIcon name="check" />已解决
-              </button>
-              <button
-                type="button"
-                :data-ignore-video="item.video.id"
-                :disabled="processing.has(item.video.id)"
-                title="报错不成立，关闭报错"
-                @click="resolve([item], 'ignored')"
-              >
-                忽略
-              </button>
-            </template>
-            <button
-              v-else-if="tab === 'rejected' && account.canCurate"
-              type="button"
-              :data-restore-video="item.video.id"
-              :disabled="processing.has(item.video.id)"
-              @click="review([item], 'unreviewed')"
-            >
-              撤销排除
-            </button>
           </div>
         </li>
       </ul>
@@ -1221,12 +1422,12 @@ const emptyText = {
         </button>
       </template>
       <button
-        v-else-if="items.length > limit"
+        v-else-if="entries.length > limit"
         type="button"
         class="ghost more"
         @click="limit += 100"
       >
-        显示更多（还有 {{ items.length - limit }} 个）
+        显示更多（还有 {{ entries.length - limit }} 项）
       </button>
     </div>
   </section>
@@ -1470,11 +1671,77 @@ const emptyText = {
     gap: 14px;
     padding: 16px 20px;
   }
-  .review-item + .review-item {
+  .review-list > li + li {
     border-block-start: 1px solid var(--line);
   }
   .review-item.selected {
     background: var(--subtle);
+  }
+  .review-group {
+    display: block;
+  }
+  .group-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 15px 20px;
+    background: var(--surface);
+  }
+  .group-head.selected {
+    background: var(--subtle);
+  }
+  .group-badge {
+    flex: none;
+    padding: 1px 7px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--subtle);
+    color: var(--secondary);
+    font-size: 0.75rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .group-badge.is-picked {
+    border-color: var(--accent);
+    background: var(--surface);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .group-toggle {
+    flex: none;
+    min-block-size: 30px;
+    padding: 0 10px;
+    font-size: var(--text-small);
+    white-space: nowrap;
+  }
+  .group-toggle :deep(svg) {
+    inline-size: 14px;
+    block-size: 14px;
+    transition: transform 150ms var(--ease-out);
+  }
+  .group-toggle[aria-expanded="true"] :deep(svg) {
+    transform: rotate(180deg);
+  }
+  .review-item.is-part {
+    padding-block: 13px;
+    padding-inline: 44px 20px;
+    border-block-start: 1px solid var(--line);
+    background: color-mix(in srgb, var(--subtle) 45%, var(--surface));
+  }
+  .review-item.is-part.selected {
+    background: var(--subtle);
+  }
+  .part-tag {
+    flex: none;
+    padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--secondary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
   }
   .item-check {
     margin-block-start: 5px;
@@ -1843,8 +2110,12 @@ const emptyText = {
 
   @media (max-width: 720px) {
     .review-head,
-    .review-item {
+    .review-item,
+    .group-head {
       padding-inline: 14px;
+    }
+    .review-item.is-part {
+      padding-inline: 24px 14px;
     }
     .tab-hint {
       padding-inline: 14px;
@@ -1890,8 +2161,12 @@ const emptyText = {
       flex: 1;
       justify-content: center;
     }
-    .review-item {
+    .review-item,
+    .group-head {
       flex-wrap: wrap;
+    }
+    .group-head > .group-toggle {
+      margin-inline-start: 30px;
     }
     .item-main {
       flex-basis: calc(100% - 30px);
