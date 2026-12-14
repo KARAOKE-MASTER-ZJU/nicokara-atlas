@@ -48,18 +48,19 @@ export async function deleteRun(db: DatabaseQuery, id: string) {
   await db.query("DELETE FROM task_runs WHERE id=$1::bigint", [id]);
 }
 
-/** 结束一条运行记录；error 不为空即为失败 */
+/** 结束一条运行记录，手动停止和运行失败分别显示。 */
 export async function finishRun(
   db: DatabaseQuery,
   id: string,
   progress: RunProgress,
   error: string | null = null,
   videoIds: readonly string[] = [],
+  stopped = false,
 ) {
   await updateRun(db, id, progress, videoIds);
   await db.query(
     `UPDATE task_runs SET status=$2,error=$3,finished_at=now() WHERE id=$1::bigint`,
-    [id, error ? "failed" : "done", error],
+    [id, stopped ? "stopped" : error ? "failed" : "done", error],
   );
 }
 

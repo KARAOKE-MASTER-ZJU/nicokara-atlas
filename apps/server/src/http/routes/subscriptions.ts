@@ -5,6 +5,7 @@ import {
   listSubscriptions,
   startAvailabilityCheck,
   startScan,
+  stopScan,
   updateSubscription,
 } from "@/modules/subscriptions/service.js";
 import {
@@ -62,6 +63,10 @@ export const subscriptionRoutes: FastifyPluginAsync<ApiOptions> = async (
       reply.code(202);
       return started;
     },
+  );
+
+  app.post<RecordRoute>("/api/subscriptions/:id/stop", async (request) =>
+    stopScan(pool, request.params.id, await account(pool, request)),
   );
 
   // 订阅与失效检查的设置和运行状态

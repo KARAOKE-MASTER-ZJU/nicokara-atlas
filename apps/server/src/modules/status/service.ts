@@ -17,7 +17,7 @@ export interface TaskRun {
   kind: RunKind;
   // 访客看不到手动添加的提交人
   label: string | null;
-  status: "running" | "done" | "failed";
+  status: "running" | "done" | "failed" | "stopped";
   progress: RunProgress;
   videoCount: number;
   // 具体错误只给管理员看

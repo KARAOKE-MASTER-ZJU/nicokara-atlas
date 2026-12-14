@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { transaction } from "@/infra/db/database.js";
 import { isBilibiliRejection } from "@atlas/bilibili";
 import type { Actor } from "@/modules/accounts/model.js";
 import {
@@ -58,6 +59,7 @@ export interface Subscription {
   readonly enabled: boolean;
   readonly intervalHours: number;
   readonly running: boolean;
+  readonly lastStopped: boolean;
   readonly lastRunAt: string | null;
   readonly lastResult: ScanResult | null;
   readonly lastError: string | null;
@@ -76,7 +78,7 @@ const STALE_RUN = "1 hour";
 
 const columns = `id,kind,target,name,enabled,interval_hours,
   running_since IS NOT NULL AND running_since > now()-interval '${STALE_RUN}' AS running,
-  to_json(last_run_at)#>>'{}' AS last_run_at,last_result,last_error,cursor`;
+  to_json(last_run_at)#>>'{}' AS last_run_at,last_result,last_error,last_stopped,cursor`;
 
 type Row = {
   id: string;
@@ -86,6 +88,7 @@ type Row = {
   enabled: boolean;
   interval_hours: number;
   running: boolean;
+  last_stopped: boolean;
   last_run_at: string | null;
   last_result: ScanResult | null;
   last_error: string | null;
@@ -106,6 +109,7 @@ const toSubscription = (row: Row): Subscription => ({
   enabled: row.enabled,
   intervalHours: row.interval_hours,
   running: row.running,
+  lastStopped: row.last_stopped,
   lastRunAt: row.last_run_at,
   lastResult: row.last_result,
   lastError: row.last_error,
@@ -242,6 +246,7 @@ export async function updateSubscription(
     ],
   );
   if (!result.rowCount) throw fail(404, "订阅不存在", "NOT_FOUND");
+  if (fields.enabled === false) await stopActive(key);
   return (await readSubscription(pool, key))!;
 }
 
@@ -251,10 +256,12 @@ export async function deleteSubscription(
   actor: Actor,
 ) {
   requireAdmin(actor);
+  const key = checkId(id);
   const result = await pool.query("DELETE FROM subscriptions WHERE id=$1", [
-    checkId(id),
+    key,
   ]);
   if (!result.rowCount) throw fail(404, "订阅不存在", "NOT_FOUND");
+  await stopActive(key);
   return { deleted: true };
 }
 
@@ -264,6 +271,47 @@ async function readSubscription(pool: Pool, id: string) {
     [id],
   );
   return result.rows[0] ? toSubscription(result.rows[0]) : null;
+}
+
+const activeScans = new Map<
+  string,
+  {
+    controller: AbortController;
+    done: Promise<ScanResult>;
+  }
+>();
+
+async function stopActive(id: string) {
+  const active = activeScans.get(id);
+  if (!active) return;
+  active.controller.abort();
+  await active.done;
+}
+
+export async function stopScan(pool: Pool, id: unknown, actor: Actor) {
+  requireAdmin(actor);
+  const key = checkId(id);
+  await stopActive(key);
+  const subscription = await readSubscription(pool, key);
+  if (!subscription) throw fail(404, "订阅不存在", "NOT_FOUND");
+  return subscription;
+}
+
+function runScan(
+  pool: Pool,
+  row: Row,
+  readers: SubmissionReaders,
+  parent?: AbortSignal,
+) {
+  const controller = new AbortController();
+  const signal = parent
+    ? AbortSignal.any([parent, controller.signal])
+    : controller.signal;
+  const done = scan(pool, row, readers, signal).finally(() => {
+    activeScans.delete(row.id);
+  });
+  activeScans.set(row.id, { controller, done });
+  return done;
 }
 
 /**
@@ -284,12 +332,15 @@ export async function startScan(
       throw fail(404, "订阅不存在", "NOT_FOUND");
     throw fail(409, "正在扫描，请稍后查看结果", "SUBSCRIPTION_RUNNING");
   }
-  void scan(pool, claimed, readers).catch(() => {});
+  void runScan(pool, claimed, readers).catch((error) =>
+    console.warn("Subscription scan failed", error),
+  );
   return { started: true };
 }
 
 /** 占用一个订阅（没有在扫描中的才能占用），返回它的配置 */
 async function claim(pool: Pool, id: string) {
+  if (activeScans.has(id)) return null;
   const result = await pool.query<Row>(
     `UPDATE subscriptions SET running_since=now()
       WHERE id=$1 AND (running_since IS NULL OR running_since < now()-interval '${STALE_RUN}')
@@ -307,7 +358,7 @@ async function scan(
   pool: Pool,
   subscription: Row,
   readers: SubmissionReaders,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Promise<ScanResult> {
   const counts: ScanResult = {
     found: 0,
@@ -343,6 +394,7 @@ async function scan(
   try {
     const limit = incremental ? LATER_SCAN_PAGES : FULL_SCAN_PAGES;
     while (page <= limit) {
+      signal.throwIfAborted();
       const result = await readers.source({
         kind: subscription.kind,
         input: subscription.target,
@@ -350,6 +402,7 @@ async function scan(
         after,
         signal,
       });
+      signal.throwIfAborted();
       if (!result.items) throw new Error(result.message || "来源列表读取失败");
       const items = result.items.filter(
         (item) => item.bvid && !item.unavailable,
@@ -389,6 +442,7 @@ async function scan(
         counts.created += results.filter((r) => r.status === "created").length;
         counts.failed += results.filter((r) => r.status === "failed").length;
         await updateRun(pool, run, { pages, ...counts }, createdIds(results));
+        signal.throwIfAborted();
         if (rejection) throw rejection;
       }
       await updateRun(pool, run, { pages: ++pages, ...counts });
@@ -403,18 +457,20 @@ async function scan(
     }
     cursor = { complete, sinceFull: fullPass ? 0 : sinceFull + 1 };
   } catch (error) {
-    if (isBilibiliRejection(error)) {
+    if (!signal.aborted && isBilibiliRejection(error)) {
       cursor = { ...subscription.cursor, resume: { page, after } };
     } else {
       errorMessage = (error as Error).message || "扫描失败";
       cursor = { complete, sinceFull: sinceFull + 1 };
     }
   }
-  await finish(pool, subscription.id, counts, errorMessage, cursor);
-  if (cursor.resume && pages === 0 && counts.created === 0)
-    await deleteRun(pool, run);
-  else await finishRun(pool, run, { pages, ...counts }, errorMessage);
-  return counts;
+  return finish(pool, subscription.id, run, {
+    counts,
+    pages,
+    error: errorMessage,
+    cursor,
+    stopped: signal.aborted,
+  });
 }
 
 const createdIds = (results: readonly PartResult[]) =>
@@ -428,7 +484,7 @@ async function scanVideo(
   subscription: Row,
   readers: SubmissionReaders,
   run: string,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Promise<ScanResult> {
   const counts: ScanResult = {
     found: 0,
@@ -451,6 +507,13 @@ async function scanVideo(
         signal,
       },
     );
+    counts.found = results.filter((r) => r.status !== "failed").length;
+    counts.created = results.filter((r) => r.status === "created").length;
+    created = createdIds(results);
+    counts.known = results.filter(
+      (r) => r.status === "exists" || r.status === "rejected",
+    ).length;
+    signal.throwIfAborted();
     if (rejection) throw rejection;
     const failure = results.find((r) => r.status === "failed");
     if (failure?.status === "failed") error = failure.message;
@@ -474,35 +537,62 @@ async function scanVideo(
         );
       }
     }
-    counts.found = results.filter((r) => r.status !== "failed").length;
-    counts.created = results.filter((r) => r.status === "created").length;
-    created = createdIds(results);
-    counts.known = results.filter(
-      (r) => r.status === "exists" || r.status === "rejected",
-    ).length;
   } catch (cause) {
-    if (isBilibiliRejection(cause)) cursor = { resume: { page: 1 } };
+    if (!signal.aborted && isBilibiliRejection(cause))
+      cursor = { resume: { page: 1 } };
     else error = (cause as Error).message || "扫描失败";
   }
-  await finish(pool, subscription.id, counts, error, cursor);
-  const pages = cursor.resume ? 0 : 1;
-  if (pages === 0 && counts.created === 0) await deleteRun(pool, run);
-  else await finishRun(pool, run, { pages, ...counts }, error, created);
-  return counts;
+  const pages = cursor.resume || signal.aborted ? 0 : 1;
+  return finish(pool, subscription.id, run, {
+    counts,
+    pages,
+    error,
+    cursor,
+    stopped: signal.aborted,
+    created,
+  });
 }
 
 async function finish(
   pool: Pool,
   id: string,
-  counts: ScanResult,
-  error: string | null,
-  cursor: Row["cursor"],
+  run: string,
+  {
+    counts,
+    pages,
+    error,
+    cursor,
+    stopped,
+    created = [],
+  }: {
+    counts: ScanResult;
+    pages: number;
+    error: string | null;
+    cursor: Row["cursor"];
+    stopped: boolean;
+    created?: readonly string[];
+  },
 ) {
-  await pool.query(
-    `UPDATE subscriptions SET running_since=NULL,last_run_at=now(),
-      last_result=$2,last_error=$3,cursor=$4 WHERE id=$1`,
-    [id, JSON.stringify(counts), error, JSON.stringify(cursor)],
-  );
+  if (stopped) error = null;
+  await transaction(pool, async (client) => {
+    await client.query(
+      `UPDATE subscriptions SET running_since=NULL,last_run_at=now(),
+        last_result=$2,last_error=$3,cursor=$4,last_stopped=$5 WHERE id=$1`,
+      [id, JSON.stringify(counts), error, JSON.stringify(cursor), stopped],
+    );
+    if (!stopped && cursor.resume && pages === 0 && counts.created === 0)
+      await deleteRun(client, run);
+    else
+      await finishRun(
+        client,
+        run,
+        { pages, ...counts },
+        error,
+        created,
+        stopped,
+      );
+  });
+  return counts;
 }
 
 /**
@@ -522,7 +612,7 @@ export async function runDueSubscription(
   const id = due.rows[0]?.id;
   if (!id) return null;
   const claimed = await claim(pool, id);
-  return claimed ? scan(pool, claimed, readers, signal) : null;
+  return claimed ? runScan(pool, claimed, readers, signal) : null;
 }
 
 /** 后台任务是否在本进程里运行，以及下一轮的时间（状态页显示） */

@@ -242,6 +242,98 @@ test("订阅扫描留下记录：成功的带进度与收录的资源，失败�
   }
 });
 
+test("停止扫描保留同一批已经收录的资源，停止后可以再次手动扫描", async (t) => {
+  const { db, call, status, bilibili } = await setup();
+  t.after(() => db.end());
+  bilibili.upload("BV1bb411c7mB", "第二首 KTV");
+  bilibili.upload("BV1aa411c7mA", "第一首 KTV");
+  const { body: sub } = await call("POST", "/subscriptions", { link: "101" });
+  const url = "/subscriptions/" + sub.id;
+  const second = Promise.withResolvers();
+  const read = bilibili.readers.video;
+  bilibili.readers.video = async (id, signal) => {
+    if (id === "BV1bb411c7mB") {
+      second.resolve();
+      await new Promise((resolve) =>
+        signal.addEventListener("abort", resolve, { once: true }),
+      );
+    }
+    return read(id);
+  };
+  await call("POST", url + "/run", {});
+  await second.promise;
+  assert.equal(
+    (await call("POST", url + "/stop", {}, "member-token")).status,
+    403,
+  );
+  const stopped = await call("POST", url + "/stop", {});
+  assert.equal(stopped.body.running, false);
+  assert.equal(stopped.body.lastStopped, true);
+  assert.equal(stopped.body.lastError, null);
+  assert.equal((await call("POST", url + "/stop", {})).status, 200);
+  const current = await status();
+  assert.equal(current.running.length, 0);
+  assert.equal(current.recent[0].status, "stopped");
+  assert.equal(current.recent[0].error, null);
+  assert.equal(current.recent[0].progress.created, 1);
+  assert.equal(current.recent[0].videoCount, 1);
+  assert.deepEqual(
+    (await call("GET", "/library?all=1")).body.videos.map((v) => v.bvid),
+    ["BV1aa411c7mA"],
+  );
+  bilibili.readers.video = read;
+  await call("POST", url + "/run", {});
+  const [finished] = await waitForIdle(call);
+  assert.equal(finished.lastStopped, false);
+  assert.equal(finished.lastResult.created, 1);
+});
+
+async function waitForIdle(call) {
+  for (;;) {
+    const { body } = await call("GET", "/subscriptions");
+    if (body.every((sub) => !sub.running)) return body;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+test("停用或删除订阅时停止正在读取的单视频扫描", async (t) => {
+  const { db, call, status, bilibili } = await setup();
+  t.after(() => db.end());
+  for (const [method, link] of [
+    ["PATCH", "BV1aa411c7mA"],
+    ["DELETE", "BV1bb411c7mB"],
+  ]) {
+    const { body: sub } = await call("POST", "/subscriptions", {
+      link,
+      name: link,
+    });
+    const url = "/subscriptions/" + sub.id;
+    const reading = Promise.withResolvers();
+    bilibili.readers.video = async (id, signal) => {
+      reading.resolve();
+      await new Promise((_, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        }),
+      );
+    };
+    await call("POST", url + "/run", {});
+    await reading.promise;
+    const result = await call(
+      method,
+      url,
+      method === "PATCH" ? { enabled: false } : {},
+    );
+    assert.equal(result.status, 200);
+    if (method === "PATCH") assert.equal(result.body.lastStopped, true);
+    assert.equal((await status()).running.length, 0);
+  }
+  assert.deepEqual(
+    (await status()).recent.map((run) => run.status),
+    ["stopped", "stopped"],
+  );
+});
+
 test("失效检查是一条进行中的记录，暂停后接着累计进度，查完后列出状态变了的资源", async () => {
   const { db, call, status, bilibili } = await setup();
   try {
