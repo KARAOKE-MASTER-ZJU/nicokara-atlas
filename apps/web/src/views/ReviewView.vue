@@ -27,6 +27,7 @@ import { splitWords } from "@/domain/library/edit-songs.ts";
 import { localId } from "@/domain/library/document.ts";
 import {
   candidateLookup,
+  reviewTabs,
   reasonNames,
   reviewCounts,
   reviewQueue,
@@ -55,7 +56,7 @@ import type {
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import { useAccountStore } from "@/features/account/account-store.ts";
 
-const props = defineProps<{ initialTab?: ReviewTab; tabRequest?: number }>();
+const tab = defineModel<ReviewTab>("tab", { required: true });
 const catalog = useCatalogStore(),
   notify = useNotice();
 const snapshot = shallowRef<CatalogSnapshot>(emptyCatalog);
@@ -65,7 +66,6 @@ const loaded = ref(false),
   loading = ref(true),
   processing = ref(new Set<string>()),
   error = ref("");
-const tab = ref<ReviewTab>(props.initialTab ?? "unreviewed");
 const selected = ref(new Set<string>());
 const limit = ref(100);
 // 正在为哪条资源选歌 / 新建歌曲
@@ -77,12 +77,6 @@ const choosing = ref(""),
 const searchInput = ref<HTMLInputElement[]>([]);
 const titleInput = ref<HTMLInputElement[]>([]);
 
-const tabs: { id: ReviewTab; label: string }[] = [
-  { id: "pending", label: "待入库" },
-  { id: "unreviewed", label: "待审核" },
-  { id: "reported", label: "被报错" },
-  { id: "rejected", label: "已排除" },
-];
 // 排除、撤销排除、处理报错要受信任账号；普通账号在审核页只能通过和改关联、人声
 const account = useAccountStore();
 const excludedCounts = ref({ songs: 0, videos: 0 });
@@ -185,13 +179,6 @@ watch(tab, () => {
   resetArchive();
   openArchive();
 });
-watch(
-  () => props.tabRequest,
-  () => {
-    if (props.initialTab) tab.value = props.initialTab;
-  },
-);
-
 let request = 0;
 let active = false;
 let reading = false;
@@ -589,7 +576,7 @@ const emptyText = {
       <header class="review-head">
         <nav class="review-tabs" aria-label="审核分类">
           <button
-            v-for="item in tabs"
+            v-for="item in reviewTabs"
             :key="item.id"
             type="button"
             :aria-current="tab === item.id ? 'page' : undefined"
