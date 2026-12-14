@@ -133,6 +133,7 @@ export async function submitLinks(
     source: "submission",
     signal,
   });
+  signal?.throwIfAborted();
   await recordSubmission(pool, actor, results);
   return { results };
 }
@@ -174,11 +175,13 @@ export async function collectVideos(
 
   const results: PartResult[] = [];
   for (const target of targets) {
+    // 中止时仍返回前面已经提交的分 P，供扫描记录统计。
+    if (signal?.aborted) break;
     let video: DetailedVideo;
     try {
       video = await readers.video(target.id, signal);
     } catch (error) {
-      signal?.throwIfAborted();
+      if (signal?.aborted) break;
       if (stopOnRejection && isBilibiliRejection(error))
         return { results, rejection: error };
       results.push({
@@ -188,6 +191,7 @@ export async function collectVideos(
       });
       continue;
     }
+    if (signal?.aborted) break;
     // 登记 UP 主（名字以最近一次读到的为准）
     const uploaderMid = Number(video.uploaderId) || null;
     if (uploaderMid)
@@ -320,6 +324,7 @@ export async function collectVideos(
         ...suggestion,
       });
     }
+    if (signal?.aborted) break;
     if (!changes.length) continue;
     try {
       // 刚读过视频详情，等于检查过一次可用性，失效检查不必马上再查
@@ -327,6 +332,7 @@ export async function collectVideos(
         item.status === "created" ? [item.id] : [],
       );
       const saved = await transaction(pool, async (client) => {
+        signal?.throwIfAborted();
         const result = await applyChanges(client, changes, actor, {
           collected: true,
         });
@@ -335,6 +341,7 @@ export async function collectVideos(
             "UPDATE videos SET checked_at=now() WHERE id=ANY($1)",
             [createdIds],
           );
+        signal?.throwIfAborted();
         return result;
       });
       const stamps = new Map(
@@ -346,6 +353,7 @@ export async function collectVideos(
         results.push(stamp ? { ...item, updatedAt: stamp } : item);
       }
     } catch (error) {
+      if (signal?.aborted) break;
       results.push({
         link: target.line,
         status: "failed",

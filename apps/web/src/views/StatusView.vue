@@ -79,10 +79,26 @@ async function load() {
     }
   }
 }
+const queuedSubscriptions = computed(
+  () => status.value?.queuedSubscriptions ?? [],
+);
+const taskMeta = computed(() => {
+  const parts: string[] = [];
+  const running = status.value?.running.length ?? 0;
+  const queued = queuedSubscriptions.value.length;
+  if (running) parts.push(running + " 个进行中");
+  if (queued) parts.push(queued + " 个排队中");
+  return parts.join(" · ");
+});
 function schedule() {
   clearTimeout(timer);
   if (!active || document.hidden) return;
-  timer = setTimeout(load, status.value?.running.length ? FAST_MS : SLOW_MS);
+  timer = setTimeout(
+    load,
+    status.value?.running.length || queuedSubscriptions.value.length
+      ? FAST_MS
+      : SLOW_MS,
+  );
 }
 function onVisibility() {
   if (!active) return;
@@ -524,11 +540,14 @@ const songText = (video: RunVideo) =>
       <section class="card" data-running>
         <header class="card-head">
           <h2 class="card-title">后台任务</h2>
-          <span v-if="status.running.length" class="card-meta"
-            >{{ status.running.length }} 个进行中</span
-          >
+          <span v-if="taskMeta" class="card-meta">{{ taskMeta }}</span>
         </header>
-        <p v-if="!status.running.length" class="idle">当前没有任务在运行</p>
+        <p
+          v-if="!status.running.length && !queuedSubscriptions.length"
+          class="idle"
+        >
+          当前没有任务在运行
+        </p>
         <div v-else class="tasks-body">
           <article
             v-for="run in status.running"
@@ -582,6 +601,23 @@ const songText = (video: RunVideo) =>
               </template>
             </p>
           </article>
+          <div
+            v-if="queuedSubscriptions.length"
+            class="queue-line"
+            data-queued-subscriptions
+          >
+            <span class="queue-label"><AtlasIcon name="clock" />排队中</span>
+            <ol class="queue-names">
+              <li
+                v-for="(name, index) in queuedSubscriptions"
+                :key="index + ':' + name"
+                class="queue-pill"
+              >
+                <span class="queue-idx">{{ index + 1 }}</span
+                ><span>{{ name }}</span>
+              </li>
+            </ol>
+          </div>
         </div>
         <footer v-if="next.length" class="schedule-foot">
           <span v-for="row in next" :key="row.label" class="sched-item">
@@ -623,6 +659,9 @@ const songText = (video: RunVideo) =>
                 <span v-if="run.status === 'failed'" class="fail-label"
                   ><AtlasIcon name="alert" />失败</span
                 >
+                <span v-else-if="run.status === 'stopped'" class="stopped-label"
+                  >已停止</span
+                >
                 <span
                   class="recent-time"
                   :title="clock(run.finishedAt ?? run.startedAt, now)"
@@ -645,7 +684,12 @@ const songText = (video: RunVideo) =>
                   <AtlasIcon name="chevron" />
                 </button>
               </div>
-              <p v-if="run.error" class="error-line">{{ run.error }}</p>
+              <p
+                v-if="run.error && run.status !== 'stopped'"
+                class="error-line"
+              >
+                {{ run.error }}
+              </p>
               <div v-if="expanded.get(run.id)" class="tray">
                 <p v-if="expanded.get(run.id)!.loading" class="tray-note">
                   正在载入…
@@ -1074,6 +1118,58 @@ const songText = (video: RunVideo) =>
   .warn-text {
     color: var(--warning);
   }
+  .queue-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding-inline: 2px;
+    font-size: 0.78rem;
+  }
+  .queue-label {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+    color: var(--muted);
+  }
+  .status-page .queue-label :deep(svg) {
+    inline-size: 13.5px;
+    block-size: 13.5px;
+    opacity: 0.8;
+  }
+  .queue-names {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    min-inline-size: 0;
+  }
+  .queue-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-inline-size: 100%;
+    padding: 2px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--subtle);
+    color: var(--ink);
+    font-size: 0.78rem;
+  }
+  .queue-pill > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .queue-idx {
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
   .schedule-foot {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1184,6 +1280,12 @@ const songText = (video: RunVideo) =>
     color: var(--danger);
     font-size: 0.75rem;
     font-weight: 600;
+  }
+  .stopped-label {
+    flex: none;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 500;
   }
   .status-page .fail-label :deep(svg) {
     inline-size: 13px;

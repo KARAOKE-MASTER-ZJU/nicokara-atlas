@@ -18,6 +18,7 @@ import {
   readMaintenance,
   runSubscription,
   startAvailabilityCheck,
+  stopSubscription,
   updateMaintenance,
   updateSubscription,
 } from "@/services/api/subscriptions-client.ts";
@@ -91,7 +92,9 @@ const intervals = [
   { value: 168, label: "每周" },
 ];
 const anyRunning = computed(
-  () => list.value.some((item) => item.running) || checking.value,
+  () =>
+    list.value.some((item) => item.running || item.queuePosition !== null) ||
+    checking.value,
 );
 
 let active = false;
@@ -157,8 +160,11 @@ async function add() {
       ...(name.value.trim() ? { name: name.value.trim() } : {}),
     });
     link.value = name.value = "";
-    notify("已订阅「" + created.name + "」，开始第一次扫描");
-    await runSubscription(created.id);
+    notify(
+      created.queuePosition !== null
+        ? "已订阅「" + created.name + "」，排队中"
+        : "已订阅「" + created.name + "」，开始第一次扫描",
+    );
     await load();
   } catch (cause) {
     notify(errorMessage(cause), "error");
@@ -168,12 +174,14 @@ async function add() {
 }
 
 async function change(item: Subscription, fields: SubscriptionFields) {
+  const wasActive = item.running || item.queuePosition !== null;
   pending.value = item.id;
   try {
     const updated = await updateSubscription(item.id, fields);
     list.value = list.value.map((entry) =>
       entry.id === updated.id ? updated : entry,
     );
+    if (fields.enabled === false && wasActive) await load();
   } catch (cause) {
     notify(errorMessage(cause), "error");
   } finally {
@@ -183,8 +191,42 @@ async function change(item: Subscription, fields: SubscriptionFields) {
 async function run(item: Subscription) {
   pending.value = item.id;
   try {
-    await runSubscription(item.id);
-    notify("已开始扫描「" + item.name + "」");
+    const updated = await runSubscription(item.id);
+    notify(
+      updated.queuePosition !== null
+        ? "「" + item.name + "」已加入扫描队列"
+        : "已开始扫描「" + item.name + "」",
+    );
+    await load();
+  } catch (cause) {
+    notify(errorMessage(cause), "error");
+  } finally {
+    pending.value = "";
+  }
+}
+async function stop(item: Subscription) {
+  pending.value = item.id;
+  try {
+    const updated = await stopSubscription(item.id);
+    list.value = list.value.map((entry) =>
+      entry.id === updated.id ? updated : entry,
+    );
+    notify("已停止扫描");
+    await load();
+  } catch (cause) {
+    notify(errorMessage(cause), "error");
+  } finally {
+    pending.value = "";
+  }
+}
+async function cancelQueue(item: Subscription) {
+  pending.value = item.id;
+  try {
+    const updated = await stopSubscription(item.id);
+    list.value = list.value.map((entry) =>
+      entry.id === updated.id ? updated : entry,
+    );
+    notify("已取消排队");
     await load();
   } catch (cause) {
     notify(errorMessage(cause), "error");
@@ -197,12 +239,14 @@ async function remove(item: Subscription) {
     !window.confirm("取消订阅「" + item.name + "」？已经收录的资源不受影响。")
   )
     return;
+  const wasActive = item.running || item.queuePosition !== null;
   pending.value = item.id;
   try {
     await deleteSubscription(item.id);
     if (editingId.value === item.id) cancelEdit();
     list.value = list.value.filter((entry) => entry.id !== item.id);
     notify("已取消订阅");
+    if (wasActive) await load();
   } catch (cause) {
     notify(errorMessage(cause), "error");
   } finally {
@@ -502,7 +546,13 @@ const statusTone = computed(() => {
               <span
                 class="status-dot"
                 :data-state="
-                  !item.enabled ? 'off' : item.lastError ? 'error' : 'on'
+                  !item.enabled
+                    ? 'off'
+                    : item.running
+                      ? 'scanning'
+                      : item.lastError
+                        ? 'error'
+                        : 'on'
                 "
               ></span>
               <form
@@ -586,15 +636,34 @@ const statusTone = computed(() => {
               ></button>
               <span class="divider-v"></span>
               <button
+                v-if="item.running"
+                type="button"
+                class="btn-soft is-stop"
+                :data-stop="item.id"
+                :disabled="rowBusy(item.id)"
+                @click="stop(item)"
+              >
+                <AtlasIcon name="stop" />停止扫描
+              </button>
+              <button
+                v-else-if="item.queuePosition !== null"
+                type="button"
+                class="btn-soft is-cancel-queue"
+                :data-cancel-queue="item.id"
+                :disabled="rowBusy(item.id)"
+                @click="cancelQueue(item)"
+              >
+                <AtlasIcon name="close" />取消排队
+              </button>
+              <button
+                v-else
                 type="button"
                 class="btn-soft"
                 :data-run="item.id"
-                :disabled="item.running || rowBusy(item.id)"
+                :disabled="rowBusy(item.id)"
                 @click="run(item)"
               >
-                <AtlasIcon name="refresh" />{{
-                  item.running ? "扫描中…" : "立即扫描"
-                }}
+                <AtlasIcon name="refresh" />立即扫描
               </button>
               <button
                 type="button"
@@ -612,7 +681,16 @@ const statusTone = computed(() => {
 
           <div class="sub-foot">
             <div class="sub-foot-left">
-              <template v-if="item.running"><span>正在扫描…</span></template>
+              <template v-if="item.running"
+                ><span class="scan-state is-scanning"
+                  ><AtlasIcon name="refresh" class="scan-spin" />正在扫描…</span
+                ></template
+              >
+              <template v-else-if="item.queuePosition !== null"
+                ><span class="scan-state is-queued"
+                  ><AtlasIcon name="clock" />排队中</span
+                ></template
+              >
               <template v-else>
                 <template v-if="!item.enabled"
                   ><span>已暂停定时扫描</span
@@ -622,6 +700,10 @@ const statusTone = computed(() => {
                   <span
                     >上次扫描 <strong>{{ ago(item.lastRunAt) }}</strong></span
                   >
+                  <template v-if="item.lastStopped">
+                    <span class="dot-sep">·</span>
+                    <span>已停止</span>
+                  </template>
                   <template v-if="item.lastResult && item.enabled">
                     <span class="dot-sep">·</span>
                     <span>{{ resultText(item) }}</span>
@@ -1043,6 +1125,26 @@ const statusTone = computed(() => {
   .status-dot[data-state="busy"] {
     background: var(--warning);
   }
+  .status-dot[data-state="scanning"] {
+    background: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+    animation: dot-pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes dot-pulse {
+    0%,
+    100% {
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+    }
+    50% {
+      box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 8%, transparent);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .status-dot[data-state="scanning"],
+    .scan-spin {
+      animation: none;
+    }
+  }
   .sub-name-btn {
     min-block-size: 28px;
     max-inline-size: 100%;
@@ -1237,6 +1339,34 @@ const statusTone = computed(() => {
     background: var(--hover);
     color: var(--ink);
   }
+  .btn-soft.is-stop {
+    border-color: var(--field-line);
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .subs-page .btn-soft.is-stop :deep(svg) {
+    inline-size: 11px;
+    block-size: 11px;
+    fill: currentColor;
+    color: var(--accent);
+  }
+  .btn-soft.is-stop:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .subs-page .btn-soft.is-stop:hover:not(:disabled) :deep(svg) {
+    color: var(--danger);
+  }
+  .btn-soft.is-cancel-queue {
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+  }
+  .btn-soft.is-cancel-queue:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
   .btn-icon-ghost {
     inline-size: 30px;
     min-block-size: 30px;
@@ -1274,6 +1404,34 @@ const statusTone = computed(() => {
   }
   .dot-sep {
     color: var(--line);
+  }
+  .scan-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .subs-page .scan-state :deep(svg) {
+    inline-size: 13.5px;
+    block-size: 13.5px;
+    flex: none;
+  }
+  .scan-state.is-scanning {
+    color: var(--accent);
+    font-weight: 500;
+  }
+  .scan-state.is-queued {
+    color: var(--secondary);
+  }
+  .subs-page .scan-state.is-queued :deep(svg) {
+    color: var(--muted);
+  }
+  .scan-spin {
+    animation: scan-spin 1.2s linear infinite;
+  }
+  @keyframes scan-spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
   .sub-error {
     color: var(--danger);
