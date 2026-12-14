@@ -11,8 +11,8 @@
 
 主机上的目录布局：
 
-- `/opt/nicokara-workers/releases/<版本>/`：各版本解压目录（含 `importer/`、`vocal-worker/`、`ops/`、`REVISION`）
-- `/opt/nicokara-workers/current`：指向当前版本（`releases/<版本>`）的软链接
+- `/opt/nicokara-workers/releases/<标记>/`：各版本解压目录（含 `importer/`、`vocal-worker/`、`ops/`、`REVISION`）。`<标记>` 是包内 `REVISION` 记录的短提交号，代表最后一次改动包内工作程序文件的提交；只要打进包的文件没变，不同版本发布包里的标记相同
+- `/opt/nicokara-workers/current`：指向当前版本（`releases/<标记>`）的软链接
 - `/opt/nicokara-workers/venv/`：Python 虚拟环境（仅跑人声检测的机器需要，放在版本目录外，升级不用重建）
 - `/etc/nicokara-atlas/importer.env`、`vocal-worker.env`：工作程序环境文件
 
@@ -30,10 +30,11 @@
 ```sh
 VERSION=<版本>
 sha256sum -c --ignore-missing SHA256SUMS
-mkdir -p "/opt/nicokara-workers/releases/${VERSION}"
-tar -xzf "nicokara-workers-${VERSION}.tar.gz" --no-same-owner -C "/opt/nicokara-workers/releases/${VERSION}"
-chmod -R a+rX "/opt/nicokara-workers/releases/${VERSION}"
-ln -sfn "releases/${VERSION}" /opt/nicokara-workers/current
+MARK=$(tar -xzOf "nicokara-workers-${VERSION}.tar.gz" REVISION)
+mkdir -p "/opt/nicokara-workers/releases/${MARK}"
+tar -xzf "nicokara-workers-${VERSION}.tar.gz" --no-same-owner -C "/opt/nicokara-workers/releases/${MARK}"
+chmod -R a+rX "/opt/nicokara-workers/releases/${MARK}"
+ln -sfn "releases/${MARK}" /opt/nicokara-workers/current
 ```
 
 ### 2. 建立 Python 虚拟环境（仅人声检测）
@@ -76,11 +77,29 @@ systemctl enable --now nicokara-importer nicokara-vocal-worker
 
 ## 升级
 
-按 [发布包部署说明](../package/README.md#升级) 的下载命令拿到新版本的 `nicokara-workers-<版本>.tar.gz` 和 `SHA256SUMS`（与站点同机时已在升级站点时一并下载），重做「安装」第 1 步使 `current` 指向新版本。
+先看 GitHub Release 说明里的「工作程序：`<标记>`」——如果与本机 `readlink /opt/nicokara-workers/current` 的末尾一致，工作程序无改动，本节整节跳过，不用下载也不用重启。
 
-随后直接同步依赖、服务文件并重启（这两步重复执行无副作用，每次升级都做，无需自行判断是否有变动；只跑企划导入时跳过 `pip install`，`restart` 只填本机启用的服务）：
+已下载新版本的 `nicokara-workers-<版本>.tar.gz` 和 `SHA256SUMS`（按 [发布包部署说明](../package/README.md#升级)）时，进入所在目录先校验并比对包内标记：
 
 ```sh
+VERSION=<版本>
+sha256sum -c --ignore-missing SHA256SUMS
+MARK=$(tar -xzOf "nicokara-workers-${VERSION}.tar.gz" REVISION)
+if [ "$(readlink /opt/nicokara-workers/current 2>/dev/null)" = "releases/${MARK}" ]; then
+  echo "工作程序无改动"
+else
+  echo "工作程序有改动（${MARK}），继续升级"
+fi
+```
+
+输出「工作程序无改动」时整节跳过，不解压也不重启。确认有改动后，再解压切换、同步依赖和服务文件并重启（同步依赖与安装服务文件重复执行无副作用，每次升级都做；只跑企划导入时跳过 `pip install`，`restart` 只填本机启用的服务）：
+
+```sh
+mkdir -p "/opt/nicokara-workers/releases/${MARK}"
+tar -xzf "nicokara-workers-${VERSION}.tar.gz" --no-same-owner -C "/opt/nicokara-workers/releases/${MARK}"
+chmod -R a+rX "/opt/nicokara-workers/releases/${MARK}"
+ln -sfn "releases/${MARK}" /opt/nicokara-workers/current
+
 # 仅跑人声检测的机器需要
 /opt/nicokara-workers/venv/bin/pip install -r /opt/nicokara-workers/current/vocal-worker/requirements.txt
 
@@ -91,4 +110,4 @@ systemctl restart nicokara-importer nicokara-vocal-worker
 
 停止或重启时手上的任务会报失败或超时收回，资源回到队列，重启后接着做。人声检测不领任务，重启后从曲库重新挑 `vocal` 为 `unknown` 的资源。
 
-需要回退时，将 `/opt/nicokara-workers/current` 重新指向旧版本（`ln -sfn releases/<旧版本> /opt/nicokara-workers/current`）再重启对应服务即可。
+需要回退时，将 `/opt/nicokara-workers/current` 重新指向旧标记（`ln -sfn releases/<旧标记> /opt/nicokara-workers/current`）再重启对应服务即可。
