@@ -118,6 +118,13 @@ test("没有演唱者的曲目记进需要人看；人工排除的曲目不收",
     reviews.map((r) => r.kind),
     ["no_vocal_version"],
   );
+  assert.equal(reviews[0].ref, "llfans:song:300");
+  assert.equal(reviews[0].note, "https://ll-fans.jp/data/song/300");
+  assert.deepEqual(
+    reviews[0].categories,
+    songs[1].series.map(({ name }) => ["LoveLive!", name]),
+  );
+  assert.deepEqual(reviews[0].artists, []);
 });
 
 test("采集：列表第 1 页从页面读、之后走分页接口，再逐首读页面；单页出错记下继续", async () => {

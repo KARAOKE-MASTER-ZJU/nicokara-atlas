@@ -1,3 +1,5 @@
+import type { ImportReviewKind } from "../../../packages/shared/src/rules/import-reviews.ts";
+
 /**
  * 导入程序交给本站的数据结构（与 POST /api/import/catalogs 一致，见 docs/importer.md §3）
  * 导入程序只通过 HTTP 与本站往来，不引用 apps/server 的代码
@@ -16,11 +18,10 @@ export interface ImportSong {
   note: string;
 }
 
-// 需要人看的情况（展示在导入预览里）
-export interface Review {
-  kind: string;
-  ref?: string;
-  title?: string;
+// 预览中的核对项保留采集到的歌曲字段，供管理员补录。
+export interface Review extends ImportSong {
+  kind: ImportReviewKind;
+  matches?: string[];
   detail?: string;
 }
 

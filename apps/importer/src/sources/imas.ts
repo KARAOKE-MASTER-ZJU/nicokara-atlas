@@ -87,14 +87,7 @@ export function toSong(
   const members = idols.length ? idols : names("cv");
   // 全员曲、总主题曲（关联偶像很多）一般不会按角色找，演唱者直接写品牌名
   const artists = members.length > MAX_LISTED_MEMBERS ? [brand] : members;
-  if (!members.length)
-    reviews.push({
-      kind: "missing_artist",
-      ref: REF + id,
-      title,
-      detail: "fujiwarahaji 没有列出演唱的偶像或声优",
-    });
-  return {
+  const song = {
     ref: REF + id,
     group: null,
     title,
@@ -103,6 +96,13 @@ export function toSong(
     categories: [["偶像大师", brand]],
     note: `https://fujiwarahaji.me/music/${detail.music_type}/${id}`,
   };
+  if (!members.length)
+    reviews.push({
+      ...song,
+      kind: "imported_without_artist",
+      detail: "fujiwarahaji 没有列出演唱的偶像或声优",
+    });
+  return song;
 }
 
 export const imas: Collector = {

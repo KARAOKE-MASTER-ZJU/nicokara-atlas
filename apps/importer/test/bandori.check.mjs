@@ -168,6 +168,49 @@ test("合并：标题与演唱者都相同才算同一首，编号用 Bestdori �
   );
 });
 
+test("缺少乐队或分类时保留可补录的字段，多首候选只供核对", () => {
+  const reviews = [];
+  fromBestdori(bestdori, bands, reviews);
+  const missing = reviews.find((r) => r.ref === "bestdori:music:273");
+  assert.deepEqual(missing.artists, []);
+  assert.deepEqual(missing.categories, [["BanG Dream!", "BanG Dream!翻唱曲"]]);
+  assert.equal(missing.note, "https://bestdori.com/info/songs/273");
+  fromMoenotes(moenotes, reviews);
+  const other = reviews.find((r) => r.kind === "unknown_category");
+  assert.deepEqual(other.artists, ["Ave Mujica"]);
+  assert.deepEqual(other.categories, [["BanG Dream!"]]);
+  assert.equal(other.note, "https://bdon.moe/music/100050");
+
+  const candidates = fromBestdori(
+    {
+      1: jp("甲", { musicTitle: ["甲", "共用译名"] }),
+      2: jp("乙", { musicTitle: ["乙", "共用译名"] }),
+    },
+    bands,
+    [],
+  );
+  const entry = {
+    kind: "original",
+    song: {
+      ...candidates[0].song,
+      ref: "moenotes:music:3",
+      title: "丙",
+      aliases: ["共用译名"],
+    },
+  };
+  const ambiguous = [];
+  assert.deepEqual(
+    mergeBandori(candidates, [entry], ambiguous).map((song) => song.ref),
+    ["bestdori:music:1", "bestdori:music:2"],
+  );
+  assert.deepEqual(ambiguous[0].matches, [
+    "bestdori:music:1",
+    "bestdori:music:2",
+  ]);
+  assert.equal(ambiguous[0].ref, "moenotes:music:3");
+  assert.equal(ambiguous[0].kind, "ambiguous_match");
+});
+
 test("采集合并两个来源的歌曲并报告完成进度", async () => {
   const tables = {
     MasterLiveMusic: moenotes.music,

@@ -67,7 +67,7 @@ async function main(args: string[]) {
     if (args.includes("--out") && out)
       await writeFile(out, JSON.stringify(catalog, null, 2) + "\n");
     console.log(
-      `${collector.name}：${catalog.songs.length} 首，需要人看 ${catalog.reviews.length} 条，失败 ${catalog.failures.length} 处`,
+      `${collector.name}：${catalog.songs.length} 首，采集提示 ${catalog.reviews.length} 条，失败 ${catalog.failures.length} 处`,
     );
     for (const review of catalog.reviews.slice(0, 20))
       console.log(

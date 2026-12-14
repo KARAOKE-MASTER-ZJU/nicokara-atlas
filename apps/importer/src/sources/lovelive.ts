@@ -136,7 +136,19 @@ export function toCatalog(songs: LlSongDetail[]): Catalog {
     if (!byArtist.size) {
       reviews.push({
         kind: "no_vocal_version",
+        ref: `llfans:song:${songId}`,
+        group: `llfans:song:${songId}`,
         title,
+        artists: [],
+        aliases: [
+          ...new Set(
+            song.songVersions
+              .map((version) => clean(version.name))
+              .filter((name) => name && name !== title),
+          ),
+        ],
+        categories,
+        note: `${ORIGIN}/data/song/${songId}`,
         detail: `LL-Fans 曲目 ${songId} 没有带演唱者的版本`,
       });
       continue;

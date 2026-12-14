@@ -10,7 +10,7 @@ import type { Catalog, Collector, Http, ImportSong, Review } from "../model.ts";
  *   分类「オリジナル」为原创，バーチャル / J-POP / アニメ / ゲーム 算进翻唱区，其他分类交给人看。
  * 「[FULL] …」「[超高難易度 SPECIAL] …」是同一首歌的另一张谱面：同一乐队已有这首歌就不另收。
  * 合并：先放 Bestdori，再放 Moenotes。Moenotes 的一首，标题或别名与已有某首完全一致（只做 NFC 与去首尾空格），
- * 且演唱者相同，就算同一首：别名并入，编号沿用 Bestdori 的；否则单独成一首。
+ * 且演唱者相同时，命中一首就并入其别名并沿用 Bestdori 编号，命中多首交给人核对，无匹配才另收。
  * 原创归到分类「BanG Dream! › BanG Dream!原创曲」，翻唱归到「BanG Dream! › BanG Dream!翻唱曲」，选「BanG Dream!」时两类都有。原创 / 翻唱的口径沿用旧代码（git 841344d^ 的 metadata/sources/bandori）
  */
 
@@ -94,11 +94,19 @@ export function fromBestdori(
     const band = String(song.bandId);
     const artist =
       band === COLLAB_BAND ? "" : clean(bands[band]?.bandName?.[0]);
+    const draft: ImportSong = {
+      ref: "bestdori:music:" + id,
+      group: null,
+      title,
+      artists: artist ? [artist] : [],
+      aliases: unique(song.musicTitle.slice(1) as string[], title),
+      categories: categoriesFor(kind),
+      note: `${BESTDORI}/info/songs/${id}`,
+    };
     if (!artist) {
       reviews.push({
         kind: "missing_artist",
-        ref: "bestdori:music:" + id,
-        title,
+        ...draft,
         detail: `Bestdori 歌曲 ${id} 没有可用的演唱者（bandId ${band}）`,
       });
       continue;
@@ -112,24 +120,12 @@ export function fromBestdori(
     ) {
       reviews.push({
         kind: "duplicate_entry",
-        ref: "bestdori:music:" + id,
-        title,
+        ...draft,
         detail: "Bestdori 里同一乐队的同名歌曲重复录入，只收第一首",
       });
       continue;
     }
-    (title === raw ? out : charts).push({
-      kind,
-      song: {
-        ref: "bestdori:music:" + id,
-        group: null,
-        title,
-        artists: [artist],
-        aliases: unique(song.musicTitle.slice(1) as string[], title),
-        categories: categoriesFor(kind),
-        note: `${BESTDORI}/info/songs/${id}`,
-      },
-    });
+    (title === raw ? out : charts).push({ kind, song: draft });
   }
   // 谱面条目：同一乐队已有这首歌就不另收，没有的用去掉前缀的标题收
   for (const chart of charts) {
@@ -172,23 +168,10 @@ export function fromMoenotes(
       : names.some((name) => COVER_CATEGORIES.has(name))
         ? "cover"
         : null;
-    if (!kind) {
-      reviews.push({
-        kind: "unknown_category",
-        ref,
-        title,
-        detail: "Moenotes 分类：" + (names.join("、") || "无"),
-      });
-      continue;
-    }
     const credit = japanese(music.bandNameTextID);
     const artists = credit
       ? [credit]
       : unique((music.bandIDs ?? []).map((id) => bands.get(String(id)) ?? ""));
-    if (!artists.length) {
-      reviews.push({ kind: "missing_artist", ref, title });
-      continue;
-    }
     const row = texts.get(String(music.titleTextID));
     const aliases = unique(
       [
@@ -199,18 +182,26 @@ export function fromMoenotes(
       ].filter((value): value is string => !!value && !/^Music_/.test(value)),
       title,
     );
-    out.push({
-      kind,
-      song: {
-        ref,
-        group: null,
-        title,
-        artists,
-        aliases,
-        categories: categoriesFor(kind),
-        note: `https://bdon.moe/music/${music.id}`,
-      },
-    });
+    const song: ImportSong = {
+      ref,
+      group: null,
+      title,
+      artists,
+      aliases,
+      categories: kind ? categoriesFor(kind) : [["BanG Dream!"]],
+      note: `https://bdon.moe/music/${music.id}`,
+    };
+    if (!kind) {
+      reviews.push({
+        ...song,
+        kind: "unknown_category",
+        detail: "Moenotes 分类：" + (names.join("、") || "无"),
+      });
+    } else if (!artists.length) {
+      reviews.push({ ...song, kind: "missing_artist" });
+    } else {
+      out.push({ kind, song });
+    }
   }
   return out;
 }
@@ -233,29 +224,31 @@ export function mergeBandori(
         isDeepStrictEqual(other.song.artists, entry.song.artists) &&
         [other.song.title, ...other.song.aliases].some((t) => titles.has(t)),
     );
-    if (matches.length !== 1) {
-      if (matches.length > 1)
-        reviews.push({
-          kind: "ambiguous_match",
-          ref: entry.song.ref,
-          title: entry.song.title,
-          detail: "对上了多首：" + matches.map((m) => m.song.ref).join("、"),
-        });
+    if (matches.length > 1) {
+      const refs = matches.map(({ song }) => song.ref);
+      reviews.push({
+        ...entry.song,
+        kind: "ambiguous_match",
+        matches: refs,
+        detail: "对上了多首：" + refs.join("、"),
+      });
+      continue;
+    }
+    if (!matches.length) {
       merged.push(entry);
       continue;
     }
     const target = matches[0]!;
-    if (target.kind !== entry.kind)
-      reviews.push({
-        kind: "type_conflict",
-        ref: target.song.ref,
-        title: target.song.title,
-        detail: `Bestdori 判为${target.kind === "original" ? "原创" : "翻唱"}，Moenotes 判为${entry.kind === "original" ? "原创" : "翻唱"}；按 Bestdori`,
-      });
     target.song.aliases = unique(
       [...target.song.aliases, entry.song.title, ...entry.song.aliases],
       target.song.title,
     );
+    if (target.kind !== entry.kind)
+      reviews.push({
+        kind: "type_conflict",
+        ...target.song,
+        detail: `Bestdori 判为${target.kind === "original" ? "原创" : "翻唱"}，Moenotes 判为${entry.kind === "original" ? "原创" : "翻唱"}；按 Bestdori`,
+      });
   }
   return merged.map((entry) => entry.song);
 }
