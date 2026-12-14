@@ -38,10 +38,12 @@ import type {
 } from "@/services/api/import-client.ts";
 import { readSiteStatus } from "@/services/api/status-client.ts";
 import type { TaskRun } from "@/services/api/status-client.ts";
+import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import { useSubmissionStore } from "@/features/submissions/submission-store.ts";
 
 const emit = defineEmits<{ openSong: [songId: string] }>();
 const notify = useNotice();
+const catalog = useCatalogStore();
 const submissions = useSubmissionStore();
 // 企划的显示顺序
 const order = ["lovelive", "bandori", "imas"];
@@ -462,6 +464,7 @@ function apply(source: ImportSource) {
   void act(source.id, async () => {
     const result = await applyCatalog(latest.id);
     previews.delete(source.id);
+    await catalog.reload();
     notify(
       "已导入 " +
         (result.result?.created ?? 0).toLocaleString() +
