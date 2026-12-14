@@ -38,19 +38,6 @@ test("状态页的时间：今天只写时分，相邻的写昨天 / 明天，�
 test("最近动态的标题与结果：为 0 的次要数字不写；进行中任务的进度写在右上角", () => {
   assert.equal(
     runSummary(
-      run("subscription", {
-        pages: 2,
-        found: 3,
-        created: 2,
-        known: 0,
-        skipped: 1,
-        failed: 0,
-      }),
-    ),
-    "新收录 2 · 已在库 0 · 跳过非卡拉 OK 1",
-  );
-  assert.equal(
-    runSummary(
       run(
         "subscription",
         { pages: 3, created: 1, known: 4 },

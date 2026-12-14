@@ -89,7 +89,6 @@ export function runSummary(run: TaskRun) {
         ? [
             "新收录 " + p("created"),
             "已在库 " + p("known"),
-            optional("跳过非卡拉 OK", "skipped"),
             optional("失败", "failed"),
           ]
         : [

@@ -497,7 +497,6 @@ test("LoveLive! 合唱可用一位成员挂歌，组合名和同歌的不同原�
     assert.equal(applied.status, 200, JSON.stringify(applied.body));
     const sub = await call("POST", "/subscriptions", {
       link: "https://space.bilibili.com/101",
-      keywordFilter: false,
     });
     assert.equal(sub.status, 201, JSON.stringify(sub.body));
     await runDueSubscription(db, readers);
