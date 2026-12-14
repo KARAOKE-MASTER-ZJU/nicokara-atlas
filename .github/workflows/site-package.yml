@@ -20,24 +20,34 @@ jobs:
         with: { cache: true }
       - name: Build site package
         run: ops/package/build.sh "$REVISION"
-      - name: Build worker package
-        run: ops/workers/build.sh "$REVISION"
+      - name: Build worker packages
+        run: |
+          ops/workers/build.sh importer "$REVISION"
+          ops/workers/build.sh vocal-worker "$REVISION"
       - name: Collect release files
         run: |
           site="outputs/site-package/$REVISION"
           workers="outputs/worker-package/$REVISION"
+          importer="nicokara-importer-$REVISION.tar.gz"
+          vocal="nicokara-vocal-worker-$REVISION.tar.gz"
           release="$RUNNER_TEMP/release"
           mkdir "$release"
-          cp "$site/nicokara-atlas-$REVISION.tar.gz" "$workers/nicokara-workers-$REVISION.tar.gz" "$release/"
-          cat "$site/SHA256SUMS" "$workers/SHA256SUMS" > "$release/SHA256SUMS"
-          (cd "$release" && sha256sum -c --ignore-missing SHA256SUMS)
-      - name: Smoke test the worker package
+          cp "$site/nicokara-atlas-$REVISION.tar.gz" "$workers/$importer" "$workers/$vocal" "$release/"
+          cat "$site/SHA256SUMS" "$workers/$importer.sha256" "$workers/$vocal.sha256" > "$release/SHA256SUMS"
+          (cd "$release" && sha256sum -c SHA256SUMS)
+      - name: Smoke test the importer package
         shell: bash
         run: |
-          mkdir "$RUNNER_TEMP/workers"
-          tar -xzf "$RUNNER_TEMP/release/nicokara-workers-$REVISION.tar.gz" -C "$RUNNER_TEMP/workers"
-          cd "$RUNNER_TEMP/workers"
+          mkdir "$RUNNER_TEMP/importer-package"
+          cd "$RUNNER_TEMP/importer-package"
+          tar -xzf "$RUNNER_TEMP/release/nicokara-importer-$REVISION.tar.gz"
           node importer/src/cli.ts | grep -F '用法：'
+      - name: Smoke test the vocal worker package
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/vocal-package"
+          cd "$RUNNER_TEMP/vocal-package"
+          tar -xzf "$RUNNER_TEMP/release/nicokara-vocal-worker-$REVISION.tar.gz"
           cd vocal-worker
           python3 -c 'import worker, analyze, download, scoring'
           test -s models/singing-mobilenetv2.onnx
@@ -86,17 +96,20 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with: { name: release-packages }
-      - name: Publish the tested package
+      - name: Publish the tested packages
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag=$GITHUB_REF_NAME
-          assets=("nicokara-atlas-$tag.tar.gz" "nicokara-workers-$tag.tar.gz" SHA256SUMS)
-          mark=$(tar -xzOf "nicokara-workers-$tag.tar.gz" REVISION)
-          note="工作程序：\`$mark\`"
+          importer="nicokara-importer-$tag.tar.gz"
+          vocal="nicokara-vocal-worker-$tag.tar.gz"
+          assets=("nicokara-atlas-$tag.tar.gz" "$importer" "$vocal" SHA256SUMS)
+          importer_mark=$(tar -xzOf "$importer" REVISION)
+          vocal_mark=$(tar -xzOf "$vocal" REVISION)
+          note=$(printf '%s\n' "企划导入：\`$importer_mark\`" "人声检测：\`$vocal_mark\`")
           if notes=$(gh release view "$tag" --json body --jq .body); then
-            notes=$(sed -E "/^工作程序：\`[0-9a-f]+\`[[:space:]]*$/d" <<< "$notes")
+            notes=$(sed -E "/^(工作程序|企划导入|人声检测)：\`[0-9a-f]+\`[[:space:]]*$/d" <<< "$notes")
             edit=(--notes "${notes:+$notes$'\n\n'}$note")
             if [[ $tag == *-* ]]; then edit+=(--prerelease); fi
             gh release upload "$tag" "${assets[@]}" --clobber

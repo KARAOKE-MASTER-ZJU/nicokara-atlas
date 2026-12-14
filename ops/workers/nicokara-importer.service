@@ -9,7 +9,7 @@ After=network-online.target
 Type=simple
 DynamicUser=yes
 # 导入程序直接用 Node 24 运行发布包里的 TypeScript 源码
-WorkingDirectory=/opt/nicokara-workers/current/importer
+WorkingDirectory=/opt/nicokara-importer/current/importer
 # ATLAS_URL、ATLAS_API_KEY（导入页添加工作程序时勾「企划导入」得到的 Key）
 EnvironmentFile=/etc/nicokara-atlas/importer.env
 # 外部页面缓存（LL-Fans、fujiwarahaji 的详情页，平时只读新歌）
