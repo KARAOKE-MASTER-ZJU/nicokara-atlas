@@ -6,7 +6,7 @@ import {
   parseImportSource,
 } from "@atlas/bilibili";
 import { planSourceImport } from "@atlas/shared/rules/new-resource-rules";
-import { withVisitor } from "../helpers/bilibili-visitor.mjs";
+import { withVisitor } from "../../../tests/helpers/bilibili-visitor.mjs";
 
 const bvid = "BV1fpv6BaEHD";
 const policy = {

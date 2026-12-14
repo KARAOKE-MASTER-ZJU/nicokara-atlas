@@ -28,7 +28,6 @@ export function checkRepository({
   staged = true,
   range,
   allHistory = false,
-  head = "HEAD",
 } = {}) {
   const git = (args, options = {}) =>
     execFileSync("git", args, {
@@ -162,7 +161,7 @@ export function checkRepository({
       if (!match || match[1].includes("..") || match[2].includes(".."))
         throw new Error("Use --range <base>..<head>");
       revisions = `${revision(match[1])}..${revision(match[2])}`;
-    } else revisions = revision(head);
+    } else revisions = revision("HEAD");
     const ids = git(["rev-list", revisions, "--"])
       .trim()
       .split("\n")
@@ -227,7 +226,7 @@ export function checkRepository({
   return { errors: [...errors], files, bytes: total, commits };
 }
 
-export function checkOptions(args, env = process.env) {
+function checkOptions(args) {
   if (!args.length) return {};
   if (args.length === 1 && args[0] === "--staged")
     return { worktree: false, staged: true };
@@ -237,25 +236,8 @@ export function checkOptions(args, env = process.env) {
     return { worktree: false, staged: false, allHistory: true };
   if (args.length === 2 && args[0] === "--range")
     return { worktree: false, staged: false, range: args[1] };
-  if (args.length === 1 && args[0] === "--ci") {
-    const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
-    const base =
-      env.GITHUB_EVENT_NAME === "pull_request"
-        ? event.pull_request?.base?.sha
-        : event.before;
-    const head =
-      env.GITHUB_EVENT_NAME === "pull_request"
-        ? event.pull_request?.head?.sha
-        : event.after;
-    if (base && head && !/^0+$/.test(base) && !/^0+$/.test(head))
-      return { range: `${base}..${head}` };
-    return {
-      allHistory: true,
-      head: head && !/^0+$/.test(head) ? head : "HEAD",
-    };
-  }
   throw new Error(
-    "Usage: check-repository.mjs [--staged | --worktree | --range <base>..<head> | --all-history | --ci]",
+    "Usage: check-repository.mjs [--staged | --worktree | --range <base>..<head> | --all-history]",
   );
 }
 

@@ -6,7 +6,7 @@ import {
   createSearchCache,
   fetchUpstream,
 } from "@atlas/bilibili";
-import { withVisitor } from "../helpers/bilibili-visitor.mjs";
+import { withVisitor } from "../../../tests/helpers/bilibili-visitor.mjs";
 
 test("stalled upstream requests time out and caller cancellation is preserved", async () => {
   const original = globalThis.fetch;

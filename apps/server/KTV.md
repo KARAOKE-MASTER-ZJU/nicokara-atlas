@@ -11,6 +11,5 @@
 检查（模拟点歌平台，不向真实房间点歌）：
 
 ```sh
-pnpm run build:server
-node --test apps/server/test/ktv/ktv.check.mjs tests/unit/ktv-batch.check.mjs
+pnpm test apps/server/test/ktv/ktv.check.mjs apps/web/test/ktv-batch.check.mjs
 ```

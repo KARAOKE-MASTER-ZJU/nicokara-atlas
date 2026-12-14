@@ -3,12 +3,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { tokenHash } from "#atlas-server/dist/modules/accounts/credentials.js";
-import { createTestApp } from "../helpers/server-api.mjs";
-import { openTestDatabase } from "../helpers/database.mjs";
-import { parseCatalog } from "../../apps/web/src/domain/catalog/snapshot.ts";
-import { draftFrom } from "../../apps/web/src/domain/library/document.ts";
-import { draftChanges } from "../../apps/web/src/domain/library/changes.ts";
+import { tokenHash } from "../../server/dist/modules/accounts/credentials.js";
+import { createTestApp } from "../../../tests/helpers/server-api.mjs";
+import { openTestDatabase } from "../../../tests/helpers/database.mjs";
+import { parseCatalog } from "../src/domain/catalog/snapshot.ts";
+import { draftFrom } from "../src/domain/library/document.ts";
+import { draftChanges } from "../src/domain/library/changes.ts";
 import {
   createSongFromVideo,
   deleteCatalogItems,
@@ -18,8 +18,8 @@ import {
   excludeSongs,
   renameSong,
   setVideoKeywords,
-} from "../../apps/web/src/domain/library/edit-songs.ts";
-import { moveResource } from "../../apps/web/src/domain/library/move-resource.ts";
+} from "../src/domain/library/edit-songs.ts";
+import { moveResource } from "../src/domain/library/move-resource.ts";
 import {
   addCategory,
   categoryUsage,
@@ -30,7 +30,7 @@ import {
   moveCategory,
   orderedSiblings,
   parentChoices,
-} from "../../apps/web/src/domain/library/edit-categories.ts";
+} from "../src/domain/library/edit-categories.ts";
 
 async function server() {
   const db = await openTestDatabase();

@@ -1,7 +1,7 @@
 // 批量点歌在浏览器里分批提交的行为：用假的点歌平台（按 id 去重、整批校验）检查结果
 import test from "node:test";
 import assert from "node:assert/strict";
-import { newBatch, sendBatch } from "../../apps/web/src/domain/ktv/batch.ts";
+import { newBatch, sendBatch } from "../src/domain/ktv/batch.ts";
 
 const songs = (n) =>
   Array.from({ length: n }, (_, i) => ({

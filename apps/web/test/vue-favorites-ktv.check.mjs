@@ -6,8 +6,8 @@ import {
   moveFavoriteSong,
   numberFavoriteSongs,
   projectFavorites,
-} from "../../apps/web/src/domain/favorites/order.ts";
-import { buildKtvChoices } from "../../apps/web/src/domain/ktv/requests.ts";
+} from "../src/domain/favorites/order.ts";
+import { buildKtvChoices } from "../src/domain/ktv/requests.ts";
 
 function video(id, part, vocal, options = {}) {
   return {

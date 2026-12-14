@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BilibiliRequestPolicy, createBilibiliClient } from "@atlas/bilibili";
-import { withVisitor } from "../helpers/bilibili-visitor.mjs";
+import { withVisitor } from "../../../tests/helpers/bilibili-visitor.mjs";
 let policyClock = 1000;
 const policy = new BilibiliRequestPolicy({
   now: () => policyClock,
