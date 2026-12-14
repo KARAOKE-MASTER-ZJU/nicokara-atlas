@@ -1,7 +1,8 @@
-// 导入程序与本站的端到端检查：真实的本站接口（PGlite），假的采集器，不连外部网站
+// 导入程序的领取循环和端到端检查，不连外部网站
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import { tokenHash } from "../../server/dist/modules/accounts/credentials.js";
 import { createTestApp } from "../../../tests/helpers/server-api.mjs";
 import { openTestDatabase } from "../../../tests/helpers/database.mjs";
@@ -88,6 +89,7 @@ test("导入程序领到「立即采集」的任务，交目录并报结束；�
       collectors: [collector],
       http: {},
       signal: stop.signal,
+      retryMs: 50,
       log: (message) => logs.push(message),
     });
     const [worker] = await until(async () => {
@@ -137,6 +139,7 @@ test("采集出错时任务报失败，导入程序继续等下一个任务", as
       collectors: [collector],
       http: {},
       signal: stop.signal,
+      retryMs: 50,
       log: () => {},
     });
     await until(async () => (await s.admin("GET", "/workers"))[0]?.online);
@@ -151,5 +154,49 @@ test("采集出错时任务报失败，导入程序继续等下一个任务", as
   } finally {
     stop.abort();
     await s.close();
+  }
+});
+
+test("空队列按间隔重新领取，等待期间停止会立即退出", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const stop = new AbortController();
+  const replies = [];
+  const interval = 50;
+  let stopped = false;
+  const running = runWorker({
+    atlas: {
+      heartbeat: async () => {},
+      claim: () => new Promise((resolve) => replies.push(resolve)),
+    },
+    collectors: [],
+    http: {},
+    signal: stop.signal,
+    retryMs: interval,
+    log: () => {},
+  }).then(() => {
+    stopped = true;
+  });
+  try {
+    await setImmediate();
+    assert.equal(replies.length, 1);
+    replies[0](null);
+    await setImmediate();
+    t.mock.timers.tick(interval - 1);
+    await setImmediate();
+    assert.equal(replies.length, 1);
+    t.mock.timers.tick(1);
+    await setImmediate();
+    assert.equal(replies.length, 2);
+    replies[1](null);
+    await setImmediate();
+    stop.abort();
+    await setImmediate();
+    assert.equal(stopped, true);
+    assert.equal(replies.length, 2);
+  } finally {
+    stop.abort();
+    replies.at(-1)?.(null);
+    t.mock.timers.tick(interval);
+    await running;
   }
 });

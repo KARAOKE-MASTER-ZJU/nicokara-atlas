@@ -1,9 +1,9 @@
+import timers from "node:timers/promises";
 import type { Atlas, Job } from "./atlas.ts";
 import type { Collector, Http, Progress } from "./model.ts";
 
 export const VERSION = "0.1.0";
 const HEARTBEAT_MS = 60_000;
-const CLAIM_WAIT_SECONDS = 25;
 // 进度最多每隔这么久报一次
 const PROGRESS_MS = 5_000;
 
@@ -52,7 +52,7 @@ export async function runJob(
 }
 
 /**
- * 常驻：定时心跳，长轮询领任务并执行。stop 信号触发后执行完当前任务退出
+ * 常驻：定时心跳，轮询领任务并执行。stop 信号触发后执行完当前任务退出
  */
 export async function runWorker({
   atlas,
@@ -67,6 +67,7 @@ export async function runWorker({
   http: Http;
   signal?: AbortSignal;
   log?: (message: string) => void;
+  // 空队列或连接失败时，到下次领取的间隔
   retryMs?: number;
 }) {
   const capabilities = collectors.map((item) => "import:" + item.source);
@@ -76,33 +77,25 @@ export async function runWorker({
     await atlas.heartbeat(VERSION, capabilities);
     beatAt = Date.now();
   };
-  const pause = (ms: number) =>
-    new Promise<void>((resolve) => {
-      if (signal?.aborted) return resolve();
-      const timer = setTimeout(resolve, ms);
-      signal?.addEventListener(
-        "abort",
-        () => {
-          clearTimeout(timer);
-          resolve();
-        },
-        { once: true },
-      );
-    });
   log("导入程序已启动：" + capabilities.join("、"));
   while (!signal?.aborted) {
     try {
       await beat();
-      const job = await atlas.claim(CLAIM_WAIT_SECONDS, signal);
+      const job = await atlas.claim(signal);
       if (job) {
         log("领到任务：" + job.label);
         await runJob(atlas, job, collectors, http, log);
+        continue;
       }
     } catch (error) {
       if (signal?.aborted) break;
       log("连接本站失败：" + (error as Error).message);
       beatAt = 0;
-      await pause(retryMs);
+    }
+    try {
+      await timers.setTimeout(retryMs, undefined, { signal });
+    } catch (error) {
+      if (!signal?.aborted) throw error;
     }
   }
 }

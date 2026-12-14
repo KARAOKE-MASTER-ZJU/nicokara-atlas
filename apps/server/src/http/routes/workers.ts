@@ -38,13 +38,8 @@ export const workerRoutes: FastifyPluginAsync<ApiOptions> = async (
   app.post<JsonRoute>("/api/workers/heartbeat", async (request) =>
     heartbeat(pool, request.body, await accountOrKey(pool, request)),
   );
-  app.post<JsonRoute>("/api/workers/jobs/claim", async (request, reply) => {
-    const job = await claimJob(
-      pool,
-      request.body,
-      await accountOrKey(pool, request),
-      request.signal,
-    );
+  app.post("/api/workers/jobs/claim", async (request, reply) => {
+    const job = await claimJob(pool, await accountOrKey(pool, request));
     if (!job) return reply.code(204).send();
     return job;
   });

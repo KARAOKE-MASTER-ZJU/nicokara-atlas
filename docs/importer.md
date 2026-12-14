@@ -110,7 +110,7 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 ```
 
 1. 每 60 秒发一次心跳，告诉本站自己在线、版本号、能做哪些企划（`import:<企划>`）。
-2. 长轮询领任务（最多等 25 秒）。没有任务就继续等；连不上本站就 30 秒后重试。
+2. 向本站领任务。没有任务或连接失败时，等 30 秒再领。做完一个任务后立即领下一个。
 3. 领到「采集某企划」后执行，最多每 5 秒报一次进度（`{done, total}`）。
 4. 采集完把目录交给本站（本站挑出新歌，见 §4.3），再报结束；出错报失败，不影响下一个任务。
 5. 收到 SIGINT / SIGTERM 时立即停止等待并退出。
@@ -141,13 +141,13 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 | 方法               | 路径                         | 说明                                                                   |
 | ------------------ | ---------------------------- | ---------------------------------------------------------------------- |
 | POST               | `/api/workers/heartbeat`     | `{ version, capabilities: ["import:lovelive", …] }`，记下在线时间      |
-| POST               | `/api/workers/jobs/claim`    | 长轮询领一个本程序能做的任务；没有就 204                               |
+| POST               | `/api/workers/jobs/claim`    | 请求体为 `{}`，有可领任务返回 200 和任务，没有返回 204                 |
 | PATCH              | `/api/workers/jobs/:id`      | 报进度 `{ progress }`，或结束 `{ status: "done" \| "failed", error? }` |
 | POST               | `/api/import/catalogs`       | 交一次采集的目录 `{ jobId, source, songs, reviews, failures }`         |
 | GET / PUT / DELETE | `/api/workers/storage/:name` | 这个 Key 自己的 JSON 存储（换机器不丢状态），见 redesign.md「第四批」  |
 
 - 任务存在表 `worker_jobs`：`id`、`kind`（如 `import:bandori`）、`label`、`params`、`status`（queued / running / done / failed）、`requested_by`、`worker`、`attempts`、`run_id`、`result`、`error`。同种类已有排队或进行中的任务时不重复建。
-- 工作程序只领心跳里报过的种类；长轮询最多等 25 秒，新任务建好时立即叫醒（同一进程内），否则每 5 秒再查一次。只有领走任务的工作程序能报进度与结束。
+- 工作程序只领心跳里报过的种类。本站在领取时查询队列并立即答复。只有领走任务的工作程序能报进度与结束。
 - 领走后 10 分钟没有进度视为中断：运行记录标为失败，任务回到队列；同一任务领过 3 次仍中断就直接失败。本站重启不影响外部任务。
 - 管理员接口：`GET /api/workers`（在线与否：3 分钟内有心跳）、`GET /api/workers/jobs`、`POST /api/workers/jobs {kind, label?, params?}`。
 - 任务的进度（`{done, total}` 等数字）与结果同时写进状态页已有的 `task_runs`（新增 `kind = 'job'`），所以状态页的「后台任务」「最近动态」自动显示导入。
