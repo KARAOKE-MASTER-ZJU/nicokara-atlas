@@ -7,6 +7,7 @@ import {
   reactive,
   ref,
 } from "vue";
+import type { ReviewTab } from "@/domain/review/queue.ts";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import {
   ago,
@@ -31,7 +32,6 @@ import type {
   TaskRun,
 } from "@/services/api/status-client.ts";
 
-type ReviewTab = "pending" | "unreviewed" | "reported" | "rejected";
 const emit = defineEmits<{ review: [tab: ReviewTab] }>();
 const account = useAccountStore();
 

@@ -24,14 +24,24 @@ test("static responses cache built assets, revalidate pages and keep runtime set
   for (const method of ["GET", "HEAD"]) {
     for (const [url, status, cacheControl] of [
       ["/", 200, "no-cache"],
+      ["/review", 200, "no-cache"],
+      ["/review/reported", 200, "no-cache"],
       ["/robots.txt", 200, "no-cache"],
       ["/assets/index-12345678.js", 200, "max-age=2592000"],
       ["/src/runtime-config.json", 200, "no-store"],
       ["/assets/removed.js", 404, "no-store"],
-      ["/assets/", 404, "no-store"],
+      ["/assets/", 200, "no-cache"],
+      ["/api/" + encodeURIComponent("不存在"), 404, "no-store"],
     ]) {
       const response = await app.inject({ method, url });
       assert.equal(response.statusCode, status, `${method} ${url}`);
+      if (url.startsWith("/review")) {
+        assert.match(response.headers["content-type"], /text\/html/);
+        assert.equal(
+          response.body,
+          method === "GET" ? "<title>Atlas</title>" : "",
+        );
+      }
       assert.equal(
         response.headers["cache-control"],
         cacheControl,

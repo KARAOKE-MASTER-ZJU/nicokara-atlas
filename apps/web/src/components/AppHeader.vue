@@ -1,19 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
+import type { View } from "@/domain/page-url.ts";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 
 defineProps<{
   skin: "pink" | "blue";
   viewerName: string;
   viewerAdmin?: boolean;
-  view:
-    | "library"
-    | "favorites"
-    | "status"
-    | "review"
-    | "subscriptions"
-    | "import"
-    | "users";
+  view: View;
   // 登录后才有审核页；数字为待入库、待审核与被报错的资源数
   reviewCount?: number | null;
   // 连着服务端时才有状态页
@@ -25,16 +19,7 @@ defineProps<{
 }>();
 const emit = defineEmits<{
   setSkin: [value: "pink" | "blue"];
-  navigate: [
-    view:
-      | "library"
-      | "favorites"
-      | "status"
-      | "review"
-      | "subscriptions"
-      | "import"
-      | "users",
-  ];
+  navigate: [view: View];
   account: [];
   ktv: [];
   edit: [];

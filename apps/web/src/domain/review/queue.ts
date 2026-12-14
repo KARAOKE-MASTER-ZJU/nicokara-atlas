@@ -7,7 +7,13 @@ import type {
   Song,
 } from "@/domain/catalog/model.ts";
 
-export type ReviewTab = "pending" | "unreviewed" | "reported" | "rejected";
+export const reviewTabs = [
+  { id: "pending", label: "待入库" },
+  { id: "unreviewed", label: "待审核" },
+  { id: "reported", label: "被报错" },
+  { id: "rejected", label: "已排除" },
+] as const;
+export type ReviewTab = (typeof reviewTabs)[number]["id"];
 
 /**
  * 需要人看的原因（规则预审）：

@@ -8,6 +8,13 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
+import {
+  pageAt,
+  pagePath,
+  type PageRoute,
+  type View,
+} from "./domain/page-url.ts";
+import type { ReviewTab } from "./domain/review/queue.ts";
 import AppHeader from "./components/AppHeader.vue";
 import ActionToast from "./components/ui/ActionToast.vue";
 import CatalogView from "./views/CatalogView.vue";
@@ -51,20 +58,9 @@ const accountDialogs = useTemplateRef("accountDialogs"),
   ktvDialogs = useTemplateRef("ktvDialogs");
 const coordinator = useTemplateRef("coordinator");
 const catalogView = useTemplateRef("catalogView");
-type View =
-  | "library"
-  | "favorites"
-  | "status"
-  | "review"
-  | "subscriptions"
-  | "import"
-  | "users";
-const view = ref<View>("library");
-// 从状态页点数字进审核页时，直接打开对应分类（递增令牌让 KeepAlive 下的审核页也能切换）
-const reviewTab = ref<"pending" | "unreviewed" | "reported" | "rejected">(
-  "unreviewed",
-);
-const reviewTabRequest = ref(0);
+const page = ref<PageRoute>({ view: "library" });
+const view = computed(() => page.value.view);
+const reviewTab = computed(() => page.value.tab ?? "unreviewed");
 // 退出登录、切换账号或角色变化时整组丢弃 KeepAlive 缓存，避免串号
 const panelCacheKey = computed(
   () => account.epoch + ":" + (account.profile?.role ?? "guest"),
@@ -122,42 +118,109 @@ function leaveEditing(next: () => void) {
   if (edit.active || edit.busy) coordinator.value?.exit(next);
   else next();
 }
-function navigate(
+let sessionReady = Promise.resolve();
+let navigation = 0;
+let position = 0;
+let replayOffset: number | null = null;
+
+function positionOf(state: unknown): number | undefined {
+  if (
+    state &&
+    typeof state === "object" &&
+    "atlasPage" in state &&
+    typeof state.atlasPage === "number" &&
+    Number.isSafeInteger(state.atlasPage)
+  )
+    return state.atlasPage;
+}
+
+function showPage(target: PageRoute, replace = false) {
+  const path = pagePath(target);
+  if (replace)
+    history.replaceState(
+      { ...history.state, atlasPage: position },
+      "",
+      location.pathname === path ? location.href : path,
+    );
+  else if (location.pathname !== path)
+    history.pushState({ atlasPage: ++position }, "", path);
+  page.value = target;
+}
+
+const adminPage = (next: View) =>
+  next === "subscriptions" || next === "import" || next === "users";
+
+async function navigate(
   next: View,
-  tab?: "pending" | "unreviewed" | "reported" | "rejected",
+  options: { tab?: ReviewTab; replace?: boolean; entered?: () => void } = {},
 ) {
+  const ticket = ++navigation;
+  const needsAccount = next !== "library" && next !== "status";
+  if (needsAccount) await sessionReady;
+  if (ticket !== navigation) return;
   leaveEditing(() => {
-    // 曲库和状态页不用登录
+    if (ticket !== navigation) return;
     if (
-      next !== "library" &&
-      next !== "status" &&
-      !accountDialogs.value?.requireAccount()
-    )
+      (needsAccount && !accountDialogs.value?.requireAccount()) ||
+      (adminPage(next) && !account.isAdmin) ||
+      (next === "review" &&
+        !accountDialogs.value?.requireEditor("review", () => {
+          if (ticket === navigation) void navigate(next, { tab: options.tab });
+        }))
+    ) {
+      if (options.replace) showPage(page.value, true);
       return;
-    const enterReview = () => {
-      if (tab) {
-        reviewTab.value = tab;
-        reviewTabRequest.value++;
-      }
-      view.value = "review";
-    };
-    if (
-      next === "review" &&
-      !accountDialogs.value?.requireEditor("review", enterReview)
-    )
-      return;
-    if (next === "review") enterReview();
-    else view.value = next;
+    }
+    showPage({ view: next, tab: options.tab }, options.replace);
+    options.entered?.();
   });
 }
-function openReview(tab: "pending" | "unreviewed" | "reported" | "rejected") {
-  navigate("review", tab);
+
+function visitLocation() {
+  const { view, tab } = pageAt(location.pathname);
+  void navigate(view, { tab, replace: true });
 }
-async function openSong(songId: string) {
-  if (!catalog.index.songs.has(songId)) await catalog.reload();
-  view.value = "library";
-  await nextTick();
-  await catalogView.value?.locateSong(songId);
+
+function onPopState(event: PopStateEvent) {
+  const target = positionOf(event.state);
+  if (replayOffset !== null && target === position) {
+    const offset = replayOffset;
+    replayOffset = null;
+    leaveEditing(() => history.go(offset));
+    return;
+  }
+  if (location.pathname === pagePath(page.value)) {
+    navigation++;
+    position = target ?? position;
+    return;
+  }
+  if (edit.dirty || edit.busy) {
+    if (target !== undefined && target !== position) {
+      // popstate 发生时地址已变。先回原历史项，确认退出编辑后再重放这次前进或后退。
+      replayOffset = target - position;
+      history.go(-replayOffset);
+    } else {
+      const destination = pageAt(location.pathname);
+      showPage(page.value, true);
+      void navigate(destination.view, { tab: destination.tab });
+    }
+    return;
+  }
+  position = target ?? position;
+  visitLocation();
+}
+
+function openReview(tab: ReviewTab) {
+  void navigate("review", { tab });
+}
+function openSong(songId: string) {
+  void navigate("library", {
+    entered: async () => {
+      if (!catalog.index.songs.has(songId)) await catalog.reload();
+      await nextTick();
+      if (view.value === "library") await catalogView.value?.locateSong(songId);
+    },
+  });
 }
 function openAdd() {
   if (!accountDialogs.value?.requireEditor("add", () => submissions.openAdd()))
@@ -166,8 +229,7 @@ function openAdd() {
 }
 function enterEditing() {
   if (!catalogReady()) return;
-  view.value = "library";
-  void coordinator.value?.enter();
+  void navigate("library", { entered: () => void coordinator.value?.enter() });
 }
 function toggleEditing() {
   if (edit.active) {
@@ -192,17 +254,20 @@ function showAccount() {
   leaveEditing(() => accountDialogs.value?.showAccount());
 }
 
+function returnToLibrary() {
+  navigation++;
+  showPage({ view: "library" }, true);
+}
 watch(
   () => [account.profile, account.canEdit] as const,
-  ([value, editable]) => {
-    if (view.value === "status") return;
+  ([profile, editable]) => {
+    if (view.value === "library" || view.value === "status") return;
     if (
-      !value ||
+      !profile ||
       (view.value === "review" && !editable) ||
-      (["subscriptions", "import", "users"].includes(view.value) &&
-        value.role !== "admin")
+      (adminPage(view.value) && !account.isAdmin)
     )
-      view.value = "library";
+      returnToLibrary();
   },
 );
 watch(
@@ -212,7 +277,7 @@ watch(
   },
 );
 
-onMounted(async () => {
+async function initialize() {
   onBindRequired(() => {
     void account.refresh();
     accountDialogs.value?.openBind({
@@ -226,10 +291,21 @@ onMounted(async () => {
     (code) => ktvDialogs.value?.askToSkip(code) ?? Promise.resolve(false),
     notify,
   );
-  void account.initialize(enabled);
   void catalog.initialize(enabled);
+  await account.initialize(enabled);
+}
+onMounted(() => {
+  position = positionOf(history.state) ?? 0;
+  history.replaceState({ ...history.state, atlasPage: position }, "");
+  window.addEventListener("popstate", onPopState);
+  sessionReady = initialize();
+  visitLocation();
 });
-onBeforeUnmount(() => onBindRequired(null));
+onBeforeUnmount(() => {
+  navigation++;
+  window.removeEventListener("popstate", onPopState);
+  onBindRequired(null);
+});
 </script>
 
 <template>
@@ -265,8 +341,8 @@ onBeforeUnmount(() => onBindRequired(null));
   <KeepAlive :key="panelCacheKey">
     <ReviewView
       v-if="view === 'review' && account.canEdit"
-      :initial-tab="reviewTab"
-      :tab-request="reviewTabRequest"
+      :tab="reviewTab"
+      @update:tab="openReview"
     />
     <StatusView v-else-if="view === 'status'" @review="openReview" />
     <SubscriptionsView
@@ -291,7 +367,7 @@ onBeforeUnmount(() => onBindRequired(null));
     ref="accountDialogs"
     :skin="skin"
     @set-skin="setSkin"
-    @signed-out="view = 'library'"
+    @signed-out="returnToLibrary"
   />
   <KtvDialogs ref="ktvDialogs" />
   <EditDialogs />

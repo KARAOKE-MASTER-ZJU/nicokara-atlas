@@ -12,6 +12,15 @@ const types: Record<string, string> = {
   ".png": "image/png",
 };
 
+async function statIfPresent(file: string) {
+  try {
+    return await stat(file);
+  } catch (cause) {
+    const { code } = cause as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw cause;
+  }
+}
+
 /**
  * 从指定根目录安全读取并返回前端静态文件
  * @param root 静态资源根目录
@@ -40,12 +49,16 @@ export async function sendAsset(
     return reply.code(403).send({ message: "Forbidden" });
   try {
     // 请求目录时默认回退到该目录下的 index.html
-    let info = await stat(target);
-    if (info.isDirectory()) {
+    let info = await statIfPresent(target);
+    if (info?.isDirectory()) {
       target = path.join(target, "index.html");
+      info = await statIfPresent(target);
+    }
+    if (!info && !path.extname(pathname)) {
+      target = path.join(root, "index.html");
       info = await stat(target);
     }
-    if (!info.isFile()) return reply.code(404).send({ message: "Not found" });
+    if (!info?.isFile()) return reply.code(404).send({ message: "Not found" });
 
     const data = request.method === "HEAD" ? undefined : await readFile(target);
     const file = path.relative(root, target);

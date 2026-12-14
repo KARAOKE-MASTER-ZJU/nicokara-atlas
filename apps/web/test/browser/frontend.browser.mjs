@@ -1199,6 +1199,80 @@ try {
   assert.equal(await keepPage.locator("[data-user=mika_updated]").count(), 0);
   holdB.resolve();
   await keepPage.locator("[data-user=bob_user]").waitFor();
+  // 页面和审核标签由 URL 表示，刷新、前进和后退按同一套权限进入。
+  const atView = async (view, path) => {
+    await keepPage.waitForURL(origin + path);
+    await keepPage
+      .locator(`nav [data-page=${view}][aria-current=page]`)
+      .waitFor();
+  };
+  const atReviewTab = async (tab) => {
+    await atView("review", "/review/" + tab);
+    await keepPage
+      .locator(`[data-review-tab=${tab}][aria-current=page]`)
+      .waitFor();
+  };
+  await atView("users", "/users");
+  await keepPage.reload();
+  await keepPage.locator("[data-user=bob_user]").waitFor();
+  await atView("users", "/users");
+  await keepPage.locator("[data-page=status]").click();
+  await atView("status", "/status");
+  await keepPage.goBack();
+  await atView("users", "/users");
+  await keepPage.goForward();
+  await atView("status", "/status");
+
+  await keepPage.goto(origin + "/review/reported");
+  await atReviewTab("reported");
+  await keepPage.locator("[data-review-tab=rejected]").click();
+  await atReviewTab("rejected");
+  await keepPage.goBack();
+  await atReviewTab("reported");
+  await keepPage.goForward();
+  await atReviewTab("rejected");
+
+  // 取消后退保留草稿和原历史项，再次后退仍到达同一目的地。
+  await keepPage.locator("nav [data-page=library]").click();
+  await atView("library", "/");
+  await keepPage.locator("article[data-track-id=s_bind_01]").waitFor();
+  await keepPage.locator("[data-edit-mode]").click();
+  await keepPage.locator("[data-edit-song-name=s_bind_01]").click();
+  const draftTitle = keepPage.locator("[data-inline-editor] [name=songTitle]");
+  await draftTitle.fill("未保存的曲名");
+  await keepPage.evaluate(() => history.back());
+  await keepPage.locator("[data-edit-stay]").click();
+  await atView("library", "/");
+  assert.equal(await draftTitle.inputValue(), "未保存的曲名");
+  await keepPage.evaluate(() => history.back());
+  await keepPage.locator("[data-edit-discard]").click();
+  await atReviewTab("rejected");
+  await keepPage.goForward();
+  await atView("library", "/");
+
+  await keepPage.goto(origin + "/review/unknown");
+  await atView("library", "/");
+  currentUser = {
+    username: "member",
+    role: "user",
+    bilibili_mid: null,
+    bilibili_name: null,
+  };
+  await keepPage.goto(origin + "/users");
+  await atView("library", "/");
+  assert.equal(await keepPage.locator("[data-users-page]").count(), 0);
+  await keepPage.goto(origin + "/review/reported");
+  await keepPage
+    .getByRole("dialog", { name: "绑定 B 站", exact: true })
+    .waitFor();
+  await atView("library", "/");
+  currentUser = null;
+  await keepPage.goto(origin + "/import");
+  await keepPage
+    .getByRole("dialog", { name: "用户登录", exact: true })
+    .waitFor();
+  await atView("library", "/");
+  assert.equal(await keepPage.locator("[data-import-page]").count(), 0);
   await keepPage.close();
 
   // 企划导入：三种状态、五栏明细、忽略/恢复（204）、预填新建歌曲带 externalRef、信息不全跳曲库
