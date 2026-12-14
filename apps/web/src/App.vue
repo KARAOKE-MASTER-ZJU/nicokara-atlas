@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -49,6 +50,7 @@ const {
 const accountDialogs = useTemplateRef("accountDialogs"),
   ktvDialogs = useTemplateRef("ktvDialogs");
 const coordinator = useTemplateRef("coordinator");
+const catalogView = useTemplateRef("catalogView");
 type View =
   | "library"
   | "favorites"
@@ -146,6 +148,12 @@ function navigate(
 }
 function openReview(tab: "pending" | "unreviewed" | "reported" | "rejected") {
   navigate("review", tab);
+}
+async function openSong(songId: string) {
+  if (!catalog.index.songs.has(songId)) await catalog.reload();
+  view.value = "library";
+  await nextTick();
+  await catalogView.value?.locateSong(songId);
 }
 function openAdd() {
   if (!accountDialogs.value?.requireEditor("add", () => submissions.openAdd()))
@@ -260,10 +268,14 @@ onBeforeUnmount(() => onBindRequired(null));
     <SubscriptionsView
       v-else-if="view === 'subscriptions' && account.isAdmin"
     />
-    <ImportView v-else-if="view === 'import' && account.isAdmin" />
+    <ImportView
+      v-else-if="view === 'import' && account.isAdmin"
+      @open-song="openSong"
+    />
     <UsersView v-else-if="view === 'users' && account.isAdmin" />
   </KeepAlive>
   <CatalogView
+    ref="catalogView"
     v-show="view === 'library' || view === 'favorites'"
     :active="view === 'library' || view === 'favorites'"
     :view="view === 'favorites' ? 'favorites' : 'library'"

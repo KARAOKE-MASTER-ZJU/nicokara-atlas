@@ -1021,6 +1021,375 @@ try {
   await keepPage.locator("[data-user=bob_user]").waitFor();
   await keepPage.close();
 
+  // 企划导入：三种状态、五栏明细、忽略/恢复（204）、预填新建歌曲带 externalRef、信息不全跳曲库
+  const importPage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const importLibrary = {
+    version: "3",
+    categories: [
+      {
+        id: "cat_bd",
+        name: "BanG Dream!",
+        aliases: [],
+        parentId: null,
+        position: 0,
+        updatedAt: stamp,
+      },
+      {
+        id: "cat_ag",
+        name: "Afterglow",
+        aliases: [],
+        parentId: "cat_bd",
+        position: 0,
+        updatedAt: stamp,
+      },
+    ],
+    uploaders: [{ mid: 12345678, name: "星野奏" }],
+    songs: [
+      ...sampleLibrary.songs,
+      {
+        id: "s_viva_01",
+        title: "VIVA☆アクアリズム",
+        artists: [],
+        aliases: [],
+        keywords: [],
+        note: "",
+        categoryIds: [],
+        groupId: null,
+        status: "active",
+        updatedAt: stamp,
+      },
+    ],
+    videos: sampleLibrary.videos,
+  };
+  const ignoredRefs = new Set();
+  const collectedRefs = new Set();
+  const ignoreCalls = [];
+  const restoreCalls = [];
+  const createdChanges = [];
+
+  const bandoriAllReviews = [
+    {
+      kind: "missing_artist",
+      ref: "bestdori:music:273",
+      title: "[原曲] final phase",
+      detail: "来源未标注演唱者，未自动收录",
+      artists: [],
+      aliases: ["final phase"],
+      categories: [["BanG Dream!", "Afterglow"]],
+      note: "https://bestdori.com/info/songs/273",
+      actionable: true,
+    },
+    {
+      kind: "missing_artist",
+      ref: "bestdori:legacy:1",
+      title: "旧格式只读项",
+      detail: "旧目录记录",
+      actionable: false,
+    },
+  ];
+
+  const bandoriActiveReviews = () =>
+    bandoriAllReviews.filter(
+      (item) => !ignoredRefs.has(item.ref) && !collectedRefs.has(item.ref),
+    );
+  const bandoriIgnoredReviews = () =>
+    bandoriAllReviews.filter(
+      (item) => ignoredRefs.has(item.ref) && !collectedRefs.has(item.ref),
+    );
+
+  await importPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: importLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/status")
+      return route.fulfill({ json: statusPayload });
+    if (url.pathname === "/api/workers") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/workers/jobs")
+      return route.fulfill({ json: [] });
+    if (url.pathname === "/api/import/sources")
+      return route.fulfill({
+        json: [
+          {
+            id: "lovelive",
+            name: "LoveLive!",
+            enabled: true,
+            intervalHours: 168,
+            autoImport: false,
+            lastRequestedAt: stamp,
+            latest: {
+              id: "101",
+              source: "lovelive",
+              total: 1200,
+              newSongs: 2,
+              reviews: 1,
+              failures: 0,
+              status: "pending",
+              result: null,
+              receivedAt: stamp,
+              decidedAt: null,
+            },
+          },
+          {
+            id: "bandori",
+            name: "BanG Dream!",
+            enabled: true,
+            intervalHours: 168,
+            autoImport: false,
+            lastRequestedAt: stamp,
+            latest: {
+              id: "102",
+              source: "bandori",
+              total: 651,
+              newSongs: 0,
+              reviews: bandoriActiveReviews().length,
+              failures: 0,
+              status: "completed",
+              result: null,
+              receivedAt: stamp,
+              decidedAt: stamp,
+            },
+          },
+          {
+            id: "imas",
+            name: "偶像大师",
+            enabled: true,
+            intervalHours: 168,
+            autoImport: false,
+            lastRequestedAt: stamp,
+            latest: {
+              id: "103",
+              source: "imas",
+              total: 3200,
+              newSongs: 0,
+              reviews: 0,
+              failures: 0,
+              status: "completed",
+              result: null,
+              receivedAt: stamp,
+              decidedAt: stamp,
+            },
+          },
+        ],
+      });
+    if (url.pathname === "/api/import/catalogs/102")
+      return route.fulfill({
+        json: {
+          id: "102",
+          source: "bandori",
+          total: 651,
+          newSongs: 0,
+          status: "completed",
+          result: null,
+          receivedAt: stamp,
+          decidedAt: stamp,
+          songs: [],
+          reviews: bandoriActiveReviews(),
+          incomplete: [],
+          automatic: [
+            {
+              kind: "type_conflict",
+              ref: "bestdori:music:460",
+              title: "優勝 feat.Afterglow",
+              detail: "原创与翻唱分类冲突，已自动按规则归入翻唱",
+            },
+          ],
+          ignored: bandoriIgnoredReviews(),
+          failures: [],
+        },
+      });
+    if (url.pathname === "/api/import/catalogs/103")
+      return route.fulfill({
+        json: {
+          id: "103",
+          source: "imas",
+          total: 3200,
+          newSongs: 0,
+          status: "completed",
+          result: null,
+          receivedAt: stamp,
+          decidedAt: stamp,
+          songs: [],
+          reviews: [],
+          incomplete: [
+            {
+              kind: "imported_without_artist",
+              ref: "fujiwarahaji:song:3812",
+              songId: "s_viva_01",
+              title: "VIVA☆アクアリズム",
+              detail: "来源未标注演唱者，已入库",
+            },
+            {
+              kind: "imported_without_artist",
+              ref: "fujiwarahaji:song:9999",
+              songId: null,
+              title: "尚未入库的缺演唱者曲",
+              detail: "待导入",
+            },
+          ],
+          automatic: [],
+          ignored: [],
+          failures: [],
+        },
+      });
+    if (url.pathname === "/api/import/sources/bandori/ignored") {
+      const body = route.request().postDataJSON();
+      if (route.request().method() === "PUT") {
+        ignoreCalls.push(body);
+        ignoredRefs.add(body.ref);
+        return route.fulfill({ status: 204, body: "" });
+      }
+      if (route.request().method() === "DELETE") {
+        restoreCalls.push(body);
+        ignoredRefs.delete(body.ref);
+        return route.fulfill({ status: 204, body: "" });
+      }
+    }
+    if (url.pathname === "/api/changes") {
+      const body = route.request().postDataJSON();
+      createdChanges.push(body);
+      for (const change of body.changes ?? []) {
+        if (change.type === "song.create" && change.data?.externalRef)
+          collectedRefs.add(change.data.externalRef);
+      }
+      return route.fulfill({ json: { version: "4", records: [] } });
+    }
+    return route.continue();
+  });
+
+  await importPage.goto(origin + "/");
+  await importPage.locator("[data-page=import]").click();
+
+  // 三种企划状态：待确认新歌、零新歌有核对、全部处理完
+  const llCard = importPage.locator("[data-source=lovelive]");
+  const bdCard = importPage.locator("[data-source=bandori]");
+  const imasCard = importPage.locator("[data-source=imas]");
+  await llCard.getByText("待确认 2 首", { exact: true }).waitFor();
+  assert.equal(await llCard.locator("[data-apply=lovelive]").count(), 1);
+  await bdCard
+    .locator(".review-pill")
+    .getByText("需人工核对 2", { exact: true })
+    .waitFor();
+  assert.equal(await bdCard.getByText(/待确认/).count(), 0);
+  assert.equal(await bdCard.locator("[data-apply=bandori]").count(), 0);
+  assert.equal(await bdCard.locator("[data-discard=bandori]").count(), 0);
+  await imasCard.locator("[data-preview=imas]").getByText("查看明细").waitFor();
+  assert.equal(await imasCard.getByText(/待确认|需人工核对/).count(), 0);
+
+  // 打开 BanG Dream 明细：五栏齐全、旧格式只读、忽略与恢复走 204 无报错
+  await bdCard.locator("[data-preview=bandori]").click();
+  await bdCard
+    .locator("[data-preview-tab=reviews][aria-selected=true]")
+    .waitFor();
+  for (const tab of ["songs", "reviews", "incomplete", "automatic", "failures"])
+    assert.equal(
+      await bdCard.locator("[data-preview-tab=" + tab + "]").count(),
+      1,
+    );
+  assert.equal(
+    await bdCard
+      .locator('[data-review-ref="bestdori:legacy:1"] button')
+      .count(),
+    0,
+  );
+  await bdCard.locator('[data-ignore-ref="bestdori:music:273"]').click();
+  await bdCard
+    .locator('[data-review-ref="bestdori:music:273"]')
+    .waitFor({ state: "hidden" });
+  assert.deepEqual(ignoreCalls, [{ ref: "bestdori:music:273" }]);
+  await bdCard.getByText("已忽略 1 条", { exact: true }).waitFor();
+  await bdCard.locator("[data-toggle-ignored=bandori]").click();
+  await bdCard.locator('[data-restore-ref="bestdori:music:273"]').click();
+  await bdCard.locator('[data-review-ref="bestdori:music:273"]').waitFor();
+  assert.deepEqual(restoreCalls, [{ ref: "bestdori:music:273" }]);
+
+  // 点「收录」打开预填新建歌曲弹窗：无模式切换栏，提交带上 externalRef 后该项移出
+  await bdCard.locator('[data-collect-ref="bestdori:music:273"]').click();
+  const createDialog = importPage.getByRole("dialog", { name: "新建歌曲" });
+  await createDialog.waitFor();
+  assert.equal(await createDialog.locator("[data-add-mode]").count(), 0);
+  assert.equal(
+    await createDialog.locator('input[name="songTitle"]').inputValue(),
+    "[原曲] final phase",
+  );
+  assert.equal(
+    await createDialog.locator('input[name="songAliases"]').inputValue(),
+    "final phase",
+  );
+  await createDialog.locator('input[name="songArtists"]').fill("Morfonica");
+  await createDialog
+    .getByRole("button", { name: "新建歌曲", exact: true })
+    .click();
+  await createDialog.waitFor({ state: "hidden" });
+  assert.equal(createdChanges.length, 1);
+  assert.equal(
+    createdChanges[0].changes[0].data.externalRef,
+    "bestdori:music:273",
+  );
+  assert.deepEqual(createdChanges[0].changes[0].data.artists, ["Morfonica"]);
+  assert.deepEqual(createdChanges[0].changes[0].data.categoryIds, [
+    "cat_bd",
+    "cat_ag",
+  ]);
+  await bdCard
+    .locator('[data-review-ref="bestdori:music:273"]')
+    .waitFor({ state: "hidden" });
+
+  // 已自动处理栏只读
+  await bdCard.locator("[data-preview-tab=automatic]").click();
+  await bdCard.getByText("優勝 feat.Afterglow", { exact: true }).waitFor();
+
+  // 390px 窄屏无横向溢出
+  await importPage.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await importPage.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  );
+  await importPage.setViewportSize({ width: 1200, height: 844 });
+
+  // 信息不全栏：已入库有「去曲库补全」且跳曲库后无资源歌曲可见，待入库无按钮
+  await imasCard.locator("[data-preview=imas]").click();
+  await imasCard
+    .locator("[data-preview-tab=incomplete][aria-selected=true]")
+    .waitFor();
+  assert.equal(
+    await imasCard
+      .locator('[data-incomplete-ref="fujiwarahaji:song:9999"] button')
+      .count(),
+    0,
+  );
+  await imasCard.locator("[data-goto-song=s_viva_01]").click();
+  await importPage.locator("article[data-track-id=s_viva_01]").waitFor();
+  assert.equal(
+    await importPage.evaluate(() =>
+      localStorage.getItem("nicokara-show-empty"),
+    ),
+    null,
+  );
+  await importPage.close();
+
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
   );

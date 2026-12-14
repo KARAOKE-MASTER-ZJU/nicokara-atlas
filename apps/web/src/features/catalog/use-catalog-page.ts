@@ -21,7 +21,7 @@ import {
   projectFavorites,
 } from "@/domain/favorites/order.ts";
 import { searchCatalog } from "@/domain/catalog/search.ts";
-import { categoryFacet } from "@/domain/catalog/facets.ts";
+import { categoryFacet, unrecordedFacet } from "@/domain/catalog/facets.ts";
 import { sortedResources } from "@/domain/catalog/resources.ts";
 import { pickKey } from "@/domain/catalog/selection.ts";
 import { buildKtvChoices } from "@/domain/ktv/requests.ts";
@@ -265,6 +265,26 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     selection.leave();
     if (size !== undefined) resizePage(size);
   }
+  async function locateSong(songId: string) {
+    const song = edit.index.songs.get(songId);
+    if (!song) {
+      notify("曲库里没有找到这首歌", "error");
+      return;
+    }
+    clearFilters();
+    if (!edit.index.resourcesBySong.get(songId)?.length && hideEmpty.value)
+      chooseFilter(unrecordedFacet, true);
+    query.value = song.title;
+    await nextTick();
+    const index = results.value.findIndex((item) => item.song.id === songId);
+    if (index >= 0) {
+      navigate(Math.floor(index / pageSize.value) + 1);
+      await nextTick();
+    }
+    list.value
+      ?.querySelector<HTMLElement>(`[data-track-id="${CSS.escape(songId)}"]`)
+      ?.scrollIntoView({ block: "center" });
+  }
 
   function reportResource(resource: Resource) {
     if (!requireAccount()) return;
@@ -433,6 +453,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
     batchFavorite,
     pickEditResources,
     resetAfterRestore,
+    locateSong,
     reportResource,
     preferResource,
     selectCollection,

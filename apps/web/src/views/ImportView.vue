@@ -7,6 +7,7 @@ import {
   reactive,
   ref,
 } from "vue";
+import { importReviewLabel } from "@atlas/shared/rules/import-reviews";
 import AppDialog from "@/components/ui/AppDialog.vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import { useNotice } from "@/composables/notice.ts";
@@ -16,10 +17,12 @@ import {
   applyCatalog,
   createWorker,
   discardCatalog,
+  ignoreReview,
   listJobs,
   listSources,
   listWorkers,
   readPreview,
+  restoreReview,
   revokeWorker,
   runSource,
   updateSource,
@@ -27,6 +30,7 @@ import {
 } from "@/services/api/import-client.ts";
 import type {
   CatalogPreview,
+  ImportReviewEntry,
   ImportSource,
   Worker,
   WorkerJob,
@@ -34,8 +38,11 @@ import type {
 } from "@/services/api/import-client.ts";
 import { readSiteStatus } from "@/services/api/status-client.ts";
 import type { TaskRun } from "@/services/api/status-client.ts";
+import { useSubmissionStore } from "@/features/submissions/submission-store.ts";
 
+const emit = defineEmits<{ openSong: [songId: string] }>();
 const notify = useNotice();
+const submissions = useSubmissionStore();
 // 企划的显示顺序
 const order = ["lovelive", "bandori", "imas"];
 const workers = ref<Worker[]>([]);
@@ -73,6 +80,7 @@ async function load() {
     runs.value = [...status.running];
     loaded.value = true;
     error.value = "";
+    void refreshOpenPreviews(ticket);
   } catch (cause) {
     if (ticket === request) error.value = errorMessage(cause);
   } finally {
@@ -222,8 +230,13 @@ const statusNames = {
   pending: "待确认",
   imported: "已导入",
   discarded: "已放弃",
+  completed: "已完成",
   superseded: "已被新目录取代",
 } as const;
+const hasPendingSongs = (source: ImportSource) =>
+  source.latest?.status === "pending" && source.latest.newSongs > 0;
+const hasPendingReviews = (source: ImportSource) =>
+  (source.latest?.reviews ?? 0) > 0;
 function statusText(latest: NonNullable<ImportSource["latest"]>) {
   const label = statusNames[latest.status];
   return latest.status === "imported" && latest.result
@@ -245,13 +258,84 @@ function collect(source: ImportSource) {
 }
 
 // —— 预览 ——
-type Tab = "songs" | "reviews" | "failures";
-const previews = reactive(
-  new Map<
-    string,
-    { loading: boolean; data: CatalogPreview | null; tab: Tab; query: string }
-  >(),
-);
+type Tab = "songs" | "reviews" | "incomplete" | "automatic" | "failures";
+interface PreviewEntry {
+  ticket: number;
+  loading: boolean;
+  data: CatalogPreview | null;
+  tab: Tab;
+  query: string;
+  showIgnored: boolean;
+}
+const previews = reactive(new Map<string, PreviewEntry>());
+let previewTicket = 0;
+const rowBusy = ref("");
+const rowKey = (sourceId: string, ref: string) => sourceId + "::" + ref;
+
+function defaultTab(data: CatalogPreview): Tab {
+  if (data.status === "pending" && data.songs.length) return "songs";
+  if (data.reviews.length) return "reviews";
+  if ((data.incomplete?.length ?? 0) > 0) return "incomplete";
+  if (data.songs.length) return "songs";
+  if ((data.automatic?.length ?? 0) > 0) return "automatic";
+  if (data.failures.length) return "failures";
+  return "songs";
+}
+function previewTabs(data: CatalogPreview) {
+  return [
+    {
+      id: "songs" as const,
+      label: "新歌",
+      count: data.songs.length,
+      alert: false,
+    },
+    {
+      id: "reviews" as const,
+      label: "需人工核对",
+      count: data.reviews.length,
+      alert: data.reviews.length > 0,
+    },
+    {
+      id: "incomplete" as const,
+      label: "信息不全",
+      count: data.incomplete?.length ?? 0,
+      alert: false,
+    },
+    {
+      id: "automatic" as const,
+      label: "已自动处理",
+      count: data.automatic?.length ?? 0,
+      alert: false,
+    },
+    {
+      id: "failures" as const,
+      label: "失败",
+      count: data.failures.length,
+      alert: false,
+    },
+  ];
+}
+async function refreshOpenPreviews(ticket?: number) {
+  const open = [...previews.entries()];
+  await Promise.all(
+    open.map(async ([sourceId, entry]) => {
+      const source = sources.value.find((item) => item.id === sourceId);
+      if (!source?.latest) {
+        previews.delete(sourceId);
+        return;
+      }
+      if (entry.loading) return;
+      try {
+        const data = await readPreview(source.latest.id);
+        if (ticket !== undefined && ticket !== request) return;
+        const current = previews.get(sourceId);
+        if (current?.ticket === entry.ticket) current.data = data;
+      } catch {
+        // 静默刷新不打断当前查看
+      }
+    }),
+  );
+}
 async function togglePreview(source: ImportSource) {
   const id = source.latest?.id;
   if (!id) return;
@@ -259,20 +343,90 @@ async function togglePreview(source: ImportSource) {
     previews.delete(source.id);
     return;
   }
+  const ticket = ++previewTicket;
   previews.set(source.id, {
+    ticket,
     loading: true,
     data: null,
-    tab: "songs",
+    tab: hasPendingSongs(source) ? "songs" : "reviews",
     query: "",
+    showIgnored: false,
   });
   try {
     const data = await readPreview(id);
-    const entry = previews.get(source.id);
-    if (entry) Object.assign(entry, { loading: false, data });
+    const current = previews.get(source.id);
+    if (current?.ticket === ticket) {
+      current.loading = false;
+      current.data = data;
+      current.tab = defaultTab(data);
+    }
   } catch (cause) {
-    previews.delete(source.id);
+    if (previews.get(source.id)?.ticket === ticket) previews.delete(source.id);
     notify(errorMessage(cause), "error");
   }
+}
+async function refreshAfterAction(sourceId: string) {
+  await load();
+  await refreshOpenPreviews();
+  const source = sources.value.find((item) => item.id === sourceId);
+  if (!source?.latest) previews.delete(sourceId);
+}
+async function ignoreItem(source: ImportSource, item: ImportReviewEntry) {
+  const ref = item.ref;
+  if (!ref || rowBusy.value) return;
+  rowBusy.value = rowKey(source.id, ref);
+  try {
+    await ignoreReview(source.id, ref);
+    notify("已忽略「" + (item.title || ref) + "」");
+    await refreshAfterAction(source.id);
+  } catch (cause) {
+    notify(errorMessage(cause), "error");
+  } finally {
+    rowBusy.value = "";
+  }
+}
+async function restoreItem(source: ImportSource, item: ImportReviewEntry) {
+  const ref = item.ref;
+  if (!ref || rowBusy.value) return;
+  rowBusy.value = rowKey(source.id, ref);
+  try {
+    await restoreReview(source.id, ref);
+    notify("已恢复「" + (item.title || ref) + "」");
+    await refreshAfterAction(source.id);
+  } catch (cause) {
+    notify(errorMessage(cause), "error");
+  } finally {
+    rowBusy.value = "";
+  }
+}
+function collectReview(source: ImportSource, item: ImportReviewEntry) {
+  const ref = item.ref;
+  if (!ref) return;
+  const artists = item.artists ?? [];
+  submissions.openCreateSong({
+    sourceName: source.name,
+    kindLabel: importReviewLabel(item.kind),
+    ref,
+    title: item.title ?? "",
+    artists,
+    aliases: item.aliases ?? [],
+    categories: item.categories ?? [],
+    note: item.note ?? "",
+    needArtists:
+      (item.kind === "missing_artist" || item.kind === "no_vocal_version") &&
+      !artists.length,
+    onCreated: () => refreshAfterAction(source.id),
+  });
+}
+function reviewDetail(item: ImportReviewEntry) {
+  const parts: string[] = [];
+  if (item.detail) parts.push(item.detail);
+  if (
+    item.matches?.length &&
+    !item.matches.every((ref) => item.detail?.includes(ref))
+  )
+    parts.push("候选：" + item.matches.join("、"));
+  return parts.join(" · ");
 }
 const PREVIEW_LIMIT = 200;
 const fold = (value: string) => value.normalize("NFKC").toLowerCase();
@@ -292,15 +446,6 @@ function visibleSongs(sourceId: string) {
     : songs;
   return { matched: matched.length, list: matched.slice(0, PREVIEW_LIMIT) };
 }
-const reviewNames: Record<string, string> = {
-  missing_artist: "没有演唱者",
-  no_vocal_version: "没有带演唱者的版本",
-  duplicate_entry: "来源里重复录入",
-  duplicate_ref: "编号重复",
-  unknown_category: "分类不明",
-  type_conflict: "原创 / 翻唱判断不一致",
-  ambiguous_match: "跨来源对上了多首",
-};
 function apply(source: ImportSource) {
   const latest = source.latest;
   if (!latest) return;
@@ -339,7 +484,10 @@ function discard(source: ImportSource) {
     "已放弃这次的新歌，下次采集还会再列出来",
   );
 }
-const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
+const linkOf = (note?: string) => {
+  const trimmed = note?.trim();
+  return trimmed && /^https?:\/\//i.test(trimmed) ? trimmed : "";
+};
 </script>
 <template>
   <section class="import-page" data-import-page>
@@ -511,10 +659,11 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
               <span v-if="activeJob(source)" class="soft-pill">{{
                 activeJob(source)!.status === "queued" ? "排队中" : "采集中"
               }}</span>
-              <span
-                v-else-if="source.latest?.status === 'pending'"
-                class="pending-note"
-                >待确认 {{ source.latest.newSongs.toLocaleString() }} 首</span
+              <span v-else-if="hasPendingSongs(source)" class="pending-note"
+                >待确认 {{ source.latest!.newSongs.toLocaleString() }} 首</span
+              >
+              <span v-else-if="hasPendingReviews(source)" class="review-pill"
+                >需人工核对 {{ source.latest!.reviews.toLocaleString() }}</span
               >
             </div>
             <div class="proj-actions">
@@ -619,7 +768,12 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
                 >
                 <template v-if="source.latest.reviews">
                   <span class="dot-sep">·</span>
-                  <span>需人工核对 {{ source.latest.reviews }}</span>
+                  <span
+                    >需人工核对
+                    <strong>{{
+                      source.latest.reviews.toLocaleString()
+                    }}</strong></span
+                  >
                 </template>
                 <template v-if="source.latest.failures">
                   <span class="dot-sep">·</span>
@@ -640,6 +794,24 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
               >
             </div>
             <div class="proj-bar-right">
+              <button
+                v-if="
+                  source.latest &&
+                  !hasPendingSongs(source) &&
+                  !hasPendingReviews(source)
+                "
+                type="button"
+                class="btn-soft is-small proj-summary-btn"
+                :aria-expanded="previews.has(source.id)"
+                :data-preview="source.id"
+                @click="togglePreview(source)"
+              >
+                {{ previews.has(source.id) ? "收起明细" : "查看明细" }}
+                <AtlasIcon
+                  name="chevron"
+                  :class="{ flipped: previews.has(source.id) }"
+                />
+              </button>
               <button
                 type="button"
                 class="chip-toggle"
@@ -686,13 +858,18 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
           <div
             v-if="
               source.latest &&
-              source.latest.status === 'pending' &&
-              !activeJob(source)
+              !activeJob(source) &&
+              (hasPendingSongs(source) ||
+                hasPendingReviews(source) ||
+                previews.has(source.id))
             "
             class="pending-box"
             :data-preview-panel="source.id"
           >
-            <div class="pending-head">
+            <div
+              v-if="hasPendingSongs(source) || hasPendingReviews(source)"
+              class="pending-head"
+            >
               <div class="pending-summary">
                 <button
                   type="button"
@@ -701,19 +878,36 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
                   :data-preview="source.id"
                   @click="togglePreview(source)"
                 >
-                  {{ previews.has(source.id) ? "收起预览" : "预览" }}
+                  {{
+                    previews.has(source.id)
+                      ? "收起明细"
+                      : hasPendingSongs(source)
+                        ? "预览"
+                        : "查看核对"
+                  }}
                   <AtlasIcon
                     name="chevron"
                     :class="{ flipped: previews.has(source.id) }"
                   />
                 </button>
-                <span
+                <span v-if="hasPendingSongs(source)"
                   >本次可导入
                   <strong>{{ source.latest.newSongs.toLocaleString() }}</strong>
-                  首新歌</span
+                  首新歌<template v-if="hasPendingReviews(source)">
+                    · 另有
+                    <strong>{{
+                      source.latest.reviews.toLocaleString()
+                    }}</strong>
+                    条需人工核对</template
+                  ></span
+                >
+                <span v-else
+                  >有
+                  <strong>{{ source.latest.reviews.toLocaleString() }}</strong>
+                  条需人工核对</span
                 >
               </div>
-              <div class="pending-actions">
+              <div v-if="hasPendingSongs(source)" class="pending-actions">
                 <button
                   type="button"
                   class="btn-ghost"
@@ -727,7 +921,7 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
                   type="button"
                   class="btn-primary"
                   :data-apply="source.id"
-                  :disabled="!source.latest.newSongs || pending === source.id"
+                  :disabled="pending === source.id"
                   @click="apply(source)"
                 >
                   导入这 {{ source.latest.newSongs.toLocaleString() }} 首
@@ -746,23 +940,7 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
                 <div class="preview-toolbar">
                   <div class="seg-tabs" role="tablist" aria-label="预览分类">
                     <button
-                      v-for="tab in [
-                        {
-                          id: 'songs',
-                          label: '新歌',
-                          count: previews.get(source.id)!.data!.songs.length,
-                        },
-                        {
-                          id: 'reviews',
-                          label: '需人工核对',
-                          count: previews.get(source.id)!.data!.reviews.length,
-                        },
-                        {
-                          id: 'failures',
-                          label: '失败',
-                          count: previews.get(source.id)!.data!.failures.length,
-                        },
-                      ] as const"
+                      v-for="tab in previewTabs(previews.get(source.id)!.data!)"
                       :key="tab.id"
                       type="button"
                       role="tab"
@@ -772,9 +950,11 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
                       @click="previews.get(source.id)!.tab = tab.id"
                     >
                       {{ tab.label
-                      }}<span class="seg-count">{{
-                        tab.count.toLocaleString()
-                      }}</span>
+                      }}<span
+                        class="seg-count"
+                        :class="{ 'is-alert': tab.alert }"
+                        >{{ tab.count.toLocaleString() }}</span
+                      >
                     </button>
                   </div>
                   <label
@@ -831,6 +1011,16 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
                         >
                       </span>
                     </li>
+                    <li
+                      v-if="!visibleSongs(source.id).list.length"
+                      class="song-row muted"
+                    >
+                      {{
+                        previews.get(source.id)!.query.trim()
+                          ? "没有符合的新歌"
+                          : "本次采集没有待导入的新歌"
+                      }}
+                    </li>
                   </ul>
                   <div class="preview-foot">
                     <span>{{
@@ -841,37 +1031,241 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
                           (visibleSongs(source.id).matched > PREVIEW_LIMIT
                             ? "（列表最多展示前 " + PREVIEW_LIMIT + " 首）"
                             : "")
-                        : "没有符合的新歌"
+                        : previews.get(source.id)!.query.trim()
+                          ? "没有符合的新歌"
+                          : "共 0 首新歌"
                     }}</span>
                     <span>点击曲名可查看来源页</span>
                   </div>
                 </template>
 
-                <ul
+                <template
                   v-else-if="previews.get(source.id)!.tab === 'reviews'"
+                >
+                  <ul class="song-list">
+                    <li
+                      v-for="(item, index) in previews.get(source.id)!.data!
+                        .reviews"
+                      :key="item.ref ?? index"
+                      class="song-row"
+                      :data-review-ref="item.ref"
+                    >
+                      <div class="song-detail-stack">
+                        <div class="song-left">
+                          <a
+                            v-if="linkOf(item.note)"
+                            :href="linkOf(item.note)"
+                            target="_blank"
+                            rel="noreferrer"
+                            class="song-title"
+                            >{{ item.title || item.ref
+                            }}<AtlasIcon name="external"
+                          /></a>
+                          <span v-else class="song-title">{{
+                            item.title || item.ref
+                          }}</span>
+                          <span class="soft-tag is-warn">{{
+                            importReviewLabel(item.kind)
+                          }}</span>
+                        </div>
+                        <span v-if="reviewDetail(item)" class="song-artist">{{
+                          reviewDetail(item)
+                        }}</span>
+                      </div>
+                      <div
+                        v-if="item.actionable && item.ref"
+                        class="song-right"
+                      >
+                        <div class="row-actions">
+                          <button
+                            type="button"
+                            class="btn-ghost is-small"
+                            :data-ignore-ref="item.ref"
+                            :disabled="rowBusy === rowKey(source.id, item.ref)"
+                            @click="ignoreItem(source, item)"
+                          >
+                            忽略
+                          </button>
+                          <button
+                            type="button"
+                            class="btn-soft is-small is-accent"
+                            :data-collect-ref="item.ref"
+                            :disabled="rowBusy === rowKey(source.id, item.ref)"
+                            @click="collectReview(source, item)"
+                          >
+                            <AtlasIcon name="plus" />收录
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                    <li
+                      v-if="!previews.get(source.id)!.data!.reviews.length"
+                      class="song-row muted"
+                    >
+                      当前没有待处理的核对项
+                    </li>
+                  </ul>
+                  <template
+                    v-if="previews.get(source.id)!.data!.ignored?.length"
+                  >
+                    <div class="ignored-bar">
+                      <span
+                        >已忽略
+                        {{
+                          previews
+                            .get(source.id)!
+                            .data!.ignored!.length.toLocaleString()
+                        }}
+                        条</span
+                      >
+                      <button
+                        type="button"
+                        class="text-button"
+                        :data-toggle-ignored="source.id"
+                        @click="
+                          previews.get(source.id)!.showIgnored = !previews.get(
+                            source.id,
+                          )!.showIgnored
+                        "
+                      >
+                        {{
+                          previews.get(source.id)!.showIgnored
+                            ? "收起已忽略"
+                            : "查看已忽略"
+                        }}
+                      </button>
+                    </div>
+                    <ul
+                      v-if="previews.get(source.id)!.showIgnored"
+                      class="ignored-list"
+                      :data-ignored-list="source.id"
+                    >
+                      <li
+                        v-for="(item, index) in previews.get(source.id)!.data!
+                          .ignored"
+                        :key="item.ref ?? index"
+                        class="song-row"
+                        :data-ignored-ref="item.ref"
+                      >
+                        <div class="song-detail-stack">
+                          <div class="song-left">
+                            <span class="song-title">{{
+                              item.title || item.ref
+                            }}</span>
+                            <span class="soft-tag">{{
+                              importReviewLabel(item.kind)
+                            }}</span>
+                          </div>
+                          <span v-if="reviewDetail(item)" class="song-artist">{{
+                            reviewDetail(item)
+                          }}</span>
+                        </div>
+                        <div v-if="item.ref" class="song-right">
+                          <button
+                            type="button"
+                            class="btn-soft is-small"
+                            :data-restore-ref="item.ref"
+                            :disabled="rowBusy === rowKey(source.id, item.ref)"
+                            @click="restoreItem(source, item)"
+                          >
+                            恢复
+                          </button>
+                        </div>
+                      </li>
+                    </ul>
+                  </template>
+                </template>
+
+                <ul
+                  v-else-if="previews.get(source.id)!.tab === 'incomplete'"
                   class="song-list"
                 >
                   <li
                     v-for="(item, index) in previews.get(source.id)!.data!
-                      .reviews"
-                    :key="index"
+                      .incomplete ?? []"
+                    :key="item.songId ?? item.ref ?? index"
                     class="song-row"
+                    :data-incomplete-ref="item.ref"
                   >
-                    <div class="song-left">
-                      <span class="song-title">{{
-                        item.title || item.ref
+                    <div class="song-detail-stack">
+                      <div class="song-left">
+                        <a
+                          v-if="linkOf(item.note)"
+                          :href="linkOf(item.note)"
+                          target="_blank"
+                          rel="noreferrer"
+                          class="song-title"
+                          >{{ item.title || item.ref
+                          }}<AtlasIcon name="external"
+                        /></a>
+                        <span v-else class="song-title">{{
+                          item.title || item.ref
+                        }}</span>
+                        <span class="soft-tag">{{
+                          importReviewLabel(item.kind)
+                        }}</span>
+                      </div>
+                      <span v-if="reviewDetail(item)" class="song-artist">{{
+                        reviewDetail(item)
                       }}</span>
-                      <span class="song-artist">{{ item.detail }}</span>
                     </div>
-                    <span class="soft-tag">{{
-                      reviewNames[item.kind] ?? item.kind
-                    }}</span>
+                    <div v-if="item.songId" class="song-right">
+                      <button
+                        type="button"
+                        class="btn-soft is-small"
+                        :data-goto-song="item.songId"
+                        @click="emit('openSong', item.songId)"
+                      >
+                        去曲库补全<AtlasIcon name="arrow-up-right" />
+                      </button>
+                    </div>
                   </li>
                   <li
-                    v-if="!previews.get(source.id)!.data!.reviews.length"
+                    v-if="!previews.get(source.id)!.data!.incomplete?.length"
                     class="song-row muted"
                   >
-                    没有需要人工核对的情况
+                    没有信息不全的歌曲
+                  </li>
+                </ul>
+
+                <ul
+                  v-else-if="previews.get(source.id)!.tab === 'automatic'"
+                  class="song-list"
+                >
+                  <li
+                    v-for="(item, index) in previews.get(source.id)!.data!
+                      .automatic ?? []"
+                    :key="item.ref ?? index"
+                    class="song-row"
+                  >
+                    <div class="song-detail-stack">
+                      <div class="song-left">
+                        <a
+                          v-if="linkOf(item.note)"
+                          :href="linkOf(item.note)"
+                          target="_blank"
+                          rel="noreferrer"
+                          class="song-title"
+                          >{{ item.title || item.ref
+                          }}<AtlasIcon name="external"
+                        /></a>
+                        <span v-else class="song-title">{{
+                          item.title || item.ref
+                        }}</span>
+                        <span class="soft-tag">{{
+                          importReviewLabel(item.kind)
+                        }}</span>
+                      </div>
+                      <span v-if="reviewDetail(item)" class="song-artist">{{
+                        reviewDetail(item)
+                      }}</span>
+                    </div>
+                  </li>
+                  <li
+                    v-if="!previews.get(source.id)!.data!.automatic?.length"
+                    class="song-row muted"
+                  >
+                    本次采集没有自动去重或合并记录
                   </li>
                 </ul>
 
@@ -1447,6 +1841,7 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
   }
   .seg-tabs {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 2px;
     padding: 3px;
     border: 1px solid var(--line);
@@ -1470,12 +1865,17 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
     box-shadow: 0 1px 2px rgb(16 24 40 / 0.06);
   }
   .seg-count {
+    margin-inline-start: 4px;
     color: var(--muted);
     font-size: 0.72rem;
     font-weight: 500;
   }
   .seg-tab[aria-selected="true"] .seg-count {
     color: var(--secondary);
+  }
+  .seg-tab .seg-count.is-alert {
+    color: var(--warning);
+    font-weight: 600;
   }
   .preview-search {
     display: inline-flex;
@@ -1587,6 +1987,84 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
     color: var(--muted);
     font-size: 0.72rem;
   }
+  .soft-tag.is-warn {
+    background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+    color: var(--warning);
+  }
+  .review-pill {
+    flex: none;
+    padding: 1px 7px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--warning) 11%, var(--surface));
+    color: var(--warning);
+    font-size: 0.72rem;
+    font-weight: 600;
+  }
+  .btn-soft.is-accent {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .btn-soft.is-accent:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+    color: var(--accent-hover);
+  }
+  .import-page .btn-soft.is-accent :deep(svg) {
+    color: currentColor;
+  }
+  .btn-ghost.is-small {
+    min-block-size: 27px;
+    padding: 0 8px;
+    font-size: 0.76rem;
+  }
+  .proj-summary-btn {
+    margin-inline-start: 4px;
+  }
+  .song-detail-stack {
+    display: grid;
+    gap: 2px;
+    min-inline-size: 0;
+  }
+  .song-detail-stack .song-artist {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: unset;
+  }
+  .song-right {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+  }
+  .row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .ignored-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    border-block-start: 1px solid var(--line);
+    background: var(--subtle);
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+  .ignored-list {
+    margin: 0;
+    padding: 0 14px;
+    list-style: none;
+    border-block-start: 1px solid var(--line);
+    background: color-mix(in srgb, var(--subtle) 55%, var(--surface));
+  }
+  .ignored-list .song-title {
+    color: var(--muted);
+    text-decoration: line-through;
+    font-weight: 400;
+  }
   .preview-foot {
     display: flex;
     justify-content: space-between;
@@ -1694,6 +2172,7 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
     }
     .proj-top,
     .proj-bar,
+    .proj-bar-right,
     .pending-head,
     .preview-toolbar {
       flex-wrap: wrap;
@@ -1704,7 +2183,10 @@ const linkOf = (note: string) => (/^https?:\/\//.test(note) ? note : "");
     .song-row {
       flex-direction: column;
       align-items: stretch;
-      gap: 4px;
+      gap: 6px;
+    }
+    .song-right {
+      justify-content: flex-end;
     }
     .song-left {
       flex-wrap: wrap;

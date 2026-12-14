@@ -87,6 +87,7 @@ const {
   batchFavorite,
   pickEditResources,
   resetAfterRestore,
+  locateSong,
   reportResource,
   preferResource,
   selectCollection,
@@ -108,7 +109,7 @@ const editPanelHost = useTemplateRef("editPanelHost");
 watch(inlineFilters, () => {
   showFilters.value = false;
 });
-defineExpose({ resetAfterRestore });
+defineExpose({ resetAfterRestore, locateSong });
 </script>
 
 <template>
