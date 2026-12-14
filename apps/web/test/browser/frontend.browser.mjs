@@ -1387,6 +1387,141 @@ try {
   );
   await importPage.close();
 
+  // 订阅名称行内编辑：Esc 取消、空名称禁保存、保存失败保留输入并报错、回车保存成功、390px 无溢出
+  const subPage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  let subItem = {
+    id: "sub_1",
+    kind: "uploader",
+    target: "496052902",
+    name: "UP 主 496052902",
+    enabled: true,
+    intervalHours: 24,
+    keywordFilter: true,
+    running: false,
+    lastRunAt: stamp,
+    lastResult: { found: 10, created: 2, known: 8, skipped: 0, failed: 0 },
+    lastError: null,
+  };
+  let subPatchFail = true;
+  const subPatches = [];
+  await subPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/status")
+      return route.fulfill({ json: statusPayload });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/maintenance")
+      return route.fulfill({
+        json: {
+          settings: {
+            fullScanEvery: 5,
+            recheckHours: 168,
+            checkIntervalHours: 24,
+          },
+          status: {
+            runningSince: null,
+            lastFinishedAt: stamp,
+            pausedUntil: null,
+            checked: 1,
+            changed: 0,
+            unknown: 0,
+          },
+        },
+      });
+    if (
+      url.pathname === "/api/subscriptions" &&
+      route.request().method() === "GET"
+    )
+      return route.fulfill({ json: [subItem] });
+    if (
+      url.pathname === "/api/subscriptions/sub_1" &&
+      route.request().method() === "PATCH"
+    ) {
+      const body = route.request().postDataJSON();
+      subPatches.push(body);
+      if (subPatchFail) {
+        subPatchFail = false;
+        return route.fulfill({
+          status: 500,
+          json: { message: "保存失败，请稍后重试" },
+        });
+      }
+      subItem = { ...subItem, ...body };
+      return route.fulfill({ json: subItem });
+    }
+    return route.continue();
+  });
+
+  await subPage.goto(origin + "/");
+  await subPage.locator("[data-page=subscriptions]").click();
+  const subRow = subPage.locator("[data-subscription=sub_1]");
+  const nameBtn = subRow.locator("[data-edit-name=sub_1]");
+  await nameBtn.getByText("UP 主 496052902", { exact: true }).waitFor();
+
+  // Esc 取消不提交
+  await nameBtn.click();
+  const nameInput = subRow.locator("[data-edit-name-input=sub_1]");
+  await nameInput.waitFor();
+  await nameInput.fill("临时名字");
+  await nameInput.press("Escape");
+  await nameBtn.getByText("UP 主 496052902", { exact: true }).waitFor();
+  assert.equal(subPatches.length, 0);
+
+  // 空名称保存按钮禁用，回车不提交
+  await nameBtn.click();
+  await nameInput.fill("   ");
+  assert(await subRow.locator("[data-edit-name-save=sub_1]").isDisabled());
+  await nameInput.press("Enter");
+  assert.equal(subPatches.length, 0);
+
+  // 保存失败时保留输入内容并显示错误，随后回车重试成功
+  await nameInput.fill("星野奏卡拉OK频道");
+  await nameInput.press("Enter");
+  await subRow
+    .locator("[data-edit-name-error]")
+    .getByText("保存失败，请稍后重试", { exact: true })
+    .waitFor();
+  assert.equal(await nameInput.inputValue(), "星野奏卡拉OK频道");
+
+  // 390px 窄屏编辑态无横向溢出
+  await subPage.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await subPage.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  );
+  await subPage.setViewportSize({ width: 1200, height: 844 });
+
+  await nameInput.press("Enter");
+  await nameBtn.getByText("星野奏卡拉OK频道", { exact: true }).waitFor();
+  assert.deepEqual(subPatches, [
+    { name: "星野奏卡拉OK频道" },
+    { name: "星野奏卡拉OK频道" },
+  ]);
+  await subPage.close();
+
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
   );
