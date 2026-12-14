@@ -802,6 +802,7 @@ try {
       dueForCheck: 0,
     },
     running: [],
+    queuedSubscriptions: [],
     availability: { pausedUntil: null, nextAt: null },
     nextSubscription: null,
     recent: [],
@@ -1879,6 +1880,7 @@ try {
     enabled: true,
     intervalHours: 24,
     running: false,
+    queuePosition: null,
     lastStopped: false,
     lastRunAt: stamp,
     lastResult: { found: 10, created: 2, known: 8, failed: 0 },
@@ -2659,6 +2661,7 @@ try {
     enabled: true,
     intervalHours: 24,
     running: true,
+    queuePosition: null,
     lastStopped: false,
     lastRunAt: stamp,
     lastResult: { found: 10, created: 2, known: 8, failed: 0 },
@@ -2769,6 +2772,204 @@ try {
   await failedRunRow.locator(".fail-label").getByText("失败").waitFor();
   assert.deepEqual(stopErrors, []);
   await stopPage.close();
+
+  // 订阅扫描排队：排队中可取消排队、新建订阅不重复调 /run、状态页按顺序列出排队订阅名
+  const queuePage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const queueErrors = [];
+  queuePage.on("pageerror", (error) => queueErrors.push(error.message));
+  let queueSubs = [
+    {
+      id: "sub_q_1",
+      kind: "uploader",
+      target: "39140821",
+      name: "穗村新手店员",
+      enabled: true,
+      intervalHours: 24,
+      running: true,
+      queuePosition: null,
+      lastStopped: false,
+      lastRunAt: stamp,
+      lastResult: { found: 10, created: 2, known: 8, failed: 0 },
+      lastError: null,
+    },
+    {
+      id: "sub_q_2",
+      kind: "uploader",
+      target: "28471902",
+      name: "右代宫初音",
+      enabled: true,
+      intervalHours: 24,
+      running: false,
+      queuePosition: 1,
+      lastStopped: false,
+      lastRunAt: stamp,
+      lastResult: { found: 8, created: 1, known: 7, failed: 0 },
+      lastError: null,
+    },
+    {
+      id: "sub_q_3",
+      kind: "season",
+      target: "https://space.bilibili.com/4910283/lists/182736",
+      name: "丸山彩也是加把劲骑士",
+      enabled: true,
+      intervalHours: 24,
+      running: false,
+      queuePosition: 2,
+      lastStopped: false,
+      lastRunAt: stamp,
+      lastResult: { found: 6, created: 0, known: 6, failed: 0 },
+      lastError: null,
+    },
+  ];
+  const cancelCalls = [];
+  const runCalls = [];
+  const queueStatusPayload = {
+    ...statusPayload,
+    running: [
+      {
+        id: "run_active_1",
+        kind: "subscription",
+        label: "穗村新手店员",
+        status: "running",
+        progress: { pages: 2, created: 4, known: 21, failed: 0 },
+        videoCount: 4,
+        error: null,
+        startedAt: stamp,
+        updatedAt: stamp,
+        finishedAt: null,
+      },
+    ],
+    queuedSubscriptions: ["右代宫初音", "丸山彩也是加把劲骑士", "凛夜delin"],
+  };
+  await queuePage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/status")
+      return route.fulfill({ json: queueStatusPayload });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/maintenance")
+      return route.fulfill({
+        json: {
+          settings: {
+            fullScanEvery: 5,
+            recheckHours: 168,
+            checkIntervalHours: 24,
+          },
+          status: {
+            runningSince: null,
+            lastFinishedAt: stamp,
+            pausedUntil: null,
+            checked: 1,
+            changed: 0,
+            unknown: 0,
+          },
+        },
+      });
+    if (
+      url.pathname === "/api/subscriptions" &&
+      route.request().method() === "GET"
+    )
+      return route.fulfill({ json: queueSubs });
+    if (
+      url.pathname === "/api/subscriptions" &&
+      route.request().method() === "POST"
+    ) {
+      const created = {
+        id: "sub_q_4",
+        kind: "uploader",
+        target: "51829304",
+        name: "凛夜delin",
+        enabled: true,
+        intervalHours: 24,
+        running: false,
+        queuePosition: 3,
+        lastStopped: false,
+        lastRunAt: null,
+        lastResult: null,
+        lastError: null,
+      };
+      queueSubs = [...queueSubs, created];
+      return route.fulfill({ status: 201, json: created });
+    }
+    if (url.pathname.endsWith("/run") && route.request().method() === "POST") {
+      runCalls.push(url.pathname);
+      return route.fulfill({ json: queueSubs[0] });
+    }
+    if (
+      url.pathname === "/api/subscriptions/sub_q_2/stop" &&
+      route.request().method() === "POST"
+    ) {
+      cancelCalls.push("sub_q_2");
+      queueSubs = queueSubs.map((s) =>
+        s.id === "sub_q_2" ? { ...s, queuePosition: null } : s,
+      );
+      return route.fulfill({
+        json: queueSubs.find((s) => s.id === "sub_q_2"),
+      });
+    }
+    return route.continue();
+  });
+
+  await queuePage.goto(origin + "/subscriptions");
+  const queuedRow = queuePage.locator("[data-subscription=sub_q_2]");
+  await queuedRow.getByText("排队中", { exact: true }).waitFor();
+  await queuedRow.locator("[data-cancel-queue=sub_q_2]").click();
+  await queuedRow.locator("[data-run=sub_q_2]").waitFor();
+  assert.deepEqual(cancelCalls, ["sub_q_2"]);
+
+  // 新建订阅后端自动入队，不再额外调用 /run
+  await queuePage.getByLabel("订阅链接").fill("51829304");
+  await queuePage
+    .locator("[data-subscriptions-page]")
+    .getByRole("button", { name: "订阅", exact: true })
+    .click();
+  await queuePage.getByText("已订阅「凛夜delin」，排队中").waitFor();
+  assert.deepEqual(runCalls, []);
+
+  // 状态页按顺序列出排队的订阅名，且 390px 窄屏无横向溢出
+  await queuePage.locator("[data-page=status]").click();
+  const runningCard = queuePage.locator("[data-running]");
+  await runningCard.getByText("1 个进行中 · 3 个排队中").waitFor();
+  const queuedNames = await runningCard
+    .locator("[data-queued-subscriptions] li")
+    .evaluateAll((items) =>
+      items.map((el) => el.textContent.replace(/s+/g, " ").trim()),
+    );
+  assert.deepEqual(queuedNames, [
+    "1右代宫初音",
+    "2丸山彩也是加把劲骑士",
+    "3凛夜delin",
+  ]);
+  await queuePage.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await queuePage.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  );
+  assert.deepEqual(queueErrors, []);
+  await queuePage.close();
 
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",

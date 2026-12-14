@@ -18,6 +18,7 @@ export interface Subscription {
   readonly enabled: boolean;
   readonly intervalHours: number;
   readonly running: boolean;
+  readonly queuePosition: number | null;
   readonly lastStopped: boolean;
   readonly lastRunAt: string | null;
   readonly lastResult: ScanResult | null;
@@ -61,7 +62,7 @@ export const runSubscription = async (id: string) =>
     body: {},
   })) as Subscription;
 
-/** 停止正在进行的扫描，返回最新状态 */
+/** 停止正在进行的扫描或取消排队，返回最新状态 */
 export const stopSubscription = async (id: string) =>
   (await apiRequest("/subscriptions/" + encodeURIComponent(id) + "/stop", {
     body: {},

@@ -42,6 +42,7 @@ export interface SiteStatus {
     readonly dueForCheck: number;
   };
   readonly running: readonly TaskRun[];
+  readonly queuedSubscriptions: readonly string[];
   readonly availability: {
     readonly pausedUntil: string | null;
     readonly nextAt: string | null;
