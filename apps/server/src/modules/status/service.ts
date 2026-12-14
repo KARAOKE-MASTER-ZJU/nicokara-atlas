@@ -4,7 +4,7 @@ import type { Actor } from "@/modules/accounts/model.js";
 import { canManage, fail } from "@/modules/catalog/model.js";
 import { recentlyThrottled } from "@/modules/catalog/quota.js";
 import { readSettings, readStatus } from "@/modules/subscriptions/settings.js";
-import { backgroundJobs } from "@/modules/subscriptions/service.js";
+import { backgroundJobs, scanOrder } from "@/modules/subscriptions/service.js";
 import type { RunKind, RunProgress } from "./runs.js";
 
 const startedAt = new Date().toISOString();
@@ -49,6 +49,7 @@ export interface SiteStatus {
     dueForCheck: number;
   };
   running: TaskRun[];
+  queuedSubscriptions: string[];
   availability: { pausedUntil: string | null; nextAt: string | null };
   nextSubscription: { name: string; at: string } | null;
   recent: TaskRun[];
@@ -170,11 +171,14 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
     `SELECT ${runColumns} FROM task_runs WHERE status<>'running'
       ORDER BY coalesce(finished_at,started_at) DESC LIMIT ${RECENT_RUNS}`,
   );
+  const queued = await db.query<{ name: string }>(
+    `SELECT name FROM subscriptions WHERE queued ORDER BY ${scanOrder}`,
+  );
   const next = await db.query<{ name: string; due_at: string }>(
     `SELECT name,to_json(coalesce(due,now()))#>>'{}' AS due_at
       FROM (SELECT id,name,CASE WHEN cursor ? 'resume' THEN NULL
               ELSE last_run_at + interval_hours*interval '1 hour' END AS due
-            FROM subscriptions WHERE enabled AND running_since IS NULL) pending
+            FROM subscriptions WHERE enabled AND running_since IS NULL AND NOT queued) pending
       ORDER BY due NULLS FIRST,id LIMIT 1`,
   );
   // 后台每隔一轮才去看有没有到期的任务，实际开始时间不早于下一轮
@@ -198,6 +202,7 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
     bilibili: bilibiliStatus(now),
     catalog: counts.rows[0]!,
     running: running.rows.map(toRun),
+    queuedSubscriptions: queued.rows.map((row) => row.name),
     availability: {
       pausedUntil,
       nextAt: check.runningSince

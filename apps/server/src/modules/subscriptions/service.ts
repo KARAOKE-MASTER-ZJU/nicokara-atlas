@@ -59,6 +59,7 @@ export interface Subscription {
   readonly enabled: boolean;
   readonly intervalHours: number;
   readonly running: boolean;
+  readonly queuePosition: number | null;
   readonly lastStopped: boolean;
   readonly lastRunAt: string | null;
   readonly lastResult: ScanResult | null;
@@ -73,12 +74,18 @@ const newestFirst = new Set<SubscriptionKind>(["uploader", "favorite"]);
 // 完整扫描最多读的页数（每页 20–30 个视频）；平时的增量扫描最多读的页数
 const FULL_SCAN_PAGES = 200;
 const LATER_SCAN_PAGES = 10;
-// 扫描最长占用时间，超过后认为进程中断，可以重新开始
+// 仅回收进程中已找不到的过期占用，耗时超过一小时的活跃扫描也不能重复入队。
 const STALE_RUN = "1 hour";
 
+export const scanOrder = "last_run_at NULLS FIRST, id";
+const canEnqueue = `(running_since IS NULL OR (running_since < now()-interval '${STALE_RUN}' AND id IS DISTINCT FROM $1))`;
 const columns = `id,kind,target,name,enabled,interval_hours,
-  running_since IS NOT NULL AND running_since > now()-interval '${STALE_RUN}' AS running,
+  running_since IS NOT NULL AS running,
   to_json(last_run_at)#>>'{}' AS last_run_at,last_result,last_error,last_stopped,cursor`;
+
+const subscriptionRows = `SELECT ${columns},created_at,
+  CASE WHEN queued THEN (row_number() OVER (PARTITION BY queued ORDER BY ${scanOrder}))::int END AS queue_position
+  FROM subscriptions`;
 
 type Row = {
   id: string;
@@ -88,6 +95,7 @@ type Row = {
   enabled: boolean;
   interval_hours: number;
   running: boolean;
+  queue_position: number | null;
   last_stopped: boolean;
   last_run_at: string | null;
   last_result: ScanResult | null;
@@ -109,6 +117,7 @@ const toSubscription = (row: Row): Subscription => ({
   enabled: row.enabled,
   intervalHours: row.interval_hours,
   running: row.running,
+  queuePosition: row.queue_position,
   lastStopped: row.last_stopped,
   lastRunAt: row.last_run_at,
   lastResult: row.last_result,
@@ -131,7 +140,7 @@ const kindNames: Record<SubscriptionKind, string> = {
 export async function listSubscriptions(pool: Pool, actor: Actor) {
   requireAdmin(actor);
   const result = await pool.query<Row>(
-    `SELECT ${columns} FROM subscriptions ORDER BY created_at,id`,
+    `${subscriptionRows} ORDER BY created_at,id`,
   );
   return result.rows.map(toSubscription);
 }
@@ -171,8 +180,8 @@ export async function createSubscription(
   const id = newId("u");
   try {
     await pool.query(
-      `INSERT INTO subscriptions(id,kind,target,name,interval_hours)
-        VALUES($1,$2,$3,$4,$5)`,
+      `INSERT INTO subscriptions(id,kind,target,name,interval_hours,queued)
+        VALUES($1,$2,$3,$4,$5,true)`,
       [
         id,
         target.kind,
@@ -186,7 +195,8 @@ export async function createSubscription(
       throw fail(409, "已经订阅过这个来源", "SUBSCRIPTION_EXISTS");
     throw error;
   }
-  return (await readSubscription(pool, id))!;
+  if (backgroundJobs.enabled && readers) wakeQueue(pool, readers);
+  return readSubscription(pool, id);
 }
 
 const shortTarget = (input: string) => {
@@ -236,7 +246,8 @@ export async function updateSubscription(
   const result = await pool.query(
     `UPDATE subscriptions SET
       name=coalesce($2,name),enabled=coalesce($3,enabled),
-      interval_hours=coalesce($4,interval_hours)
+      interval_hours=coalesce($4,interval_hours),
+      queued=queued AND coalesce($3,true)
       WHERE id=$1`,
     [
       key,
@@ -246,8 +257,8 @@ export async function updateSubscription(
     ],
   );
   if (!result.rowCount) throw fail(404, "订阅不存在", "NOT_FOUND");
-  if (fields.enabled === false) await stopActive(key);
-  return (await readSubscription(pool, key))!;
+  if (fields.enabled === false) await queueFor(pool).stop(key);
+  return readSubscription(pool, key);
 }
 
 export async function deleteSubscription(
@@ -261,63 +272,138 @@ export async function deleteSubscription(
     key,
   ]);
   if (!result.rowCount) throw fail(404, "订阅不存在", "NOT_FOUND");
-  await stopActive(key);
+  await queueFor(pool).stop(key);
   return { deleted: true };
 }
 
 async function readSubscription(pool: Pool, id: string) {
   const result = await pool.query<Row>(
-    `SELECT ${columns} FROM subscriptions WHERE id=$1`,
+    `SELECT * FROM (${subscriptionRows}) AS listed WHERE id=$1`,
     [id],
   );
-  return result.rows[0] ? toSubscription(result.rows[0]) : null;
+  if (!result.rows[0]) throw fail(404, "订阅不存在", "NOT_FOUND");
+  return toSubscription(result.rows[0]);
 }
 
-const activeScans = new Map<
-  string,
-  {
+type ScanTarget = Pick<Row, "id" | "name" | "kind" | "target" | "cursor">;
+type ClaimedScan = ScanTarget & { run: string };
+
+// B 站的限速队列可能到请求排到队首才检查信号。停止时只中断等待读取，写库仍等提交或回滚。
+function scanReaders(
+  readers: SubmissionReaders,
+  signal: AbortSignal,
+): SubmissionReaders {
+  async function read<T>(request: () => Promise<T>) {
+    signal.throwIfAborted();
+    const stopped = Promise.withResolvers<never>();
+    const abort = () => stopped.reject(signal.reason);
+    signal.addEventListener("abort", abort);
+    try {
+      return await Promise.race([request(), stopped.promise]);
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
+  }
+  return {
+    ...readers,
+    source: (query) => read(() => readers.source(query)),
+    video: (id) => read(() => readers.video(id, signal)),
+  };
+}
+
+// 每个可写站点同时只扫一个订阅。数据库记录哪些订阅在排队，进程只持有当前扫描。
+class ScanQueue {
+  private draining?: Promise<ScanResult | null>;
+  private claiming?: Promise<ClaimedScan | null>;
+  private active?: {
+    id: string;
     controller: AbortController;
     done: Promise<ScanResult>;
-  }
->();
+  };
+  private requested = false;
 
-async function stopActive(id: string) {
-  const active = activeScans.get(id);
-  if (!active) return;
-  active.controller.abort();
-  await active.done;
+  get runningId() {
+    return this.active?.id ?? null;
+  }
+
+  async stop(id: string) {
+    // 取消排队的 UPDATE 可能刚好排在领取之后，等领取结果回来再找控制器。
+    await this.claiming;
+    const active = this.active;
+    if (active?.id !== id) return;
+    active.controller.abort();
+    await active.done;
+  }
+
+  wake(pool: Pool, readers: SubmissionReaders, signal?: AbortSignal) {
+    this.requested = true;
+    this.draining ??= this.drain(pool, readers, signal);
+    return this.draining;
+  }
+
+  private async drain(
+    pool: Pool,
+    readers: SubmissionReaders,
+    parent?: AbortSignal,
+  ) {
+    let result: ScanResult | null = null;
+    try {
+      do {
+        // 查询空队列期间收到的新唤醒也要再查一轮。
+        this.requested = false;
+        this.claiming = claimNext(pool);
+        const row = await this.claiming;
+        this.claiming = undefined;
+        if (!row) continue;
+        const controller = new AbortController();
+        const signal = parent
+          ? AbortSignal.any([parent, controller.signal])
+          : controller.signal;
+        const done = scan(pool, row, scanReaders(readers, signal), signal);
+        parent = undefined;
+        this.active = { id: row.id, controller, done };
+        try {
+          result = await done;
+        } catch (error) {
+          console.warn("Subscription scan failed", error);
+        } finally {
+          this.active = undefined;
+        }
+        this.requested = true;
+      } while (this.requested);
+      return result;
+    } finally {
+      this.claiming = undefined;
+      this.draining = undefined;
+    }
+  }
+}
+
+const queues = new WeakMap<Pool, ScanQueue>();
+function queueFor(pool: Pool) {
+  let queue = queues.get(pool);
+  if (!queue) {
+    queue = new ScanQueue();
+    queues.set(pool, queue);
+  }
+  return queue;
+}
+
+function wakeQueue(pool: Pool, readers: SubmissionReaders) {
+  void queueFor(pool)
+    .wake(pool, readers)
+    .catch((error) => console.warn("Subscription queue failed", error));
 }
 
 export async function stopScan(pool: Pool, id: unknown, actor: Actor) {
   requireAdmin(actor);
   const key = checkId(id);
-  await stopActive(key);
-  const subscription = await readSubscription(pool, key);
-  if (!subscription) throw fail(404, "订阅不存在", "NOT_FOUND");
-  return subscription;
+  await pool.query("UPDATE subscriptions SET queued=false WHERE id=$1", [key]);
+  await queueFor(pool).stop(key);
+  return readSubscription(pool, key);
 }
 
-function runScan(
-  pool: Pool,
-  row: Row,
-  readers: SubmissionReaders,
-  parent?: AbortSignal,
-) {
-  const controller = new AbortController();
-  const signal = parent
-    ? AbortSignal.any([parent, controller.signal])
-    : controller.signal;
-  const done = scan(pool, row, readers, signal).finally(() => {
-    activeScans.delete(row.id);
-  });
-  activeScans.set(row.id, { controller, done });
-  return done;
-}
-
-/**
- * 立即扫描：在后台开始，接口马上返回；网页轮询列表看结果
- * @returns 已经在扫描时为 409
- */
+/** 手动请求只将空闲的订阅加入队列。 */
 export async function startScan(
   pool: Pool,
   id: unknown,
@@ -326,28 +412,29 @@ export async function startScan(
 ) {
   requireAdmin(actor);
   const key = checkId(id);
-  const claimed = await claim(pool, key);
-  if (!claimed) {
-    if (!(await readSubscription(pool, key)))
-      throw fail(404, "订阅不存在", "NOT_FOUND");
-    throw fail(409, "正在扫描，请稍后查看结果", "SUBSCRIPTION_RUNNING");
-  }
-  void runScan(pool, claimed, readers).catch((error) =>
-    console.warn("Subscription scan failed", error),
+  await pool.query(
+    `UPDATE subscriptions SET queued=true,running_since=NULL
+       WHERE id=$2 AND NOT queued AND ${canEnqueue}`,
+    [queueFor(pool).runningId, key],
   );
-  return { started: true };
+  wakeQueue(pool, readers);
+  return readSubscription(pool, key);
 }
 
-/** 占用一个订阅（没有在扫描中的才能占用），返回它的配置 */
-async function claim(pool: Pool, id: string) {
-  if (activeScans.has(id)) return null;
-  const result = await pool.query<Row>(
-    `UPDATE subscriptions SET running_since=now()
-      WHERE id=$1 AND (running_since IS NULL OR running_since < now()-interval '${STALE_RUN}')
-      RETURNING ${columns.replace(/running_since IS NOT NULL[^,]*AS running/, "true AS running")}`,
-    [id],
-  );
-  return result.rows[0] ?? null;
+/** 领取队首和登记运行记录一起提交，启动失败时订阅仍在队列里。 */
+function claimNext(pool: Pool) {
+  return transaction(pool, async (client) => {
+    const { rows } = await client.query<ScanTarget>(
+      `UPDATE subscriptions SET running_since=now(),queued=false
+        WHERE id=(SELECT id FROM subscriptions WHERE queued
+          ORDER BY ${scanOrder} LIMIT 1 FOR UPDATE)
+        RETURNING id,name,kind,target,cursor`,
+    );
+    const row = rows[0];
+    if (!row) return null;
+    const run = await startRun(client, "subscription", row.name, row.id);
+    return { ...row, run };
+  });
 }
 
 /**
@@ -356,7 +443,7 @@ async function claim(pool: Pool, id: string) {
  */
 async function scan(
   pool: Pool,
-  subscription: Row,
+  subscription: ClaimedScan,
   readers: SubmissionReaders,
   signal: AbortSignal,
 ): Promise<ScanResult> {
@@ -366,24 +453,13 @@ async function scan(
     known: 0,
     failed: 0,
   };
-  // 状态页「最近动态」的一条记录，扫描过程中按页更新进度
-  const run = await startRun(
-    pool,
-    "subscription",
-    subscription.name,
-    subscription.id,
-  );
+  const { run } = subscription;
   if (subscription.kind === "video")
-    return scanVideo(pool, subscription, readers, run, signal);
+    return scanVideo(pool, subscription, readers, signal);
   let pages = 0;
   // 最新在前的来源平时只读到没有新视频为止；每隔几次（设置项）完整读一遍，
   // 顺带确认库里这些视频还在
-  const { fullScanEvery } = await readSettings(pool);
   const sinceFull = subscription.cursor?.sinceFull ?? 0;
-  const incremental =
-    newestFirst.has(subscription.kind) &&
-    subscription.cursor?.complete === true &&
-    sinceFull + 1 < fullScanEvery;
   let complete = subscription.cursor?.complete === true;
   let fullPass = false;
   const resume = subscription.cursor?.resume;
@@ -392,6 +468,11 @@ async function scan(
   let errorMessage: string | null = null;
   let cursor: Row["cursor"];
   try {
+    const { fullScanEvery } = await readSettings(pool);
+    const incremental =
+      newestFirst.has(subscription.kind) &&
+      complete &&
+      sinceFull + 1 < fullScanEvery;
     const limit = incremental ? LATER_SCAN_PAGES : FULL_SCAN_PAGES;
     while (page <= limit) {
       signal.throwIfAborted();
@@ -481,9 +562,8 @@ const createdIds = (results: readonly PartResult[]) =>
  */
 async function scanVideo(
   pool: Pool,
-  subscription: Row,
+  subscription: ClaimedScan,
   readers: SubmissionReaders,
-  run: string,
   signal: AbortSignal,
 ): Promise<ScanResult> {
   const counts: ScanResult = {
@@ -543,7 +623,7 @@ async function scanVideo(
     else error = (cause as Error).message || "扫描失败";
   }
   const pages = cursor.resume || signal.aborted ? 0 : 1;
-  return finish(pool, subscription.id, run, {
+  return finish(pool, subscription.id, subscription.run, {
     counts,
     pages,
     error,
@@ -595,24 +675,20 @@ async function finish(
   return counts;
 }
 
-/**
- * 扫描一个到期的订阅（启用、没在扫描、距上次扫描已超过间隔），没有到期的返回 null
- */
+/** 每轮只将到期订阅入队一次。受限时留下的断点等下一轮再试。 */
 export async function runDueSubscription(
   pool: Pool,
   readers: SubmissionReaders,
   signal?: AbortSignal,
 ) {
-  const due = await pool.query<{ id: string }>(
-    `SELECT id FROM subscriptions
-      WHERE enabled AND (running_since IS NULL OR running_since < now()-interval '${STALE_RUN}')
-        AND (cursor ? 'resume' OR last_run_at IS NULL OR last_run_at + interval_hours*interval '1 hour' <= now())
-      ORDER BY last_run_at NULLS FIRST,id LIMIT 1`,
+  const queue = queueFor(pool);
+  await pool.query(
+    `UPDATE subscriptions SET queued=true,running_since=NULL
+       WHERE enabled AND NOT queued AND ${canEnqueue}
+         AND (cursor ? 'resume' OR last_run_at IS NULL OR last_run_at + interval_hours*interval '1 hour' <= now())`,
+    [queue.runningId],
   );
-  const id = due.rows[0]?.id;
-  if (!id) return null;
-  const claimed = await claim(pool, id);
-  return claimed ? runScan(pool, claimed, readers, signal) : null;
+  return queue.wake(pool, readers, signal);
 }
 
 /** 后台任务是否在本进程里运行，以及下一轮的时间（状态页显示） */
@@ -620,7 +696,7 @@ export const backgroundJobs = { enabled: false, nextRoundAt: 0 };
 
 /**
  * 在服务进程内定时运行订阅扫描和失效检查（docs/redesign.md §6）
- * 每轮最多扫描一个到期订阅、检查一批资源；请求都经过共享的 B 站限速
+ * 定时将到期订阅加入队列，失效检查和外部任务独立调度
  */
 export function startBackgroundJobs(
   pool: Pool,
@@ -635,16 +711,15 @@ export function startBackgroundJobs(
 ) {
   let running = false;
   backgroundJobs.enabled = true;
+  wakeQueue(pool, readers);
   backgroundJobs.nextRoundAt = Date.now() + 60 * 1000;
   const tick = async () => {
     backgroundJobs.nextRoundAt = Date.now() + intervalMs;
     if (running) return;
     running = true;
-    try {
-      await runDueSubscription(pool, readers);
-    } catch (error) {
-      log("Subscription scan failed", error);
-    }
+    void runDueSubscription(pool, readers).catch((error) =>
+      log("Subscription scan failed", error),
+    );
     try {
       await runAvailability(pool, readers);
     } catch (error) {
