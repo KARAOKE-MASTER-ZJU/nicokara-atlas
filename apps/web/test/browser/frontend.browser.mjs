@@ -326,6 +326,7 @@ try {
     bilibili_name: null,
   };
   let reportsRequests = 0;
+  let libraryRequests = 0;
   let sessionRequests = 0;
   let challengeMids = [];
   let verifyAttempts = 0;
@@ -379,8 +380,10 @@ try {
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/src/runtime-config.json")
       return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
-    if (url.pathname === "/api/library")
+    if (url.pathname === "/api/library") {
+      libraryRequests++;
       return route.fulfill({ json: sampleLibrary });
+    }
     if (url.pathname === "/api/favorites")
       return route.fulfill({ json: { itemIds: [] } });
     if (url.pathname === "/api/favorite-collections")
@@ -403,6 +406,8 @@ try {
         },
       });
     if (url.pathname === "/api/reports") {
+      if (route.request().method() === "POST")
+        return route.fulfill({ json: { success: true } });
       reportsRequests++;
       return route.fulfill({ json: [] });
     }
@@ -649,6 +654,24 @@ try {
   await bindDialog.waitFor({ state: "hidden" });
   await bindPage.locator("[data-page=review]").waitFor();
   await bindPage.locator("[data-find-resources=s_bind_01]").waitFor();
+
+  // 报错提交后不重下曲库，审核页标签数字就地加一
+  const libraryBeforeReport = libraryRequests;
+  const toggleBtn = bindPage.locator("[data-toggle-resources=s_bind_01]");
+  if ((await toggleBtn.getAttribute("aria-expanded")) !== "true")
+    await toggleBtn.click();
+  await bindPage.locator("[data-report-video=v_bind_01]").click();
+  await reportDialog.waitFor();
+  await reportDialog.locator('select[name="kind"]').selectOption("wrong_song");
+  await reportDialog
+    .getByRole("button", { name: "提交报错", exact: true })
+    .click();
+  await reportDialog.waitFor({ state: "hidden" });
+  await bindPage
+    .locator("[data-page=review]")
+    .getByText("1", { exact: true })
+    .waitFor();
+  assert.equal(libraryRequests, libraryBeforeReport);
 
   // 解绑确认 → 解绑后审核入口和「为这首歌找资源」同时消失
   await bindPage.locator("[data-account]").click();

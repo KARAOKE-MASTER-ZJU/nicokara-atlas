@@ -94,6 +94,10 @@ watch(
   },
   { immediate: true },
 );
+function markReported(videoId: string) {
+  if (!account.canEdit || reportedVideos.value.includes(videoId)) return;
+  reportedVideos.value = [...reportedVideos.value, videoId];
+}
 const reviewCount = computed(() =>
   account.canEdit && catalog.online
     ? new Set([
@@ -292,7 +296,7 @@ onBeforeUnmount(() => onBindRequired(null));
   <KtvDialogs ref="ktvDialogs" />
   <EditDialogs />
   <AddResourcesDialog v-if="submissions.adding" />
-  <ReportDialog v-if="submissions.reporting" />
+  <ReportDialog v-if="submissions.reporting" @reported="markReported" />
   <ActionToast :notice="notice" @pause="pauseNotice" @resume="resumeNotice" />
 </template>
 
