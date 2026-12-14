@@ -1,6 +1,6 @@
 # 第 6 步：企划导入
 
-> 状态：已实施（2026-12-04）。总体设计见 [redesign.md](redesign.md)；常驻运行的 systemd 服务见 [ops/workers](../ops/workers/README.md)。
+> 状态：已实施（2026-12-04）。总体设计见 [redesign.md](redesign.md)；独立发布包与 systemd 部署见 [企划导入部署说明](../ops/workers/README.md#企划导入)。
 
 ## 1. 目标与边界
 

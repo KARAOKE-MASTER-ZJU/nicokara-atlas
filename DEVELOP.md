@@ -15,7 +15,7 @@ packages/
 └── bilibili/             # 运行时无关的 B 站上游查询、分页、限速与缓存库
 ops/
 ├── package/              # 站点发布包构建脚本、数据库 Compose、systemd 服务与 Nginx 示例
-└── workers/              # 工作程序发布包构建脚本、systemd 服务与部署说明
+└── workers/              # 企划导入与人声检测发布包构建脚本、systemd 服务与部署说明
 scripts/                  # 本地开发、构建与检查
 tests/                    # 跨应用集成测试、共用夹具与测试工具
 docs/                     # 架构与运维文档
@@ -158,11 +158,11 @@ git diff --check
 - **离线测试**：`pnpm test` 无需账号、后端或数据库即可运行；各模块测试放在各自应用或共享包的 `test/` 目录（本地代理测试在 `scripts/dev/`）。
 - **浏览器与启动检查**：配置与运行方式见 [测试说明](tests/README.md)。
 - **仓库检查**：`pnpm check:repository` 默认检查工作区与暂存区；提交后可用 `pnpm check:push` 或 `pnpm check:repository --range <base>..<head>` 核验提交范围。
-- **GitHub Actions**：只有 [发布包工作流](.github/workflows/site-package.yml)，在 PR 和推送时构建两个发布包并做启动检查。测试、lint、类型和浏览器检查都在本地运行。
+- **GitHub Actions**：只有 [发布包工作流](.github/workflows/site-package.yml)，在 PR 和推送时构建三个发布包并做启动检查。测试、lint、类型和浏览器检查都在本地运行。
 
 ## 打包与发布
 
-[发布包工作流](.github/workflows/site-package.yml)会在推送到 `main` 分支、提交 PR 或推送 `v*` 标签时构建并检查站点发布包和工作程序发布包，打标签时一起附到 GitHub Releases。要在本地构建，或在服务器上手动部署、升级和回滚，站点按 [发布包部署说明](ops/package/README.md) 操作，工作程序按 [工作程序部署说明](ops/workers/README.md) 操作。
+[发布包工作流](.github/workflows/site-package.yml)会在推送到 `main` 分支、提交 PR 或推送 `v*` 标签时构建并检查站点、企划导入和人声检测三个发布包，打标签时一起附到 GitHub Releases。要在本地构建，或在服务器上手动部署、升级和回滚，站点按 [发布包部署说明](ops/package/README.md) 操作，两个工作程序按 [工作程序部署说明](ops/workers/README.md) 操作。
 
 ## 跨电脑协作
 
@@ -181,14 +181,14 @@ git switch --no-track -c refactor/my-task upstream/main
 
 ## 相关文档
 
-| 文档                                    | 内容                                     |
-| --------------------------------------- | ---------------------------------------- |
-| [架构导航](docs/architecture.md)        | 全仓模块分工、依赖关系与入口定位         |
-| [重构设计](docs/redesign.md)            | 数据模型、审核、收录流水线与实施步骤     |
-| [ECS 运维说明](apps/server/README.md)   | 线上进程、日志、发布前后检查与回滚       |
-| [备份与恢复](docs/ecs-backups.md)       | 加密备份、定时任务、恢复到空库与恢复演练 |
-| [KTV 点歌](apps/server/KTV.md)          | 点歌平台接口、单首与分批点歌、测试说明   |
-| [企划导入](docs/importer.md)            | 导入程序、工作程序协议、目录与导入       |
-| [人声检测](apps/vocal-worker/README.md) | 人声检测工作程序、模型与运行             |
-| [工作程序部署](ops/workers/README.md)   | 两个工作程序的发布包、安装与升级         |
-| [测试说明](tests/README.md)             | 离线、浏览器与本地启动检查入口           |
+| 文档                                    | 内容                                       |
+| --------------------------------------- | ------------------------------------------ |
+| [架构导航](docs/architecture.md)        | 全仓模块分工、依赖关系与入口定位           |
+| [重构设计](docs/redesign.md)            | 数据模型、审核、收录流水线与实施步骤       |
+| [ECS 运维说明](apps/server/README.md)   | 线上进程、日志、发布前后检查与回滚         |
+| [备份与恢复](docs/ecs-backups.md)       | 加密备份、定时任务、恢复到空库与恢复演练   |
+| [KTV 点歌](apps/server/KTV.md)          | 点歌平台接口、单首与分批点歌、测试说明     |
+| [企划导入](docs/importer.md)            | 导入程序、工作程序协议、目录与导入         |
+| [人声检测](apps/vocal-worker/README.md) | 人声检测工作程序、模型与运行               |
+| [工作程序部署](ops/workers/README.md)   | 企划导入与人声检测的独立发布包、安装与升级 |
+| [测试说明](tests/README.md)             | 离线、浏览器与本地启动检查入口             |

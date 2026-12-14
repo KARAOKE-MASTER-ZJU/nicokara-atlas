@@ -32,7 +32,7 @@ ATLAS_URL=https://… ATLAS_API_KEY=atk_… .venv/bin/python worker.py
 | `VOCAL_POLL_SECONDS`     | `900`  | 做完一轮后隔多久再读曲库   |
 | `FFMPEG`                 | 自动找 | FFmpeg 路径                |
 
-常驻运行用 systemd 服务，安装步骤见 [ops/workers](../../ops/workers/README.md)。
+常驻运行用独立发布包与 systemd 服务，安装步骤见 [人声检测部署说明](../../ops/workers/README.md#人声检测)。
 
 **要放在国内的机器上（或者走回国代理）。** B 站音频 CDN 拒绝境外 IP（HTTP 567）。
 
