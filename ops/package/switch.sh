@@ -11,6 +11,7 @@ fail() {
 [ "$(id -u)" -eq 0 ] || fail "请用 root 运行"
 base=/opt/nicokara-atlas
 unit=nicokara-atlas.service
+backup_unit=nicokara-atlas-backup.service
 cd "$(dirname "$1")"
 package=$(basename "$1")
 if [ -f SHA256SUMS ]; then
@@ -71,6 +72,11 @@ healthy() {
 previous=
 if [ -L "$base/current" ]; then
   previous=$(readlink "$base/current")
+  if [ "$(systemctl show --property=LoadState "$backup_unit")" = "LoadState=not-found" ]; then
+    echo "未安装 $backup_unit，跳过升级前备份并继续切换"
+  else
+    systemctl start "$backup_unit" || fail "升级前备份失败，没有切换版本，请查看 journalctl -u $backup_unit"
+  fi
 elif [ -e "$base/current" ]; then
   fail "$base/current 应为指向版本目录的软链接"
 fi
