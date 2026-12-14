@@ -728,15 +728,6 @@ const emptyText = {
           </button>
         </nav>
         <div v-if="visible.length" class="review-batch">
-          <label class="check-all wide-only"
-            ><input
-              type="checkbox"
-              :checked="allChecked"
-              :disabled="!selectable.length"
-              :indeterminate="someChecked"
-              @change="toggleAll(($event.target as HTMLInputElement).checked)"
-            />全选</label
-          >
           <template v-if="selected.size">
             <span class="picked">已选 {{ selected.size }} 项</span>
             <template v-if="tab === 'unreviewed' || tab === 'pending'">
@@ -789,6 +780,15 @@ const emptyText = {
               批量撤销排除
             </button>
           </template>
+          <label class="check-all wide-only"
+            ><input
+              type="checkbox"
+              :checked="allChecked"
+              :disabled="!selectable.length"
+              :indeterminate="someChecked"
+              @change="toggleAll(($event.target as HTMLInputElement).checked)"
+            />全选</label
+          >
         </div>
       </header>
 
@@ -1525,7 +1525,9 @@ const emptyText = {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 8px 10px;
+    margin-inline-start: auto;
     padding-block: 8px;
   }
   .check-all {
@@ -1534,12 +1536,16 @@ const emptyText = {
     gap: 6px;
     color: var(--secondary);
     font-size: var(--text-small);
+    white-space: nowrap;
   }
   .picked {
-    padding-inline-start: 10px;
-    border-inline-start: 1px solid var(--line);
     color: var(--secondary);
     font-size: var(--text-small);
+    white-space: nowrap;
+  }
+  .picked ~ .check-all.wide-only {
+    padding-inline-start: 10px;
+    border-inline-start: 1px solid var(--line);
   }
   .tab-hint {
     display: flex;
@@ -2141,7 +2147,13 @@ const emptyText = {
   }
 
   @media (max-width: 720px) {
-    .review-head,
+    .review-panel {
+      display: flex;
+      flex-direction: column;
+    }
+    .review-head {
+      display: contents;
+    }
     .review-item,
     .group-head {
       padding-inline: 14px;
@@ -2150,6 +2162,7 @@ const emptyText = {
       padding-inline: 24px 14px;
     }
     .tab-hint {
+      order: -2;
       padding-inline: 14px;
     }
     .wide-only,
@@ -2168,16 +2181,22 @@ const emptyText = {
       margin-inline-start: auto;
     }
     .review-tabs {
-      flex: 1;
+      order: -3;
       justify-content: space-between;
       gap: 0;
+      padding-inline: 14px;
+      border-block-end: 1px solid var(--line);
+    }
+    .review-batch {
+      order: -1;
+      justify-content: flex-start;
+      margin-inline-start: 0;
+      padding: 8px 14px;
+      border-block-end: 1px solid var(--line);
+      background: var(--surface);
     }
     .review-batch:not(:has(.picked)) {
       display: none;
-    }
-    .picked {
-      padding-inline-start: 0;
-      border-inline-start: 0;
     }
     .title-row {
       flex-wrap: wrap;

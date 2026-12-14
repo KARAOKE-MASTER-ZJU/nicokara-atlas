@@ -2596,6 +2596,48 @@ try {
   await ignorePage.setViewportSize({ width: 1200, height: 844 });
   await ignGroup.locator('[data-toggle-group="BV1xH4y1m7K3"]').click();
 
+  // 桌面与 390px 窄屏下勾选「全选」前后，复选框位置不变，原位置不是任何批量按钮
+  for (const [width, selector] of [
+    [1200, ".check-all.wide-only input[type=checkbox]"],
+    [390, ".check-all.narrow-only input[type=checkbox]"],
+  ]) {
+    await ignorePage.setViewportSize({ width, height: 844 });
+    const box = ignorePage.locator(selector);
+    const before = await box.boundingBox();
+    assert(before, "select-all checkbox should be visible at " + width);
+    await box.check();
+    await ignorePage.locator("[data-batch-ignore]").waitFor();
+    const after = await box.boundingBox();
+    assert(
+      Math.abs(after.x - before.x) <= 1 && Math.abs(after.y - before.y) <= 1,
+      `select-all moved at ${width}px: (${before.x},${before.y}) -> (${after.x},${after.y})`,
+    );
+    const hitAtBefore = await ignorePage.evaluate(
+      ({ x, y }) => {
+        const el = document.elementFromPoint(x, y);
+        return {
+          isCheckAll: Boolean(el?.closest(".check-all")),
+          isBatchButton: Boolean(
+            el?.closest(
+              "[data-batch-approve],[data-batch-reject],[data-batch-ignore],[data-batch-resolve],[data-batch-restore]",
+            ),
+          ),
+        };
+      },
+      { x: before.x + before.width / 2, y: before.y + before.height / 2 },
+    );
+    assert.deepEqual(hitAtBefore, { isCheckAll: true, isBatchButton: false });
+    if (width === 390) {
+      assert(
+        await ignorePage.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth + 1,
+        ),
+      );
+    }
+    await box.uncheck();
+  }
+  await ignorePage.setViewportSize({ width: 1200, height: 844 });
+
   // 单条忽略（已关联歌曲的资源）：行消失，发出 video.delete，不整页重载
   await ignorePage.locator("[data-ignore-video=v_ign_linked]").click();
   await ignorePage
