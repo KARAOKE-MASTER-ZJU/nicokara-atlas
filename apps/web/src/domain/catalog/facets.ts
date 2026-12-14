@@ -9,13 +9,14 @@ import type {
   VideoStatus,
   Vocal,
 } from "./model.ts";
+import { resourceUnavailable } from "./resources.ts";
 import { uploaderName, uploaderNames } from "./snapshot.ts";
 import { foldText, matchesTerms, searchTerms } from "./text.ts";
 
 /**
  * 侧栏按维度筛选，筛选项都按数据现算，不存进曲库：
  * - 分类：歌曲的 categoryIds，按树显示
- * - 人声、审核状态：资源的 vocal、status 字段；曲目资源：歌曲有没有可用资源
+ * - 人声、审核状态：资源的 vocal、status 字段；曲目资源看歌曲有没有可用资源，链接状态看资源是否失效
  * - UP 主：资源的 uploaderMid
  * 筛选项 id 带上种类前缀，互不冲突；不认识的 id（如旧版本留下的）直接忽略
  */
@@ -30,7 +31,7 @@ export const filterDimensions: readonly {
 ];
 
 export type FacetKind =
-  "category" | "vocal" | "status" | "unrecorded" | "uploader";
+  "category" | "vocal" | "status" | "unrecorded" | "unavailable" | "uploader";
 export interface Facet {
   readonly id: string;
   readonly kind: FacetKind;
@@ -47,6 +48,7 @@ export const vocalFacet = (vocal: Vocal) => "vocal:" + vocal;
 export const statusFacet = (status: VideoStatus) => "status:" + status;
 export const uploaderFacet = (mid: number) => "uploader:" + mid;
 export const unrecordedFacet = "unrecorded";
+export const unavailableFacet = "unavailable";
 
 /** 分类筛选项 → 分类 id；不是分类时为 undefined */
 export const categoryOfFacet = (id: string) =>
@@ -75,6 +77,7 @@ const sections: Record<
   vocal: { dimension: "attributes", title: "人声" },
   status: { dimension: "attributes", title: "审核状态" },
   unrecorded: { dimension: "attributes", title: "曲目资源" },
+  unavailable: { dimension: "attributes", title: "链接状态" },
   uploader: { dimension: "uploaders", title: "UP主" },
 };
 const sectionOrder: readonly FacetKind[] = [
@@ -82,6 +85,7 @@ const sectionOrder: readonly FacetKind[] = [
   "vocal",
   "status",
   "unrecorded",
+  "unavailable",
   "uploader",
 ];
 
@@ -101,7 +105,7 @@ const fixed = (
   rank,
 });
 
-/** 曲库里的全部筛选项：每个分类、三种人声、四种审核状态、无可用资源和出现过的 UP 主 */
+/** 曲库里的全部筛选项：每个分类、三种人声、四种审核状态、无可用资源、已失效和出现过的 UP 主 */
 export function catalogFacets(snapshot: CatalogSnapshot) {
   const facets = new Map<string, Facet>();
   const add = (facet: Facet) => facets.set(facet.id, facet);
@@ -121,6 +125,7 @@ export function catalogFacets(snapshot: CatalogSnapshot) {
     add(fixed(statusFacet(status), "status", statusNames[status], rank)),
   );
   add(fixed(unrecordedFacet, "unrecorded", "无可用资源", 0));
+  add(fixed(unavailableFacet, "unavailable", "已失效", 0));
   const names = uploaderNames(snapshot);
   for (const video of snapshot.videos)
     if (video.uploaderMid && !facets.has(uploaderFacet(video.uploaderMid)))
@@ -151,16 +156,17 @@ export function songFacets(
   return new Set(ids);
 }
 
-/** 资源自身带的筛选项：人声、审核状态、UP 主 */
+/** 资源自身带的筛选项：人声、审核状态、链接状态、UP 主 */
 export function resourceFacets(video: Resource) {
   const ids = [vocalFacet(video.vocal), statusFacet(video.status)];
+  if (resourceUnavailable(video)) ids.push(unavailableFacet);
   if (video.uploaderMid) ids.push(uploaderFacet(video.uploaderMid));
   return new Set(ids);
 }
 
 /**
  * 筛选组：组内任选其一（并集），组与组之间都要满足（交集）。
- * 人声、审核状态、曲目资源、UP 主各是一组；分类例外，每个各成一组、全部都要满足：
+ * 人声、审核状态、曲目资源、链接状态、UP 主各是一组；分类例外，每个各成一组、全部都要满足：
  * 选「LoveLive!」和「偶像大师」找的是两边都有的歌。选上级分类不会自动包含下级
  * （歌曲加分类时会一并带上上级，所以选上级本来就能找到下级里的歌）
  */

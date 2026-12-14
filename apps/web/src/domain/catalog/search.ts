@@ -6,7 +6,7 @@ import type {
 import type { Resource, Song } from "./model.ts";
 import { compactText, exactName, foldPhrase, foldText } from "./text.ts";
 import { parseSearchQuery } from "./query.ts";
-import { groupFilterSelections } from "./facets.ts";
+import { groupFilterSelections, unavailableFacet } from "./facets.ts";
 import type { FilterCounts } from "./facets.ts";
 import { resourceUnavailable } from "./resources.ts";
 
@@ -105,7 +105,7 @@ const none: ReadonlySet<string> = new Set();
 /**
  * 按关键词与筛选项筛选歌曲及其资源
  * - 同一筛选组内任选其一，不同组之间都要满足（见 facets.ts 的 selectionKey）
- * - 分类和「无可用资源」看歌曲，人声、审核状态、UP 主看资源；不认识的筛选项忽略
+ * - 分类和「无可用资源」看歌曲，人声、审核状态、链接状态、UP 主看资源；不认识的筛选项忽略
  * - 歌曲自身可以命中全部词时列出所有符合筛选的资源，否则同一个版本必须补齐余下的词
  * - 每个词取结果中最靠前的命中层级，加总后再比曲名
  */
@@ -198,7 +198,7 @@ export function searchCatalog(
 
 /**
  * 每个筛选项在结果里的数字：曲目数（歌曲本身或它列出的任一资源带这一项）
- * 与可用资源数（资源本身带这一项，或所在歌曲带）
+ * 与资源数（「已失效」数失效资源，其余项数可用资源）
  */
 export function countFacets(
   index: CatalogIndex,
@@ -206,7 +206,7 @@ export function countFacets(
 ): FilterCounts {
   const songs = new Map<string, number>(),
     resources = new Map<string, number>();
-  function increment(target: Map<string, number>, ids: ReadonlySet<string>) {
+  function increment(target: Map<string, number>, ids: Iterable<string>) {
     for (const id of ids) target.set(id, (target.get(id) ?? 0) + 1);
   }
   for (const { song, resources: rows } of results) {
@@ -215,8 +215,12 @@ export function countFacets(
     for (const resource of rows) {
       const own = index.resourceFacets.get(resource.id) ?? none;
       for (const id of own) songIds.add(id);
-      if (resourceUnavailable(resource)) continue;
-      increment(resources, new Set([...inherited, ...own]));
+      increment(
+        resources,
+        resourceUnavailable(resource)
+          ? [unavailableFacet]
+          : new Set([...inherited, ...own]),
+      );
     }
     increment(songs, songIds);
   }
