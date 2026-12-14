@@ -6,6 +6,7 @@ import {
   onDeactivated,
   ref,
   shallowRef,
+  shallowReactive,
   watch,
 } from "vue";
 import type {
@@ -25,7 +26,7 @@ import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 import { splitWords } from "@/domain/library/edit-songs.ts";
 import { localId } from "@/domain/library/document.ts";
 import {
-  excludedSongs,
+  candidateLookup,
   reasonNames,
   reviewCounts,
   reviewQueue,
@@ -36,10 +37,14 @@ import type {
   ReviewTab,
 } from "@/domain/review/queue.ts";
 import { NORMAL_DURATION } from "@atlas/shared/rules/karaoke";
-import { readCatalog, saveChanges } from "@/services/api/catalog-client.ts";
+import { saveChanges } from "@/services/api/catalog-client.ts";
+import {
+  readReviewQueue,
+  readExcluded,
+  type ExcludedKind,
+} from "@/services/api/review-client.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import {
-  readReports,
   reportKinds,
   resolveReports,
 } from "@/services/api/submissions-client.ts";
@@ -80,14 +85,66 @@ const tabs: { id: ReviewTab; label: string }[] = [
 ];
 // 排除、撤销排除、处理报错要受信任账号；普通账号在审核页只能通过和改关联、人声
 const account = useAccountStore();
-const counts = computed(() => reviewCounts(snapshot.value, reports.value));
-const items = computed(() =>
-  reviewQueue(snapshot.value, reports.value, tab.value),
+const excludedCounts = ref({ songs: 0, videos: 0 });
+const counts = computed(() => ({
+  ...reviewCounts(snapshot.value, reports.value),
+  rejected: excludedCounts.value.songs + excludedCounts.value.videos,
+}));
+const archiveSearch = ref("");
+let searchTerm = "";
+function emptyPage() {
+  return {
+    ids: [] as string[],
+    after: null as string | null,
+    loaded: false,
+    loading: false,
+    error: "",
+  };
+}
+const pages = {
+  song: shallowReactive(emptyPage()),
+  video: shallowReactive(emptyPage()),
+};
+let archiveGeneration = 0;
+// 同一次分页读取期间本地已保存的行优先使用写入回执。
+const archiveWrites = new Map<ExcludedKind, Set<string>>();
+const bySong = computed(
+  () => new Map(snapshot.value.songs.map((s) => [s.id, s])),
 );
-const visible = computed(() => items.value.slice(0, limit.value));
-// 「已排除」分类里另外列出被排除的歌
+const byVideo = computed(
+  () => new Map(snapshot.value.videos.map((v) => [v.id, v])),
+);
+const queueSongs = computed(() => snapshot.value.songs);
+const allSongs = computed(() => {
+  const songs = new Map(catalog.saved.songs.map((song) => [song.id, song]));
+  for (const song of queueSongs.value) songs.set(song.id, song);
+  return [...songs.values()];
+});
+const choices = computed(() =>
+  allSongs.value.filter((song) => song.status !== "excluded"),
+);
+const candidatesFor = computed(() => candidateLookup(choices.value));
+const items = computed(() => {
+  const current = snapshot.value;
+  const data =
+    tab.value === "rejected"
+      ? {
+          ...current,
+          videos: pages.video.ids.flatMap((id) => byVideo.value.get(id) ?? []),
+        }
+      : current;
+  return reviewQueue(
+    { ...data, songs: allSongs.value },
+    reports.value,
+    tab.value,
+    candidatesFor.value,
+  );
+});
+const visible = computed(() =>
+  tab.value === "rejected" ? items.value : items.value.slice(0, limit.value),
+);
 const songsOut = computed(() =>
-  tab.value === "rejected" ? excludedSongs(snapshot.value) : [],
+  pages.song.ids.flatMap((id) => bySong.value.get(id) ?? []),
 );
 const selectable = computed(() =>
   visible.value.filter((item) => !processing.value.has(item.video.id)),
@@ -105,8 +162,7 @@ const fold = (value: string) => value.normalize("NFKC").toLowerCase();
 const matches = computed(() => {
   const terms = fold(query.value).trim().split(/\s+/u).filter(Boolean);
   if (!terms.length) return [];
-  return snapshot.value.songs
-    .filter((song) => song.status !== "excluded")
+  return choices.value
     .filter((song) => {
       const words = fold(
         [
@@ -125,6 +181,9 @@ watch(tab, () => {
   selected.value = new Set();
   limit.value = 100;
   closeForms();
+  archiveSearch.value = "";
+  resetArchive();
+  openArchive();
 });
 watch(
   () => props.tabRequest,
@@ -155,13 +214,16 @@ async function load() {
   reloadWhenIdle = false;
   if (!loaded.value) loading.value = true;
   try {
-    const [library, open] = await Promise.all([
-      readCatalog(true),
-      readReports(),
-    ]);
+    const {
+      snapshot: library,
+      reports: open,
+      excludedCounts: total,
+    } = await readReviewQueue();
     if (ticket !== request) return;
     snapshot.value = library;
     reports.value = open;
+    excludedCounts.value = total;
+    resetArchive();
     loaded.value = true;
     error.value = "";
     const ids = new Set(library.videos.map((video) => video.id));
@@ -177,6 +239,7 @@ async function load() {
     if (ticket === request) {
       reading = false;
       loading.value = false;
+      openArchive();
     }
   }
 }
@@ -186,11 +249,86 @@ onActivated(() => {
 });
 onDeactivated(() => {
   active = false;
+  resetArchive();
   request++;
   reading = false;
   closeForms();
   refreshPublicCatalog();
 });
+
+function resetArchive() {
+  archiveGeneration++;
+  archiveWrites.clear();
+  Object.assign(pages.song, emptyPage());
+  Object.assign(pages.video, emptyPage());
+  searchTerm = archiveSearch.value.trim();
+}
+function openArchive() {
+  if (
+    !active ||
+    !loaded.value ||
+    tab.value !== "rejected" ||
+    reading ||
+    processing.value.size
+  )
+    return;
+  for (const kind of ["song", "video"] as const) {
+    const page = pages[kind];
+    if (!page.loaded && !page.loading && !page.error) void archivePage(kind);
+  }
+}
+function searchArchive() {
+  selected.value.clear();
+  closeForms();
+  resetArchive();
+  openArchive();
+}
+async function archivePage(kind: ExcludedKind) {
+  const page = pages[kind];
+  if (page.loading || (page.loaded && !page.after)) return;
+  const generation = archiveGeneration;
+  const changed = new Set<string>();
+  archiveWrites.set(kind, changed);
+  page.loading = true;
+  page.error = "";
+  try {
+    const result = await readExcluded(kind, searchTerm, page.after);
+    if (generation !== archiveGeneration) return;
+    const songs = new Map(bySong.value),
+      videos = new Map(byVideo.value);
+    const uploaders = new Map(snapshot.value.uploaders.map((u) => [u.mid, u]));
+    for (const song of result.songs)
+      if (!changed.has(song.id)) songs.set(song.id, song);
+    for (const video of result.videos)
+      if (!changed.has(video.id)) videos.set(video.id, video);
+    for (const uploader of result.uploaders)
+      uploaders.set(uploader.mid, uploader);
+    snapshot.value = {
+      ...snapshot.value,
+      songs: [...songs.values()],
+      videos: [...videos.values()],
+      uploaders: [...uploaders.values()],
+    };
+    const ids =
+      kind === "song"
+        ? result.songs
+            .filter((s) => songs.get(s.id)?.status === "excluded")
+            .map((s) => s.id)
+        : result.videos
+            .filter((v) => videos.get(v.id)?.status === "rejected")
+            .map((v) => v.id);
+    page.ids = [...new Set([...page.ids, ...ids])];
+    page.loaded = true;
+    page.after = result.nextCursor;
+  } catch (cause) {
+    if (generation === archiveGeneration) page.error = errorMessage(cause);
+  } finally {
+    if (generation === archiveGeneration) {
+      page.loading = false;
+      archiveWrites.delete(kind);
+    }
+  }
+}
 
 async function act(
   ids: readonly string[],
@@ -220,18 +358,33 @@ async function act(
     publicCatalogDirty = true;
     for (const id of ids) processing.value.delete(id);
     if (active && reloadWhenIdle && !processing.value.size) void load();
+    else openArchive();
     refreshPublicCatalog();
   }
 }
 
 function applySaved(result: CatalogChangeResult) {
   const current = snapshot.value;
-  const songs = new Map(current.songs.map((song) => [song.id, song]));
+  const songs = new Map(bySong.value);
+  let songsChanged = false;
   const videos = new Map(current.videos.map((video) => [video.id, video]));
   const rejected = new Set<string>();
   for (const record of result.records) {
-    if ("artists" in record) songs.set(record.id, record);
-    else if ("bvid" in record) {
+    for (const changed of archiveWrites.values()) changed.add(record.id);
+    if ("artists" in record) {
+      songsChanged = true;
+      const wasExcluded = songs.get(record.id)?.status === "excluded";
+      excludedCounts.value.songs +=
+        Number(record.status === "excluded") - Number(wasExcluded);
+      if (wasExcluded && record.status !== "excluded")
+        pages.song.ids = pages.song.ids.filter((id) => id !== record.id);
+      songs.set(record.id, record);
+    } else if ("bvid" in record) {
+      const wasRejected = videos.get(record.id)?.status === "rejected";
+      excludedCounts.value.videos +=
+        Number(record.status === "rejected") - Number(wasRejected);
+      if (wasRejected && record.status !== "rejected")
+        pages.video.ids = pages.video.ids.filter((id) => id !== record.id);
       if (
         record.status === "rejected" &&
         videos.get(record.id)?.status !== "rejected"
@@ -250,7 +403,7 @@ function applySaved(result: CatalogChangeResult) {
       BigInt(result.version) > BigInt(current.version)
         ? result.version
         : current.version,
-    songs: [...songs.values()],
+    songs: songsChanged ? [...songs.values()] : current.songs,
     videos: [...videos.values()],
   };
 }
@@ -546,6 +699,19 @@ const emptyText = {
           />全选</label
         >
       </div>
+      <form
+        v-if="tab === 'rejected'"
+        class="archive-search"
+        @submit.prevent="searchArchive"
+      >
+        <input
+          type="search"
+          v-model="archiveSearch"
+          aria-label="搜索已排除标题"
+          placeholder="搜索已排除的歌曲或资源标题"
+        />
+        <button type="submit">搜索</button>
+      </form>
       <div v-if="error && loaded" class="load-error" role="alert">
         <AtlasIcon name="alert" />
         <span>刷新失败，当前显示上次载入的内容：{{ error }}</span>
@@ -604,11 +770,22 @@ const emptyText = {
         <span>审核列表载入失败：{{ error }}</span>
         <button type="button" class="text-button" @click="load">重试</button>
       </div>
-      <p v-else-if="!items.length && !songsOut.length" class="empty">
-        {{ emptyText[tab] }}
+      <p
+        v-else-if="
+          !items.length &&
+          (tab !== 'rejected' ||
+            (!songsOut.length && pages.song.loaded && pages.video.loaded))
+        "
+        class="empty"
+      >
+        {{
+          tab === "rejected" && searchTerm
+            ? "没有匹配的歌曲或资源"
+            : emptyText[tab]
+        }}
       </p>
-      <template v-if="!loading && songsOut.length">
-        <h3 class="list-label">歌曲 {{ songsOut.length }}</h3>
+      <template v-if="tab === 'rejected' && songsOut.length">
+        <h3 class="list-label">歌曲 {{ excludedCounts.songs }}</h3>
         <ul class="review-list">
           <li
             v-for="song in songsOut"
@@ -635,10 +812,27 @@ const emptyText = {
             </div>
           </li>
         </ul>
-        <h3 v-if="items.length" class="list-label">资源 {{ items.length }}</h3>
       </template>
 
-      <ul v-else class="review-list">
+      <template v-if="tab === 'rejected'">
+        <p v-if="pages.song.error" role="alert">
+          {{ pages.song.error }}
+          <button @click="archivePage('song')">重试</button>
+        </p>
+        <button
+          v-else-if="pages.song.after || pages.song.loading"
+          type="button"
+          class="ghost more"
+          :disabled="pages.song.loading"
+          @click="archivePage('song')"
+        >
+          {{ pages.song.loading ? "正在载入歌曲…" : "更多歌曲" }}
+        </button>
+        <h3 v-if="items.length" class="list-label">
+          资源 {{ excludedCounts.videos }}
+        </h3>
+      </template>
+      <ul v-if="visible.length" class="review-list">
         <li
           v-for="item in visible"
           :key="item.video.id"
@@ -746,6 +940,7 @@ const emptyText = {
                 <input
                   ref="searchInput"
                   v-model="query"
+                  :disabled="processing.has(item.video.id)"
                   type="text"
                   placeholder="输入歌名、别名或演唱者"
                   aria-label="搜索歌曲"
@@ -755,12 +950,18 @@ const emptyText = {
                   v-if="query"
                   type="button"
                   class="clear"
+                  :disabled="processing.has(item.video.id)"
                   aria-label="清空"
                   @click="query = ''"
                 >
                   <AtlasIcon name="close" />
                 </button>
-                <button type="button" class="ghost" @click="closeForms">
+                <button
+                  type="button"
+                  class="ghost"
+                  :disabled="processing.has(item.video.id)"
+                  @click="closeForms"
+                >
                   取消
                 </button>
               </div>
@@ -816,18 +1017,26 @@ const emptyText = {
                   >歌名<input
                     ref="titleInput"
                     v-model="newTitle"
+                    :disabled="processing.has(item.video.id)"
                     name="songTitle"
                     @keydown.esc="closeForms"
                 /></label>
                 <label
                   >演唱者（多位用顿号分隔）<input
                     v-model="newArtists"
+                    :disabled="processing.has(item.video.id)"
                     name="songArtists"
                     @keydown.esc="closeForms"
                 /></label>
               </div>
               <div class="create-foot">
-                <button type="button" @click="closeForms">取消</button>
+                <button
+                  type="button"
+                  :disabled="processing.has(item.video.id)"
+                  @click="closeForms"
+                >
+                  取消
+                </button>
                 <button
                   type="submit"
                   class="primary-button"
@@ -984,8 +1193,23 @@ const emptyText = {
           </div>
         </li>
       </ul>
+      <template v-if="tab === 'rejected'">
+        <p v-if="pages.video.error" role="alert">
+          {{ pages.video.error }}
+          <button @click="archivePage('video')">重试</button>
+        </p>
+        <button
+          v-else-if="pages.video.after || pages.video.loading"
+          type="button"
+          class="ghost more"
+          :disabled="pages.video.loading"
+          @click="archivePage('video')"
+        >
+          {{ pages.video.loading ? "正在载入资源…" : "更多资源" }}
+        </button>
+      </template>
       <button
-        v-if="items.length > limit"
+        v-else-if="items.length > limit"
         type="button"
         class="ghost more"
         @click="limit += 100"
@@ -999,6 +1223,16 @@ const emptyText = {
 <style scoped>
 /* 克制：用中性灰底分层次；主题色只用于文字、图标和当前页签，不用主题色调出的浅色底 */
 @layer components {
+  .archive-search {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 16px;
+  }
+  .archive-search input {
+    min-width: 0;
+    flex: 1;
+  }
   .review-page {
     max-inline-size: 980px;
     margin-inline: auto;

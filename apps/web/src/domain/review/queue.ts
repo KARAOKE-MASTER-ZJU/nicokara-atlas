@@ -52,6 +52,29 @@ function reasonsOf(video: Resource, song: Song | null, tab: ReviewTab) {
   return reasons;
 }
 
+/** 同一份选歌列表中，相同标题只匹配一次。 */
+export function candidateLookup(songs: readonly Song[]) {
+  const cache = new Map<string, Song[]>();
+  return (text: string) => {
+    const previous = cache.get(text);
+    if (previous) return previous;
+    const result: Song[] = [];
+    for (const song of songs) {
+      if (
+        song.status !== "excluded" &&
+        [song.title, ...song.aliases].some((name) =>
+          matchesSongTitle(text, name),
+        )
+      ) {
+        result.push(song);
+        if (result.length === 5) break;
+      }
+    }
+    cache.set(text, result);
+    return result;
+  };
+}
+
 /**
  * 审核页的一个分类，最新收录的在前
  * - 待入库：收录时判断不太像卡拉 OK、还不显示的资源
@@ -60,12 +83,13 @@ function reasonsOf(video: Resource, song: Song | null, tab: ReviewTab) {
  * - 被报错：有未处理报错的资源（不论审核状态）；处理完后，未审核的回到待审核
  * 一条资源只出现在一个分类里
  * - 已排除：被排除的资源，可以撤销排除
- * @param snapshot 含已排除记录的曲库（GET /api/library?all=1）
+ * @param snapshot 当前审核数据，已排除的分页数据按排除时间倒序传入
  */
 export function reviewQueue(
   snapshot: CatalogSnapshot,
   reports: readonly ReviewReport[],
   tab: ReviewTab,
+  candidatesFor = candidateLookup(snapshot.songs),
 ): ReviewItem[] {
   const songs = new Map(snapshot.songs.map((song) => [song.id, song]));
   const byVideo = new Map<string, ReviewReport[]>();
@@ -81,26 +105,21 @@ export function reviewQueue(
         ? video.status === tab
         : video.status === "unreviewed" && !byVideo.has(video.id),
   );
-  const choosable = snapshot.songs.filter((song) => song.status !== "excluded");
-  const queue = picked.reverse().map((video) => {
-    const song = video.songId ? (songs.get(video.songId) ?? null) : null;
-    const text = video.partTitle || video.title;
-    return {
-      video,
-      song,
-      reports: byVideo.get(video.id) ?? [],
-      reasons: reasonsOf(video, song, tab),
-      candidates: song
-        ? []
-        : choosable
-            .filter((item) =>
-              [item.title, ...item.aliases].some((name) =>
-                matchesSongTitle(text, name),
-              ),
-            )
-            .slice(0, 5),
-    };
-  });
+  const queue = (tab === "rejected" ? picked : picked.reverse()).map(
+    (video) => {
+      const song = video.songId ? (songs.get(video.songId) ?? null) : null;
+      const text = video.partTitle || video.title;
+      return {
+        video,
+        song,
+        reports: byVideo.get(video.id) ?? [],
+        reasons: reasonsOf(video, song, tab),
+        get candidates() {
+          return song ? [] : candidatesFor(text);
+        },
+      };
+    },
+  );
   if (tab !== "unreviewed") return queue;
   // sort 是稳定的：权重相同时保持最新收录在前
   return queue.sort((a, b) => weightOf(b) - weightOf(a));
