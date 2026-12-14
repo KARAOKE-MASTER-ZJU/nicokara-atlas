@@ -8,11 +8,19 @@ import {
   shallowRef,
   watch,
 } from "vue";
-import type { CatalogChange, Vocal } from "@atlas/shared/rules/catalog";
+import type {
+  CatalogChange,
+  CatalogChangeResult,
+  Vocal,
+} from "@atlas/shared/rules/catalog";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import { useNotice } from "@/composables/notice.ts";
 import { emptyCatalog } from "@/domain/catalog/model.ts";
-import { uploaderName, uploaderNames } from "@/domain/catalog/snapshot.ts";
+import {
+  uploaderName,
+  uploaderNames,
+  withUrl,
+} from "@/domain/catalog/snapshot.ts";
 import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 import { splitWords } from "@/domain/library/edit-songs.ts";
 import { localId } from "@/domain/library/document.ts";
@@ -50,7 +58,7 @@ const uploaders = computed(() => uploaderNames(snapshot.value));
 const reports = shallowRef<readonly OpenReport[]>([]);
 const loaded = ref(false),
   loading = ref(true),
-  busy = ref(false),
+  processing = ref(new Set<string>()),
   error = ref("");
 const tab = ref<ReviewTab>(props.initialTab ?? "unreviewed");
 const selected = ref(new Set<string>());
@@ -81,10 +89,13 @@ const visible = computed(() => items.value.slice(0, limit.value));
 const songsOut = computed(() =>
   tab.value === "rejected" ? excludedSongs(snapshot.value) : [],
 );
+const selectable = computed(() =>
+  visible.value.filter((item) => !processing.value.has(item.video.id)),
+);
 const allChecked = computed(
   () =>
-    visible.value.length > 0 &&
-    visible.value.every((item) => selected.value.has(item.video.id)),
+    selectable.value.length > 0 &&
+    selectable.value.every((item) => selected.value.has(item.video.id)),
 );
 const someChecked = computed(
   () => selected.value.size > 0 && !allChecked.value,
@@ -123,8 +134,25 @@ watch(
 );
 
 let request = 0;
+let active = false;
+let reading = false;
+let reloadWhenIdle = false;
+let publicCatalogDirty = false;
+
+function refreshPublicCatalog() {
+  if (!active && !processing.value.size && publicCatalogDirty) {
+    publicCatalogDirty = false;
+    void catalog.reload();
+  }
+}
 async function load() {
+  if (processing.value.size) {
+    reloadWhenIdle = true;
+    return;
+  }
   const ticket = ++request;
+  reading = true;
+  reloadWhenIdle = false;
   if (!loaded.value) loading.value = true;
   try {
     const [library, open] = await Promise.all([
@@ -146,36 +174,89 @@ async function load() {
   } catch (cause) {
     if (ticket === request) error.value = errorMessage(cause);
   } finally {
-    if (ticket === request) loading.value = false;
+    if (ticket === request) {
+      reading = false;
+      loading.value = false;
+    }
   }
 }
 onActivated(() => {
+  active = true;
   void load();
 });
 onDeactivated(() => {
+  active = false;
   request++;
-  choosing.value = "";
-  query.value = "";
+  reading = false;
+  closeForms();
+  refreshPublicCatalog();
 });
 
-/** 立即执行一个操作，然后刷新审核页与曲库 */
-async function act(operation: () => Promise<unknown>, done: string) {
-  if (busy.value) return;
-  busy.value = true;
+async function act(
+  ids: readonly string[],
+  operation: () => Promise<void>,
+  done: string,
+) {
+  if (!ids.length || ids.some((id) => processing.value.has(id))) return;
+  for (const id of ids) {
+    processing.value.add(id);
+    selected.value.delete(id);
+  }
+  // 切回页面时可能仍在刷新。旧快照不能覆盖刚保存的记录。
+  if (reading) {
+    request++;
+    reading = false;
+    reloadWhenIdle = true;
+  }
   try {
     await operation();
-    notify(done);
-    closeForms();
-    await Promise.all([load(), catalog.reload()]);
+    if (active) notify(done);
+    if (ids.includes(choosing.value) || ids.includes(creating.value))
+      closeForms();
   } catch (cause) {
-    notify(errorMessage(cause), "error");
-    await load();
+    if (active) notify(errorMessage(cause), "error");
+    reloadWhenIdle = true;
   } finally {
-    busy.value = false;
+    publicCatalogDirty = true;
+    for (const id of ids) processing.value.delete(id);
+    if (active && reloadWhenIdle && !processing.value.size) void load();
+    refreshPublicCatalog();
   }
 }
-const save = (changes: CatalogChange[], done: string) =>
-  act(() => saveChanges(changes), done);
+
+function applySaved(result: CatalogChangeResult) {
+  const current = snapshot.value;
+  const songs = new Map(current.songs.map((song) => [song.id, song]));
+  const videos = new Map(current.videos.map((video) => [video.id, video]));
+  const rejected = new Set<string>();
+  for (const record of result.records) {
+    if ("artists" in record) songs.set(record.id, record);
+    else if ("bvid" in record) {
+      if (
+        record.status === "rejected" &&
+        videos.get(record.id)?.status !== "rejected"
+      )
+        rejected.add(record.id);
+      videos.set(record.id, withUrl(record));
+    }
+  }
+  if (rejected.size)
+    reports.value = reports.value.filter(
+      (report) => !rejected.has(report.videoId),
+    );
+  snapshot.value = {
+    ...current,
+    version:
+      BigInt(result.version) > BigInt(current.version)
+        ? result.version
+        : current.version,
+    songs: [...songs.values()],
+    videos: [...videos.values()],
+  };
+}
+
+const save = (ids: readonly string[], changes: CatalogChange[], done: string) =>
+  act(ids, async () => applySaved(await saveChanges(changes)), done);
 
 const update = (item: ReviewItem, data: Record<string, unknown>) =>
   ({
@@ -187,6 +268,7 @@ const update = (item: ReviewItem, data: Record<string, unknown>) =>
 
 function restoreSong(song: CatalogSnapshot["songs"][number]) {
   void save(
+    [song.id],
     [
       {
         type: "song.update",
@@ -210,10 +292,10 @@ function review(
     unreviewed: "已撤销排除",
   }[value];
   void save(
+    list.map((item) => item.video.id),
     list.map((item) => update(item, { status: value })),
     label + " " + list.length + " 个资源",
   );
-  clearSelection(list);
 }
 /** 报错的处理：已解决（改正了）或忽略（报错不成立），不改变审核状态 */
 function resolve(
@@ -221,31 +303,33 @@ function resolve(
   resolution: "resolved" | "ignored",
 ) {
   if (!list.length) return;
+  const ids = list.map((item) => item.video.id);
   void act(
-    () =>
-      resolveReports(
-        list.map((item) => item.video.id),
-        resolution,
-      ),
+    ids,
+    async () => {
+      await resolveReports(ids, resolution);
+      const closed = new Set(ids);
+      reports.value = reports.value.filter(
+        (report) => !closed.has(report.videoId),
+      );
+    },
     (resolution === "resolved" ? "已标为解决：" : "已忽略：") +
       list.length +
       " 个资源的报错",
   );
-  clearSelection(list);
-}
-function clearSelection(list: readonly ReviewItem[]) {
-  const next = new Set(selected.value);
-  for (const item of list) next.delete(item.video.id);
-  selected.value = next;
 }
 const picked = () =>
   items.value.filter((item) => selected.value.has(item.video.id));
 
 function attach(item: ReviewItem, songId: string, title: string) {
-  void save([update(item, { songId })], "已关联到「" + title + "」");
+  void save(
+    [item.video.id],
+    [update(item, { songId })],
+    "已关联到「" + title + "」",
+  );
 }
 function detach(item: ReviewItem) {
-  void save([update(item, { songId: null })], "已解除关联");
+  void save([item.video.id], [update(item, { songId: null })], "已解除关联");
 }
 async function startCreate(item: ReviewItem) {
   closeForms();
@@ -260,6 +344,7 @@ function create(item: ReviewItem) {
   if (!title) return;
   const id = localId("s");
   void save(
+    [item.video.id],
     [
       {
         type: "song.create",
@@ -288,7 +373,7 @@ function toggle(id: string, checked: boolean) {
 }
 function toggleAll(checked: boolean) {
   selected.value = new Set(
-    checked ? visible.value.map((item) => item.video.id) : [],
+    checked ? selectable.value.map((item) => item.video.id) : [],
   );
 }
 
@@ -311,6 +396,7 @@ const vocalOf = (item: ReviewItem) => item.video.vocal;
 function setVocal(item: ReviewItem, vocal: string) {
   if (vocal === vocalOf(item) || !(vocal in vocalNames)) return;
   void save(
+    [item.video.id],
     [update(item, { vocal: vocal as Vocal })],
     "已改为 " + vocalNames[vocal as Vocal],
   );
@@ -378,6 +464,7 @@ const emptyText = {
             ><input
               type="checkbox"
               :checked="allChecked"
+              :disabled="!selectable.length"
               :indeterminate="someChecked"
               @change="toggleAll(($event.target as HTMLInputElement).checked)"
             />全选</label
@@ -389,7 +476,7 @@ const emptyText = {
                 type="button"
                 class="good"
                 data-batch-approve
-                :disabled="busy"
+                :disabled="!picked().length"
                 @click="review(picked(), 'reviewed')"
               >
                 <AtlasIcon name="check" />批量通过
@@ -398,7 +485,7 @@ const emptyText = {
                 v-if="account.canCurate"
                 type="button"
                 data-batch-reject
-                :disabled="busy"
+                :disabled="!picked().length"
                 @click="review(picked(), 'rejected')"
               >
                 批量排除
@@ -409,7 +496,7 @@ const emptyText = {
                 type="button"
                 class="good"
                 data-batch-resolve
-                :disabled="busy"
+                :disabled="!picked().length"
                 @click="resolve(picked(), 'resolved')"
               >
                 <AtlasIcon name="check" />批量标为已解决
@@ -417,7 +504,7 @@ const emptyText = {
               <button
                 type="button"
                 data-batch-ignore
-                :disabled="busy"
+                :disabled="!picked().length"
                 @click="resolve(picked(), 'ignored')"
               >
                 批量忽略
@@ -427,7 +514,7 @@ const emptyText = {
               v-else-if="tab === 'rejected' && account.canCurate"
               type="button"
               data-batch-restore
-              :disabled="busy"
+              :disabled="!picked().length"
               @click="review(picked(), 'unreviewed')"
             >
               批量撤销排除
@@ -453,6 +540,7 @@ const emptyText = {
           ><input
             type="checkbox"
             :checked="allChecked"
+            :disabled="!selectable.length"
             :indeterminate="someChecked"
             @change="toggleAll(($event.target as HTMLInputElement).checked)"
           />全选</label
@@ -539,7 +627,7 @@ const emptyText = {
                 v-if="account.canCurate"
                 type="button"
                 :data-restore-song="song.id"
-                :disabled="busy"
+                :disabled="processing.has(song.id)"
                 @click="restoreSong(song)"
               >
                 撤销排除
@@ -563,6 +651,7 @@ const emptyText = {
             class="item-check"
             :aria-label="'选择 ' + item.video.title"
             :checked="selected.has(item.video.id)"
+            :disabled="processing.has(item.video.id)"
             @change="
               toggle(item.video.id, ($event.target as HTMLInputElement).checked)
             "
@@ -610,7 +699,7 @@ const emptyText = {
                 :data-vocal="vocalOf(item)"
                 :data-vocal-video="item.video.id"
                 :value="vocalOf(item)"
-                :disabled="busy"
+                :disabled="processing.has(item.video.id)"
                 @change="
                   setVocal(item, ($event.target as HTMLSelectElement).value)
                 "
@@ -679,7 +768,9 @@ const emptyText = {
                 <li v-for="song in matches" :key="song.id">
                   <button
                     type="button"
-                    :disabled="busy || song.id === item.song?.id"
+                    :disabled="
+                      processing.has(item.video.id) || song.id === item.song?.id
+                    "
                     @click="attach(item, song.id, song.title)"
                   >
                     <span class="song-name">
@@ -705,6 +796,7 @@ const emptyText = {
                 <button
                   type="button"
                   class="ghost accent"
+                  :disabled="processing.has(item.video.id)"
                   @click="startCreate(item)"
                 >
                   <AtlasIcon name="plus" />没有合适的？新建歌曲
@@ -739,7 +831,7 @@ const emptyText = {
                 <button
                   type="submit"
                   class="primary-button"
-                  :disabled="busy || !newTitle.trim()"
+                  :disabled="processing.has(item.video.id) || !newTitle.trim()"
                 >
                   新建并关联
                 </button>
@@ -758,7 +850,7 @@ const emptyText = {
               <button
                 type="button"
                 class="ghost"
-                :disabled="busy"
+                :disabled="processing.has(item.video.id)"
                 @click="startChoose(item)"
               >
                 更换
@@ -766,7 +858,7 @@ const emptyText = {
               <button
                 type="button"
                 class="ghost"
-                :disabled="busy"
+                :disabled="processing.has(item.video.id)"
                 @click="detach(item)"
               >
                 解除
@@ -782,7 +874,7 @@ const emptyText = {
                 <button
                   type="button"
                   class="small"
-                  :disabled="busy"
+                  :disabled="processing.has(item.video.id)"
                   @click="startChoose(item)"
                 >
                   <AtlasIcon name="search" />选择歌曲
@@ -791,7 +883,7 @@ const emptyText = {
                   type="button"
                   class="small"
                   data-create-song
-                  :disabled="busy"
+                  :disabled="processing.has(item.video.id)"
                   @click="startCreate(item)"
                 >
                   <AtlasIcon name="plus" />新建歌曲
@@ -813,7 +905,7 @@ const emptyText = {
                   type="button"
                   class="attach"
                   :data-attach-to="song.id"
-                  :disabled="busy"
+                  :disabled="processing.has(item.video.id)"
                   @click="attach(item, song.id, song.title)"
                 >
                   关联
@@ -829,7 +921,7 @@ const emptyText = {
               aria-label="人声"
               :data-vocal="vocalOf(item)"
               :value="vocalOf(item)"
-              :disabled="busy"
+              :disabled="processing.has(item.video.id)"
               @change="
                 setVocal(item, ($event.target as HTMLSelectElement).value)
               "
@@ -843,7 +935,7 @@ const emptyText = {
                 type="button"
                 class="good"
                 :data-approve-video="item.video.id"
-                :disabled="busy"
+                :disabled="processing.has(item.video.id)"
                 @click="review([item], 'reviewed')"
               >
                 <AtlasIcon name="check" />通过
@@ -853,7 +945,7 @@ const emptyText = {
                 type="button"
                 class="neutral-danger"
                 :data-reject-video="item.video.id"
-                :disabled="busy"
+                :disabled="processing.has(item.video.id)"
                 @click="review([item], 'rejected')"
               >
                 排除
@@ -864,7 +956,7 @@ const emptyText = {
                 type="button"
                 class="good"
                 :data-resolve-video="item.video.id"
-                :disabled="busy"
+                :disabled="processing.has(item.video.id)"
                 title="已经改正，关闭报错"
                 @click="resolve([item], 'resolved')"
               >
@@ -873,7 +965,7 @@ const emptyText = {
               <button
                 type="button"
                 :data-ignore-video="item.video.id"
-                :disabled="busy"
+                :disabled="processing.has(item.video.id)"
                 title="报错不成立，关闭报错"
                 @click="resolve([item], 'ignored')"
               >
@@ -884,7 +976,7 @@ const emptyText = {
               v-else-if="tab === 'rejected' && account.canCurate"
               type="button"
               :data-restore-video="item.video.id"
-              :disabled="busy"
+              :disabled="processing.has(item.video.id)"
               @click="review([item], 'unreviewed')"
             >
               撤销排除

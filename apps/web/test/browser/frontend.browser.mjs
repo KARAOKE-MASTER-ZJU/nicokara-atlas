@@ -850,6 +850,16 @@ try {
     ],
   };
 
+  reviewLibrary.videos.push({
+    ...reviewLibrary.videos.find((video) => video.id === "v_unrev_1"),
+    id: "v_unrev_2",
+    bvid: "BV1xx411c7m4",
+    cid: 4,
+  });
+  let libraryReads = 0;
+  let holdFirstReject;
+  const changeRequests = [];
+
   const makeUsersPage = (username) => ({
     users: [
       {
@@ -879,8 +889,24 @@ try {
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/src/runtime-config.json")
       return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
-    if (url.pathname === "/api/library")
+    if (url.pathname === "/api/library") {
+      libraryReads++;
       return route.fulfill({ json: reviewLibrary });
+    }
+    if (url.pathname === "/api/changes") {
+      const [change] = route.request().postDataJSON().changes;
+      changeRequests.push(change);
+      const first = change.id === "v_unrev_1";
+      if (first) await holdFirstReject.promise;
+      const record = reviewLibrary.videos.find(
+        (video) => video.id === change.id,
+      );
+      assert.equal(change.expected, record.updatedAt);
+      Object.assign(record, change.data, { updatedAt: stamp + "-saved" });
+      return route.fulfill({
+        json: { version: first ? "3" : "4", records: [record] },
+      });
+    }
     if (url.pathname === "/api/favorites")
       return route.fulfill({ json: { itemIds: [] } });
     if (url.pathname === "/api/favorite-collections")
@@ -981,6 +1007,27 @@ try {
   await keepPage
     .locator("[data-review-tab=unreviewed][aria-current=page]")
     .waitFor();
+  // 第一条仍在保存时，第二条可以独立排除并先消失。
+  const firstReject = keepPage.locator("[data-reject-video=v_unrev_1]");
+  const secondReject = keepPage.locator("[data-reject-video=v_unrev_2]");
+  await firstReject.waitFor();
+  const readsBeforeReview = libraryReads;
+  holdFirstReject = defer();
+  await firstReject.click();
+  assert.ok(await firstReject.isDisabled());
+  await secondReject.click();
+  await secondReject.waitFor({ state: "detached" });
+  assert.ok(await firstReject.isDisabled());
+  holdFirstReject.resolve();
+  await firstReject.waitFor({ state: "detached" });
+  assert.deepEqual(
+    changeRequests.map((change) => [change.id, change.data.status]),
+    [
+      ["v_unrev_1", "rejected"],
+      ["v_unrev_2", "rejected"],
+    ],
+  );
+  assert.equal(libraryReads, readsBeforeReview);
   await keepPage.locator("[data-page=status]").click();
   await keepPage.locator("[data-review-link=pending]").waitFor();
   await keepPage.locator("[data-review-link=pending]").click();
