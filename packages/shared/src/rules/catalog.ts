@@ -129,7 +129,7 @@ export type CatalogChange =
   | {
       readonly type: "song.create";
       readonly id?: string;
-      readonly data: SongFields;
+      readonly data: SongFields & { readonly externalRef?: string };
     }
   | {
       readonly type: "song.update";
