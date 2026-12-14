@@ -7,7 +7,6 @@ export interface ScanResult {
   readonly found: number;
   readonly created: number;
   readonly known: number;
-  readonly skipped: number;
   readonly failed: number;
 }
 
@@ -18,7 +17,6 @@ export interface Subscription {
   readonly name: string;
   readonly enabled: boolean;
   readonly intervalHours: number;
-  readonly keywordFilter: boolean;
   readonly running: boolean;
   readonly lastRunAt: string | null;
   readonly lastResult: ScanResult | null;
@@ -26,7 +24,7 @@ export interface Subscription {
 }
 
 export type SubscriptionFields = Partial<
-  Pick<Subscription, "name" | "enabled" | "intervalHours" | "keywordFilter">
+  Pick<Subscription, "name" | "enabled" | "intervalHours">
 >;
 
 export const listSubscriptions = async () =>

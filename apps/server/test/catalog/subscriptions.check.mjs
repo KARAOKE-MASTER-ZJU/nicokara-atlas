@@ -159,7 +159,6 @@ test("只有管理员能管理订阅；同一来源不能订阅两次", async ()
     const created = await call("POST", "/subscriptions", { link });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     assert.equal(created.body.kind, "uploader");
-    assert.equal(created.body.keywordFilter, true, "UP 主默认只收卡拉 OK 视频");
     assert.equal((await call("POST", "/subscriptions", { link })).status, 409);
     const updated = await call("PATCH", "/subscriptions/" + created.body.id, {
       enabled: false,
@@ -179,11 +178,10 @@ test("只有管理员能管理订阅；同一来源不能订阅两次", async ()
   }
 });
 
-test("扫描 UP 主：只收卡拉 OK 视频，写成未审核；之后只收新投稿，已在库里的（含被排除的）不再收录", async () => {
+test("UP 主订阅增量扫描只收新投稿，已在库里的分 P 和被排除的资源保留原状", async () => {
   const { db, call, library, bilibili } = await setup();
   try {
     bilibili.upload("BV1aa411c7mA", "春日影 卡拉OK");
-    bilibili.upload("BV1bb411c7mB", "今天的 vlog");
     bilibili.upload("BV1cc411c7mC", "迷星叫 ニコカラ", 2);
     const { body: sub } = await call("POST", "/subscriptions", {
       link: "https://space.bilibili.com/101",
@@ -191,10 +189,9 @@ test("扫描 UP 主：只收卡拉 OK 视频，写成未审核；之后只收新
 
     const first = await runDueSubscription(db, bilibili.readers);
     assert.deepEqual(first, {
-      found: 3,
+      found: 2,
       created: 3,
       known: 0,
-      skipped: 1,
       failed: 0,
     });
     let videos = (await library()).videos;
@@ -232,6 +229,24 @@ test("扫描 UP 主：只收卡拉 OK 视频，写成未审核；之后只收新
   } finally {
     await db.end();
   }
+});
+
+test("订阅扫描将仅标签命中的「白線」收为未审核，无关键词的投稿列入待入库", async (t) => {
+  const { db, call, library, bilibili } = await setup();
+  t.after(() => db.end());
+  bilibili.upload("BV1aa411c7mA", "『カラマス』「白線」");
+  bilibili.videos.get("BV1aa411c7mA").tags = ["ktv字幕"];
+  bilibili.upload("BV1bb411c7mB", "今天的 vlog");
+  await call("POST", "/subscriptions", {
+    link: "https://space.bilibili.com/101",
+  });
+  await runDueSubscription(db, bilibili.readers);
+
+  const all = (await library()).videos;
+  assert.deepEqual(all.map((v) => [v.bvid, v.status]).sort(), [
+    ["BV1aa411c7mA", "unreviewed"],
+    ["BV1bb411c7mB", "pending"],
+  ]);
 });
 
 // 设计要求：UP 主投稿最新在前，第一次完整扫过之后，再扫只读到没有新视频的那一页，
@@ -387,19 +402,13 @@ test("订阅一个视频的分 P：默认用视频标题命名；之后只收新
     });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     assert.deepEqual(
-      [
-        created.body.kind,
-        created.body.target,
-        created.body.name,
-        created.body.keywordFilter,
-      ],
-      ["video", "BV1gg411c7mG", "纯k投屏合集", false],
+      [created.body.kind, created.body.target, created.body.name],
+      ["video", "BV1gg411c7mG", "纯k投屏合集"],
     );
     assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
       found: 2,
       created: 2,
       known: 0,
-      skipped: 0,
       failed: 0,
     });
     const first = (await library()).videos.find((v) => v.page === 1);
@@ -418,7 +427,6 @@ test("订阅一个视频的分 P：默认用视频标题命名；之后只收新
       found: 3,
       created: 1,
       known: 2,
-      skipped: 0,
       failed: 0,
     });
     const parts = (await library()).videos
@@ -695,15 +703,14 @@ test("机器收录时不像卡拉 OK 的先待确认、不显示：要标题、�
     upload("BV1aa411c7mA", "春日影 MyGO!!!!! 卡拉OK");
     upload("BV1bb411c7mB", "【AMV】春日影 MyGO!!!!!");
     upload("BV1cc411c7mC", "春日影 MyGO!!!!! 伴奏字幕", {
-      tags: ["MyGO!!!!!", "カラオケ"],
+      tags: ["MyGO!!!!!"],
     });
+    bilibili.videos.get("BV1cc411c7mC").parts[0].part = "カラオケ";
     upload("BV1dd411c7mD", "春日影 ニコカラ 试看", { duration: 15 });
     upload("BV1ee411c7mE", "ニコカラ 合集 三小时", { duration: 3 * 3600 });
-    const { body: sub } = await call("POST", "/subscriptions", {
+    await call("POST", "/subscriptions", {
       link: "https://space.bilibili.com/101",
-      keywordFilter: false,
     });
-    assert.equal(sub.keywordFilter, false);
     await runDueSubscription(db, bilibili.readers);
 
     const all = (await library()).videos;
@@ -716,7 +723,7 @@ test("机器收录时不像卡拉 OK 的先待确认、不显示：要标题、�
       ["BV1ee411c7mE", "pending"],
     ]);
     assert.equal(of("BV1bb411c7mB").songId, "s_haru", "照常关联，只是不显示");
-    assert.deepEqual(of("BV1cc411c7mC").sourceTags, ["MyGO!!!!!", "カラオケ"]);
+    assert.deepEqual(of("BV1cc411c7mC").sourceTags, ["MyGO!!!!!"]);
 
     const visible = async () =>
       (await call("GET", "/library", undefined, null)).body.videos

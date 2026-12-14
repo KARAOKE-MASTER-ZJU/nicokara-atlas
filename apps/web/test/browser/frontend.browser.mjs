@@ -1399,10 +1399,9 @@ try {
     name: "UP 主 496052902",
     enabled: true,
     intervalHours: 24,
-    keywordFilter: true,
     running: false,
     lastRunAt: stamp,
-    lastResult: { found: 10, created: 2, known: 8, skipped: 0, failed: 0 },
+    lastResult: { found: 10, created: 2, known: 8, failed: 0 },
     lastError: null,
   };
   let subPatchFail = true;

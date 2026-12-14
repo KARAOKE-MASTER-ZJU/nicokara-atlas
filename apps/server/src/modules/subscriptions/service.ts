@@ -1,6 +1,5 @@
 import type { Pool } from "pg";
 import { isBilibiliRejection } from "@atlas/bilibili";
-import { matchedKaraokeKeywords } from "@atlas/shared/rules/search-rules";
 import type { Actor } from "@/modules/accounts/model.js";
 import {
   canManage,
@@ -47,8 +46,6 @@ export interface ScanResult {
   created: number;
   // 已在库里的视频数（含被排除的）
   known: number;
-  // 标题不含卡拉 OK 关键词而跳过的视频数
-  skipped: number;
   // 读取详情或写入失败的视频数
   failed: number;
 }
@@ -60,7 +57,6 @@ export interface Subscription {
   readonly name: string;
   readonly enabled: boolean;
   readonly intervalHours: number;
-  readonly keywordFilter: boolean;
   readonly running: boolean;
   readonly lastRunAt: string | null;
   readonly lastResult: ScanResult | null;
@@ -78,7 +74,7 @@ const LATER_SCAN_PAGES = 10;
 // 扫描最长占用时间，超过后认为进程中断，可以重新开始
 const STALE_RUN = "1 hour";
 
-const columns = `id,kind,target,name,enabled,interval_hours,keyword_filter,
+const columns = `id,kind,target,name,enabled,interval_hours,
   running_since IS NOT NULL AND running_since > now()-interval '${STALE_RUN}' AS running,
   to_json(last_run_at)#>>'{}' AS last_run_at,last_result,last_error,cursor`;
 
@@ -89,7 +85,6 @@ type Row = {
   name: string;
   enabled: boolean;
   interval_hours: number;
-  keyword_filter: boolean;
   running: boolean;
   last_run_at: string | null;
   last_result: ScanResult | null;
@@ -110,7 +105,6 @@ const toSubscription = (row: Row): Subscription => ({
   name: row.name,
   enabled: row.enabled,
   intervalHours: row.interval_hours,
-  keywordFilter: row.keyword_filter,
   running: row.running,
   lastRunAt: row.last_run_at,
   lastResult: row.last_result,
@@ -140,7 +134,7 @@ export async function listSubscriptions(pool: Pool, actor: Actor) {
 
 /**
  * 新建订阅
- * @param input { link, name?, intervalHours?, keywordFilter? }
+ * @param input { link, name?, intervalHours? }
  * @param readers 未填写名称时读取视频标题或来源名称
  */
 export async function createSubscription(
@@ -173,15 +167,14 @@ export async function createSubscription(
   const id = newId("u");
   try {
     await pool.query(
-      `INSERT INTO subscriptions(id,kind,target,name,interval_hours,keyword_filter)
-        VALUES($1,$2,$3,$4,$5,$6)`,
+      `INSERT INTO subscriptions(id,kind,target,name,interval_hours)
+        VALUES($1,$2,$3,$4,$5)`,
       [
         id,
         target.kind,
         target.input,
         name ?? kindNames[target.kind] + " " + shortTarget(target.input),
         fields.intervalHours ?? 24,
-        fields.keywordFilter ?? target.kind === "uploader",
       ],
     );
   } catch (error) {
@@ -202,7 +195,6 @@ function parseFields(input: Record<string, unknown>) {
     name?: string;
     enabled?: boolean;
     intervalHours?: number;
-    keywordFilter?: boolean;
   } = {};
   if (input.name !== undefined) {
     if (typeof input.name !== "string" || input.name.trim().length > 100)
@@ -223,11 +215,6 @@ function parseFields(input: Record<string, unknown>) {
       throw fail(400, "扫描间隔为 1–720 小时");
     fields.intervalHours = value as number;
   }
-  if (input.keywordFilter !== undefined) {
-    if (typeof input.keywordFilter !== "boolean")
-      throw fail(400, "关键词过滤设置不正确");
-    fields.keywordFilter = input.keywordFilter;
-  }
   return fields;
 }
 
@@ -245,14 +232,13 @@ export async function updateSubscription(
   const result = await pool.query(
     `UPDATE subscriptions SET
       name=coalesce($2,name),enabled=coalesce($3,enabled),
-      interval_hours=coalesce($4,interval_hours),keyword_filter=coalesce($5,keyword_filter)
+      interval_hours=coalesce($4,interval_hours)
       WHERE id=$1`,
     [
       key,
       fields.name ?? null,
       fields.enabled ?? null,
       fields.intervalHours ?? null,
-      fields.keywordFilter ?? null,
     ],
   );
   if (!result.rowCount) throw fail(404, "订阅不存在", "NOT_FOUND");
@@ -315,7 +301,7 @@ async function claim(pool: Pool, id: string) {
 
 /**
  * 扫描一个订阅：按页读取来源，跳过已在库里的视频（含被排除的），
- * UP 主订阅默认只收标题含卡拉 OK 关键词的，新视频交给收录流水线写成未审核
+ * 新视频交给收录流水线，从详情判定为未审核或待入库。
  */
 async function scan(
   pool: Pool,
@@ -327,7 +313,6 @@ async function scan(
     found: 0,
     created: 0,
     known: 0,
-    skipped: 0,
     failed: 0,
   };
   // 状态页「最近动态」的一条记录，扫描过程中按页更新进度
@@ -375,22 +360,16 @@ async function scan(
         items.map((item) => item.bvid!),
       );
       counts.found += items.length;
-      const wanted = subscription.keyword_filter
-        ? items.filter(
-            (item) => matchedKaraokeKeywords(item.title ?? "").length > 0,
-          )
-        : items;
-      counts.skipped += items.length - wanted.length;
       const known = new Set(
         (
           await pool.query<{ bvid: string }>(
             "SELECT DISTINCT bvid FROM videos WHERE bvid=ANY($1)",
-            [wanted.map((item) => item.bvid)],
+            [items.map((item) => item.bvid)],
           )
         ).rows.map((row) => row.bvid),
       );
-      const fresh = wanted.filter((item) => !known.has(item.bvid!));
-      counts.known += wanted.length - fresh.length;
+      const fresh = items.filter((item) => !known.has(item.bvid!));
+      counts.known += items.length - fresh.length;
       for (let i = 0; i < fresh.length; i += 5) {
         const { results, rejection } = await collectVideos(
           pool,
@@ -455,7 +434,6 @@ async function scanVideo(
     found: 0,
     created: 0,
     known: 0,
-    skipped: 0,
     failed: 0,
   };
   let error: string | null = null;

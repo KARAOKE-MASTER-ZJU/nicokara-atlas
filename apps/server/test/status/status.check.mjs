@@ -220,12 +220,11 @@ test("订阅扫描留下记录：成功的带进度与收录的资源，失败�
     assert.deepEqual(run.progress, {
       pages: 2,
       found: 3,
-      created: 2,
+      created: 3,
       known: 0,
-      skipped: 1,
       failed: 0,
     });
-    assert.equal(run.videoCount, 2);
+    assert.equal(run.videoCount, 3);
 
     bilibili.failSource("B 站返回 412");
     await db.query(

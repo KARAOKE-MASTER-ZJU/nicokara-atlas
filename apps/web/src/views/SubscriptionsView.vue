@@ -340,7 +340,6 @@ function resultText(item: Subscription) {
   return [
     "新收录 " + result.created + (item.kind === "video" ? " 个分 P" : ""),
     "已在库 " + result.known + (item.kind === "video" ? " 个分 P" : ""),
-    item.keywordFilter ? "跳过非卡拉 OK " + result.skipped : "",
     result.failed ? "失败 " + result.failed : "",
   ]
     .filter(Boolean)
@@ -635,18 +634,6 @@ const statusTone = computed(() => {
               }}</span>
             </div>
             <div class="sub-foot-right">
-              <button
-                v-if="item.kind !== 'video'"
-                type="button"
-                class="chip-toggle"
-                :aria-pressed="item.keywordFilter"
-                :disabled="rowBusy(item.id)"
-                title="只收标题含卡拉 OK 关键词（ニコカラ、纯k、KTV 等）的视频"
-                @click="change(item, { keywordFilter: !item.keywordFilter })"
-              >
-                <span class="mini-check"><AtlasIcon name="check" /></span
-                >仅含卡拉 OK 关键词
-              </button>
               <select
                 class="soft-select"
                 aria-label="扫描间隔"
@@ -1297,40 +1284,12 @@ const statusTone = computed(() => {
     align-items: center;
     gap: 8px;
   }
-  .chip-toggle,
   .soft-select {
     min-block-size: 26px;
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--surface);
     font-size: 0.75rem;
-  }
-  .chip-toggle {
-    padding: 0 9px;
-    color: var(--secondary);
-  }
-  .chip-toggle[aria-pressed="true"] {
-    color: var(--ink);
-  }
-  .mini-check {
-    display: inline-grid;
-    place-items: center;
-    inline-size: 13px;
-    block-size: 13px;
-    border: 1.5px solid var(--field-line, var(--line));
-    border-radius: 3.5px;
-    color: transparent;
-  }
-  .chip-toggle[aria-pressed="true"] .mini-check {
-    border-color: var(--accent);
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-  .subs-page .mini-check :deep(svg) {
-    inline-size: 10px;
-    block-size: 10px;
-  }
-  .soft-select {
     inline-size: auto;
     padding: 0 22px 0 9px;
     color: var(--ink);
