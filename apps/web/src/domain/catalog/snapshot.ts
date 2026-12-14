@@ -94,7 +94,7 @@ export const withUrl = (video: CatalogVideo): Resource => ({
 
 /**
  * 补上展示用的卡片，不修改原快照：没挂到歌曲的资源各自生成一张卡片
- * （侧栏的人声、UP 主、审核状态、未收录都按字段现算，见 facets.ts）
+ * （侧栏的人声、UP 主、审核状态、无可用资源都按字段现算，见 facets.ts）
  */
 export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
   const songs: Song[] = [...snapshot.songs];
