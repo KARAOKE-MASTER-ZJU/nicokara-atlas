@@ -67,16 +67,22 @@ export const canSubmitCatalogs = (actor: Actor) =>
 const keyForbidden = () =>
   fail(403, "这个 API Key 没有这项操作的权限", "KEY_FORBIDDEN");
 
-/** 验证 Key 是否获准执行操作。登录账号另按账号分级检查。 */
-export function requireKeyAction(
+/** 登录账号另按账号分级检查。 */
+export function keyAllows(
   actor: Actor,
   action: "submitVideos" | "reviewVideos" | "readFullCatalog",
 ) {
-  if (
-    actor.kind === "key" &&
-    !granted(actor).some((permission) => permission[action])
-  )
-    throw keyForbidden();
+  return (
+    actor.kind !== "key" ||
+    granted(actor).some((permission) => permission[action])
+  );
+}
+
+export function requireKeyAction(
+  actor: Actor,
+  action: Parameters<typeof keyAllows>[1],
+) {
+  if (!keyAllows(actor, action)) throw keyForbidden();
 }
 
 /** 审核 Key 只能通过或排除待入库、未审核的资源；重复同一个决定允许重试。 */

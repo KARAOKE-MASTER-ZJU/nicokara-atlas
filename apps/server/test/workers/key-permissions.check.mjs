@@ -73,13 +73,14 @@ async function setup(readers = {}) {
 }
 
 test("人声检测 Key 用统一的写入接口改人声：别的字段不动，操作日志记在这个 Key 名下", async () => {
-  const { db, worker, read } = await setup();
+  const { db, call, worker, read } = await setup();
   try {
     const vocal = await worker(["vocal"], []);
     const patched = await vocal("PATCH", "/videos/v_a2", { vocal: "off" });
     assert.equal(patched.status, 200, JSON.stringify(patched.body));
     const after = await read("v_a2");
     assert.equal(after.vocal, "off");
+    assert.deepEqual(patched.body.records, [after]);
     assert.deepEqual(after.keywords, ["live"]);
     assert.equal(after.note, "备注");
     const batch = await vocal("POST", "/changes", {
@@ -94,6 +95,12 @@ test("人声检测 Key 用统一的写入接口改人声：别的字段不动，
       actors.rows.map((r) => r.actor.split(":")[0]),
       ["key"],
     );
+    await call("PATCH", "/videos/v_a2", { status: "rejected" });
+    const hidden = await vocal("PATCH", "/videos/v_a2", { vocal: "on" });
+    assert.equal(hidden.status, 200);
+    assert.deepEqual(hidden.body.records, [
+      { id: "v_a2", updatedAt: (await read("v_a2")).updatedAt },
+    ]);
   } finally {
     await db.end();
   }

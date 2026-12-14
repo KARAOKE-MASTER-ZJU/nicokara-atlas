@@ -112,6 +112,12 @@ test("songs, videos and categories written through the API read back with their 
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     const doc = await library();
     assert.notEqual(doc.version, before.version);
+    assert.deepEqual(saved.body.records, [
+      doc.categories[0],
+      doc.songs[0],
+      doc.videos[0],
+    ]);
+    assert.equal(saved.body.version, doc.version);
     assert.deepEqual(
       { ...songOf(doc, "s_haruhikage"), updatedAt: undefined },
       {
