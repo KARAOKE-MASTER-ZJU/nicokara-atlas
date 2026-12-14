@@ -25,7 +25,7 @@
 
 ### 1. 下载、校验并解压
 
-将 `nicokara-workers-<版本>.tar.gz` 和 `SHA256SUMS` 放到同一目录并进入该目录：
+按 [发布包部署说明](../package/README.md#1-准备发布包和-node) 的下载命令从 GitHub Releases 下载 `nicokara-workers-<版本>.tar.gz` 和 `SHA256SUMS` 到同一目录（与站点同机时已一起下载好），进入该目录后执行：
 
 ```sh
 VERSION=<版本>
@@ -76,24 +76,16 @@ systemctl enable --now nicokara-importer nicokara-vocal-worker
 
 ## 升级
 
-用新版本的发布包重做「安装」第 1 步，`current` 随之指向新版本。然后按改动补做：
+按 [发布包部署说明](../package/README.md#升级) 的下载命令拿到新版本的 `nicokara-workers-<版本>.tar.gz` 和 `SHA256SUMS`（与站点同机时已在升级站点时一并下载），重做「安装」第 1 步使 `current` 指向新版本。
 
-- 如果新版本改动了 `vocal-worker/requirements.txt`（跑人声检测的机器）：
-
-  ```sh
-  /opt/nicokara-workers/venv/bin/pip install -r /opt/nicokara-workers/current/vocal-worker/requirements.txt
-  ```
-
-- 如果新版本改动了 `ops/nicokara-*.service`：
-
-  ```sh
-  install -m 0644 /opt/nicokara-workers/current/ops/nicokara-*.service /etc/systemd/system/
-  systemctl daemon-reload
-  ```
-
-重启本机运行的服务：
+随后直接同步依赖、服务文件并重启（这两步重复执行无副作用，每次升级都做，无需自行判断是否有变动；只跑企划导入时跳过 `pip install`，`restart` 只填本机启用的服务）：
 
 ```sh
+# 仅跑人声检测的机器需要
+/opt/nicokara-workers/venv/bin/pip install -r /opt/nicokara-workers/current/vocal-worker/requirements.txt
+
+install -m 0644 /opt/nicokara-workers/current/ops/nicokara-*.service /etc/systemd/system/
+systemctl daemon-reload
 systemctl restart nicokara-importer nicokara-vocal-worker
 ```
 
