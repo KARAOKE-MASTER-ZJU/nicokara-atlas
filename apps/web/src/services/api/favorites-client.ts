@@ -62,10 +62,17 @@ export const changeCollection = async (body: CollectionUpdate) =>
 export async function setDefaultFavorites(
   itemIds: readonly string[],
   enabled: boolean,
-) {
-  if (itemIds.length === 1)
+): Promise<readonly string[]> {
+  if (itemIds.length === 1) {
     await apiRequest("/favorites", { body: { itemId: itemIds[0], enabled } });
-  else await apiRequest("/favorites/batch", { body: { itemIds, enabled } });
+    return itemIds;
+  }
+  const result = await apiRequest("/favorites/batch", {
+    body: { itemIds, enabled },
+  });
+  return isRecord(result) && stringArray(result.itemIds)
+    ? result.itemIds
+    : itemIds;
 }
 
 export async function readPreferences(): Promise<ReadonlyMap<string, string>> {

@@ -271,7 +271,7 @@ defineExpose({ resetAfterRestore, locateSong });
           :songs="selectedSongs"
           :videos="selectedVideos"
           :favorites-page="favoritePage"
-          :favorite-busy="favorites.busy"
+          :favorite-busy="favorites.batchBusy || favorites.busy"
           :ktv-disabled="ktv.runningBatch || !batchChoices.length"
           @pick-all="selection.pickTracks(results)"
           @pick-page="selection.pickTracks(entries)"
@@ -303,9 +303,12 @@ defineExpose({ resetAfterRestore, locateSong });
             :favorite="favorites.favoriteIds.has(entry.song.id)"
             :preferred-id="favorites.preferences.get(entry.song.id)"
             :favorite-page="favoritePage"
-            :favorite-busy="favorites.busy"
+            :favorite-busy="
+              favorites.isFavoriteBusy(entry.song.id) || favorites.busy
+            "
             :preference-busy="
-              favorites.preferenceBusy || favorites.preferenceLoading
+              favorites.isPreferenceBusy(entry.song.id) ||
+              favorites.preferenceLoading
             "
             :ktv="ktvContext"
             :ordering="ordering"

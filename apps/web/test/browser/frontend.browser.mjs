@@ -1544,6 +1544,196 @@ try {
   ]);
   await subPage.close();
 
+  // 收藏与偏好资源：乐观更新、按项锁定可连点、失败回滚且不影响并发项、成功后不再重下收藏夹
+  const favPage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const favLibrary = {
+    version: "5",
+    categories: [],
+    uploaders: [{ mid: 12345678, name: "星野奏" }],
+    songs: [
+      {
+        id: "s_fav_1",
+        title: "第一首歌",
+        artists: ["星野奏"],
+        aliases: [],
+        keywords: [],
+        note: "",
+        categoryIds: [],
+        groupId: null,
+        status: "active",
+        updatedAt: stamp,
+      },
+      {
+        id: "s_fav_2",
+        title: "第二首歌",
+        artists: ["星野奏"],
+        aliases: [],
+        keywords: [],
+        note: "",
+        categoryIds: [],
+        groupId: null,
+        status: "active",
+        updatedAt: stamp,
+      },
+    ],
+    videos: [
+      {
+        id: "v_fav_1",
+        songId: "s_fav_1",
+        bvid: "BV1xx411c7m1",
+        cid: 11,
+        page: 1,
+        title: "第一首歌 KTV",
+        partTitle: "",
+        uploaderMid: 12345678,
+        duration: 210,
+        vocal: "off",
+        available: true,
+        priority: 0,
+        status: "reviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+      {
+        id: "v_fav_2",
+        songId: "s_fav_2",
+        bvid: "BV1xx411c7m2",
+        cid: 12,
+        page: 1,
+        title: "第二首歌 KTV",
+        partTitle: "",
+        uploaderMid: 12345678,
+        duration: 210,
+        vocal: "off",
+        available: true,
+        priority: 0,
+        status: "reviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+    ],
+  };
+  let favCollectionReads = 0;
+  let favFirstHold = defer();
+  let favFirstFailed = false;
+  let prefFirstHold = defer();
+  let prefFirstFailed = false;
+
+  await favPage.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: favLibrary });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "haruka",
+          role: "user",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/favorite-collections") {
+      favCollectionReads++;
+      return route.fulfill({
+        json: {
+          collections: [{ id: "default", name: "默认收藏夹", itemIds: [] }],
+          favorites: [],
+        },
+      });
+    }
+    if (url.pathname === "/api/favorites") {
+      const body = route.request().postDataJSON();
+      if (body.itemId === "s_fav_1" && !favFirstFailed) {
+        favFirstFailed = true;
+        await favFirstHold.promise;
+        return route.fulfill({
+          status: 500,
+          json: { message: "收藏写入失败" },
+        });
+      }
+      return route.fulfill({ json: { success: true } });
+    }
+    if (url.pathname === "/api/favorites/batch") {
+      const body = route.request().postDataJSON();
+      return route.fulfill({
+        json: { success: true, itemIds: body.itemIds, enabled: body.enabled },
+      });
+    }
+    if (url.pathname === "/api/resource-preferences") {
+      if (route.request().method() === "GET")
+        return route.fulfill({ json: {} });
+      const body = route.request().postDataJSON();
+      if (body.songId === "s_fav_1" && !prefFirstFailed) {
+        prefFirstFailed = true;
+        await prefFirstHold.promise;
+        return route.fulfill({
+          status: 500,
+          json: { message: "偏好写入失败" },
+        });
+      }
+      return route.fulfill({ json: { success: true } });
+    }
+    return route.continue();
+  });
+
+  await favPage.goto(origin + "/");
+  await favPage.locator("[data-account]").getByText("haruka").waitFor();
+  const fav1 = favPage.locator("[data-fav=s_fav_1]");
+  const fav2 = favPage.locator("[data-fav=s_fav_2]");
+  await fav1.waitFor();
+  const readsBeforeFav = favCollectionReads;
+
+  // 点第一首立即生效且只锁第一首，不等返回即可点第二首；第一首失败回滚不影响第二首
+  await fav1.click();
+  assert.equal(await fav1.getAttribute("aria-pressed"), "true");
+  assert(await fav1.isDisabled());
+  assert(!(await fav2.isDisabled()));
+  await fav2.click();
+  assert.equal(await fav2.getAttribute("aria-pressed"), "true");
+  favFirstHold.resolve();
+  await favPage.getByText(/收藏写入失败/).waitFor();
+  assert.equal(await fav1.getAttribute("aria-pressed"), "false");
+  assert.equal(await fav2.getAttribute("aria-pressed"), "true");
+  assert.equal(favCollectionReads, readsBeforeFav);
+
+  // 再收藏第一首后切到收藏页：新收藏追加在默认收藏夹末尾（顺序为 第二首 → 第一首）
+  await fav1.click();
+  assert.equal(await fav1.getAttribute("aria-pressed"), "true");
+  assert.equal(favCollectionReads, readsBeforeFav);
+  await favPage.locator("[data-page=favorites]").click();
+  await favPage.locator("article[data-track-id=s_fav_2]").waitFor();
+  const orderedIds = await favPage
+    .locator("article[data-track-id]")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("data-track-id")));
+  assert.deepEqual(orderedIds, ["s_fav_2", "s_fav_1"]);
+  assert.equal(favCollectionReads, readsBeforeFav);
+
+  // 偏好资源按曲目锁定：第一首请求未完时可直接点第二首；第一首失败回滚不影响第二首
+  await favPage.locator("nav [data-page=library]").click();
+  await favPage.locator("[data-toggle-resources=s_fav_1]").click();
+  await favPage.locator("[data-toggle-resources=s_fav_2]").click();
+  const pref1 = favPage.locator("[data-prefer-resource=v_fav_1]");
+  const pref2 = favPage.locator("[data-prefer-resource=v_fav_2]");
+  await pref1.click();
+  assert.equal(await pref1.getAttribute("aria-pressed"), "true");
+  assert(await pref1.isDisabled());
+  assert(!(await pref2.isDisabled()));
+  await pref2.click();
+  assert.equal(await pref2.getAttribute("aria-pressed"), "true");
+  prefFirstHold.resolve();
+  await favPage.getByText("偏好写入失败", { exact: true }).waitFor();
+  assert.equal(await pref1.getAttribute("aria-pressed"), "false");
+  assert.equal(await pref2.getAttribute("aria-pressed"), "true");
+  await favPage.close();
+
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
   );
