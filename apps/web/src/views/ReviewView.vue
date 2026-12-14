@@ -118,22 +118,45 @@ const choices = computed(() =>
   allSongs.value.filter((song) => song.status !== "excluded"),
 );
 const candidatesFor = computed(() => candidateLookup(choices.value));
-const items = computed(() => {
+const queueSnapshot = computed(() => {
   const current = snapshot.value;
-  const data =
-    tab.value === "rejected"
-      ? {
-          ...current,
-          videos: pages.video.ids.flatMap((id) => byVideo.value.get(id) ?? []),
-        }
-      : current;
-  return reviewQueue(
-    { ...data, songs: allSongs.value },
-    reports.value,
-    tab.value,
-    candidatesFor.value,
-  );
+  return {
+    ...current,
+    songs: allSongs.value,
+    videos:
+      tab.value === "rejected"
+        ? pages.video.ids.flatMap((id) => byVideo.value.get(id) ?? [])
+        : current.videos,
+  };
 });
+const sortGeneration = ref(0);
+const items = shallowRef<ReviewItem[]>([]);
+watch(
+  [tab, sortGeneration, queueSnapshot, reports, candidatesFor],
+  ([section, refresh, data, open, candidates], [oldSection, oldRefresh]) => {
+    const keepOrder =
+      section === "unreviewed" &&
+      section === oldSection &&
+      refresh === oldRefresh;
+    const rows = reviewQueue(data, open, section, candidates, !keepOrder);
+    if (!keepOrder) {
+      items.value = rows;
+      return;
+    }
+    // 用最新条目替换原行，已处理的移出，新进入待审核的接在末尾。
+    const remaining = new Map(rows.map((row) => [row.video.id, row]));
+    const ordered: ReviewItem[] = [];
+    for (const { video } of items.value) {
+      const row = remaining.get(video.id);
+      if (row) {
+        ordered.push(row);
+        remaining.delete(video.id);
+      }
+    }
+    items.value = [...ordered, ...remaining.values()];
+  },
+  { immediate: true },
+);
 const visible = computed(() =>
   tab.value === "rejected" ? items.value : items.value.slice(0, limit.value),
 );
@@ -209,6 +232,7 @@ async function load() {
     if (ticket !== request) return;
     snapshot.value = library;
     reports.value = open;
+    sortGeneration.value++;
     excludedCounts.value = total;
     resetArchive();
     loaded.value = true;
@@ -232,6 +256,7 @@ async function load() {
 }
 onActivated(() => {
   active = true;
+  sortGeneration.value++;
   void load();
 });
 onDeactivated(() => {

@@ -96,6 +96,7 @@ export function reviewQueue(
   reports: readonly ReviewReport[],
   tab: ReviewTab,
   candidatesFor = candidateLookup(snapshot.songs),
+  sortByCompleteness = true,
 ): ReviewItem[] {
   const songs = new Map(snapshot.songs.map((song) => [song.id, song]));
   const byVideo = new Map<string, ReviewReport[]>();
@@ -126,7 +127,7 @@ export function reviewQueue(
       };
     },
   );
-  if (tab !== "unreviewed") return queue;
+  if (tab !== "unreviewed" || !sortByCompleteness) return queue;
   // sort 是稳定的：权重相同时保持最新收录在前
   return queue.sort((a, b) => weightOf(b) - weightOf(a));
 }
