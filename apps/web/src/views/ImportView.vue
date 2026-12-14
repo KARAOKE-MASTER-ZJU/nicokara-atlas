@@ -295,7 +295,6 @@ function visibleSongs(sourceId: string) {
 const reviewNames: Record<string, string> = {
   missing_artist: "没有演唱者",
   no_vocal_version: "没有带演唱者的版本",
-  unknown_artist: "找不到演唱者",
   duplicate_entry: "来源里重复录入",
   duplicate_ref: "编号重复",
   unknown_category: "分类不明",
