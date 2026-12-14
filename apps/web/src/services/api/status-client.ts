@@ -8,7 +8,7 @@ export interface TaskRun {
   readonly kind: RunKind;
   // 访客看不到手动添加的提交人（为 null）
   readonly label: string | null;
-  readonly status: "running" | "done" | "failed";
+  readonly status: "running" | "done" | "failed" | "stopped";
   readonly progress: Readonly<Record<string, number>>;
   readonly videoCount: number;
   // 失败时访客拿到空字符串，管理员拿到原文

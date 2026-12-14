@@ -1879,6 +1879,7 @@ try {
     enabled: true,
     intervalHours: 24,
     running: false,
+    lastStopped: false,
     lastRunAt: stamp,
     lastResult: { found: 10, created: 2, known: 8, failed: 0 },
     lastError: null,
@@ -2642,6 +2643,132 @@ try {
   assert.equal(await ignorePage.locator("[data-batch-ignore]").count(), 0);
   assert.deepEqual(ignoreErrors, []);
   await ignorePage.close();
+
+  // 订阅扫描停止：点「停止扫描」发出 /stop 并回到普通状态；状态页 stopped 记录显示「已停止」而非「失败」
+  const stopPage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const stopErrors = [];
+  stopPage.on("pageerror", (error) => stopErrors.push(error.message));
+  let stopSub = {
+    id: "sub_stop_1",
+    kind: "uploader",
+    target: "39140821",
+    name: "穗村新手店员",
+    enabled: true,
+    intervalHours: 24,
+    running: true,
+    lastStopped: false,
+    lastRunAt: stamp,
+    lastResult: { found: 10, created: 2, known: 8, failed: 0 },
+    lastError: null,
+  };
+  const stopCalls = [];
+  const stopStatusPayload = {
+    ...statusPayload,
+    recent: [
+      {
+        id: "run_stopped_1",
+        kind: "subscription",
+        label: "穗村新手店员",
+        status: "stopped",
+        progress: { created: 3, known: 18, failed: 0 },
+        videoCount: 3,
+        error: null,
+        startedAt: stamp,
+        updatedAt: stamp,
+        finishedAt: stamp,
+      },
+      {
+        id: "run_failed_1",
+        kind: "subscription",
+        label: "失败来源",
+        status: "failed",
+        progress: { created: 0, known: 0, failed: 0 },
+        videoCount: 0,
+        error: "上游受限",
+        startedAt: stamp,
+        updatedAt: stamp,
+        finishedAt: stamp,
+      },
+    ],
+  };
+  await stopPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/status")
+      return route.fulfill({ json: stopStatusPayload });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/maintenance")
+      return route.fulfill({
+        json: {
+          settings: {
+            fullScanEvery: 5,
+            recheckHours: 168,
+            checkIntervalHours: 24,
+          },
+          status: {
+            runningSince: null,
+            lastFinishedAt: stamp,
+            pausedUntil: null,
+            checked: 1,
+            changed: 0,
+            unknown: 0,
+          },
+        },
+      });
+    if (
+      url.pathname === "/api/subscriptions" &&
+      route.request().method() === "GET"
+    )
+      return route.fulfill({ json: [stopSub] });
+    if (
+      url.pathname === "/api/subscriptions/sub_stop_1/stop" &&
+      route.request().method() === "POST"
+    ) {
+      stopCalls.push("sub_stop_1");
+      stopSub = { ...stopSub, running: false, lastStopped: true };
+      return route.fulfill({ json: stopSub });
+    }
+    return route.continue();
+  });
+
+  await stopPage.goto(origin + "/subscriptions");
+  const stopRow = stopPage.locator("[data-subscription=sub_stop_1]");
+  await stopRow.locator("[data-stop=sub_stop_1]").click();
+  await stopRow.locator("[data-run=sub_stop_1]").waitFor();
+  await stopRow.getByText("已停止", { exact: true }).waitFor();
+  assert.deepEqual(stopCalls, ["sub_stop_1"]);
+
+  await stopPage.locator("[data-page=status]").click();
+  const stoppedRunRow = stopPage.locator("[data-recent-run=run_stopped_1]");
+  await stoppedRunRow.getByText("已停止", { exact: true }).waitFor();
+  assert.equal(await stoppedRunRow.locator(".fail-label").count(), 0);
+  assert.equal(await stoppedRunRow.locator(".error-line").count(), 0);
+  const failedRunRow = stopPage.locator("[data-recent-run=run_failed_1]");
+  await failedRunRow.locator(".fail-label").getByText("失败").waitFor();
+  assert.deepEqual(stopErrors, []);
+  await stopPage.close();
 
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",

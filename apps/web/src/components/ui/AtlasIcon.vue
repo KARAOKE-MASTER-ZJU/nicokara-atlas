@@ -26,6 +26,7 @@ import {
   Rss,
   Search,
   Server,
+  Square,
   Star,
   Trash2,
   Unlink,
@@ -67,6 +68,7 @@ const icons = {
   "log-in": LogIn,
   user: User,
   more: Ellipsis,
+  stop: Square,
 };
 
 const props = defineProps<{ name: keyof typeof icons }>();

@@ -18,6 +18,7 @@ export interface Subscription {
   readonly enabled: boolean;
   readonly intervalHours: number;
   readonly running: boolean;
+  readonly lastStopped: boolean;
   readonly lastRunAt: string | null;
   readonly lastResult: ScanResult | null;
   readonly lastError: string | null;
@@ -54,12 +55,17 @@ export const deleteSubscription = async (id: string) => {
   });
 };
 
-/** 立即扫描：后台开始，马上返回 */
-export const runSubscription = async (id: string) => {
-  await apiRequest("/subscriptions/" + encodeURIComponent(id) + "/run", {
+/** 立即扫描：后台开始，返回最新状态 */
+export const runSubscription = async (id: string) =>
+  (await apiRequest("/subscriptions/" + encodeURIComponent(id) + "/run", {
     body: {},
-  });
-};
+  })) as Subscription;
+
+/** 停止正在进行的扫描，返回最新状态 */
+export const stopSubscription = async (id: string) =>
+  (await apiRequest("/subscriptions/" + encodeURIComponent(id) + "/stop", {
+    body: {},
+  })) as Subscription;
 
 export interface MaintenanceSettings {
   readonly fullScanEvery: number;

@@ -623,6 +623,9 @@ const songText = (video: RunVideo) =>
                 <span v-if="run.status === 'failed'" class="fail-label"
                   ><AtlasIcon name="alert" />失败</span
                 >
+                <span v-else-if="run.status === 'stopped'" class="stopped-label"
+                  >已停止</span
+                >
                 <span
                   class="recent-time"
                   :title="clock(run.finishedAt ?? run.startedAt, now)"
@@ -645,7 +648,12 @@ const songText = (video: RunVideo) =>
                   <AtlasIcon name="chevron" />
                 </button>
               </div>
-              <p v-if="run.error" class="error-line">{{ run.error }}</p>
+              <p
+                v-if="run.error && run.status !== 'stopped'"
+                class="error-line"
+              >
+                {{ run.error }}
+              </p>
               <div v-if="expanded.get(run.id)" class="tray">
                 <p v-if="expanded.get(run.id)!.loading" class="tray-note">
                   正在载入…
@@ -1184,6 +1192,12 @@ const songText = (video: RunVideo) =>
     color: var(--danger);
     font-size: 0.75rem;
     font-weight: 600;
+  }
+  .stopped-label {
+    flex: none;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 500;
   }
   .status-page .fail-label :deep(svg) {
     inline-size: 13px;
