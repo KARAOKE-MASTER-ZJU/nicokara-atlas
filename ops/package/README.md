@@ -115,7 +115,7 @@ sudo /opt/nicokara-atlas/node/bin/node \
 
 ## 升级
 
-从 GitHub Releases 下载新版本的站点包、工作程序包和 `SHA256SUMS` 到同一目录（本机不跑工作程序时可省略 `nicokara-workers` 一行）：
+从 GitHub Releases 下载新版本的站点包、工作程序包和 `SHA256SUMS` 到同一目录（Release 说明里会列出工作程序的标记，如「工作程序：`ebe3c23`」；本机不跑工作程序，或标记与本机 `/opt/nicokara-workers/current` 一致时，可省略 `nicokara-workers` 一行并跳过工作程序升级）：
 
 ```sh
 VERSION=<版本>
