@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { CatalogDocument } from "@atlas/shared/rules/catalog";
 import { transaction } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
@@ -15,11 +15,20 @@ export function readCatalog(
   pool: Pick<Pool, "connect">,
   includeRejected = false,
 ): Promise<CatalogDocument> {
+  return readSnapshot(pool, (client) =>
+    repository.readAll(client, includeRejected),
+  );
+}
+
+export function readSnapshot<T>(
+  pool: Pick<Pool, "connect">,
+  read: (client: PoolClient) => Promise<T>,
+) {
   return transaction(pool, async (client) => {
     await client.query(
       "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
     );
-    return repository.readAll(client, includeRejected);
+    return read(client);
   });
 }
 

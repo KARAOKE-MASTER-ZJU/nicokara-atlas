@@ -187,12 +187,16 @@ export type CatalogChange =
       readonly ids: readonly string[];
     };
 
+export type CatalogWriteRecord =
+  | CatalogCategory
+  | CatalogSong
+  | CatalogVideo
+  // 删除的记录及调用方无权读取的记录只返回回执。
+  | { readonly id: string; readonly updatedAt: string | null };
+
 export interface CatalogChangeResult {
   readonly version: string;
-  readonly records: readonly {
-    readonly id: string;
-    readonly updatedAt: string | null;
-  }[];
+  readonly records: readonly CatalogWriteRecord[];
 }
 
 export const bvidPattern = /^BV[0-9A-Za-z]{10}$/;

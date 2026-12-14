@@ -850,6 +850,29 @@ try {
     ],
   };
 
+  reviewLibrary.videos.push({
+    ...reviewLibrary.videos.find((video) => video.id === "v_unrev_1"),
+    id: "v_unrev_2",
+    bvid: "BV1xx411c7m4",
+    cid: 4,
+  });
+  let libraryReads = 0,
+    queueReads = 0;
+  const archiveReads = [];
+  const excludedSong = {
+    ...sampleLibrary.songs[0],
+    id: "s_archived",
+    title: "排除歌曲",
+    status: "excluded",
+  };
+  const candidateSong = {
+    ...sampleLibrary.songs[0],
+    id: "s_candidate",
+    title: "待入库视频",
+  };
+  let holdFirstReject;
+  const changeRequests = [];
+
   const makeUsersPage = (username) => ({
     users: [
       {
@@ -879,8 +902,74 @@ try {
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/src/runtime-config.json")
       return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
-    if (url.pathname === "/api/library")
-      return route.fulfill({ json: reviewLibrary });
+    if (url.pathname === "/api/library") {
+      libraryReads++;
+      assert.ok(!url.searchParams.has("all"), "审核页使用专用队列");
+      return route.fulfill({
+        json: {
+          ...sampleLibrary,
+          songs: [...sampleLibrary.songs, candidateSong],
+        },
+      });
+    }
+    if (url.pathname === "/api/review/queue") {
+      queueReads++;
+      return route.fulfill({
+        json: {
+          version: "2",
+          reports: [],
+          excludedCounts: {
+            songs: 1,
+            videos: reviewLibrary.videos.filter((v) => v.status === "rejected")
+              .length,
+          },
+          songs: sampleLibrary.songs,
+          uploaders: sampleLibrary.uploaders,
+          videos: reviewLibrary.videos.filter((v) =>
+            ["pending", "unreviewed"].includes(v.status),
+          ),
+        },
+      });
+    }
+    if (url.pathname === "/api/review/excluded") {
+      const kind = url.searchParams.get("kind");
+      const term = url.searchParams.get("q") || "";
+      const after = url.searchParams.get("after");
+      archiveReads.push([kind, term, after]);
+      const found = reviewLibrary.videos.filter(
+        (v) => v.status === "rejected" && v.title.includes(term),
+      );
+      return route.fulfill({
+        json: {
+          songs:
+            kind === "song"
+              ? [excludedSong].filter((s) => s.title.includes(term))
+              : sampleLibrary.songs,
+          videos:
+            kind === "song" ? [] : after ? found.slice(1) : found.slice(0, 1),
+          uploaders: kind === "song" ? [] : sampleLibrary.uploaders,
+          nextCursor:
+            kind === "video" && !after && found.length > 1
+              ? "next-videos"
+              : null,
+        },
+      });
+    }
+    if (url.pathname === "/api/changes") {
+      const [change] = route.request().postDataJSON().changes;
+      changeRequests.push(change);
+      const first = change.id === "v_unrev_1";
+      if (first && change.data.status === "rejected")
+        await holdFirstReject.promise;
+      const record = reviewLibrary.videos.find(
+        (video) => video.id === change.id,
+      );
+      assert.equal(change.expected, record.updatedAt);
+      Object.assign(record, change.data, { updatedAt: stamp + "-saved" });
+      return route.fulfill({
+        json: { version: first ? "3" : "4", records: [record] },
+      });
+    }
     if (url.pathname === "/api/favorites")
       return route.fulfill({ json: { itemIds: [] } });
     if (url.pathname === "/api/favorite-collections")
@@ -981,6 +1070,74 @@ try {
   await keepPage
     .locator("[data-review-tab=unreviewed][aria-current=page]")
     .waitFor();
+  // 第一条仍在保存时，第二条可以独立排除并先消失。
+  const firstReject = keepPage.locator("[data-reject-video=v_unrev_1]");
+  const secondReject = keepPage.locator("[data-reject-video=v_unrev_2]");
+  await firstReject.waitFor();
+  const readsBeforeReview = libraryReads;
+  holdFirstReject = defer();
+  await firstReject.click();
+  assert.ok(await firstReject.isDisabled());
+  await secondReject.click();
+  await secondReject.waitFor({ state: "detached" });
+  assert.ok(await firstReject.isDisabled());
+  holdFirstReject.resolve();
+  await firstReject.waitFor({ state: "detached" });
+  assert.deepEqual(
+    changeRequests.map((change) => [change.id, change.data.status]),
+    [
+      ["v_unrev_1", "rejected"],
+      ["v_unrev_2", "rejected"],
+    ],
+  );
+  assert.equal(libraryReads, readsBeforeReview);
+  assert.equal(queueReads, 1);
+  assert.deepEqual(archiveReads, []);
+  await keepPage.locator("[data-review-tab=rejected]").click();
+  await keepPage.locator("[data-excluded-song=s_archived]").waitFor();
+  await keepPage.getByRole("button", { name: "更多资源", exact: true }).click();
+  await keepPage.locator("[data-restore-video=v_unrev_2]").waitFor();
+  const searchExcluded = keepPage.getByRole("searchbox", {
+    name: "搜索已排除标题",
+  });
+  await searchExcluded.fill("排除歌曲");
+  await searchExcluded.press("Enter");
+  await keepPage
+    .locator("[data-restore-video=v_unrev_2]")
+    .waitFor({ state: "detached" });
+  await keepPage.locator("[data-excluded-song=s_archived]").waitFor();
+  await searchExcluded.fill("");
+  await searchExcluded.press("Enter");
+  await keepPage.getByRole("button", { name: "更多资源", exact: true }).click();
+  await keepPage.locator("[data-restore-video=v_unrev_2]").waitFor();
+  const beforeRestoreReads = archiveReads.length;
+  await keepPage.locator("[data-restore-video=v_unrev_2]").click();
+  await keepPage
+    .locator("[data-restore-video=v_unrev_2]")
+    .waitFor({ state: "detached" });
+  assert.equal(archiveReads.length, beforeRestoreReads);
+  assert.ok(
+    archiveReads.some(
+      ([kind, query, after]) =>
+        kind === "video" && !query && after === "next-videos",
+    ),
+  );
+  assert.equal(queueReads, 1);
+  await keepPage.locator("[data-review-tab=unreviewed]").click();
+  await keepPage.locator("[data-approve-video=v_unrev_2]").waitFor();
+  await keepPage.locator("[data-review-tab=pending]").click();
+  await keepPage.locator("[data-attach-to=s_candidate]").waitFor();
+  const pendingRow = keepPage.locator("[data-review-item=v_pend_1]");
+  await pendingRow.getByRole("button", { name: "选择歌曲" }).click();
+  await pendingRow
+    .getByRole("textbox", { name: "搜索歌曲" })
+    .fill("待入库视频");
+  await pendingRow
+    .locator(".search-results button")
+    .filter({ hasText: "待入库视频" })
+    .waitFor();
+  assert.equal(libraryReads, readsBeforeReview);
+
   await keepPage.locator("[data-page=status]").click();
   await keepPage.locator("[data-review-link=pending]").waitFor();
   await keepPage.locator("[data-review-link=pending]").click();

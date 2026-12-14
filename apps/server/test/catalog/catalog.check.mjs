@@ -52,7 +52,7 @@ async function setup() {
   const library = async (query = "") =>
     (await call("GET", "/library" + query, undefined, query !== "")).body;
   const save = (changes) => call("POST", "/changes", { changes });
-  return { db, call, library, save };
+  return { db, api, call, library, save };
 }
 
 const songOf = (doc, id) => doc.songs.find((song) => song.id === id);
@@ -112,6 +112,12 @@ test("songs, videos and categories written through the API read back with their 
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     const doc = await library();
     assert.notEqual(doc.version, before.version);
+    assert.deepEqual(saved.body.records, [
+      doc.categories[0],
+      doc.songs[0],
+      doc.videos[0],
+    ]);
+    assert.equal(saved.body.version, doc.version);
     assert.deepEqual(
       { ...songOf(doc, "s_haruhikage"), updatedAt: undefined },
       {
@@ -853,4 +859,104 @@ test("排除歌曲：上面还挂着资源时不行，同一批里先把资源�
   } finally {
     await db.end();
   }
+});
+
+test("审核队列只带待办及关联资料，归档另计数，两个读取都只接受有编辑权限的登录账号", async (t) => {
+  const { db, api, call } = await setup();
+  t.after(() => db.end());
+  await db.query("INSERT INTO uploaders(mid,name) VALUES(101,'甲'),(102,'乙')");
+  await db.query(
+    "INSERT INTO songs(id,title,status) VALUES('s_a','甲','active'),('s_b','乙','active'),('s_old','归档','excluded')",
+  );
+  await db.query(`INSERT INTO videos(id,bvid,cid,title,status,song_id,uploader_mid,source)
+    SELECT 'v_'||id,'BV'||id,1,id,state,song,mid,'manual' FROM (VALUES
+      ('a','pending','s_a',101),('b','unreviewed',null,101),('c','reviewed','s_a',101),
+      ('d','reviewed','s_b',102),('e','rejected','s_old',102)
+    ) AS v(id,state,song,mid)`);
+  await db.query(`INSERT INTO reports(video_id,kind,note,reporter,resolved_at)
+    VALUES('v_c','other','未处理','local',null),('v_b','dead_link','未处理','local',null),
+          ('v_d','other','已处理','local',now())`);
+  const queue = await call("GET", "/review/queue", undefined, "member");
+  assert.equal(queue.status, 200, JSON.stringify(queue.body));
+  const ids = (rows) => rows.map((r) => r.id).sort();
+  assert.deepEqual(ids(queue.body.videos), ["v_a", "v_b", "v_c"]);
+  assert.deepEqual(ids(queue.body.songs), ["s_a"]);
+  assert.deepEqual(
+    queue.body.uploaders.map((u) => u.mid),
+    [101],
+  );
+  assert.deepEqual(queue.body.reports.map((r) => r.videoId).sort(), [
+    "v_b",
+    "v_c",
+  ]);
+  assert.deepEqual(queue.body.excludedCounts, { songs: 1, videos: 1 });
+  const archived = (await call("GET", "/review/excluded?kind=video")).body;
+  assert.deepEqual(ids(archived.videos), ["v_e"]);
+  assert.deepEqual(ids(archived.songs), ["s_old"]);
+  assert.deepEqual(
+    archived.uploaders.map((u) => u.mid),
+    [102],
+  );
+  assert.equal(archived.nextCursor, null);
+  await db.query("DELETE FROM bilibili_bindings");
+  const key = (
+    await call("POST", "/keys", { name: "审核程序", scopes: ["review"] })
+  ).body.token;
+  for (const url of ["/review/queue", "/review/excluded?kind=song"]) {
+    assert.equal((await call("GET", url, undefined, false)).status, 401);
+    assert.equal((await call("GET", url, undefined, "member")).status, 403);
+    const denied = await api.inject({
+      method: "GET",
+      url: "/api" + url,
+      headers: { Authorization: "Bearer " + key },
+    });
+    assert.equal(denied.statusCode, 403);
+  }
+});
+
+test("已排除按排除时间及 ID 翻页，恢复页尾或修改标题后游标仍可用", async (t) => {
+  const { db, call } = await setup();
+  t.after(() => db.end());
+  await db.query(`INSERT INTO songs(id,title,status)
+    SELECT 's_'||lpad(n::text,3,'0'), '歌曲 '||n,'excluded' FROM generate_series(1,102) n`);
+  const first = (await call("GET", "/review/excluded?kind=song")).body;
+  assert.equal(first.songs.length, 100);
+  assert.equal(first.songs[0].id, "s_102");
+  assert.equal(first.songs.at(-1).id, "s_003");
+  await call("PATCH", "/songs/s_003", { status: "active" });
+  await call("PATCH", "/songs/s_001", { title: "100%_原名" });
+  const next = (
+    await call(
+      "GET",
+      "/review/excluded?kind=song&after=" +
+        encodeURIComponent(first.nextCursor),
+    )
+  ).body;
+  assert.deepEqual(
+    next.songs.map((s) => s.id),
+    ["s_002", "s_001"],
+  );
+  assert.equal(next.nextCursor, null);
+  const search = (
+    await call(
+      "GET",
+      "/review/excluded?kind=song&q=" + encodeURIComponent("%_"),
+    )
+  ).body;
+  assert.deepEqual(
+    search.songs.map((s) => s.id),
+    ["s_001"],
+  );
+  assert.equal(
+    (
+      await call(
+        "GET",
+        "/review/excluded?kind=video&after=" +
+          encodeURIComponent(first.nextCursor),
+      )
+    ).status,
+    400,
+  );
+  const invalid = await call("GET", "/review/excluded?kind=song&after=bad");
+  assert.equal(invalid.status, 400);
 });

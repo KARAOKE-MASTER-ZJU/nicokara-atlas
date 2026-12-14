@@ -28,6 +28,7 @@ import { checkCategoryNames, lockCategoryNames } from "./category-names.js";
 import { clearPreferencesForMovedVideo } from "@/modules/favorites/repository.js";
 import {
   checkKeyChanges,
+  keyAllows,
   checkKeyVideoReview,
   requireKeyAction,
 } from "@/modules/keys/permissions.js";
@@ -544,10 +545,17 @@ export async function applyChanges(
           ("name" in change.data || "aliases" in change.data)
         )
           categoryEdits.set(result.id, index);
-        records.push({
-          id: result?.id ?? String((change as { id?: unknown }).id),
-          updatedAt: result?.updatedAt ?? null,
-        });
+        if (!result) {
+          records.push({ id: String(change.id), updatedAt: null });
+        } else if (
+          !keyAllows(actor, "readFullCatalog") &&
+          "status" in result &&
+          ["pending", "rejected", "excluded"].includes(result.status)
+        ) {
+          records.push({ id: result.id, updatedAt: result.updatedAt });
+        } else {
+          records.push(result);
+        }
       } catch (error) {
         throw Object.assign(error as Error, { index });
       }

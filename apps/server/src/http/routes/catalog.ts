@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { applyChanges } from "@/modules/catalog/changes.js";
+import { readReviewQueue, readExcluded } from "@/modules/catalog/review.js";
 import { readCatalog, readHistory } from "@/modules/catalog/read.js";
 import { requireEditor } from "@/modules/catalog/model.js";
 import { requireKeyAction } from "@/modules/keys/permissions.js";
@@ -28,6 +29,20 @@ export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
       requireKeyAction(actor, "readFullCatalog");
     }
     return readCatalog(pool, all);
+  });
+
+  app.get("/api/review/queue", async (request) => {
+    requireEditor(await account(pool, request));
+    return readReviewQueue(pool);
+  });
+  app.get<QueryRoute>("/api/review/excluded", async (request) => {
+    requireEditor(await account(pool, request));
+    return readExcluded(
+      pool,
+      queryValue(request.query, "kind"),
+      queryValue(request.query, "q") ?? "",
+      queryValue(request.query, "after"),
+    );
   });
 
   // 一批修改在同一个事务中执行，网页编辑模式保存时使用
