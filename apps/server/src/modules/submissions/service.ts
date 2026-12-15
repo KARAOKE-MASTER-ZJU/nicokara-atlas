@@ -263,7 +263,11 @@ export async function collectVideos(
         (preferTarget ? targetSong : null) ?? matchSong(songs, text);
       const linkedSongId = manual ? null : (suggested?.id ?? null);
       const suggestion = manual
-        ? suggestSongs(candidatesFor(text), suggested, targetSong)
+        ? suggestSongs(
+            candidatesFor(video.title, partTitle),
+            suggested,
+            targetSong,
+          )
         : {};
       if (known) {
         // 待入库资源可能有机器挂上的歌。人工添加先通过，关联另行确认。

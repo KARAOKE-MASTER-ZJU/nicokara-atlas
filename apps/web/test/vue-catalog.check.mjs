@@ -782,6 +782,35 @@ test("审核同名候选和逐个曲名、别名匹配一致，每首只出现�
   }
 });
 
+test("审核候选分别匹配分 P 和总标题，分 P 完整命中优先，同一首歌只列一次", () => {
+  const songs = [
+    song("butterfly", "Butterfly", ["近江彼方"], []),
+    song("rain", "Solitude Rain", ["桜坂しずく"], []),
+    song("short", "深愛", [], []),
+    song("seam", "I DO", [], []),
+  ];
+  const resources = [
+    video("concert", null, "Butterfly(近江彼方) & Solitude Rain", {
+      partTitle: "Solitude Rain Off Vocal",
+      status: "unreviewed",
+    }),
+    video("short", null, "七小时 K 歌记录", {
+      partTitle: "深愛",
+      status: "unreviewed",
+    }),
+    video("seam", null, "アリバイ - SID", {
+      partTitle: "off_vocal",
+      status: "unreviewed",
+    }),
+  ];
+  const rows = reviewQueue({ songs, videos: resources }, [], "unreviewed");
+  const ids = (id) =>
+    rows.find((row) => row.video.id === id).candidates.map((song) => song.id);
+  assert.deepEqual(ids("concert"), ["rain", "butterfly"]);
+  assert.deepEqual(ids("short"), ["short"]);
+  assert.deepEqual(ids("seam"), []);
+});
+
 test("审核页每条资源只在一个分类里，未关联歌曲的资源给出同名歌曲作为候选，被排除的歌不当候选", () => {
   const snapshot = {
     version: "1",

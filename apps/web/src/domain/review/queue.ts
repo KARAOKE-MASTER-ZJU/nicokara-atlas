@@ -94,14 +94,13 @@ export function reviewQueue(
   const queue = (tab === "rejected" ? picked : picked.reverse()).map(
     (video) => {
       const song = video.songId ? (songs.get(video.songId) ?? null) : null;
-      const text = video.partTitle || video.title;
       return {
         video,
         song,
         reports: byVideo.get(video.id) ?? [],
         reasons: reasonsOf(video, song, tab),
         get candidates() {
-          return song ? [] : candidatesFor(text);
+          return song ? [] : candidatesFor(video.title, video.partTitle);
         },
       };
     },

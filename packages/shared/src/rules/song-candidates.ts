@@ -10,10 +10,15 @@ type Song = Pick<CatalogSong, "id" | "title" | "aliases" | "artists"> & {
   readonly status?: CatalogSong["status"];
 };
 
-interface Candidate<T extends Song> extends SongNameMatch {
+interface TitleHit<T extends Song> extends SongNameMatch {
   song: T;
+  order: number;
+  artists: string[];
+}
+
+interface Candidate<T extends Song> extends TitleHit<T> {
+  fromPart: boolean;
   artist: boolean;
-  alias: boolean;
 }
 
 const priority = { complete: 0, partial: 1, kanaTypo: 2 };
@@ -21,54 +26,71 @@ const priority = { complete: 0, partial: 1, kanaTypo: 2 };
 function compare(a: Candidate<Song>, b: Candidate<Song>) {
   return (
     priority[a.quality] - priority[b.quality] ||
+    (a.quality === "complete" ? Number(b.fromPart) - Number(a.fromPart) : 0) ||
     Number(b.artist) - Number(a.artist) ||
     b.length - a.length ||
-    Number(a.alias) - Number(b.alias)
+    Number(a.name !== a.song.title) - Number(b.name !== b.song.title) ||
+    a.order - b.order
   );
 }
 
 function prepare<T extends Song>(songs: readonly T[]) {
   return songs
     .filter((song) => song.status !== "excluded")
-    .map((song) => ({
+    .map((song, order) => ({
       song,
+      order,
       names: [song.title, ...song.aliases].map(prepareSongName),
       artists: song.artists.map(compact).filter(Boolean),
     }));
 }
 
-/** 第一次查候选时才整理曲库，同一标题只匹配一次。 */
+/** 同一标题只扫一次曲库。缓存全部命中，合并两个标题后再取前五。 */
 export function candidateLookup<T extends Song>(songs: readonly T[]) {
   let catalog: ReturnType<typeof prepare<T>> | undefined;
-  const cache = new Map<string, T[]>();
-  return (title: string) => {
+  const cache = new Map<string, { body: string; hits: TitleHit<T>[] }>();
+  function lookup(title: string) {
     const previous = cache.get(title);
     if (previous) return previous;
     catalog ??= prepare(songs);
     const match = songTitleMatcher(title);
-    const body = compact(title);
-    const hits: Candidate<T>[] = [];
-    for (const { song, names, artists } of catalog) {
-      let best: Candidate<T> | undefined;
+    const hits: TitleHit<T>[] = [];
+    for (const { song, order, names, artists } of catalog) {
       for (const name of names) {
         const hit = match(name);
-        if (!hit) continue;
+        if (hit) hits.push({ ...hit, song, order, artists });
+      }
+    }
+    const result = { body: compact(title), hits };
+    cache.set(title, result);
+    return result;
+  }
+
+  return (title: string, partTitle = "") => {
+    const main = lookup(title);
+    const part = partTitle ? lookup(partTitle) : null;
+    const best = new Map<string, Candidate<T>>();
+    // 署名可以出现在任一标题里，但曲名和署名都不能横跨两个标题。
+    function collect(hits: TitleHit<T>[], fromPart: boolean) {
+      for (const hit of hits) {
         const candidate = {
           ...hit,
-          song,
-          artist: artists.some((credit) => body.includes(credit)),
-          alias: hit.name !== song.title,
+          fromPart,
+          artist: hit.artists.some(
+            (credit) =>
+              main.body.includes(credit) || part?.body.includes(credit),
+          ),
         };
-        if (!best || compare(candidate, best) < 0) best = candidate;
+        const previous = best.get(hit.song.id);
+        if (!previous || compare(candidate, previous) < 0)
+          best.set(hit.song.id, candidate);
       }
-      if (best) hits.push(best);
     }
-    // 稳定排序让同分歌曲保留曲库顺序。
-    const result = hits
+    collect(main.hits, false);
+    if (part) collect(part.hits, true);
+    return [...best.values()]
       .sort(compare)
       .slice(0, 5)
       .map((hit) => hit.song);
-    cache.set(title, result);
-    return result;
   };
 }
