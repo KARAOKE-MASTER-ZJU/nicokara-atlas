@@ -30,6 +30,7 @@ import type {
   RunVideo,
   SiteStatus,
   TaskRun,
+  VocalWorker,
 } from "@/services/api/status-client.ts";
 
 const emit = defineEmits<{ review: [tab: ReviewTab] }>();
@@ -82,9 +83,30 @@ async function load() {
 const queuedSubscriptions = computed(
   () => status.value?.queuedSubscriptions ?? [],
 );
+const activeVocalWorkers = computed(() =>
+  (status.value?.vocalWorkers ?? []).filter(
+    (worker) => worker.state === "running" || worker.state === "paused",
+  ),
+);
+const vocalCounts = computed(() => {
+  const c = status.value?.catalog;
+  if (
+    !c ||
+    typeof c.vocalOn !== "number" ||
+    typeof c.vocalOff !== "number" ||
+    typeof c.vocalUnknown !== "number"
+  )
+    return null;
+  return {
+    on: c.vocalOn,
+    off: c.vocalOff,
+    unknown: c.vocalUnknown,
+  };
+});
 const taskMeta = computed(() => {
   const parts: string[] = [];
-  const running = status.value?.running.length ?? 0;
+  const running =
+    (status.value?.running.length ?? 0) + activeVocalWorkers.value.length;
   const queued = queuedSubscriptions.value.length;
   if (running) parts.push(running + " 个进行中");
   if (queued) parts.push(queued + " 个排队中");
@@ -95,7 +117,9 @@ function schedule() {
   if (!active || document.hidden) return;
   timer = setTimeout(
     load,
-    status.value?.running.length || queuedSubscriptions.value.length
+    status.value?.running.length ||
+      activeVocalWorkers.value.length ||
+      queuedSubscriptions.value.length
       ? FAST_MS
       : SLOW_MS,
   );
@@ -256,6 +280,15 @@ function progressOf(run: TaskRun) {
   if (run.kind !== "availability") return null;
   const due = run.progress.due ?? 0;
   return due ? Math.min((run.progress.processed ?? 0) / due, 1) : 0;
+}
+
+function vocalProgressOf(worker: VocalWorker) {
+  return worker.total > 0 ? Math.min(worker.done / worker.total, 1) : null;
+}
+
+function vocalAnchor(worker: VocalWorker) {
+  const ratio = vocalProgressOf(worker);
+  return ratio === null ? "" : Math.floor(ratio * 100) + "%";
 }
 
 const next = computed(() => {
@@ -543,7 +576,11 @@ const songText = (video: RunVideo) =>
           <span v-if="taskMeta" class="card-meta">{{ taskMeta }}</span>
         </header>
         <p
-          v-if="!status.running.length && !queuedSubscriptions.length"
+          v-if="
+            !status.running.length &&
+            !activeVocalWorkers.length &&
+            !queuedSubscriptions.length
+          "
           class="idle"
         >
           当前没有任务在运行
@@ -601,6 +638,71 @@ const songText = (video: RunVideo) =>
               </template>
             </p>
           </article>
+          <article
+            v-for="(worker, index) in activeVocalWorkers"
+            :key="(worker.startedAt ?? '') + ':' + index"
+            class="live-task"
+            :data-vocal-run="worker.state"
+          >
+            <div class="live-top">
+              <span class="task-icon"><AtlasIcon name="music" /></span>
+              <strong class="live-title">人声检测</strong>
+              <span
+                v-if="vocalAnchor(worker) || worker.startedAt"
+                class="live-right"
+              >
+                <span v-if="vocalAnchor(worker)" class="live-anchor">{{
+                  vocalAnchor(worker)
+                }}</span>
+                <span v-if="worker.startedAt" class="live-time"
+                  >{{ ago(worker.startedAt, now) }}开始</span
+                >
+              </span>
+            </div>
+            <div
+              class="bar"
+              :class="{
+                indeterminate: vocalProgressOf(worker) === null,
+                paused: worker.state === 'paused',
+              }"
+              role="progressbar"
+              aria-label="人声检测进度"
+              :aria-valuenow="
+                vocalProgressOf(worker) === null
+                  ? undefined
+                  : Math.round(vocalProgressOf(worker)! * 100)
+              "
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <span
+                :style="
+                  vocalProgressOf(worker) === null
+                    ? undefined
+                    : { inlineSize: vocalProgressOf(worker)! * 100 + '%' }
+                "
+              ></span>
+            </div>
+            <p class="live-summary">
+              <template v-if="worker.total">
+                已检测 {{ worker.done }} / {{ worker.total }} 个分 P ·
+              </template>
+              <span class="vocal-on">有人声 {{ worker.on }}</span> ·
+              <span class="vocal-off">无人声 {{ worker.off }}</span>
+              <template v-if="worker.undecided">
+                ·
+                <span class="vocal-uncertain"
+                  >拿不准 {{ worker.undecided }}</span
+                >
+              </template>
+              <template v-if="worker.failed">
+                · <span class="vocal-fail">失败 {{ worker.failed }}</span>
+              </template>
+              <template v-if="worker.state === 'paused'">
+                · <span class="warn-text">受限暂停，等待下一轮重试</span>
+              </template>
+            </p>
+          </article>
           <div
             v-if="queuedSubscriptions.length"
             class="queue-line"
@@ -619,7 +721,29 @@ const songText = (video: RunVideo) =>
             </ol>
           </div>
         </div>
-        <footer v-if="next.length" class="schedule-foot">
+        <footer v-if="next.length || vocalCounts" class="schedule-foot">
+          <div v-if="vocalCounts" class="vocal-foot" data-vocal-summary>
+            <span class="vocal-foot-head">
+              <AtlasIcon name="music" />
+              <span class="sched-label">全站人声</span>
+            </span>
+            <span class="vocal-foot-counts">
+              <span class="vocal-on"
+                >有人声 {{ vocalCounts.on.toLocaleString() }}</span
+              >
+              <span class="dot-sep" aria-hidden="true">·</span>
+              <span class="vocal-off"
+                >无人声 {{ vocalCounts.off.toLocaleString() }}</span
+              >
+              <span class="dot-sep" aria-hidden="true">·</span>
+              <span
+                >未标注
+                <span class="v-num">{{
+                  vocalCounts.unknown.toLocaleString()
+                }}</span></span
+              >
+            </span>
+          </div>
           <span v-for="row in next" :key="row.label" class="sched-item">
             <AtlasIcon name="clock" />
             <span class="sched-label">{{ row.label }}</span>
@@ -1101,6 +1225,9 @@ const songText = (video: RunVideo) =>
     background: var(--accent);
     transition: inline-size 400ms var(--ease-out);
   }
+  .bar.paused > span {
+    background: var(--warning);
+  }
   .bar.indeterminate > span {
     inline-size: 32%;
     animation: slide 1.6s var(--ease-out) infinite;
@@ -1126,6 +1253,20 @@ const songText = (video: RunVideo) =>
   }
   .warn-text {
     color: var(--warning);
+  }
+  .vocal-on {
+    color: var(--vocal-on);
+    font-weight: 500;
+  }
+  .vocal-off {
+    color: var(--vocal-off);
+    font-weight: 500;
+  }
+  .vocal-uncertain {
+    color: var(--muted);
+  }
+  .vocal-fail {
+    color: var(--danger);
   }
   .queue-line {
     display: flex;
@@ -1212,6 +1353,47 @@ const songText = (video: RunVideo) =>
     font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .vocal-foot {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    min-inline-size: 0;
+  }
+  .vocal-foot:not(:last-child) {
+    padding-block-end: 9px;
+    border-block-end: 1px solid var(--line);
+  }
+  .vocal-foot-head {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+  }
+  .status-page .vocal-foot-head :deep(svg) {
+    flex: none;
+    inline-size: 13.5px;
+    block-size: 13.5px;
+    color: var(--muted);
+    opacity: 0.8;
+  }
+  .vocal-foot-counts {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 6px;
+    min-inline-size: 0;
+    color: var(--muted);
+  }
+  .dot-sep {
+    color: var(--muted);
+    opacity: 0.7;
+  }
+  .v-num {
+    color: var(--ink);
+    font-weight: 500;
   }
 
   /* 最近动态 */

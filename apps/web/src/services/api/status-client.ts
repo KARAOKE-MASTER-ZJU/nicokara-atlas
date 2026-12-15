@@ -18,6 +18,18 @@ export interface TaskRun {
   readonly finishedAt: string | null;
 }
 
+export interface VocalWorker {
+  readonly state: "running" | "paused" | "idle";
+  readonly startedAt: string | null;
+  readonly total: number;
+  readonly done: number;
+  readonly on: number;
+  readonly off: number;
+  readonly undecided: number;
+  readonly failed: number;
+  readonly lastSeenAt: string;
+}
+
 export interface SiteStatus {
   readonly generatedAt: string;
   readonly service: {
@@ -40,9 +52,13 @@ export interface SiteStatus {
     readonly unavailable: number;
     readonly excluded: number;
     readonly dueForCheck: number;
+    readonly vocalOn: number;
+    readonly vocalOff: number;
+    readonly vocalUnknown: number;
   };
   readonly running: readonly TaskRun[];
   readonly queuedSubscriptions: readonly string[];
+  readonly vocalWorkers: readonly VocalWorker[];
   readonly availability: {
     readonly pausedUntil: string | null;
     readonly nextAt: string | null;
