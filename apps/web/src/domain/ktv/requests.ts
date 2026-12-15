@@ -2,6 +2,7 @@ import type { CatalogResult } from "@/domain/catalog/search.ts";
 import type { Resource } from "@/domain/catalog/model.ts";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import {
+  distinctPartTitle,
   preferredResource,
   resourceUnavailable,
   sortedResources,
@@ -143,13 +144,14 @@ export function buildKtvChoices(
 }
 
 export function ktvSongTitle(candidate: KtvCandidate) {
-  return (
-    normalizeKtvTitle(candidate.video.title) ||
-    candidate.trackTitle ||
-    "B站视频"
-  )
-    .trim()
-    .slice(0, 100);
+  const part = distinctPartTitle(candidate.video);
+  const title = normalizeKtvTitle(candidate.video.title);
+  const normalizedPart = part ? normalizeKtvTitle(part) : "";
+  const combined =
+    normalizedPart && title && normalizedPart !== title
+      ? normalizedPart + " · " + title
+      : normalizedPart || title;
+  return (combined || candidate.trackTitle || "B站视频").trim().slice(0, 100);
 }
 
 export function isResourceCheckFailure(code?: string) {

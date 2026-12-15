@@ -5,6 +5,8 @@ import type { Resource } from "@/domain/catalog/model.ts";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import { ktvEligible } from "@/domain/ktv/requests.ts";
 import {
+  distinctPartTitle,
+  resourceDisplayTitle,
   resourceUnavailable,
   safeResourceUrl,
   videoShareText,
@@ -56,8 +58,18 @@ const uploader = computed(() =>
     ? edit.index.facets.get(uploaderFacet(props.resource.uploaderMid))?.name
     : undefined,
 );
+const partTitle = computed(() => distinctPartTitle(props.resource));
+const parentTitle = computed(() =>
+  partTitle.value ? props.resource.title.trim() : "",
+);
+const primaryTitle = computed(() => partTitle.value || props.resource.title);
+const displayTitle = computed(() => resourceDisplayTitle(props.resource));
 const metadata = computed(() =>
-  [duration.value, uploader.value ? "UP 主：" + uploader.value : ""]
+  [
+    props.resource.page > 1 ? "P" + props.resource.page : "",
+    duration.value,
+    uploader.value ? "UP 主：" + uploader.value : "",
+  ]
     .filter(Boolean)
     .join(" · "),
 );
@@ -82,7 +94,7 @@ const drop = useFilterDrop("video", () => props.resource.id);
 const { highlighted } = drop;
 function copy() {
   if (url.value)
-    emit("copy", videoShareText(props.resource.title, url.value), true);
+    emit("copy", videoShareText(displayTitle.value, url.value), true);
 }
 function chooseResource(event: MouseEvent) {
   if (
@@ -120,18 +132,25 @@ function chooseResource(event: MouseEvent) {
         :href="url"
         target="_blank"
         rel="noreferrer"
+        :title="displayTitle"
         @click="openResource"
       >
-        <strong>{{ resource.title }}</strong>
+        <strong class="resource-main">{{ primaryTitle }}</strong
+        ><span v-if="parentTitle" class="resource-parent">{{
+          parentTitle
+        }}</span>
       </a>
       <a
         v-else
         class="resource-link"
         aria-disabled="true"
-        :title="unavailable ? status : undefined"
+        :title="unavailable ? status : displayTitle"
         @click="unavailable && emit('unavailable')"
       >
-        <strong>{{ resource.title }}</strong>
+        <strong class="resource-main">{{ primaryTitle }}</strong
+        ><span v-if="parentTitle" class="resource-parent">{{
+          parentTitle
+        }}</span>
       </a>
       <div class="video-meta">
         <span v-if="metadata" class="resource-meta-text">{{ metadata }}</span>
@@ -175,7 +194,7 @@ function chooseResource(event: MouseEvent) {
         type="button"
         class="video-copy ktv-song-button"
         :data-ktv-video="resource.id"
-        :aria-label="'点歌：' + resource.title"
+        :aria-label="'点歌：' + displayTitle"
         :disabled="ktv.activeId === resource.id"
         title="点歌"
         @click="emit('queue')"
@@ -206,7 +225,7 @@ function chooseResource(event: MouseEvent) {
     </div>
     <BatchPickBox
       v-if="batch"
-      :label="'选择资源 ' + resource.title"
+      :label="'选择资源 ' + displayTitle"
       :id="resource.id"
       kind="video"
       :checked="batch.picks.has(pick)"
@@ -258,27 +277,53 @@ function chooseResource(event: MouseEvent) {
     min-inline-size: 0;
   }
   .resource-link {
+    display: flex;
+    align-items: baseline;
+    min-inline-size: 0;
     color: inherit;
     text-decoration: none;
   }
-  .resource-link {
-    display: block;
+  .resource-main {
+    flex: 0 1 auto;
+    min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-weight: 500;
+  }
+  .resource-parent {
+    flex: 0 999999 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .resource-parent::before {
+    content: "·";
+    margin-inline: 5px;
+    color: var(--muted);
   }
   .video-edit-row .resource-link {
+    display: block;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .resource-link strong {
-    font-weight: 500;
+  .video-edit-row :is(.resource-main, .resource-parent) {
+    white-space: normal;
+    overflow: visible;
   }
   .resource-link[href]:hover {
     color: var(--accent);
     text-decoration: underline;
+    text-underline-offset: 2px;
   }
-  .resource-unavailable .resource-link {
+  .resource-link[href]:hover .resource-parent {
+    color: var(--accent);
+  }
+  .resource-unavailable .resource-link,
+  .resource-unavailable .resource-parent {
     color: var(--muted);
     text-decoration: line-through;
   }

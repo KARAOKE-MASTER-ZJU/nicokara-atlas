@@ -6,7 +6,9 @@ import type { Resource } from "@/domain/catalog/model.ts";
 import type { CatalogResult } from "@/domain/catalog/search.ts";
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import {
+  distinctPartTitle,
   preferredResource,
+  resourceDisplayTitle,
   resourceUnavailable,
   safeResourceUrl,
   sortedResources,
@@ -112,6 +114,16 @@ const preferredUrl = computed(() =>
 const canQueue = computed(() => ktvEligible(preferred.value));
 const trackPick = computed(() => "track:" + song.value.id);
 const credits = computed(() => songCredits(song.value, edit.index.categories));
+const unattachedSource = computed(() => {
+  if (!song.value.unattached) return null;
+  const video = resources.value[0];
+  if (!video) return null;
+  const part = distinctPartTitle(video);
+  return {
+    page: video.page,
+    parentTitle: part ? video.title.trim() : "",
+  };
+});
 const favoriteLabel = computed(() =>
   props.favoritePage
     ? "管理收藏合集"
@@ -207,7 +219,22 @@ function focusEditorTrigger() {
           >
           <template v-else>{{ song.title }}</template>
         </h2>
-        <div class="track-meta">
+        <div v-if="song.unattached" class="track-meta track-unattached-meta">
+          <span class="mini-tag unattached-tag">未关联歌曲</span>
+          <template v-if="unattachedSource && unattachedSource.page > 1">
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span class="part-num">P{{ unattachedSource.page }}</span>
+          </template>
+          <template v-if="unattachedSource?.parentTitle">
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span
+              class="unattached-parent"
+              :title="unattachedSource.parentTitle"
+              >{{ unattachedSource.parentTitle }}</span
+            >
+          </template>
+        </div>
+        <div v-else class="track-meta">
           <span
             v-if="credits.short"
             class="track-performers-inline"
@@ -215,9 +242,6 @@ function focusEditorTrigger() {
             >{{ credits.short }}</span
           >
         </div>
-        <span v-if="song.unattached" class="mini-tag unattached-tag"
-          >未关联歌曲</span
-        >
         <TrackEditCategories
           v-if="editing && !song.unattached"
           :song="song"
@@ -289,7 +313,7 @@ function focusEditorTrigger() {
               class="icon-button song-action-icon ktv-song-button"
               :data-ktv-video="preferred.id"
               :data-ktv-track="song.id"
-              :aria-label="'点歌：' + preferred.title"
+              :aria-label="'点歌：' + resourceDisplayTitle(preferred)"
               title="点歌"
               :disabled="ktv.activeId === preferred.id"
               @click="emit('queueTrack', song.id)"
@@ -474,6 +498,31 @@ function focusEditorTrigger() {
     display: block;
     color: var(--secondary);
     font-size: var(--text-small);
+  }
+  .track-unattached-meta {
+    display: flex;
+    align-items: baseline;
+    min-inline-size: 0;
+    color: var(--muted);
+    font-size: var(--text-small);
+  }
+  .track-unattached-meta .unattached-tag {
+    flex: none;
+  }
+  .track-unattached-meta .meta-sep {
+    flex: none;
+    margin-inline: 5px;
+    color: var(--muted);
+  }
+  .track-unattached-meta .part-num {
+    flex: none;
+  }
+  .track-unattached-meta .unattached-parent {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .track-actions,
   .track-stats,

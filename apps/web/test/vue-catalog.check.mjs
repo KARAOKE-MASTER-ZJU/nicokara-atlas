@@ -32,6 +32,8 @@ import {
 } from "../src/domain/catalog/categories.ts";
 import { songCredits } from "../src/domain/catalog/credits.ts";
 import { bilibiliPlaybackTarget } from "../src/domain/catalog/playback.ts";
+import { resourceDisplayTitle } from "../src/domain/catalog/resources.ts";
+import { ktvSongTitle } from "../src/domain/ktv/requests.ts";
 
 const category = (id, name, parentId = null, position = 0, aliases = []) => ({
   id,
@@ -906,4 +908,78 @@ test("规则预审：待审核按完整程度排序，缺得多的在前并写�
     ["amv", ["no-keyword"]],
   ]);
   assert.equal(reviewCounts(snapshot, []).pending, 2);
+});
+
+test("分 P 标题为主：未关联卡片用分 P 标题并保留总标题可搜；资源展示与点歌名去重且不留孤立分隔符", () => {
+  const snapshot = catalogForReading({
+    version: "1",
+    categories: [],
+    uploaders: [],
+    songs: [],
+    videos: [
+      video("p29", null, "纯K投屏教程之草菇烧笋制作", {
+        page: 29,
+        partTitle: "ゴキゲンParty Night",
+      }),
+      video("same", null, "SUPER NOVA", {
+        page: 2,
+        partTitle: "SUPER NOVA",
+      }),
+      video("single", null, "【ニコカラ】God knows... (Off Vocal)"),
+    ],
+  });
+  const byId = new Map(snapshot.songs.map((item) => [item.id, item]));
+  assert.equal(byId.get("p29").title, "ゴキゲンParty Night");
+  assert.deepEqual(byId.get("p29").aliases, ["纯K投屏教程之草菇烧笋制作"]);
+  assert.equal(byId.get("same").title, "SUPER NOVA");
+  assert.deepEqual(byId.get("same").aliases, []);
+  assert.equal(
+    byId.get("single").title,
+    "【ニコカラ】God knows... (Off Vocal)",
+  );
+
+  const index = indexCatalog(snapshot);
+  assert.deepEqual(
+    searchCatalog(index, "草菇烧笋", []).map(({ song }) => song.id),
+    ["p29"],
+  );
+  assert.deepEqual(
+    searchCatalog(index, "ゴキゲンParty Night", []).map(({ song }) => song.id),
+    ["p29"],
+  );
+
+  assert.equal(
+    resourceDisplayTitle({ title: "SUPER NOVA", partTitle: "unit live ver" }),
+    "unit live ver · SUPER NOVA",
+  );
+  assert.equal(
+    resourceDisplayTitle({ title: "SUPER NOVA", partTitle: "SUPER NOVA" }),
+    "SUPER NOVA",
+  );
+  assert.equal(
+    resourceDisplayTitle({ title: "God knows...", partTitle: "" }),
+    "God knows...",
+  );
+
+  assert.equal(
+    ktvSongTitle({
+      video: video("v1", "s1", "SUPER NOVA", { partTitle: "unit live ver" }),
+      trackTitle: "SUPER NOVA",
+    }),
+    "unit live ver · SUPER NOVA",
+  );
+  assert.equal(
+    ktvSongTitle({
+      video: video("v2", "s1", "SUPER NOVA", { partTitle: "SUPER NOVA" }),
+      trackTitle: "SUPER NOVA",
+    }),
+    "SUPER NOVA",
+  );
+  assert.equal(
+    ktvSongTitle({
+      video: video("v3", "s1", "SUPER NOVA", { partTitle: "Off Vocal" }),
+      trackTitle: "SUPER NOVA",
+    }),
+    "SUPER NOVA",
+  );
 });
