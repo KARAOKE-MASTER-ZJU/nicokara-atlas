@@ -79,7 +79,7 @@ test("导入程序领到「立即采集」的任务，交目录并报结束；�
         return {
           source: "lovelive",
           songs: [song(1), song(2)],
-          reviews: [{ kind: "no_vocal_version", title: "伴奏" }],
+          reviews: [{ ...song(3), kind: "no_vocal_version" }],
           failures: [],
         };
       },
