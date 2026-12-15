@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { matchesSongTitle } from "@atlas/shared/rules/search-rules";
 import {
   formatSearchFilter,
   parseSearchQuery,
@@ -14,6 +15,7 @@ import {
   parseCatalog,
 } from "../src/domain/catalog/snapshot.ts";
 import {
+  candidateLookup,
   excludedSongs,
   reviewCounts,
   reviewQueue,
@@ -728,6 +730,47 @@ test("按审核状态筛选：只看已审核时未审核的资源不出现，�
     ]),
     [["loose", true]],
   );
+});
+
+test("审核同名候选和逐个曲名、别名匹配一致，按曲库顺序最多取五首", () => {
+  const songs = [
+    { ...song("excluded", "Palette", [], []), status: "excluded" },
+    {
+      ...song("alias", "パレット", [], []),
+      aliases: ["Palette", "ＰＡＬＥＴＴＥ"],
+    },
+    song("short", "Ｒ", [], []),
+    song("kana", "キラキラドリーム", [], []),
+    {
+      ...song("alias-kana", "二重の虹", [], []),
+      aliases: ["ダブル レインボウ"],
+    },
+    ...Array.from({ length: 6 }, (_, i) =>
+      song("cover" + i, "Palette", [], []),
+    ),
+  ];
+  const lookup = candidateLookup(songs);
+  for (const title of [
+    "【ニコカラ】Ｐａｌｅｔｔｅ (Off Vocal)",
+    "【カラオケ】パレット",
+    "【ニコカラ】R - Roselia",
+    "【ニコカラ】r-906",
+    "【ニコカラ】キラキラドリーメ On Vocal",
+    "キラキラドレメム",
+    "ダブルレインボー / Off Vocal",
+    "【ニコカラ】Ｒ",
+  ]) {
+    const expected = songs
+      .filter(
+        (entry) =>
+          entry.status !== "excluded" &&
+          [entry.title, ...entry.aliases].some((name) =>
+            matchesSongTitle(title, name),
+          ),
+      )
+      .slice(0, 5);
+    assert.deepEqual(lookup(title), expected, title);
+  }
 });
 
 test("审核页每条资源只在一个分类里，未关联歌曲的资源给出同名歌曲作为候选，被排除的歌不当候选", () => {

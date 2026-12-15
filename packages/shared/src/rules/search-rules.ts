@@ -30,11 +30,7 @@ const escapePattern = (value: string) =>
 const BRACKET_CHARACTERS = "()[]{}【】「」『』《》〈〉〔〕〖〗〘〙〚〛";
 const isBracket = (character: string | undefined) =>
   Boolean(character) && BRACKET_CHARACTERS.includes(character!);
-function completeNameBoundary(
-  title: unknown,
-  songName: unknown,
-  allowKanaTypo = false,
-) {
+function prepareBoundary(songName: unknown, allowKanaTypo = false) {
   let song = boundaryText(songName);
   const quotePairs = new Map([
     ["“", "”"],
@@ -44,8 +40,7 @@ function completeNameBoundary(
   ]);
   while (song.length > 2 && quotePairs.get(song[0]) === song.at(-1))
     song = song.slice(1, -1).trim();
-  const text = boundaryText(title);
-  if (!song) return false;
+  if (!song) return null;
   // Preserve letters/numbers and version suffixes. Only equivalent spelling
   // separators are flexible; repeated ! marks remain significant.
   let pattern = "";
@@ -75,12 +70,24 @@ function completeNameBoundary(
       pattern += `${escapePattern(ch)}?`;
     else pattern += escapePattern(ch);
   }
-  const candidates = [...text.matchAll(new RegExp(pattern, "gu"))];
+  return {
+    song,
+    expected: [...compact(song)],
+    pattern: new RegExp(pattern, "gu"),
+    allowKanaTypo,
+  };
+}
+
+function completeNameBoundary(
+  text: string,
+  rule: ReturnType<typeof prepareBoundary>,
+) {
+  if (!rule) return false;
+  const { song, expected, pattern, allowKanaTypo } = rule;
   // Locate the complete name first: punctuation belonging to it is never split.
-  for (const occurrence of candidates) {
+  for (const occurrence of text.matchAll(pattern)) {
     if (allowKanaTypo) {
-      const expected = [...compact(song)],
-        actual = [...compact(occurrence[0])];
+      const actual = [...compact(occurrence[0])];
       if (actual.length !== expected.length) continue;
       const wrong = expected
         .map((ch, index) => [ch, actual[index]])
@@ -111,7 +118,7 @@ function completeNameBoundary(
     const quoted =
       (/[「『“"]$/u.test(before) && /^[」』”"]/u.test(after)) ||
       (/^[【[]$/u.test(before) && /^[】\]]/u.test(after));
-    const short = [...compact(song)].length <= 2;
+    const short = expected.length <= 2;
     const prefix =
       !before ||
       isBracket(before.at(-1)) ||
@@ -148,6 +155,34 @@ function completeNameBoundary(
   }
   return false;
 }
+
+function permitsKanaTypo(song: string) {
+  return [...song].length >= 6 && /[ぁ-ゖァ-ヺー]/u.test(song);
+}
+
+/** 批量查同名候选时，按曲名复用边界和假名容错规则。 */
+export function prepareSongName(name: string) {
+  const key = compact(name);
+  const short = [...key].length <= 2;
+  return {
+    key,
+    short,
+    boundary:
+      short || permitsKanaTypo(key) ? prepareBoundary(name, !short) : null,
+  };
+}
+
+/** 为一条资源标题准备匹配函数，供整份曲名和别名列表复用。 */
+export function songTitleMatcher(title: string) {
+  const key = compact(title);
+  const text = boundaryText(title);
+  return (name: ReturnType<typeof prepareSongName>) => {
+    if (!name.key) return false;
+    if (!name.short && key.includes(name.key)) return true;
+    return completeNameBoundary(text, name.boundary);
+  };
+}
+
 export function matchesSongTitle(
   title: unknown,
   songName: unknown,
@@ -165,13 +200,12 @@ export function matchesSongTitle(
   const exact =
     !forceBoundary && [...song].length > 2
       ? compact(title).includes(song)
-      : completeNameBoundary(title, songName);
+      : completeNameBoundary(boundaryText(title), prepareBoundary(songName));
   if (exact) return true;
   return (
     allowKanaTypo &&
-    [...song].length >= 6 &&
-    /[ぁ-ゖァ-ヺー]/u.test(song) &&
-    completeNameBoundary(title, songName, true)
+    permitsKanaTypo(song) &&
+    completeNameBoundary(boundaryText(title), prepareBoundary(songName, true))
   );
 }
 
