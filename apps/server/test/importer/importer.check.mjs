@@ -72,7 +72,7 @@ test("交来目录后先预览；确认导入后新歌写成已审核，同曲�
           song(3),
         ],
         {
-          reviews: [{ kind: "song_type_conflict", ref: "llfans:version:3" }],
+          reviews: [{ ...song(4), note: "", kind: "unknown_category" }],
         },
       ),
     );
@@ -518,7 +518,7 @@ test("LoveLive! 合唱可用一位成员挂歌，组合名和同歌的不同原�
   }
 });
 
-test("零首新歌自动完成，预览分开显示自动处理、人工核对和失败", async (t) => {
+test("零首新歌自动完成，预览分开显示自动处理、人工核对和失败；没有分区的核对项不列出", async (t) => {
   const { db, call, importer } = await setup();
   t.after(() => db.end());
   const draft = {
@@ -549,7 +549,7 @@ test("零首新歌自动完成，预览分开显示自动处理、人工核对�
   assert.equal(received.status, 200, JSON.stringify(received.body));
   assert.equal(received.body.status, "completed");
   assert.equal(received.body.newSongs, 0);
-  assert.equal(received.body.reviews, 2);
+  assert.equal(received.body.reviews, 1);
   assert.ok(received.body.decidedAt);
   const url = "/import/catalogs/" + received.body.id;
   const { body, status } = await call("GET", url);
@@ -558,9 +558,9 @@ test("零首新歌自动完成，预览分开显示自动处理、人工核对�
   assert.equal(manual.actionable, true);
   assert.deepEqual(manual.matches, ["bestdori:music:1", "bestdori:music:2"]);
   assert.equal(manual.note, draft.note);
-  assert.equal(
-    body.reviews.find((item) => item.title === "旧条目").actionable,
-    false,
+  assert.deepEqual(
+    body.reviews.map((item) => item.ref),
+    [draft.ref],
   );
   assert.deepEqual(body.automatic.map((item) => item.kind).sort(), [
     "duplicate_entry",

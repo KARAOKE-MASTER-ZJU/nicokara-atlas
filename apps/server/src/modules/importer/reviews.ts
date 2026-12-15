@@ -6,11 +6,11 @@ export interface ReviewEntry {
   detail?: string;
 }
 
-// c 是当前目录，$1 是共享规则中的自动处理种类（旧目录只有 kind）。
+// c 是当前目录，$1 是共享规则中的自动处理种类。
 export const openReviewRows = `
   SELECT n.entry || jsonb_build_object('actionable', coalesce(n.entry->>'section'='reviews',false)) AS entry
   FROM jsonb_array_elements(c.reviews) n(entry)
-  WHERE coalesce(n.entry->>'section','reviews')='reviews'
+  WHERE n.entry->>'section'='reviews'
     AND NOT (coalesce(n.entry->>'kind','')=ANY($1::text[]))
     AND NOT EXISTS (SELECT 1 FROM songs s WHERE s.external_ref=n.entry->>'ref')
     AND NOT EXISTS (SELECT 1 FROM import_ignored_refs i
