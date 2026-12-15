@@ -45,7 +45,7 @@ export interface ScanResult {
   found: number;
   // 新收录的分 P 数
   created: number;
-  // 已在库里的视频数（含被排除的）
+  // 已在库里的分 P 数（含被排除的）
   known: number;
   // 读取详情或写入失败的视频数
   failed: number;
@@ -489,21 +489,19 @@ async function scan(
         (item) => item.bvid && !item.unavailable,
       );
       // 列表里出现的视频还公开可见，算作刚确认过
-      await confirmListed(
-        pool,
-        items.map((item) => item.bvid!),
-      );
+      const bvids = items.map((item) => item.bvid!);
+      await confirmListed(pool, bvids);
       counts.found += items.length;
-      const known = new Set(
-        (
-          await pool.query<{ bvid: string }>(
-            "SELECT DISTINCT bvid FROM videos WHERE bvid=ANY($1)",
-            [items.map((item) => item.bvid)],
-          )
-        ).rows.map((row) => row.bvid),
+      const { rows } = await pool.query<{ bvid: string; parts: number }>(
+        "SELECT bvid,count(*)::int AS parts FROM videos WHERE bvid=ANY($1) GROUP BY bvid",
+        [bvids],
       );
+      const known = new Set<string>();
+      for (const { bvid, parts } of rows) {
+        known.add(bvid);
+        counts.known += parts;
+      }
       const fresh = items.filter((item) => !known.has(item.bvid!));
-      counts.known += items.length - fresh.length;
       for (let i = 0; i < fresh.length; i += 5) {
         const { results, rejection } = await collectVideos(
           pool,

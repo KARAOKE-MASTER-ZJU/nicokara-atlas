@@ -215,6 +215,7 @@ test("UP 主订阅增量扫描只收新投稿，已在库里的分 P 和被排�
     );
     const second = await runDueSubscription(db, bilibili.readers);
     assert.equal(second.created, 1);
+    assert.equal(second.known, 3, "已在库按分 P 计数，含已排除的资源");
     videos = (await library()).videos;
     assert.ok(videos.some((v) => v.bvid === "BV1dd411c7mD"));
     assert.equal(
