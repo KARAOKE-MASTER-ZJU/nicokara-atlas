@@ -4,6 +4,7 @@ import json
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import urllib.error
 from datetime import timedelta
 from pathlib import Path
@@ -274,6 +275,51 @@ class Download(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
+    def test_上报批次开始_定时心跳_每十条和批次结束(self):
+        atlas = FakeAtlas([video(str(i)) for i in range(11)])
+        stop = threading.Event()
+
+        def score(path, policy):
+            if path == "1":
+                clock.monotonic.return_value += 60
+            if path == "3":
+                raise RuntimeError("推理失败")
+            if path == "10":
+                stop.set()
+            mean = {"1": OFF, "2": GRAY}.get(path, ON)
+            return {"mean": mean, "durationSec": OK_DURATION}
+
+        with patch("worker.time") as clock:
+            clock.time.return_value = 0
+            clock.monotonic.return_value = 100
+            run(atlas, fetched, score, stop)
+        beats = [body["vocal"] for _, path, body in atlas.calls if path == "/api/workers/heartbeat"]
+        self.assertEqual([(p["state"], p["done"]) for p in beats], [
+            ("idle", 0), ("running", 0), ("running", 2), ("running", 10), ("idle", 11),
+        ])
+        self.assertTrue(beats[1]["startedAt"])
+        self.assertEqual(beats[1]["startedAt"], beats[-1]["startedAt"])
+        self.assertEqual(beats[-1]["total"], 11)
+        self.assertEqual([beats[-1][key] for key in ("on", "off", "undecided", "failed")], [8, 1, 1, 1])
+
+    def test_受限暂停_被拒绝的分P不计入完成或失败(self):
+        atlas = FakeAtlas([video("a"), video("b")])
+        stop = threading.Event()
+
+        def fetch(entry):
+            if entry["id"] == "b":
+                raise Rejected("HTTP 412")
+            return fetched(entry)
+
+        def score(path, policy):
+            return {"mean": ON, "durationSec": OK_DURATION}
+
+        with patch.object(stop, "wait", side_effect=lambda seconds: stop.set()):
+            run(atlas, fetch, score, stop)
+        beats = [body["vocal"] for _, path, body in atlas.calls if path == "/api/workers/heartbeat"]
+        last = beats[-1]
+        self.assertEqual((last["state"], last["done"], last["total"], last["failed"]), ("paused", 1, 2, 0))
+
     def test_先发心跳_收到停止时把已做的存下来(self):
         atlas = FakeAtlas([video("a"), video("b")])
         stop = threading.Event()
@@ -284,7 +330,7 @@ class Run(unittest.TestCase):
 
         run(atlas, fetched, score, stop)
         self.assertEqual(atlas.calls[0][1], "/api/workers/heartbeat")
-        self.assertEqual(atlas.calls[0][2]["capabilities"], [], "人声检测不领任务，心跳只用来显示在线")
+        self.assertEqual(atlas.calls[0][2]["capabilities"], [], "人声检测自己挑资源，心跳不声明领任务能力")
         self.assertEqual(list(atlas.stored), ["a"], "第二个没做，下次重新挑")
 
 

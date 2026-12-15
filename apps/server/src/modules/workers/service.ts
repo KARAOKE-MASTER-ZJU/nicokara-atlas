@@ -7,7 +7,7 @@ import {
   isRecord,
 } from "@/modules/catalog/model.js";
 import { finishRun, startRun, updateRun } from "@/modules/status/runs.js";
-import { canRunJob } from "@/modules/keys/permissions.js";
+import { canRunJob, requireKeyAction } from "@/modules/keys/permissions.js";
 
 /**
  * 外部工作程序协议（docs/importer.md §4.2）：工作程序主动连本站，本站从不连它。
@@ -60,7 +60,83 @@ function requireWorker(actor: Actor) {
   return actor.id;
 }
 
-/** 心跳：登记版本与能做的任务种类 */
+interface VocalProgress {
+  state: "running" | "paused" | "idle";
+  startedAt: string | null;
+  total: number;
+  done: number;
+  on: number;
+  off: number;
+  undecided: number;
+  failed: number;
+}
+
+export interface VocalWorker extends VocalProgress {
+  lastSeenAt: string;
+}
+
+// 每个 Key 只保留最近一次上报，重启后由下一次心跳恢复。
+const vocalReports = new Map<string, VocalProgress>();
+
+function parseVocalProgress(input: unknown): VocalProgress {
+  if (!isRecord(input)) throw fail(400, "人声检测进度格式不正确");
+  const { state, startedAt } = input;
+  if (state !== "running" && state !== "paused" && state !== "idle")
+    throw fail(400, "人声检测状态不正确");
+  const count = (value: unknown) => {
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+      throw fail(400, "人声检测数量须为非负整数");
+    return value;
+  };
+  const total = count(input.total);
+  const on = count(input.on);
+  const off = count(input.off);
+  const undecided = count(input.undecided);
+  const failed = count(input.failed);
+  const done = on + off + undecided + failed;
+  if (done > total || (input.done !== undefined && input.done !== done))
+    throw fail(400, "人声检测进度与结果数量不符");
+  const start = typeof startedAt === "string" ? Date.parse(startedAt) : NaN;
+  if (state !== "idle" && (!total || !Number.isFinite(start)))
+    throw fail(400, "请提供检测批次的开始时间和总数");
+  return {
+    state,
+    startedAt: Number.isFinite(start) ? new Date(start).toISOString() : null,
+    total,
+    done,
+    on,
+    off,
+    undecided,
+    failed,
+  };
+}
+
+/** 公开状态只列出在线且仍有权限的程序，按注册顺序返回进度。 */
+export async function readVocalWorkers(
+  db: DatabaseQuery,
+): Promise<VocalWorker[]> {
+  if (!vocalReports.size) return [];
+  const reports = new Map(vocalReports);
+  const { rows } = await db.query<{ id: string; lastSeenAt: string }>(
+    `SELECT id,to_json(last_seen_at)#>>'{}' AS "lastSeenAt"
+      FROM api_keys WHERE revoked_at IS NULL AND 'vocal'=ANY(scopes)
+      AND last_seen_at > now()-$1::int*interval '1 second' ORDER BY created_at,id`,
+    [OFFLINE_AFTER_SECONDS],
+  );
+  const online: VocalWorker[] = [];
+  for (const { id, lastSeenAt } of rows) {
+    const progress = reports.get(id);
+    if (progress) online.push({ ...progress, lastSeenAt });
+    reports.delete(id);
+  }
+  // 清理离线记录时保留查询过程中刚收到的心跳。
+  for (const [id, progress] of reports) {
+    if (vocalReports.get(id) === progress) vocalReports.delete(id);
+  }
+  return online;
+}
+
+/** 心跳：登记版本、能做的任务种类和可选的人声检测进度。 */
 export async function heartbeat(
   db: DatabaseQuery,
   input: unknown,
@@ -68,6 +144,11 @@ export async function heartbeat(
 ) {
   const key = requireWorker(actor);
   if (!isRecord(input)) throw fail(400, "心跳格式不正确");
+  let vocal: VocalProgress | undefined;
+  if (input.vocal !== undefined) {
+    requireKeyAction(actor, "reportVocal");
+    vocal = parseVocalProgress(input.vocal);
+  }
   const version =
     typeof input.version === "string" ? input.version.slice(0, 40) : "";
   const capabilities = Array.isArray(input.capabilities)
@@ -83,6 +164,8 @@ export async function heartbeat(
     "UPDATE api_keys SET version=$2,capabilities=$3,last_seen_at=now() WHERE id=$1",
     [key, version, capabilities],
   );
+  if (vocal) vocalReports.set(key, vocal);
+  else vocalReports.delete(key);
   return { ok: true };
 }
 

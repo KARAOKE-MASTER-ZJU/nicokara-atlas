@@ -8,6 +8,7 @@ interface Permission {
   readonly jobs?: readonly string[];
   // 能交企划目录、查已有编号
   readonly catalogs?: boolean;
+  readonly reportVocal?: boolean;
   readonly submitVideos?: boolean;
   readonly reviewVideos?: boolean;
   readonly readFullCatalog?: boolean;
@@ -21,7 +22,11 @@ interface Permission {
  */
 export const KEY_PERMISSIONS = {
   import: { label: "企划导入", jobs: ["import"], catalogs: true },
-  vocal: { label: "人声检测", fields: { "video.update": ["vocal"] } },
+  vocal: {
+    label: "人声检测",
+    reportVocal: true,
+    fields: { "video.update": ["vocal"] },
+  },
   collect: {
     label: "收录",
     submitVideos: true,
@@ -70,7 +75,7 @@ const keyForbidden = () =>
 /** 登录账号另按账号分级检查。 */
 export function keyAllows(
   actor: Actor,
-  action: "submitVideos" | "reviewVideos" | "readFullCatalog",
+  action: "submitVideos" | "reviewVideos" | "readFullCatalog" | "reportVocal",
 ) {
   return (
     actor.kind !== "key" ||

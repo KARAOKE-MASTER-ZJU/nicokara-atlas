@@ -4399,6 +4399,150 @@ try {
   assert.deepEqual(subGroupErrors, []);
   await subGroupPage.close();
 
+  // 状态页人声检测进度与全站人声分布：运行中/受限暂停显示进度卡，空闲与未配置时不显示在线状态但保留全站分布
+  const vocalStatusPage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const vocalStatusErrors = [];
+  vocalStatusPage.on("pageerror", (error) =>
+    vocalStatusErrors.push(error.message),
+  );
+  let vocalWorkersMock = [
+    {
+      state: "running",
+      startedAt: new Date(Date.now() - 14 * 60_000).toISOString(),
+      total: 994,
+      done: 635,
+      on: 321,
+      off: 242,
+      undecided: 68,
+      failed: 4,
+      lastSeenAt: stamp,
+    },
+  ];
+  await vocalStatusPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({ status: 401, json: { error: "未登录" } });
+    if (url.pathname === "/api/status")
+      return route.fulfill({
+        json: {
+          ...statusPayload,
+          catalog: {
+            ...statusPayload.catalog,
+            vocalOn: 6706,
+            vocalOff: 3989,
+            vocalUnknown: 2854,
+          },
+          running: [],
+          queuedSubscriptions: [],
+          vocalWorkers: vocalWorkersMock,
+        },
+      });
+    return route.continue();
+  });
+
+  await vocalStatusPage.goto(origin + "/status");
+  const runningSection = vocalStatusPage.locator("[data-running]");
+  const vocalCard = runningSection.locator("[data-vocal-run=running]");
+  await vocalCard.waitFor();
+  await runningSection
+    .locator(".card-meta")
+    .getByText("1 个进行中", { exact: true })
+    .waitFor();
+  await vocalCard.getByText("人声检测", { exact: true }).waitFor();
+  await vocalCard.getByText("63%", { exact: true }).waitFor();
+  const runningSummary = await vocalCard.locator(".live-summary").textContent();
+  assert(runningSummary?.includes("已检测 635 / 994 个分 P"), runningSummary);
+  assert(runningSummary?.includes("有人声 321"), runningSummary);
+  assert(runningSummary?.includes("无人声 242"), runningSummary);
+  assert(runningSummary?.includes("拿不准 68"), runningSummary);
+  assert(runningSummary?.includes("失败 4"), runningSummary);
+  const vocalFoot = runningSection.locator("[data-vocal-summary]");
+  await vocalFoot.getByText("全站人声", { exact: true }).waitFor();
+  const footText = await vocalFoot.textContent();
+  assert(footText?.includes("有人声 6,706"), footText);
+  assert(footText?.includes("无人声 3,989"), footText);
+  assert(footText?.includes("未标注 2,854"), footText);
+  for (const width of [1200, 390]) {
+    await vocalStatusPage.setViewportSize({ width, height: 844 });
+    const box = await runningSection.evaluate((el) => ({
+      sw: el.scrollWidth,
+      cw: el.clientWidth,
+    }));
+    assert(
+      box.sw <= box.cw + 2,
+      "status vocal card overflowed at " + width + ": " + JSON.stringify(box),
+    );
+  }
+  await vocalStatusPage.setViewportSize({ width: 1200, height: 844 });
+
+  // 受限暂停：显示暂停提示，为 0 的拿不准/失败不显示
+  vocalWorkersMock = [
+    {
+      state: "paused",
+      startedAt: new Date(Date.now() - 8 * 60_000).toISOString(),
+      total: 500,
+      done: 200,
+      on: 120,
+      off: 80,
+      undecided: 0,
+      failed: 0,
+      lastSeenAt: stamp,
+    },
+  ];
+  await vocalStatusPage.reload();
+  const pausedCard = runningSection.locator("[data-vocal-run=paused]");
+  await pausedCard.waitFor();
+  await pausedCard.getByText("40%", { exact: true }).waitFor();
+  const pausedSummary = await pausedCard.locator(".live-summary").textContent();
+  assert(pausedSummary?.includes("受限暂停，等待下一轮重试"), pausedSummary);
+  assert(!pausedSummary?.includes("拿不准"), pausedSummary);
+  assert(!pausedSummary?.includes("失败"), pausedSummary);
+
+  // 空闲与未配置：不显示进度卡、不显示在线/未在线，但全站人声分布始终显示
+  for (const nextWorkers of [
+    [
+      {
+        state: "idle",
+        startedAt: null,
+        total: 0,
+        done: 0,
+        on: 0,
+        off: 0,
+        undecided: 0,
+        failed: 0,
+        lastSeenAt: stamp,
+      },
+    ],
+    [],
+  ]) {
+    vocalWorkersMock = nextWorkers;
+    await vocalStatusPage.reload();
+    await runningSection
+      .getByText("当前没有任务在运行", { exact: true })
+      .waitFor();
+    assert.equal(await runningSection.locator("[data-vocal-run]").count(), 0);
+    assert.equal(await runningSection.getByText(/在线空闲|未在线/).count(), 0);
+    await vocalFoot.getByText("全站人声", { exact: true }).waitFor();
+  }
+
+  assert.deepEqual(vocalStatusErrors, []);
+  await vocalStatusPage.close();
+
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
   );
