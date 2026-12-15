@@ -287,6 +287,15 @@ try {
 
   // 选歌不写库，点「关联」才一次写入选了歌的资源
   assert.equal(saved.length, 0);
+  // 写完就关弹窗、出提示，曲库在后台重新读取，不等它
+  let releaseLibrary;
+  const libraryHeld = new Promise((resolve) => (releaseLibrary = resolve));
+  let libraryReloads = 0;
+  await page.route("**/sample-library.json*", async (route) => {
+    libraryReloads++;
+    await libraryHeld;
+    await route.fallback();
+  });
   await link.click();
   await linking.waitFor({ state: "hidden" });
   assert.deepEqual(saved, [
@@ -308,6 +317,9 @@ try {
     },
   ]);
   await page.getByText("已关联 2 个资源", { exact: true }).waitFor();
+  assert.equal(libraryReloads, 1);
+  releaseLibrary();
+  await page.unroute("**/sample-library.json*");
 
   // 不想挂歌时直接关掉：预先选中的建议不会被写入
   await collect();

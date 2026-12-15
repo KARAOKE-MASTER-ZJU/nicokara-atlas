@@ -562,7 +562,7 @@ function apply(source: ImportSource) {
       item.id === source.id ? { ...item, latest: result } : item,
     );
     previews.delete(source.id);
-    await catalog.reload();
+    void catalog.reload();
     notify(
       "已导入 " +
         (result.result?.created ?? 0).toLocaleString() +
