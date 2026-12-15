@@ -146,6 +146,19 @@ function pickFromRow(event: MouseEvent) {
     !props.batch.picks.has(trackPick.value),
   );
 }
+// 点卡片头部的空白处也展开、收起资源；按钮、链接、批量选择、排序和选中文字时不动
+function toggleFromHead(event: MouseEvent) {
+  if (
+    props.batch ||
+    props.ordering ||
+    !resources.value.length ||
+    !(event.target instanceof Element) ||
+    event.target.closest("button, a, input, label, select, textarea") ||
+    window.getSelection()?.toString()
+  )
+    return;
+  emit("toggle", song.value.id);
+}
 function deleteSong() {
   try {
     edit.change((next) => {
@@ -204,7 +217,7 @@ function focusEditorTrigger() {
     }"
   >
     <slot name="order" />
-    <header class="track-head">
+    <header class="track-head" @click="toggleFromHead">
       <div class="track-info">
         <h2>
           <a
@@ -458,6 +471,10 @@ function focusEditorTrigger() {
     align-items: center;
     gap: 14px;
     padding: 12px 20px;
+  }
+  .track-card:not(.batch-selectable, .favorite-order-card)
+    .track-head:has(.resource-toggle:enabled) {
+    cursor: pointer;
   }
   .track-head:hover,
   .track-head:has(.resource-toggle[aria-expanded="true"]) {

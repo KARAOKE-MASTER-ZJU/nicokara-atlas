@@ -580,6 +580,24 @@ try {
   await reportDialog.getByRole("button", { name: "关闭弹窗" }).click();
   await reportDialog.waitFor({ state: "hidden" });
 
+  // 点歌曲卡片头部的空白处也能收起、展开资源
+  const bindToggle = bindPage.locator("[data-toggle-resources=s_bind_01]");
+  const bindInfo = bindPage.locator(
+    "article[data-track-id=s_bind_01] .track-info",
+  );
+  const blank = async () => {
+    const box = await bindInfo.boundingBox();
+    await bindInfo.click({ position: { x: box.width - 4, y: 4 } });
+  };
+  assert.equal(await bindToggle.getAttribute("aria-expanded"), "true");
+  await blank();
+  assert.equal(await bindToggle.getAttribute("aria-expanded"), "false");
+  await blank();
+  assert.equal(await bindToggle.getAttribute("aria-expanded"), "true");
+  await bindToggle.click();
+  assert.equal(await bindToggle.getAttribute("aria-expanded"), "false");
+  await bindToggle.click();
+
   // 未绑定点「添加」→ 弹绑定窗 → 空间链接提取 UID → 首次未见验证码保留原码 → 第二次成功 → 接续打开「添加」
   await bindPage.locator("[data-add-resources]").click();
   const bindDialog = bindPage.getByRole("dialog", { name: "绑定 B 站" });
