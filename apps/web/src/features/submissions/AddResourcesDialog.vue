@@ -663,7 +663,15 @@ function close() {
                 :title="hit.title"
                 >{{ hit.title }}</a
               >
-              <span class="row-meta">{{ hit.author }} · {{ hit.bvid }}</span>
+              <div class="row-meta">
+                <span
+                  v-if="hit.author"
+                  class="row-author"
+                  :title="hit.author"
+                  >{{ hit.author }}</span
+                >
+                <span class="row-bvid" :title="hit.bvid">{{ hit.bvid }}</span>
+              </div>
             </div>
             <span v-if="collected.has(hit.bvid)" class="pill">已收录</span>
           </li>
@@ -1212,11 +1220,32 @@ function close() {
     text-decoration: underline;
   }
   .row-meta {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    color: var(--muted);
+    font-size: var(--text-small);
+  }
+  .row-author {
+    flex: 0 1 auto;
+    min-inline-size: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    color: var(--muted);
-    font-size: var(--text-small);
+  }
+  .row-bvid {
+    flex: 0 999999 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .row-author + .row-bvid::before {
+    content: "·";
+    margin-inline: 7px;
+    color: var(--field-line);
+    font-family: var(--font);
   }
   .empty {
     padding: 10px;

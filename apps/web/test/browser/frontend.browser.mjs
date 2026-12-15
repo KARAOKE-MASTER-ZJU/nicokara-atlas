@@ -3553,6 +3553,497 @@ try {
   }
   await longAddPage.close();
 
+  // 五处主次优先截断：空间只够放下主要信息时，先截次要信息，主要信息保持完整
+  const priorityPage = await browser.newPage({
+    viewport: { width: 1200, height: 900 },
+    reducedMotion: "reduce",
+  });
+  const priorityErrors = [];
+  priorityPage.on("pageerror", (error) => priorityErrors.push(error.message));
+  const prioSubUrl =
+    "https://space.bilibili.com/4474587/lists/6710505?type=season&sort=reverse&from=space_collection_long_query_01234567890123456789";
+  const prioLongSubName =
+    "合集·ACG日语卡拉OK字幕合集（持续更新・附带日文假名与罗马音双语滚动字幕完整典藏合集）";
+  const prioStatusRecent = {
+    id: "run_prio_recent",
+    kind: "subscription",
+    label: "穗村新手店员",
+    status: "done",
+    progress: { created: 1, known: 0, failed: 0 },
+    videoCount: 1,
+    error: null,
+    startedAt: stamp,
+    updatedAt: stamp,
+    finishedAt: stamp,
+  };
+  await priorityPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/maintenance")
+      return route.fulfill({
+        json: {
+          settings: {
+            fullScanEvery: 5,
+            recheckHours: 168,
+            checkIntervalHours: 24,
+          },
+          status: {
+            runningSince: null,
+            lastFinishedAt: stamp,
+            pausedUntil: null,
+            checked: 1,
+            changed: 0,
+            unknown: 0,
+          },
+        },
+      });
+    if (url.pathname === "/api/subscriptions")
+      return route.fulfill({
+        json: [
+          {
+            id: "sub_prio_1",
+            kind: "season",
+            target: prioSubUrl,
+            name: "合集·ACG日语卡拉OK字幕合集",
+            enabled: true,
+            intervalHours: 24,
+            running: false,
+            queuePosition: null,
+            lastStopped: false,
+            lastRunAt: stamp,
+            lastResult: { found: 10, created: 1, known: 9, failed: 0 },
+            lastError: null,
+          },
+          {
+            id: "sub_prio_2",
+            kind: "season",
+            target: prioSubUrl,
+            name: prioLongSubName,
+            enabled: true,
+            intervalHours: 24,
+            running: false,
+            queuePosition: null,
+            lastStopped: false,
+            lastRunAt: stamp,
+            lastResult: { found: 10, created: 1, known: 9, failed: 0 },
+            lastError: null,
+          },
+        ],
+      });
+    if (url.pathname === "/api/review/queue")
+      return route.fulfill({
+        json: {
+          version: "11",
+          reports: [],
+          excludedCounts: { songs: 0, videos: 0 },
+          songs: [
+            {
+              id: "s_prio_1",
+              title: "一番の宝物（Yui final ver.）",
+              artists: [
+                "Girls Dead Monster starring LiSA / 麻枝准 / Angel Beats! 完整双语字幕收录版（Off Vocal）",
+              ],
+              aliases: [],
+              keywords: [],
+              note: "",
+              categoryIds: [],
+              groupId: null,
+              status: "active",
+              updatedAt: stamp,
+            },
+          ],
+          uploaders: [
+            {
+              mid: 88001,
+              name: "丸山彩也是加把劲骑士（ACG日语卡拉OK字幕搬运与自制频道・每周更新）",
+            },
+          ],
+          videos: [
+            {
+              id: "v_prio_1",
+              songId: "s_prio_1",
+              bvid: "BV1Lt411x7aa",
+              cid: 601,
+              page: 12,
+              title: "【ACG日语卡拉OK】一番の宝物 Original ver. Off Vocal",
+              partTitle: "",
+              uploaderMid: 88001,
+              durationSec: 237,
+              vocal: "off",
+              available: true,
+              priority: 0,
+              status: "unreviewed",
+              keywords: [],
+              sourceTags: [],
+              updatedAt: stamp,
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/status")
+      return route.fulfill({
+        json: {
+          ...statusPayload,
+          running: [
+            {
+              id: "run_prio_live",
+              kind: "subscription",
+              label: prioLongSubName,
+              status: "running",
+              progress: { pages: 2, created: 4, known: 12, failed: 0 },
+              videoCount: 4,
+              error: null,
+              startedAt: stamp,
+              updatedAt: stamp,
+              finishedAt: null,
+            },
+          ],
+          recent: [prioStatusRecent],
+        },
+      });
+    if (url.pathname === "/api/status/runs/run_prio_recent")
+      return route.fulfill({
+        json: {
+          run: prioStatusRecent,
+          videos: [
+            {
+              id: "v_prio_status",
+              bvid: "BV1Lt411x7aa",
+              page: 1,
+              title:
+                "【ACG日语卡拉OK字幕】一番の宝物（Yui final ver.）Original ver. Off Vocal 高码率完整版",
+              partTitle: "",
+              status: "unreviewed",
+              available: true,
+              songTitle: "一番の宝物（Yui final ver.）",
+              songArtists: [
+                "Girls Dead Monster starring LiSA / 麻枝准 / Angel Beats! 完整双语字幕收录版",
+              ],
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/workers") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/workers/jobs")
+      return route.fulfill({ json: [] });
+    if (url.pathname === "/api/keys") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/import/sources")
+      return route.fulfill({
+        json: [
+          {
+            id: "bandori",
+            name: "BanG Dream!",
+            enabled: true,
+            intervalHours: 168,
+            autoImport: false,
+            lastRequestedAt: stamp,
+            latest: {
+              id: "301",
+              source: "bandori",
+              total: 10,
+              newSongs: 1,
+              reviews: 0,
+              failures: 1,
+              status: "pending",
+              result: null,
+              receivedAt: stamp,
+              decidedAt: null,
+            },
+          },
+        ],
+      });
+    if (url.pathname === "/api/import/catalogs/301")
+      return route.fulfill({
+        json: {
+          id: "301",
+          source: "bandori",
+          total: 10,
+          newSongs: 1,
+          status: "pending",
+          result: null,
+          receivedAt: stamp,
+          decidedAt: null,
+          songs: [
+            {
+              ref: "bd:prio:1",
+              title: "碧天伴走（TVアニメ『BanG Dream! It's MyGO!!!!!』挿入歌）",
+              artists: [
+                "MyGO!!!!!（高松燈・千早愛音・要楽奈・長崎そよ・椎名立希 / BanG Dream! Project Official Full Cast）",
+              ],
+              aliases: [],
+              categories: [["BanG Dream!"]],
+            },
+          ],
+          reviews: [],
+          incomplete: [],
+          automatic: [],
+          ignored: [],
+          failures: [
+            {
+              url: "https://bestdori.com/info/songs/460/detail?lang=jp&source=moenotes_merge_check_2026&retry=3&catalog=bangdream_full_export",
+              reason: "上游返回 503 服务暂不可用，已跳过本条待下次重试",
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/bilibili-search")
+      return route.fulfill({
+        json: {
+          success: true,
+          items: [
+            {
+              bvid: "BV1gL411p7R2",
+              title: "【ACG日语卡拉OK字幕】紅蓮華 / LiSA Off Vocal",
+              author:
+                "丸山彩也是加把劲骑士（ACG日语卡拉OK字幕搬运与自制频道・每周持续更新汇总合集）",
+              duration: 237,
+              pic: "",
+            },
+          ],
+        },
+      });
+    return route.continue();
+  });
+
+  const measure = (locator) =>
+    locator.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        top: Math.round(r.top),
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      };
+    });
+  const prioFailures = [];
+  const expectOk = (cond, msg) => {
+    if (!cond) prioFailures.push(msg);
+  };
+
+  // 1. 订阅页：订阅名完整显示，来源链接先截断；订阅名也超长时来源链接仍保留外链图标
+  await priorityPage.goto(origin + "/subscriptions");
+  await priorityPage.locator("[data-subscription=sub_prio_1]").waitFor();
+  const sub1Name = await measure(
+    priorityPage.locator("[data-subscription=sub_prio_1] .sub-name-text"),
+  );
+  const sub1Link = await measure(
+    priorityPage.locator("[data-subscription=sub_prio_1] .sub-link > span"),
+  );
+  expectOk(
+    sub1Name.sw <= sub1Name.cw + 1 && sub1Link.sw > sub1Link.cw + 1,
+    "subscriptions(1200): primary intact while secondary truncates: " +
+      JSON.stringify({ sub1Name, sub1Link }),
+  );
+  expectOk(
+    Math.abs(sub1Link.top - sub1Name.top) < 12,
+    "subscriptions(1200): same line: " + JSON.stringify({ sub1Name, sub1Link }),
+  );
+  const sub2LinkBox = await measure(
+    priorityPage.locator("[data-subscription=sub_prio_2] .sub-link"),
+  );
+  expectOk(
+    sub2LinkBox.w >= 12,
+    "subscriptions(1200): sub2 external icon remains visible: " +
+      JSON.stringify(sub2LinkBox),
+  );
+  await priorityPage.setViewportSize({ width: 390, height: 900 });
+  const sub1NameM = await measure(
+    priorityPage.locator("[data-subscription=sub_prio_1] .sub-name-text"),
+  );
+  const sub1LinkM = await measure(
+    priorityPage.locator("[data-subscription=sub_prio_1] .sub-link > span"),
+  );
+  expectOk(
+    sub1NameM.sw <= sub1NameM.cw + 1 &&
+      sub1LinkM.sw > sub1LinkM.cw + 1 &&
+      Math.abs(sub1LinkM.top - sub1NameM.top) < 12,
+    "subscriptions(390): primary intact while secondary truncates on same line: " +
+      JSON.stringify({ sub1NameM, sub1LinkM }),
+  );
+  await priorityPage.setViewportSize({ width: 1200, height: 900 });
+
+  // 2. 审核页：关联歌名完整显示时演唱者先截断；元信息行 UP 主完整显示时 BV 号在同行先截断
+  await priorityPage.goto(origin + "/review");
+  await priorityPage.locator("[data-review-item=v_prio_1]").waitFor();
+  const revSong = await measure(
+    priorityPage.locator(
+      "[data-review-item=v_prio_1] .slot.linked .song-name b",
+    ),
+  );
+  const revArtist = await measure(
+    priorityPage.locator(
+      "[data-review-item=v_prio_1] .slot.linked .song-name small",
+    ),
+  );
+  expectOk(
+    revSong.sw <= revSong.cw + 1 && revArtist.sw > revArtist.cw + 1,
+    "review(song): primary intact while secondary truncates: " +
+      JSON.stringify({ revSong, revArtist }),
+  );
+  const revUp = await measure(
+    priorityPage
+      .locator("[data-review-item=v_prio_1] .item-meta span")
+      .filter({ hasText: "丸山彩也是加把劲骑士" })
+      .first(),
+  );
+  const revBvid = await measure(
+    priorityPage.locator("[data-review-item=v_prio_1] .item-meta .bvid"),
+  );
+  expectOk(
+    revUp.sw <= revUp.cw + 1 &&
+      revUp.h < 28 &&
+      revBvid.sw > revBvid.cw + 1 &&
+      Math.abs(revBvid.top - revUp.top) < 12,
+    "review(meta): UP intact while bvid truncates on same line: " +
+      JSON.stringify({ revUp, revBvid }),
+  );
+
+  // 3. 状态页：进行中任务开始时间与进度固定不缩；展开资源列表视频标题完整显示时关联歌曲先截断
+  await priorityPage.goto(origin + "/status");
+  await priorityPage.locator("[data-run=run_prio_live]").waitFor();
+  const liveAnchor = await measure(
+    priorityPage.locator("[data-run=run_prio_live] .live-anchor"),
+  );
+  const liveTime = await measure(
+    priorityPage.locator("[data-run=run_prio_live] .live-time"),
+  );
+  expectOk(
+    liveAnchor.sw <= liveAnchor.cw + 1 &&
+      liveAnchor.h < 28 &&
+      liveTime.sw <= liveTime.cw + 1 &&
+      liveTime.h < 28,
+    "status(live): progress and start time stay fixed: " +
+      JSON.stringify({ liveAnchor, liveTime }),
+  );
+  await priorityPage
+    .locator("[data-recent-run=run_prio_recent] .run-toggle")
+    .click();
+  await priorityPage
+    .locator("[data-recent-run=run_prio_recent] .video-item")
+    .waitFor();
+  const stVideo = await measure(
+    priorityPage.locator("[data-recent-run=run_prio_recent] .video-link span"),
+  );
+  const stSong = await measure(
+    priorityPage.locator("[data-recent-run=run_prio_recent] .video-song"),
+  );
+  expectOk(
+    stVideo.sw <= stVideo.cw + 1 && stSong.sw > stSong.cw + 1,
+    "status(video): title intact while linked song truncates: " +
+      JSON.stringify({ stVideo, stSong }),
+  );
+
+  // 4. 导入页：新歌曲名完整显示时演唱者先截断；失败原因完整显示时来源链接先截断
+  await priorityPage.goto(origin + "/import");
+  await priorityPage.locator("[data-source=bandori]").waitFor();
+  await priorityPage.locator("[data-preview=bandori]").click();
+  await priorityPage.locator(".song-list .song-row").first().waitFor();
+  const impSong = await measure(
+    priorityPage
+      .locator(".song-list .song-row .song-left > *")
+      .filter({ hasText: "碧天伴走" })
+      .first(),
+  );
+  const impArtist = await measure(
+    priorityPage
+      .locator(".song-list .song-row .song-left > *")
+      .filter({ hasText: "高松燈" })
+      .first(),
+  );
+  expectOk(
+    impSong.sw <= impSong.cw + 1 &&
+      impSong.h < 28 &&
+      impArtist.sw > impArtist.cw + 1,
+    "import(songs): title intact while artist truncates: " +
+      JSON.stringify({ impSong, impArtist }),
+  );
+  await priorityPage
+    .locator("[data-source=bandori]")
+    .getByRole("tab", { name: /失败/ })
+    .click();
+  await priorityPage.locator(".song-list .song-row").first().waitFor();
+  const impReason = await measure(
+    priorityPage
+      .locator(".song-list .song-row .song-left > *")
+      .filter({ hasText: "上游返回 503" })
+      .first(),
+  );
+  const impFailUrl = await measure(
+    priorityPage
+      .locator(".song-list .song-row .song-left > *")
+      .filter({ hasText: "bestdori.com" })
+      .first(),
+  );
+  expectOk(
+    impReason.sw <= impReason.cw + 1 &&
+      impReason.h < 28 &&
+      impFailUrl.sw > impFailUrl.cw + 1,
+    "import(failures): reason intact while url truncates: " +
+      JSON.stringify({ impReason, impFailUrl }),
+  );
+
+  // 5. 添加资源弹窗：搜索结果行 UP 主放得下时保持完整，BV 号先截断
+  await priorityPage.goto(origin + "/");
+  await priorityPage.locator("[data-find-resources=s_bind_01]").click();
+  await priorityPage
+    .locator("[data-add-resources-dialog]")
+    .getByRole("button", { name: "在 B 站搜索", exact: true })
+    .click();
+  await priorityPage.locator("[data-search-hits] .row").first().waitFor();
+  const addMetaCheck = await priorityPage
+    .locator("[data-search-hits] .row .row-meta")
+    .first()
+    .evaluate((meta) => {
+      const children = [...meta.children];
+      const authorEl =
+        children.find((el) =>
+          el.textContent?.includes("丸山彩也是加把劲骑士"),
+        ) ?? meta;
+      const bvidEl =
+        children.find((el) => el.textContent?.includes("BV1gL411p7R2")) ?? meta;
+      return {
+        authorSw: authorEl.scrollWidth,
+        authorCw: authorEl.clientWidth,
+        bvidSw: bvidEl.scrollWidth,
+        bvidCw: bvidEl.clientWidth,
+      };
+    });
+  expectOk(
+    addMetaCheck.authorSw <= addMetaCheck.authorCw + 1 &&
+      addMetaCheck.bvidSw > addMetaCheck.bvidCw + 1,
+    "addDialog(hits): author intact while bvid truncates: " +
+      JSON.stringify(addMetaCheck),
+  );
+
+  assert.deepEqual(priorityErrors, []);
+  assert.deepEqual(
+    prioFailures,
+    [],
+    "Priority truncation failures:\n" + prioFailures.join("\n"),
+  );
+  await priorityPage.close();
+
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
   );

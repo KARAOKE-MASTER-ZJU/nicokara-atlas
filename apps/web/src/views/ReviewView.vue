@@ -1003,11 +1003,13 @@ const emptyText = {
                 >
               </div>
               <div class="item-meta">
-                <span v-if="groupUploader(entry)"
-                  ><span class="wide-only">UP 主：</span
-                  >{{ groupUploader(entry) }}</span
-                >
-                <span class="bvid">{{ entry.bvid }}</span>
+                <div class="item-meta-line">
+                  <span v-if="groupUploader(entry)" class="meta-up"
+                    ><span class="wide-only">UP 主：</span
+                    >{{ groupUploader(entry) }}</span
+                  >
+                  <span class="bvid">{{ entry.bvid }}</span>
+                </div>
               </div>
             </div>
             <button
@@ -1091,40 +1093,46 @@ const emptyText = {
                 >
               </div>
               <div class="item-meta">
-                <span v-if="item.video.durationSec !== null">{{
-                  duration(item.video.durationSec)
-                }}</span>
-                <template v-if="entry.kind !== 'group'">
-                  <span v-if="item.video.uploaderMid"
-                    ><span class="wide-only">UP 主：</span
-                    >{{ uploaderName(uploaders, item.video.uploaderMid) }}</span
+                <div class="item-meta-line">
+                  <span
+                    v-if="item.video.durationSec !== null"
+                    class="meta-dur"
+                    >{{ duration(item.video.durationSec) }}</span
                   >
-                  <span class="bvid"
-                    >{{ item.video.bvid
-                    }}<template v-if="item.video.page > 1">
-                      P{{ item.video.page }}</template
-                    ></span
+                  <template v-if="entry.kind !== 'group'">
+                    <span v-if="item.video.uploaderMid" class="meta-up"
+                      ><span class="wide-only">UP 主：</span
+                      >{{
+                        uploaderName(uploaders, item.video.uploaderMid)
+                      }}</span
+                    >
+                    <span class="bvid"
+                      >{{ item.video.bvid
+                      }}<template v-if="item.video.page > 1">
+                        P{{ item.video.page }}</template
+                      ></span
+                    >
+                  </template>
+                  <select
+                    class="vocal-select wide-only"
+                    aria-label="人声"
+                    :data-vocal="vocalOf(item)"
+                    :data-vocal-video="item.video.id"
+                    :value="vocalOf(item)"
+                    :disabled="processing.has(item.video.id)"
+                    @change="
+                      setVocal(item, ($event.target as HTMLSelectElement).value)
+                    "
                   >
-                </template>
-                <select
-                  class="vocal-select wide-only"
-                  aria-label="人声"
-                  :data-vocal="vocalOf(item)"
-                  :data-vocal-video="item.video.id"
-                  :value="vocalOf(item)"
-                  :disabled="processing.has(item.video.id)"
-                  @change="
-                    setVocal(item, ($event.target as HTMLSelectElement).value)
-                  "
-                >
-                  <option
-                    v-for="(name, id) in vocalNames"
-                    :key="id"
-                    :value="id"
-                  >
-                    {{ name }}
-                  </option>
-                </select>
+                    <option
+                      v-for="(name, id) in vocalNames"
+                      :key="id"
+                      :value="id"
+                    >
+                      {{ name }}
+                    </option>
+                  </select>
+                </div>
                 <span
                   v-if="
                     tab === 'reported' && item.video.status === 'unreviewed'
@@ -1816,29 +1824,49 @@ const emptyText = {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 0;
+    gap: 4px 10px;
+    min-inline-size: 0;
     margin-block-start: -4px;
     color: var(--muted);
     font-size: var(--text-small);
   }
-  .item-meta > span {
+  .item-meta-line {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
     min-inline-size: 0;
-    overflow-wrap: anywhere;
+    max-inline-size: 100%;
   }
-  .item-meta > span + span::before {
+  .item-meta-line > span + span::before {
     content: "·";
     margin-inline: 8px;
   }
-  .item-meta > .state::before,
-  .item-meta > .dead::before {
-    content: none;
+  .meta-dur {
+    flex: none;
+    white-space: nowrap;
+  }
+  .meta-up {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .item-meta > .state,
   .item-meta > .dead {
-    margin-inline-start: 10px;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
   }
   .bvid {
+    flex: 0 999999 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .item-meta-line > .bvid::before {
+    font-family: var(--font);
   }
   /* 人声：自己画的小下拉框；还没标的用琥珀色虚线框，一眼看出缺什么 */
   .vocal-select {
@@ -1910,7 +1938,7 @@ const emptyText = {
     display: flex;
     flex: 1;
     align-items: baseline;
-    gap: 8px;
+    gap: 0;
     min-inline-size: 0;
   }
   .song-name b {
@@ -1924,11 +1952,20 @@ const emptyText = {
     font-weight: 600;
   }
   .song-name small {
+    min-inline-size: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
     color: var(--muted);
     font-size: var(--text-small);
+  }
+  .song-name.inline small {
+    flex: 0 999999 auto;
+  }
+  .song-name.inline small::before {
+    content: "";
+    display: inline-block;
+    inline-size: 8px;
   }
   .linked {
     display: flex;
@@ -2266,10 +2303,6 @@ const emptyText = {
     }
     .create-fields {
       grid-template-columns: minmax(0, 1fr);
-    }
-    .song-name.inline {
-      flex-wrap: wrap;
-      row-gap: 0;
     }
   }
 }
