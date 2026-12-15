@@ -1,6 +1,9 @@
 import { karaokeDoubts } from "@atlas/shared/rules/karaoke";
 import type { KaraokeDoubt } from "@atlas/shared/rules/karaoke";
-import { matchesSongTitle } from "@atlas/shared/rules/search-rules";
+import {
+  prepareSongName,
+  songTitleMatcher,
+} from "@atlas/shared/rules/search-rules";
 import type {
   CatalogSnapshot,
   Resource,
@@ -58,20 +61,27 @@ function reasonsOf(video: Resource, song: Song | null, tab: ReviewTab) {
   return reasons;
 }
 
-/** 同一份选歌列表中，相同标题只匹配一次。 */
+function prepareCandidates(songs: readonly Song[]) {
+  return songs
+    .filter((song) => song.status !== "excluded")
+    .map((song) => ({
+      song,
+      names: [song.title, ...song.aliases].map(prepareSongName),
+    }));
+}
+
+/** 第一次显示同名候选时再整理曲名，同一份选歌列表中每个资源标题只匹配一次。 */
 export function candidateLookup(songs: readonly Song[]) {
+  let candidates: ReturnType<typeof prepareCandidates> | undefined;
   const cache = new Map<string, Song[]>();
   return (text: string) => {
     const previous = cache.get(text);
     if (previous) return previous;
     const result: Song[] = [];
-    for (const song of songs) {
-      if (
-        song.status !== "excluded" &&
-        [song.title, ...song.aliases].some((name) =>
-          matchesSongTitle(text, name),
-        )
-      ) {
+    candidates ??= prepareCandidates(songs);
+    const matches = songTitleMatcher(text);
+    for (const { song, names } of candidates) {
+      if (names.some(matches)) {
         result.push(song);
         if (result.length === 5) break;
       }
