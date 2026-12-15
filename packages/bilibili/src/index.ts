@@ -5,7 +5,11 @@ import { createBilibiliGateway } from "./gateway.js";
 import { toResponse } from "./result.js";
 import { createSearch, searchCacheKey } from "./search.js";
 import { BilibiliRequestPolicy } from "./request-policy.js";
-import { readSourcePage, readSourceTitle } from "./source-import.js";
+import {
+  readSeasonCollection,
+  readSourcePage,
+  readSourceTitle,
+} from "./source-import.js";
 import { readUserCard } from "./user-card.js";
 import { readVideoDetails } from "./video-details.js";
 
@@ -60,6 +64,7 @@ export function createBilibiliClient({
     readSourcePage: (input) => readSourcePage(input, gateway),
     readSourceTitle: (kind, input, signal) =>
       readSourceTitle(gateway, kind, input, signal),
+    readSeasonCollection: (query) => readSeasonCollection(gateway, query),
     videoDetails: (id, options) => readVideoDetails(gateway, id, options),
     readUserCard: (mid, signal) => readUserCard(gateway, mid, signal),
     async fetch(request, io) {

@@ -142,6 +142,10 @@ export interface SourceItem {
   title?: string;
   sourceSignature?: string;
   unavailable?: boolean;
+  /** 列表自带的分 P 编号（cid）：拿来和库里比，判断这个视频收全了没有 */
+  cids?: number[];
+  /** 列表只给分 P 数时的条数（收藏夹的 page），和库里这个 BV 的记录数比 */
+  partCount?: number;
 }
 export interface SourcePage {
   /** 来源自身的标题，与列表中每个视频的标题分开。 */
@@ -153,6 +157,13 @@ export interface SourcePage {
   nextSourceCursor?: string;
 }
 export type SourceResult = Partial<SourcePage> & BilibiliFailure;
+/** 一次读全的合集：items 缺失表示读不全，调用方退回逐页读列表 */
+export interface SeasonCollection {
+  items?: SourceItem[];
+  title?: string;
+  /** 用来读详情的那一个合集成员，下次直接用它 */
+  anchor?: string;
+}
 export interface VideoView {
   state?: number;
   bvid?: string;
@@ -165,6 +176,19 @@ export interface VideoView {
   pubdate?: number;
   stat?: { favorite?: number | null; view?: number };
   pages?: (BilibiliPart & { cid: string | number })[];
+  // 合集面板：整个合集的分节和每一集，每集自带完整分 P
+  ugc_season?: {
+    id?: number | string;
+    title?: string;
+    ep_count?: number;
+    sections?: {
+      episodes?: {
+        bvid?: string;
+        title?: string;
+        pages?: { cid?: number | string; page?: number }[];
+      }[];
+    }[];
+  };
 }
 export interface VideoResponse {
   code: number;
@@ -198,6 +222,11 @@ export interface BilibiliClient {
     input: string,
     signal?: AbortSignal,
   ): Promise<string | undefined>;
+  readSeasonCollection(query: {
+    input: string;
+    anchor?: string;
+    signal?: AbortSignal;
+  }): Promise<SeasonCollection>;
   videoDetails(
     id: string,
     options?: VideoDetailsOptions,

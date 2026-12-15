@@ -1,11 +1,14 @@
 import type {
   BilibiliError,
   BilibiliResult,
+  SeasonCollection,
   SourceInput,
+  SourceItem,
   SourceKind,
   SourceQuery,
   SourceResult,
   UpstreamEnvelope,
+  VideoResponse,
 } from "./model.js";
 import type { BilibiliGateway } from "./gateway.js";
 import { readUserCard } from "./user-card.js";
@@ -29,6 +32,9 @@ interface SourceArchive {
   page?: number;
   cid?: number | string;
   pubdate?: number;
+  // UP 主投稿列表自带每个分 P 的编号和标题
+  pages?: { id?: number | string; title?: string }[] | null;
+  cids?: number[];
 }
 interface SourcePageWire {
   page?: { total?: number };
@@ -309,12 +315,17 @@ export async function readSourcePage(
       if (rows.length && next === after)
         throw Error("UP 主视频列表游标未推进，请稍后继续");
       nextSourceCursor = next || undefined;
-      rows = rows!.map((row) => ({
-        bvid: row.bv_id,
-        title: row.title,
-        length: uploaderLength(row.duration),
-        created: row.pubtime,
-      }));
+      rows = rows!.map((row) => {
+        // 列表里的分 P 编号就是 cid，扫描时据此判断库里是不是已经收全
+        const cids = (row.pages ?? []).map((part) => Number(part?.id));
+        return {
+          bvid: row.bv_id,
+          title: row.title,
+          length: uploaderLength(row.duration),
+          created: row.pubtime,
+          ...(cids.length && cids.every(Number.isSafeInteger) ? { cids } : {}),
+        };
+      });
     } else if (kind === "favorite") {
       const data = await get<SourcePageWire | null>(favoriteListPath, {
         ...source,
@@ -373,20 +384,30 @@ export async function readSourcePage(
     return json({
       ...(title ? { title } : {}),
       ...(nextSourceCursor ? { nextSourceCursor } : {}),
-      items: rows.map((row) => ({
-        bvid: row.bvid,
-        title: row.title || "",
-        sourceSignature: JSON.stringify([
-          row.title || "",
-          row.duration ?? (kind === "uploader" ? row.length : null) ?? null,
-          row.page ?? null,
-          row.cid ?? null,
-          row.pubdate ?? (kind === "uploader" ? row.created : null) ?? null,
-        ]),
-        unavailable:
-          !/^BV[0-9A-Za-z]{10}$/.test(row.bvid || "") ||
-          row.title === "已失效视频",
-      })),
+      items: rows.map((row) => {
+        // 收藏夹列表只给分 P 数（page），没有分 P 编号，扫描时拿它比库里的条数
+        const partCount = Number(row.page);
+        return {
+          bvid: row.bvid,
+          title: row.title || "",
+          sourceSignature: JSON.stringify([
+            row.title || "",
+            row.duration ?? (kind === "uploader" ? row.length : null) ?? null,
+            row.page ?? null,
+            row.cid ?? null,
+            row.pubdate ?? (kind === "uploader" ? row.created : null) ?? null,
+          ]),
+          ...(row.cids?.length ? { cids: row.cids } : {}),
+          ...(kind === "favorite" &&
+          Number.isSafeInteger(partCount) &&
+          partCount > 0
+            ? { partCount }
+            : {}),
+          unavailable:
+            !/^BV[0-9A-Za-z]{10}$/.test(row.bvid || "") ||
+            row.title === "已失效视频",
+        };
+      }),
       page: pn,
       total: Number.isFinite(total) ? total! : null,
       finished,
@@ -404,4 +425,88 @@ export async function readSourcePage(
       error.code === "SOURCE_NOT_FOUND" ? 410 : 502,
     );
   }
+}
+
+/** 一个分 P 目录：每一条都要有正整数 cid，且同一个合集里不能重复 */
+function partCids(pages: readonly { cid?: number | string }[] | undefined) {
+  const cids = (pages ?? []).map((part) => Number(part?.cid));
+  return cids.length &&
+    cids.every((cid) => Number.isSafeInteger(cid) && cid > 0) &&
+    new Set(cids).size === cids.length
+    ? cids
+    : null;
+}
+
+/**
+ * 合集一次读全：视频详情里的合集面板（ugc_season）带整个合集的每一集，
+ * 每集自带完整分 P，所以读任意一个成员就能拿到全部，不用再翻列表。
+ * 第一次不知道读哪个视频时，先读列表第一页拿第一个成员。
+ * 拿不到合集、总数对不上或有分 P 读不全时不给 items，调用方退回逐页读列表。
+ */
+export async function readSeasonCollection(
+  gateway: BilibiliGateway,
+  {
+    input,
+    anchor,
+    signal,
+  }: { input: string; anchor?: string; signal?: AbortSignal },
+): Promise<SeasonCollection> {
+  const { mid, season_id } = parseImportSource("season", input);
+  const referer = `https://space.bilibili.com/${mid}/lists/${season_id}?type=season`;
+  let title: string | undefined;
+  let member = anchor;
+  if (!member) {
+    const body = await gateway.get<UpstreamEnvelope<SourcePageWire>>(
+      "https://api.bilibili.com/x/polymer/web-space/seasons_archives_list?" +
+        new URLSearchParams({
+          mid: mid!,
+          season_id: season_id!,
+          page_num: "1",
+          page_size: "30",
+          sort_reverse: "false",
+        }),
+      { label: "合集", signal, referer, allowedCodes: [-404] },
+    );
+    if (body.code !== 0) return {};
+    title = titleText(body.data?.meta?.name);
+    member = (body.data?.archives ?? []).find((row) =>
+      /^BV[0-9A-Za-z]{10}$/.test(row.bvid || ""),
+    )?.bvid;
+    if (!member) return { title };
+  }
+  const view = await gateway.get<VideoResponse>(
+    "https://api.bilibili.com/x/web-interface/wbi/view",
+    {
+      label: "合集详情",
+      signal,
+      referer,
+      sign: { bvid: member },
+      allowedCodes: [-404, 62002, 62004, 62012],
+    },
+  );
+  const season = view.code === 0 ? view.data?.ugc_season : undefined;
+  // 读到的不是这个合集（成员被移出、改成别的合集）就不算数
+  if (!season || String(season.id ?? "") !== String(season_id))
+    return { title };
+  const episodes = (season.sections ?? []).flatMap(
+    (section) => section?.episodes ?? [],
+  );
+  const expected = Number(season.ep_count);
+  if (!episodes.length) return { title };
+  if (Number.isFinite(expected) && expected > 0 && expected !== episodes.length)
+    return { title };
+  const items: SourceItem[] = [];
+  for (const episode of episodes) {
+    const bvid = episode?.bvid;
+    const cids = partCids(episode?.pages);
+    if (!/^BV[0-9A-Za-z]{10}$/.test(bvid || "") || !cids) return { title };
+    items.push({ bvid, title: episode.title || "", cids });
+  }
+  if (new Set(items.map((item) => item.bvid)).size !== items.length)
+    return { title };
+  return {
+    ...(season.title || title ? { title: season.title || title } : {}),
+    anchor: member,
+    items,
+  };
 }

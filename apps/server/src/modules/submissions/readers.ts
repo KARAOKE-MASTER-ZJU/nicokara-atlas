@@ -36,6 +36,12 @@ export const bilibiliReaders: SubmissionReaders = {
       });
     return result.body.item;
   },
+  async collection(query) {
+    const { items, anchor } = await bilibili.readSeasonCollection(query);
+    return items?.length
+      ? { items, page: 1, total: items.length, finished: true, anchor }
+      : { page: 1, total: null, finished: false };
+  },
   async availability(bvid, signal) {
     let body;
     try {

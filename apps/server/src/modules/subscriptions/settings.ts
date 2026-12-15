@@ -27,10 +27,12 @@ export interface AvailabilityStatus {
   lastFinishedAt: string | null;
   // 连续查不清（通常是被风控）而暂停，到这个时间之前不继续
   pausedUntil: string | null;
-  // 本次（或上次）检查的累计数字：检查的分 P、状态变化的分 P、查不清的视频
+  // 本次（或上次）检查的累计数字：检查的分 P、状态变化的分 P、查不清的视频、
+  // 顺带补收的新分 P
   checked: number;
   changed: number;
   unknown: number;
+  created: number;
   // 本次检查开始时到期的视频数与已处理的视频数（状态页的进度条）
   due: number;
   processed: number;
@@ -45,6 +47,7 @@ export const emptyStatus: AvailabilityStatus = {
   checked: 0,
   changed: 0,
   unknown: 0,
+  created: 0,
   due: 0,
   processed: 0,
   runId: null,

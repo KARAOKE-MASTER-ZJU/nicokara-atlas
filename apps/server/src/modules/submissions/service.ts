@@ -57,11 +57,19 @@ export type AvailabilityReader = (
   signal?: AbortSignal,
 ) => Promise<Availability>;
 
+/** 合集一次读全（含每个视频的完整分 P）；读不全时不给 items，调用方退回逐页读列表 */
+export type CollectionReader = (query: {
+  input: string;
+  anchor?: string;
+  signal?: AbortSignal;
+}) => Promise<SourceResult & { anchor?: string }>;
+
 export interface SubmissionReaders {
   readonly video: VideoReader;
   readonly source: SourceReader;
   readonly sourceTitle?: BilibiliClient["readSourceTitle"];
   readonly availability: AvailabilityReader;
+  readonly collection?: CollectionReader;
 }
 
 export type PartResult =

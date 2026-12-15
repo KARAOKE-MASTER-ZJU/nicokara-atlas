@@ -83,6 +83,7 @@ export interface AvailabilityStatus {
   readonly checked: number;
   readonly changed: number;
   readonly unknown: number;
+  readonly created: number;
 }
 
 export const readMaintenance = async () =>

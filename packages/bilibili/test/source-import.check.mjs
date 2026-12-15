@@ -19,6 +19,8 @@ const client = (fetcher) =>
   createBilibiliClient({ policy, fetcher: withVisitor(fetcher) });
 const readSourcePage = (input, { fetcher }) =>
   client(fetcher).readSourcePage(input);
+const readSeasonCollection = (input, { fetcher }) =>
+  client(fetcher).readSeasonCollection(input);
 
 test("links automatically identify source and ambiguous collections are rejected", () => {
   for (const [input, kind] of [
@@ -282,6 +284,138 @@ test("public favorite folders can have an empty first page or a populated page",
   assert.equal(populated.body.finished, false);
 });
 
+test("收藏夹只给分 P 数时把它带出来，供扫描和库里的条数比对", async () => {
+  const populated = await favoritePage({
+    code: 0,
+    data: {
+      info: { media_count: 2 },
+      medias: [
+        { bvid, title: "two parts", page: 2 },
+        { bvid: "BV1fpv6BaEHE", title: "one part", page: 1 },
+      ],
+      has_more: false,
+    },
+  });
+  assert.equal(populated.status, 200);
+  assert.deepEqual(
+    populated.body.items.map((item) => item.partCount),
+    [2, 1],
+  );
+});
+
+const seasonView = (overrides = {}) => ({
+  code: 0,
+  data: {
+    ugc_season: {
+      id: 456,
+      title: "合集甲",
+      ep_count: 2,
+      sections: [
+        {
+          episodes: [
+            {
+              bvid,
+              title: "群青",
+              pages: [
+                { cid: 1, page: 1 },
+                { cid: 2, page: 2 },
+              ],
+            },
+            {
+              bvid: "BV1fpv6BaEHE",
+              title: "夜に駆ける",
+              pages: [{ cid: 3, page: 1 }],
+            },
+          ],
+        },
+      ],
+      ...overrides,
+    },
+  },
+});
+
+test("合集一次读全：第一次先取列表第一页当入口，之后只读一次详情", async () => {
+  const calls = [];
+  const fetcher = async (url) => {
+    const path = new URL(url).pathname;
+    calls.push(path);
+    if (path === "/x/polymer/web-space/seasons_archives_list")
+      return Response.json({
+        code: 0,
+        data: { meta: { name: "合集甲" }, archives: [{ bvid }] },
+      });
+    assert.equal(path, "/x/web-interface/wbi/view");
+    return Response.json(seasonView());
+  };
+  const first = await readSeasonCollection(
+    { input: "https://space.bilibili.com/123/lists/456?type=season" },
+    { fetcher },
+  );
+  assert.deepEqual(
+    first.items.map((item) => [item.bvid, item.cids]),
+    [
+      [bvid, [1, 2]],
+      ["BV1fpv6BaEHE", [3]],
+    ],
+  );
+  assert.equal(first.title, "合集甲");
+  assert.equal(first.anchor, bvid);
+  assert.deepEqual(calls, [
+    "/x/polymer/web-space/seasons_archives_list",
+    "/x/web-interface/wbi/view",
+  ]);
+
+  // 记住入口以后只读一次详情
+  calls.length = 0;
+  const second = await readSeasonCollection(
+    {
+      input: "https://space.bilibili.com/123/lists/456?type=season",
+      anchor: bvid,
+    },
+    { fetcher },
+  );
+  assert.deepEqual(second.items, first.items);
+  assert.deepEqual(calls, ["/x/web-interface/wbi/view"]);
+});
+
+test("合集读不全时不给结果：总数对不上或有分 P 缺 cid 都退回逐页读", async () => {
+  const calls = [];
+  const fetcher = (body) => async (url) => {
+    calls.push(new URL(url).pathname);
+    return Response.json(body);
+  };
+  const mismatched = await readSeasonCollection(
+    {
+      input: "https://space.bilibili.com/123/lists/456?type=season",
+      anchor: bvid,
+    },
+    { fetcher: fetcher(seasonView({ ep_count: 3 })) },
+  );
+  assert.equal(mismatched.items, undefined);
+  assert.equal(calls.length, 1);
+
+  const incomplete = seasonView();
+  incomplete.data.ugc_season.sections[0].episodes[1].pages = [];
+  const missing = await readSeasonCollection(
+    {
+      input: "https://space.bilibili.com/123/lists/456?type=season",
+      anchor: bvid,
+    },
+    { fetcher: fetcher(incomplete) },
+  );
+  assert.equal(missing.items, undefined);
+
+  // 读到的不是这个合集（成员被移走）同样不算数
+  const other = await readSeasonCollection(
+    {
+      input: "https://space.bilibili.com/123/lists/456?type=season",
+      anchor: bvid,
+    },
+    { fetcher: fetcher(seasonView({ id: 999 })) },
+  );
+  assert.equal(other.items, undefined);
+});
+
 test("rules prefer part titles, use aliases, leave ambiguous matches unclassified and reject ordinary videos", () => {
   const tracks = [
     { id: "a", title: "Song Alpha", aliases: [] },
@@ -465,6 +599,48 @@ test("UP listing returns collaborations from short playback pages without fetchi
     assert.equal(body.total, null);
   }
   assert.deepEqual(calls, Array(3).fill("/x/v2/medialist/resource/list"));
+});
+
+test("UP listing carries the part cids so scans can tell whether a video is complete", async () => {
+  const fetcher = async () =>
+    Response.json({
+      code: 0,
+      data: {
+        media_list: [
+          {
+            bv_id: "BV1aa411c7mA",
+            id: 1,
+            upper: { mid: 123 },
+            title: "群青",
+            duration: 200,
+            pubtime: 100,
+            pages: [
+              { id: 1001, title: "群青" },
+              { id: 1002, title: "群青 (off vocal)" },
+            ],
+          },
+          {
+            bv_id: "BV1bb411c7mB",
+            id: 2,
+            upper: { mid: 123 },
+            title: "夜に駆ける",
+            duration: 200,
+            pubtime: 100,
+          },
+        ],
+        total_count: 2,
+        has_more: false,
+      },
+    });
+  const response = await readSourcePage(
+    { kind: "uploader", input: "123", page: 1 },
+    { fetcher },
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    response.body.items.map((item) => item.cids),
+    [[1001, 1002], undefined],
+  );
 });
 
 test("UP listing accepts an explicit empty end and rejects missing or incomplete pages", async () => {

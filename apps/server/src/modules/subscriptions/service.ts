@@ -15,6 +15,7 @@ import type {
   PartResult,
   SubmissionReaders,
 } from "@/modules/submissions/service.js";
+import type { SourceItem } from "@atlas/bilibili";
 import {
   applyAvailability,
   availabilityRunning,
@@ -134,6 +135,8 @@ type Row = {
     sinceFull?: number;
     // 受限时保存当前页的入口；页内已经写入的视频下轮会按 BV 号跳过。
     resume?: { page: number; after?: string };
+    // 合集一次读全时用来读详情的成员；读不到它的合集面板就换一个
+    anchor?: string;
   };
 };
 
@@ -472,8 +475,46 @@ function claimNext(pool: Pool) {
 }
 
 /**
- * 扫描一个订阅：按页读取来源，跳过已在库里的视频（含被排除的），
- * 新视频交给收录流水线，从详情判定为未审核或待入库。
+ * 列表里的视频中，库里还没收全分 P 的那些：缺分 P 的交给收录流水线补齐，
+ * 收全了的跳过。列表里带分 P 编号时逐个比 cid，只给分 P 数时比条数。
+ * 已排除的资源仍在表里，算已收录；被忽略（已删除）的算缺。
+ */
+async function uncollectedParts(
+  pool: Pool,
+  items: readonly SourceItem[],
+  counts: ScanResult,
+) {
+  const { rows } = await pool.query<{
+    bvid: string;
+    parts: number;
+    cids: string[];
+  }>(
+    `SELECT bvid,count(*)::int AS parts,array_agg(cid::text) AS cids
+       FROM videos WHERE bvid=ANY($1) GROUP BY bvid`,
+    [items.map((item) => item.bvid!)],
+  );
+  const existing = new Map(
+    rows.map((row) => [
+      row.bvid,
+      { parts: row.parts, cids: new Set(row.cids.map(Number)) },
+    ]),
+  );
+  for (const row of rows) counts.known += row.parts;
+  return items.filter((item) => {
+    const known = existing.get(item.bvid!);
+    if (!known) return true;
+    if (item.cids?.length)
+      return !item.cids.every((cid) => known.cids.has(cid));
+    // 收藏夹列表只有分 P 数。作者删掉分 P 时库里还留着（只标不可用），条数会比列表多，
+    // 这时不必再读详情；删一个又加一个、条数正好相等的情况留给失效检查兜底。
+    if (typeof item.partCount === "number") return known.parts < item.partCount;
+    return false;
+  });
+}
+
+/**
+ * 扫描一个订阅：按页读取来源，跳过库里已经收全分 P 的视频（含被排除的），
+ * 缺分 P 的和新视频交给收录流水线，从详情判定为未审核或待入库。
  */
 async function scan(
   pool: Pool,
@@ -499,6 +540,8 @@ async function scan(
   const resume = subscription.cursor?.resume;
   let page = resume?.page ?? 1;
   let after = resume?.after;
+  let anchor =
+    subscription.kind === "season" ? subscription.cursor?.anchor : undefined;
   let errorMessage: string | null = null;
   let cursor: Row["cursor"];
   try {
@@ -508,34 +551,16 @@ async function scan(
       complete &&
       sinceFull + 1 < fullScanEvery;
     const limit = incremental ? LATER_SCAN_PAGES : FULL_SCAN_PAGES;
-    while (page <= limit) {
-      signal.throwIfAborted();
-      const result = await readers.source({
-        kind: subscription.kind,
-        input: subscription.target,
-        page,
-        after,
-        signal,
-      });
-      signal.throwIfAborted();
-      if (!result.items) throw new Error(result.message || "来源列表读取失败");
-      const items = result.items.filter(
-        (item) => item.bvid && !item.unavailable,
+    // 列表里出现的视频还公开可见，算作刚确认过；缺分 P 的交给收录流水线补齐
+    const collectListing = async (items: readonly SourceItem[]) => {
+      const listed = items.filter((item) => item.bvid && !item.unavailable);
+      if (!listed.length) return 0;
+      await confirmListed(
+        pool,
+        listed.map((item) => item.bvid!),
       );
-      // 列表里出现的视频还公开可见，算作刚确认过
-      const bvids = items.map((item) => item.bvid!);
-      await confirmListed(pool, bvids);
-      counts.found += items.length;
-      const { rows } = await pool.query<{ bvid: string; parts: number }>(
-        "SELECT bvid,count(*)::int AS parts FROM videos WHERE bvid=ANY($1) GROUP BY bvid",
-        [bvids],
-      );
-      const known = new Set<string>();
-      for (const { bvid, parts } of rows) {
-        known.add(bvid);
-        counts.known += parts;
-      }
-      const fresh = items.filter((item) => !known.has(item.bvid!));
+      counts.found += listed.length;
+      const fresh = await uncollectedParts(pool, listed, counts);
       for (let i = 0; i < fresh.length; i += 5) {
         const { results, rejection } = await collectVideos(
           pool,
@@ -558,17 +583,60 @@ async function scan(
         signal.throwIfAborted();
         if (rejection) throw rejection;
       }
-      await updateRun(pool, run, { pages: ++pages, ...counts });
-      if (result.finished) {
-        complete = true;
-        fullPass = !incremental;
-        break;
+      return fresh.length;
+    };
+    // 合集：视频详情里的合集面板带每个视频的完整分 P，一次读完就不用翻列表
+    const whole =
+      subscription.kind === "season" && readers.collection
+        ? await readers.collection({
+            input: subscription.target,
+            anchor,
+            signal,
+          })
+        : null;
+    if (whole?.items?.length) {
+      await collectListing(whole.items);
+      pages = 1;
+      anchor = whole.anchor ?? anchor;
+      complete = true;
+      fullPass = true;
+      await updateRun(pool, run, { pages, ...counts });
+    } else {
+      while (page <= limit) {
+        signal.throwIfAborted();
+        const result = await readers.source({
+          kind: subscription.kind,
+          input: subscription.target,
+          page,
+          after,
+          signal,
+        });
+        signal.throwIfAborted();
+        if (!result.items)
+          throw new Error(result.message || "来源列表读取失败");
+        const items = result.items.filter(
+          (item) => item.bvid && !item.unavailable,
+        );
+        // 合集读不全退回逐页读时，用第一页的第一个成员当下次的入口
+        if (subscription.kind === "season" && pages === 0 && items.length)
+          anchor = items[0]!.bvid!;
+        const fresh = await collectListing(items);
+        await updateRun(pool, run, { pages: ++pages, ...counts });
+        if (result.finished) {
+          complete = true;
+          fullPass = !incremental;
+          break;
+        }
+        if (incremental && !fresh && page !== resume?.page) break;
+        page = (result.page ?? page) + 1;
+        after = result.nextSourceCursor;
       }
-      if (incremental && !fresh.length && page !== resume?.page) break;
-      page = (result.page ?? page) + 1;
-      after = result.nextSourceCursor;
     }
-    cursor = { complete, sinceFull: fullPass ? 0 : sinceFull + 1 };
+    cursor = {
+      complete,
+      sinceFull: fullPass ? 0 : sinceFull + 1,
+      ...(anchor ? { anchor } : {}),
+    };
   } catch (error) {
     if (!signal.aborted && isBilibiliRejection(error)) {
       cursor = { ...subscription.cursor, resume: { page, after } };
