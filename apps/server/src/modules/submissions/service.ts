@@ -19,6 +19,7 @@ import {
   newId,
   requireEditor,
 } from "@/modules/catalog/model.js";
+import { candidateLookup } from "@atlas/shared/rules/song-candidates";
 import { karaokeDoubts } from "@atlas/shared/rules/karaoke";
 import { inferVocal } from "@atlas/shared/rules/vocal-rules";
 import { matchSong, partText, suggestSongs } from "./match.js";
@@ -167,9 +168,10 @@ export async function collectVideos(
 ): Promise<{ results: PartResult[]; rejection?: Error }> {
   const songs = (
     await pool.query<SongIdentity>(
-      "SELECT id,title,artists,aliases FROM songs WHERE status<>'excluded'",
+      "SELECT id,title,artists,aliases FROM songs WHERE status<>'excluded' ORDER BY created_at,id",
     )
   ).rows;
+  const candidatesFor = candidateLookup(songs);
   const targetSong = songs.find((song) => song.id === songId) ?? null;
   if (songId && !targetSong) throw fail(400, "歌曲不存在", "SONG_MISSING");
 
@@ -261,7 +263,7 @@ export async function collectVideos(
         (preferTarget ? targetSong : null) ?? matchSong(songs, text);
       const linkedSongId = manual ? null : (suggested?.id ?? null);
       const suggestion = manual
-        ? suggestSongs(songs, text, suggested, targetSong)
+        ? suggestSongs(candidatesFor(text), suggested, targetSong)
         : {};
       if (known) {
         // 待入库资源可能有机器挂上的歌。人工添加先通过，关联另行确认。

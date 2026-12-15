@@ -732,7 +732,21 @@ test("按审核状态筛选：只看已审核时未审核的资源不出现，�
   );
 });
 
-test("审核同名候选和逐个曲名、别名匹配一致，按曲库顺序最多取五首", () => {
+test("审核候选先比完整度，再比演唱者、命中长度和曲名，取前五首", () => {
+  const lookup = candidateLookup([
+    ...Array.from({ length: 5 }, (_, i) => song("partial" + i, "Blue", [], [])),
+    song("longer", "Symphony", [], []),
+    { ...song("alias", "交响曲", [], []), aliases: ["Blue Symphony"] },
+    song("exact", "Blue Symphony", [], []),
+    song("artist", "Blue Symphony", ["歌手甲"], []),
+  ]);
+  assert.deepEqual(
+    lookup("【卡拉OK】Blue Symphony / 歌手甲").map((item) => item.id),
+    ["artist", "exact", "alias", "longer", "partial0"],
+  );
+});
+
+test("审核同名候选和逐个曲名、别名匹配一致，每首只出现一次", () => {
   const songs = [
     { ...song("excluded", "Palette", [], []), status: "excluded" },
     {
@@ -745,9 +759,6 @@ test("审核同名候选和逐个曲名、别名匹配一致，按曲库顺序�
       ...song("alias-kana", "二重の虹", [], []),
       aliases: ["ダブル レインボウ"],
     },
-    ...Array.from({ length: 6 }, (_, i) =>
-      song("cover" + i, "Palette", [], []),
-    ),
   ];
   const lookup = candidateLookup(songs);
   for (const title of [
@@ -760,15 +771,13 @@ test("审核同名候选和逐个曲名、别名匹配一致，按曲库顺序�
     "ダブルレインボー / Off Vocal",
     "【ニコカラ】Ｒ",
   ]) {
-    const expected = songs
-      .filter(
-        (entry) =>
-          entry.status !== "excluded" &&
-          [entry.title, ...entry.aliases].some((name) =>
-            matchesSongTitle(title, name),
-          ),
-      )
-      .slice(0, 5);
+    const expected = songs.filter(
+      (entry) =>
+        entry.status !== "excluded" &&
+        [entry.title, ...entry.aliases].some((name) =>
+          matchesSongTitle(title, name),
+        ),
+    );
     assert.deepEqual(lookup(title), expected, title);
   }
 });

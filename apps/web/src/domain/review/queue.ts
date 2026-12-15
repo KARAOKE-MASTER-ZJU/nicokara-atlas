@@ -1,9 +1,6 @@
 import { karaokeDoubts } from "@atlas/shared/rules/karaoke";
 import type { KaraokeDoubt } from "@atlas/shared/rules/karaoke";
-import {
-  prepareSongName,
-  songTitleMatcher,
-} from "@atlas/shared/rules/search-rules";
+import { candidateLookup } from "@atlas/shared/rules/song-candidates";
 import type {
   CatalogSnapshot,
   Resource,
@@ -61,35 +58,7 @@ function reasonsOf(video: Resource, song: Song | null, tab: ReviewTab) {
   return reasons;
 }
 
-function prepareCandidates(songs: readonly Song[]) {
-  return songs
-    .filter((song) => song.status !== "excluded")
-    .map((song) => ({
-      song,
-      names: [song.title, ...song.aliases].map(prepareSongName),
-    }));
-}
-
-/** 第一次显示同名候选时再整理曲名，同一份选歌列表中每个资源标题只匹配一次。 */
-export function candidateLookup(songs: readonly Song[]) {
-  let candidates: ReturnType<typeof prepareCandidates> | undefined;
-  const cache = new Map<string, Song[]>();
-  return (text: string) => {
-    const previous = cache.get(text);
-    if (previous) return previous;
-    const result: Song[] = [];
-    candidates ??= prepareCandidates(songs);
-    const matches = songTitleMatcher(text);
-    for (const { song, names } of candidates) {
-      if (names.some(matches)) {
-        result.push(song);
-        if (result.length === 5) break;
-      }
-    }
-    cache.set(text, result);
-    return result;
-  };
-}
+export { candidateLookup };
 
 /**
  * 审核页的一个分类，最新收录的在前
