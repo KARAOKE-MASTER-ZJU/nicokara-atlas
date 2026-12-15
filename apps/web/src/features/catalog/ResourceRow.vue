@@ -16,6 +16,7 @@ import BatchPickBox from "./BatchPickBox.vue";
 import ResourceEditControls from "@/features/editing/ResourceEditControls.vue";
 import { useFilterDrop } from "@/features/editing/use-filter-drop.ts";
 import { useEditingStore } from "@/features/editing/editing-store.ts";
+import { useEditingUi } from "@/features/editing/editing-ui.ts";
 import { useCatalogStore } from "./catalog-store.ts";
 import { uploaderFacet, vocalNames } from "@/domain/catalog/facets.ts";
 
@@ -51,7 +52,8 @@ const duration = computed(() => {
   if (seconds === null) return "";
   return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 });
-const edit = useEditingStore();
+const edit = useEditingStore(),
+  ui = useEditingUi();
 // UP 主名字取侧栏的 UP 主筛选项（来自 UP 主表，没有记录时是「UID 编号」）
 const uploader = computed(() =>
   props.resource.uploaderMid
@@ -94,6 +96,66 @@ const review = computed(
 const pick = computed(() => "video:" + props.resource.id);
 const drop = useFilterDrop("video", () => props.resource.id);
 const { highlighted } = drop;
+const draggable = computed(() => Boolean(props.editing && !edit.busy));
+const dragging = computed(() =>
+  Boolean(props.editing && ui.draggedVideos.value.includes(props.resource.id)),
+);
+function dragStart(event: DragEvent) {
+  if (!draggable.value || !event.dataTransfer) return;
+  if (
+    event.target instanceof Element &&
+    event.target.closest("button, input, label, select, textarea")
+  ) {
+    event.preventDefault();
+    return;
+  }
+  const selectedVideos = ui.selection.value
+    .filter((item) => item.kind === "video")
+    .map((item) => item.id);
+  const ids = selectedVideos.includes(props.resource.id)
+    ? selectedVideos
+    : [props.resource.id];
+  ui.dragged.value = "";
+  ui.draggedVideos.value = ids;
+  event.dataTransfer.setData("text/plain", ids.join(","));
+  event.dataTransfer.effectAllowed = "move";
+  const row = event.currentTarget as HTMLElement | null;
+  if (!row) return;
+  const rect = row.getBoundingClientRect();
+  const ghost = row.cloneNode(true) as HTMLElement;
+  ghost
+    .querySelectorAll(".video-edit-actions, .batch-pick")
+    .forEach((element) => element.remove());
+  if (ids.length > 1) {
+    const badge = document.createElement("span");
+    badge.className = "mini-tag";
+    badge.textContent = ids.length + " 个资源";
+    ghost.append(badge);
+  }
+  Object.assign(ghost.style, {
+    position: "fixed",
+    insetBlockStart: "-1000px",
+    insetInlineStart: "0",
+    boxSizing: "border-box",
+    inlineSize: rect.width + "px",
+    blockSize: rect.height + "px",
+    border: "1px solid var(--field-line)",
+    borderRadius: "var(--control-radius)",
+    background: "var(--surface)",
+    color: "var(--ink)",
+    pointerEvents: "none",
+  });
+  document.body.append(ghost);
+  event.dataTransfer.setDragImage(
+    ghost,
+    Math.max(0, Math.min(event.clientX - rect.left, rect.width)),
+    Math.max(0, Math.min(event.clientY - rect.top, rect.height)),
+  );
+  setTimeout(() => ghost.remove());
+}
+function dragEnd() {
+  ui.draggedVideos.value = [];
+}
 function copy() {
   if (url.value)
     emit("copy", videoShareText(displayTitle.value, url.value), true);
@@ -119,12 +181,17 @@ function chooseResource(event: MouseEvent) {
       'batch-resource-selected': batch?.picks.has(pick),
       'video-edit-row': editing,
       'drag-over': editing && highlighted,
+      'drag-source': dragging,
     }"
+    :draggable="draggable || undefined"
     @click="chooseResource"
+    @dragstart="dragStart"
+    @dragend="dragEnd"
     @dragover="drop.over"
     @dragleave="drop.leave"
     @drop="drop.drop"
     :data-resource-id="resource.id"
+    :data-drag-video="editing ? resource.id : undefined"
     :data-drop-video="editing ? resource.id : undefined"
   >
     <div class="video-info">
@@ -134,6 +201,7 @@ function chooseResource(event: MouseEvent) {
         :href="url"
         target="_blank"
         rel="noreferrer"
+        :draggable="editing ? false : undefined"
         :title="displayTitle"
         @click="openResource"
       >
@@ -146,6 +214,7 @@ function chooseResource(event: MouseEvent) {
         v-else
         class="resource-link"
         aria-disabled="true"
+        :draggable="editing ? false : undefined"
         :title="unavailable ? status : displayTitle"
         @click="unavailable && emit('unavailable')"
       >
@@ -261,6 +330,19 @@ function chooseResource(event: MouseEvent) {
   }
   .video-row:hover:not(.batch-resource-selected) {
     background: var(--surface);
+  }
+  .video-edit-row[draggable="true"] {
+    cursor: grab;
+  }
+  .video-edit-row[draggable="true"]:active {
+    cursor: grabbing;
+  }
+  .video-edit-row.drag-source {
+    background: var(--subtle);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .video-edit-row.drag-source > * {
+    opacity: 0.24;
   }
   .video-row.drag-over {
     outline: 2px dashed var(--accent);

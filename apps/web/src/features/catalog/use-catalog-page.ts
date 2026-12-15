@@ -197,6 +197,7 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
   watch(editing, () => {
     selection.leave();
     ui.dragged.value = "";
+    ui.draggedVideos.value = [];
     ui.close();
   });
   watch(

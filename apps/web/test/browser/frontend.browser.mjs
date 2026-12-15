@@ -4791,6 +4791,224 @@ try {
   assert.deepEqual(partTitleErrors, []);
   await partTitlePage.close();
 
+  // 编辑模式下拖动资源行到歌曲卡片：单条与批量移动、撤回、保存提交 songId、不接收未关联卡片和原歌曲、非编辑模式不可拖、与侧栏拖人声共存
+  const dragMovePage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const dragMoveErrors = [];
+  dragMovePage.on("pageerror", (error) => dragMoveErrors.push(error.message));
+  const dragMoveSubmitted = [];
+  let dragMoveLibrary = {
+    version: "1",
+    categories: [],
+    uploaders: [{ mid: 90001, name: "星野奏" }],
+    songs: [
+      {
+        id: "s_drag_a",
+        title: "Texting you",
+        artists: ["歌手甲"],
+        aliases: [],
+        keywords: [],
+        note: "",
+        categoryIds: [],
+        groupId: null,
+        status: "active",
+        updatedAt: stamp,
+      },
+      {
+        id: "s_drag_b",
+        title: "目标歌曲 B",
+        artists: ["歌手乙"],
+        aliases: [],
+        keywords: [],
+        note: "",
+        categoryIds: [],
+        groupId: null,
+        status: "active",
+        updatedAt: stamp,
+      },
+    ],
+    videos: [
+      {
+        id: "v_drag_a1",
+        songId: "s_drag_a",
+        bvid: "BV1DRAG0001aa",
+        cid: 101,
+        page: 1,
+        title: "Texting you 原唱",
+        partTitle: "",
+        uploaderMid: 90001,
+        durationSec: 210,
+        vocal: "on",
+        available: true,
+        priority: 10,
+        status: "reviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+      {
+        id: "v_drag_u1",
+        songId: null,
+        bvid: "BV1DRAG0002bb",
+        cid: 102,
+        page: 1,
+        title: "Texting You 未关联版 1",
+        partTitle: "",
+        uploaderMid: 90001,
+        durationSec: 205,
+        vocal: "off",
+        available: true,
+        priority: 0,
+        status: "unreviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+      {
+        id: "v_drag_u2",
+        songId: null,
+        bvid: "BV1DRAG0003cc",
+        cid: 103,
+        page: 1,
+        title: "Texting You 未关联版 2",
+        partTitle: "",
+        uploaderMid: 90001,
+        durationSec: 208,
+        vocal: "unknown",
+        available: true,
+        priority: 0,
+        status: "unreviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+    ],
+  };
+  await dragMovePage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: dragMoveLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/changes") {
+      const body = route.request().postDataJSON();
+      dragMoveSubmitted.push(body.changes);
+      const nextVideos = dragMoveLibrary.videos.map((v) => {
+        const update = body.changes.find(
+          (c) => c.type === "video.update" && c.id === v.id,
+        );
+        return update ? { ...v, ...update.data } : v;
+      });
+      dragMoveLibrary = {
+        ...dragMoveLibrary,
+        version: String(Number(dragMoveLibrary.version) + 1),
+        videos: nextVideos,
+      };
+      return route.fulfill({ json: { version: dragMoveLibrary.version } });
+    }
+    return route.continue();
+  });
+
+  await dragMovePage.goto(origin + "/");
+  await dragMovePage.locator("article[data-track-id=s_drag_a]").waitFor();
+  await dragMovePage.locator("[data-toggle-resources=s_drag_a]").click();
+  const dragRowA1 = dragMovePage.locator("[data-resource-id=v_drag_a1]");
+  await dragRowA1.waitFor();
+
+  // 非编辑模式下资源行不可拖
+  assert.equal(await dragRowA1.getAttribute("draggable"), null);
+
+  // 进入编辑模式：资源行可拖
+  await dragMovePage.locator("[data-edit-mode]").click();
+  await dragMovePage.locator("[data-save-edit]").waitFor();
+  assert.equal(await dragRowA1.getAttribute("draggable"), "true");
+
+  // 展开未关联卡片，准备测试拖放边界
+  await dragMovePage.locator("[data-toggle-resources=v_drag_u1]").click();
+  await dragMovePage.locator("[data-toggle-resources=v_drag_u2]").click();
+  const dragRowU1 = dragMovePage.locator("[data-resource-id=v_drag_u1]");
+  const dragRowU2 = dragMovePage.locator("[data-resource-id=v_drag_u2]");
+  await dragRowU1.waitFor();
+  await dragRowU2.waitFor();
+
+  const cardA = dragMovePage.locator("article[data-track-id=s_drag_a]");
+  const cardB = dragMovePage.locator("article[data-track-id=s_drag_b]");
+  const cardU1 = dragMovePage.locator("article[data-track-id=v_drag_u1]");
+
+  // 拖到未关联卡片、拖回自己所在的歌，均不生效
+  await dragRowA1.dragTo(cardU1);
+  assert.equal(
+    await dragMovePage.locator("[data-undo-edit]").isDisabled(),
+    true,
+  );
+  await dragRowA1.dragTo(cardA);
+  assert.equal(
+    await dragMovePage.locator("[data-undo-edit]").isDisabled(),
+    true,
+  );
+
+  // 拖资源到另一首歌：挂过去并可撤回
+  await dragRowA1.dragTo(cardB);
+  await dragMovePage.locator("[data-toggle-resources=s_drag_b]").click();
+  await cardB.locator("[data-resource-id=v_drag_a1]").waitFor();
+  assert.equal(await cardA.locator("[data-resource-id=v_drag_a1]").count(), 0);
+  await dragMovePage.locator("[data-undo-edit]").click();
+  await cardA.locator("[data-resource-id=v_drag_a1]").waitFor();
+
+  // 批量选中两个未关联资源，拖其中一个到「Texting you」上一起移过去
+  await dragMovePage.getByRole("button", { name: "批量选择" }).click();
+  await dragMovePage.locator("[data-batch-video=v_drag_u1]").check();
+  await dragMovePage.locator("[data-batch-video=v_drag_u2]").check();
+  await dragRowU1.dragTo(cardA);
+  await cardU1.waitFor({ state: "detached" });
+  await dragMovePage
+    .locator("article[data-track-id=v_drag_u2]")
+    .waitFor({ state: "detached" });
+  await cardA.locator("[data-resource-id=v_drag_u1]").waitFor();
+  await cardA.locator("[data-resource-id=v_drag_u2]").waitFor();
+
+  // 侧栏拖人声到资源行上仍然正常生效
+  await dragMovePage.getByRole("button", { name: "退出批量" }).click();
+  const vocalOnFacet = dragMovePage.locator('[data-drag-filter="vocal:on"]');
+  await vocalOnFacet.waitFor();
+  await vocalOnFacet.dragTo(cardA.locator("[data-resource-id=v_drag_u2]"));
+
+  // 保存更改：提交这两个资源的 songId 改动与侧栏拖入的人声改动
+  await dragMovePage.locator("[data-save-edit]").click();
+  await dragMovePage.locator("[data-save-edit]").waitFor({ state: "detached" });
+  assert.equal(dragMoveSubmitted.length, 1);
+  const songIdUpdates = dragMoveSubmitted[0]
+    .filter((c) => c.type === "video.update" && c.data.songId === "s_drag_a")
+    .map((c) => c.id)
+    .sort();
+  assert.deepEqual(songIdUpdates, ["v_drag_u1", "v_drag_u2"]);
+  const u2Update = dragMoveSubmitted[0].find(
+    (c) => c.type === "video.update" && c.id === "v_drag_u2",
+  );
+  assert.equal(u2Update?.data.vocal, "on");
+
+  assert.deepEqual(dragMoveErrors, []);
+  await dragMovePage.close();
+
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
   );
