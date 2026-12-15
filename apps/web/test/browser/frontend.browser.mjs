@@ -3188,6 +3188,101 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth + 1,
     ),
   );
+  // 状态页进行中任务和展开资源列表含超长名称时，进度和时间不撑出卡片（1200px 与 390px）
+  const longStatusName = "SuperLongStatusSubscriptionName".repeat(5);
+  queueStatusPayload.running = [
+    {
+      id: "run_long_live",
+      kind: "subscription",
+      label: longStatusName,
+      status: "running",
+      progress: { pages: 3, created: 4, known: 21, failed: 0 },
+      videoCount: 4,
+      error: null,
+      startedAt: stamp,
+      updatedAt: stamp,
+      finishedAt: null,
+    },
+  ];
+  queueStatusPayload.queuedSubscriptions = [longStatusName];
+  queueStatusPayload.recent = [
+    {
+      id: "run_long_recent",
+      kind: "subscription",
+      label: longStatusName,
+      status: "done",
+      progress: { created: 1, known: 0, failed: 0 },
+      videoCount: 1,
+      error: null,
+      startedAt: stamp,
+      updatedAt: stamp,
+      finishedAt: stamp,
+    },
+  ];
+  await queuePage.route("**/api/status/runs/*", (route) =>
+    route.fulfill({
+      json: {
+        run: queueStatusPayload.recent[0],
+        videos: [
+          {
+            id: "v_status_long",
+            bvid: "BV1Lt411x7aa",
+            page: 1,
+            title: longStatusName,
+            partTitle: "",
+            status: "unreviewed",
+            available: true,
+            songTitle: longStatusName,
+            songArtists: [longStatusName],
+          },
+        ],
+      },
+    }),
+  );
+  await queuePage.setViewportSize({ width: 1200, height: 900 });
+  await queuePage.locator("[data-status-page] .refresh-mini").click();
+  await queuePage.locator("[data-run=run_long_live]").waitFor();
+  await queuePage
+    .locator("[data-recent-run=run_long_recent] .run-toggle")
+    .click();
+  await queuePage
+    .locator("[data-recent-run=run_long_recent] .video-item")
+    .waitFor();
+  for (const width of [1200, 390]) {
+    await queuePage.setViewportSize({ width, height: 900 });
+    const runCard = await queuePage
+      .locator("[data-running]")
+      .evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+    assert(
+      runCard.sw <= runCard.cw + 2,
+      "status running card overflowed at " +
+        width +
+        ": " +
+        JSON.stringify(runCard),
+    );
+    const liveRight = await queuePage
+      .locator("[data-run=run_long_live] .live-right")
+      .evaluate((el) => el.getBoundingClientRect().right);
+    assert(liveRight <= runCard.right + 1, "live-right escaped at " + width);
+    const recentCard = await queuePage
+      .locator("[data-recent]")
+      .evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+    assert(
+      recentCard.sw <= recentCard.cw + 2,
+      "status recent card overflowed at " +
+        width +
+        ": " +
+        JSON.stringify(recentCard),
+    );
+  }
   assert.deepEqual(queueErrors, []);
   await queuePage.close();
 

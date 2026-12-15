@@ -1016,11 +1016,13 @@ const songText = (video: RunVideo) =>
   /* 后台任务：进行中的任务是浅灰子卡，右上角是进度 */
   .tasks-body {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     padding: 14px 22px 16px;
   }
   .live-task {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 9px;
     padding: 13px 15px;
     border: 1px solid var(--line);
@@ -1123,6 +1125,7 @@ const songText = (video: RunVideo) =>
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 10px;
+    min-inline-size: 0;
     padding-inline: 2px;
     font-size: 0.78rem;
   }
@@ -1375,6 +1378,7 @@ const songText = (video: RunVideo) =>
   }
   .video-link {
     display: inline-flex;
+    flex: 1 1 auto;
     align-items: center;
     gap: 5px;
     min-inline-size: 0;
@@ -1404,15 +1408,22 @@ const songText = (video: RunVideo) =>
   }
   .video-right {
     display: flex;
-    flex: none;
+    flex: 0 1 auto;
     align-items: center;
     gap: 8px;
+    min-inline-size: 0;
+    max-inline-size: 50%;
     font-size: 0.75rem;
   }
   .video-song {
+    min-inline-size: 0;
+    overflow: hidden;
     color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .tag {
+    flex: none;
     padding: 1px 7px;
     border: 1px solid var(--line);
     border-radius: 5px;
@@ -1584,6 +1595,11 @@ const songText = (video: RunVideo) =>
     }
     .video-right {
       flex-wrap: wrap;
+      max-inline-size: 100%;
+    }
+    .video-song {
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
   }
 }
