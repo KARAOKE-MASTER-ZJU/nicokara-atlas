@@ -1,9 +1,10 @@
 import type { Pool } from "pg";
 import type { Actor } from "@/modules/accounts/model.js";
 import { applyChanges } from "@/modules/catalog/changes.js";
-import type {
-  Availability,
-  SubmissionReaders,
+import {
+  collectVideos,
+  type Availability,
+  type SubmissionReaders,
 } from "@/modules/submissions/service.js";
 import {
   emptyStatus,
@@ -79,6 +80,39 @@ export async function applyAvailability(
     );
   }
   return changed;
+}
+
+/**
+ * 库里缺的分 P 交给收录流水线补齐。失效检查读到的是完整分 P 列表，缺哪个一清二楚；
+ * 分 P 标题、时长这些收录要用的信息没有，所以照常读一次视频详情。
+ * @returns 新收录的资源 id；被限流时返回 null，这一轮停下、什么都不改
+ */
+async function collectAdded(
+  pool: Pool,
+  readers: SubmissionReaders,
+  bvid: string,
+  rows: readonly VideoState[],
+  state: Availability,
+  signal?: AbortSignal,
+): Promise<string[] | null> {
+  if (state.status !== "ok") return [];
+  const known = new Set(rows.map((row) => Number(row.cid)));
+  if (state.pages.every((part) => known.has(Number(part.cid)))) return [];
+  const { results, rejection } = await collectVideos(
+    pool,
+    [{ line: bvid, id: bvid, page: null }],
+    {
+      stopOnRejection: true,
+      actor: checker,
+      readers,
+      source: "availability",
+      signal,
+    },
+  );
+  if (rejection) return null;
+  return results.flatMap((part) =>
+    part.status === "created" && "id" in part ? [part.id] : [],
+  );
 }
 
 /**
@@ -165,6 +199,7 @@ async function sweep(
     checked: status.checked,
     changed: status.changed,
     unknown: status.unknown,
+    created: status.created,
   });
 
   let unknownInRow = 0;
@@ -188,10 +223,12 @@ async function sweep(
       return { ran: true, status };
     }
     // 同一个视频的分 P 一次请求就能确认，不论各自是否到期
-    const rows = await pool.query<VideoState>(
-      "SELECT id,cid,page,available FROM videos WHERE bvid=$1 AND status<>'rejected'",
+    // 排除过的分 P 照样读出来：它不算缺，免得每轮为它多读一次视频详情
+    const all = await pool.query<VideoState & { status: string }>(
+      "SELECT id,cid,page,available,status FROM videos WHERE bvid=$1",
       [bvid],
     );
+    const rows = all.rows.filter((row) => row.status !== "rejected");
     const state = await readers.availability(bvid, signal);
     if (state.status === "limited") break;
     if (state.status === "unknown") {
@@ -218,14 +255,26 @@ async function sweep(
       continue;
     }
     unknownInRow = 0;
-    const changed = await applyAvailability(pool, rows.rows, state, checker);
+    // 作者加了分 P：这次读到的分 P 列表本来就有，顺手把库里缺的收进来。
+    // 受限时这一轮就停下，checked_at 不动，下一轮接着查。
+    const added = await collectAdded(
+      pool,
+      readers,
+      bvid,
+      all.rows,
+      state,
+      signal,
+    );
+    if (added === null) break;
+    const changed = await applyAvailability(pool, rows, state, checker);
     status = {
       ...status,
-      checked: status.checked + rows.rows.length,
+      checked: status.checked + rows.length,
       changed: status.changed + changed.length,
+      created: status.created + added.length,
       processed: status.processed + 1,
     };
-    await updateRun(pool, runId, progress(), changed);
+    await updateRun(pool, runId, progress(), [...changed, ...added]);
   }
   await writeStatus(pool, status);
   return { ran: true, status };

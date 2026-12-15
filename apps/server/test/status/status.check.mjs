@@ -452,6 +452,7 @@ test("失效检查是一条进行中的记录，暂停后接着累计进度，�
       processed: 5,
       checked: 0,
       changed: 0,
+      created: 0,
       unknown: 5,
     });
     assert.ok(current.availability.pausedUntil);
@@ -472,6 +473,7 @@ test("失效检查是一条进行中的记录，暂停后接着累计进度，�
       processed: 6,
       checked: 1,
       changed: 1,
+      created: 0,
       unknown: 5,
     });
     const detail = (await call("GET", "/status/runs/" + finished.id)).body;

@@ -720,6 +720,8 @@ test("失效检查：确定失效的标为不可用但不删除，恢复后标�
       "BV1aa411c7mA#1001": [1, false],
       "BV1cc411c7mC#1001": [2, true],
       "BV1cc411c7mC#1002": [2, false],
+      // 新出现的 1010 库里没有，顺手收进来
+      "BV1cc411c7mC#1010": [1, true],
     });
     bilibili.gone.delete("BV1aa411c7mA");
     await ageAll(db);
@@ -1098,6 +1100,79 @@ test("机器收录时不像卡拉 OK 的先待确认、不显示：要标题、�
       400,
       "歌曲没有待确认状态",
     );
+  } finally {
+    await db.end();
+  }
+});
+
+test("失效检查读到库里缺的分 P 就顺手收录，齐全时不读详情，忽略的分 P 会收回", async () => {
+  const { db, call, library, bilibili } = await setup();
+  try {
+    bilibili.upload("BV1cc411c7mC", "迷星叫 ニコカラ", 2);
+    await call("POST", "/submissions", { links: ["BV1cc411c7mC"] });
+    const parts = bilibili.videos.get("BV1cc411c7mC").parts;
+    parts.push({ page: 3, cid: 1003, part: "作者新加的一 P", duration: 200 });
+    const state = async () =>
+      Object.fromEntries(
+        (await library()).videos
+          .filter((v) => v.bvid === "BV1cc411c7mC")
+          .map((v) => [Number(v.cid), [v.page, v.source]]),
+      );
+    await ageAll(db);
+    const reads = bilibili.videoCalls.length;
+    await check(db, bilibili.readers);
+    assert.deepEqual(await state(), {
+      1001: [1, "submission"],
+      1002: [2, "submission"],
+      1003: [3, "availability"],
+    });
+    assert.ok(bilibili.videoCalls.length > reads, "收录时照常读一次详情");
+
+    // 齐全了就不读详情
+    await ageAll(db);
+    const settled = bilibili.videoCalls.length;
+    await check(db, bilibili.readers);
+    assert.equal(bilibili.videoCalls.length, settled, "分 P 齐全时不读详情");
+
+    // 忽略掉刚收的那一 P：库里少了，下次检查收回来
+    const row = (await library()).videos.find(
+      (v) => v.bvid === "BV1cc411c7mC" && Number(v.cid) === 1003,
+    );
+    await call("POST", "/changes", {
+      changes: [{ type: "video.delete", id: row.id }],
+    });
+    await ageAll(db);
+    await check(db, bilibili.readers);
+    assert.equal((await state())[1003][1], "availability", "忽略的分 P 会收回");
+
+    // 排除掉的分 P 不算缺：这一轮不读详情，也不会被收回
+    const victim = (await library()).videos.find(
+      (v) => v.bvid === "BV1cc411c7mC" && Number(v.cid) === 1002,
+    );
+    await call("PATCH", "/videos/" + victim.id, { status: "rejected" });
+    await ageAll(db);
+    const excluded = bilibili.videoCalls.length;
+    await check(db, bilibili.readers);
+    assert.equal(
+      bilibili.videoCalls.length,
+      excluded,
+      "排除的分 P 不算缺，不读详情",
+    );
+    const kept = (await library()).videos.find(
+      (v) => v.bvid === "BV1cc411c7mC" && Number(v.cid) === 1002,
+    );
+    assert.deepEqual(
+      [kept.id, kept.status],
+      [victim.id, "rejected"],
+      "排除的分 P 不会被收回",
+    );
+
+    // 受限时这一轮停下，什么都不改
+    parts.push({ page: 4, cid: 1004, part: "又加了一 P", duration: 200 });
+    bilibili.readers.availability = async () => ({ status: "limited" });
+    await ageAll(db);
+    await check(db, bilibili.readers);
+    assert.equal((await state())[1004], undefined, "受限时不收录，下轮再来");
   } finally {
     await db.end();
   }

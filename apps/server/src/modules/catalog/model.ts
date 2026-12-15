@@ -157,9 +157,10 @@ function pick<T>(
   return result as T;
 }
 
-// 资源来源：manual 手动新建，submission 提交链接，subscription:<订阅编号> 订阅扫描。
+// 资源来源：manual 手动新建，submission 提交链接，availability 失效检查补收，
+// subscription:<订阅编号> 订阅扫描。
 export const videoSourcePattern =
-  /^(?:manual|submission|subscription:[a-z0-9][a-z0-9_-]{0,63})$/i;
+  /^(?:manual|submission|availability|subscription:[a-z0-9][a-z0-9_-]{0,63})$/i;
 
 // 外部数据库里的编号：来源:类型:编号，如 llfans:version:123（docs/importer.md §2）
 export const externalRefPattern = /^[a-z0-9]+(:[\w.-]+)+$/;

@@ -84,6 +84,7 @@ export function runSummary(run: TaskRun) {
           "已查 " + p("processed") + " / " + p("due") + " 个视频",
           optional("状态变化", "changed"),
           optional("查不清", "unknown"),
+          optional("新收分 P", "created"),
         ]
       : run.kind === "subscription"
         ? [

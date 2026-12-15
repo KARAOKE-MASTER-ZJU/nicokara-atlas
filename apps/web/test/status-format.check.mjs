@@ -54,6 +54,12 @@ test("最近动态的标题与结果：为 0 的次要数字不写；进行中�
   );
   assert.equal(
     runSummary(
+      run("availability", { due: 3, processed: 3, changed: 0, created: 2 }),
+    ),
+    "已查 3 / 3 个视频 · 新收分 P 2",
+  );
+  assert.equal(
+    runSummary(
       run("submission", { created: 3, known: 0, excluded: 1, failed: 0 }),
     ),
     "新收录 3 · 已排除 1",
