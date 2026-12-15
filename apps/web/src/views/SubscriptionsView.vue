@@ -1077,6 +1077,7 @@ const statusTone = computed(() => {
   }
   .sub-item {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 11px;
     padding: 16px 22px;
   }

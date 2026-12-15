@@ -2001,6 +2001,29 @@ try {
     { name: "星野奏卡拉OK频道" },
     { name: "星野奏卡拉OK频道" },
   ]);
+
+  // 订阅名和来源很长时，开关、扫描、删除和扫描间隔仍在卡片里
+  subItem = {
+    ...subItem,
+    kind: "season",
+    name: "合集·ニコカラ·阿ni搜恩(洞哔曲)/卡拉OK字幕合集".repeat(3),
+    target:
+      "https://space.bilibili.com/4474587/lists/6710505?type=season&" +
+      "x".repeat(120),
+  };
+  await subPage.reload();
+  await subRow.locator(".sub-controls").waitFor();
+  const subCard = await subPage
+    .locator("[data-subscriptions-page] .card")
+    .first()
+    .evaluate((el) => el.getBoundingClientRect().right);
+  for (const part of [".sub-controls", ".sub-foot-right"])
+    assert(
+      (await subRow
+        .locator(part)
+        .evaluate((el) => el.getBoundingClientRect().right)) <= subCard,
+      part,
+    );
   await subPage.close();
 
   // 收藏与偏好资源：乐观更新、按项锁定可连点、失败回滚且不影响并发项、成功后不再重下收藏夹
