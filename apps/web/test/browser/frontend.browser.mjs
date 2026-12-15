@@ -4262,19 +4262,56 @@ try {
   );
   await g1.getByText("右代宫初音", { exact: true }).waitFor();
   await g1.getByText("2 个订阅", { exact: true }).waitFor();
-  await g1.getByText("正在扫描", { exact: true }).waitFor();
-  await g1.getByText("排队中 1", { exact: true }).waitFor();
+  await g1
+    .locator(".sub-group-foot")
+    .getByText("正在扫描", { exact: true })
+    .waitFor();
+  await g1
+    .locator(".sub-group-foot")
+    .getByText("排队中 1", { exact: true })
+    .waitFor();
+  await g1
+    .locator(".sub-group-foot")
+    .getByText("2 个合集", { exact: true })
+    .waitFor();
   const g2 = subGroupPage.locator(
     "[data-subscription-group='uploader:4474587']",
   );
   await g2.getByText("UP 主 4474587", { exact: true }).waitFor();
-  await g2.getByText("1 个出错", { exact: true }).waitFor();
+  await g2
+    .locator(".sub-group-foot")
+    .getByText("1 个出错", { exact: true })
+    .waitFor();
+  await g2
+    .locator(".sub-group-foot")
+    .getByText("合集 1、收藏夹 1", { exact: true })
+    .waitFor();
   const gOther = subGroupPage.locator("[data-subscription-group='other']");
   await gOther.getByText("其他", { exact: true }).waitFor();
   await gOther.getByText("2 个订阅", { exact: true }).waitFor();
+  await gOther
+    .locator(".sub-group-foot")
+    .getByText("视频分 P 1、收藏夹 1", { exact: true })
+    .waitFor();
 
-  // 点展开：组内订阅按添加顺序显示且操作按钮可用，桌面和 390px 手机均无横向溢出
+  // 收起态分组与单条订阅均为统一轻双行，高度节奏一致
+  const g1Height = await g1.evaluate((el) => el.getBoundingClientRect().height);
+  const singleHeight = await subGroupPage
+    .locator("[data-subscription=sg_single_1]")
+    .evaluate((el) => el.getBoundingClientRect().height);
+  assert(
+    Math.abs(g1Height - singleHeight) <= 12,
+    "collapsed group and single row height diverged: " +
+      JSON.stringify({ g1Height, singleHeight }),
+  );
+
+  // 点展开：隐藏收起态摘要副行、状态留在组头并展开子项，桌面和 390px 手机均无横向溢出
   await g1.locator("[data-toggle-sub-group='uploader:33091201']").click();
+  assert.equal(await g1.locator(".sub-group-foot").count(), 0);
+  await g1
+    .locator(".sub-group-status")
+    .getByText("正在扫描", { exact: true })
+    .waitFor();
   await subGroupPage.locator("[data-subscription=sg_u1_1]").waitFor();
   await subGroupPage.locator("[data-subscription=sg_u1_2]").waitFor();
   await g2.locator("[data-toggle-sub-group='uploader:4474587']").click();

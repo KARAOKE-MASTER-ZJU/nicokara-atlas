@@ -415,7 +415,37 @@ type SubscriptionEntry =
       queued: number;
       errors: number;
       allOff: boolean;
+      kindSummary: string;
+      latestRunAt: string | null;
     };
+
+function kindBreakdown(items: Subscription[]) {
+  const counts = new Map<SubscriptionKind, number>();
+  for (const item of items) {
+    counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([kind, count]) =>
+      counts.size === 1
+        ? count + " 个" + kindNames[kind]
+        : kindNames[kind] + " " + count,
+    )
+    .join("、");
+}
+
+function latestGroupRun(items: Subscription[]) {
+  let best: string | null = null;
+  let bestTime = -Infinity;
+  for (const item of items) {
+    if (!item.lastRunAt) continue;
+    const ms = Date.parse(item.lastRunAt);
+    if (Number.isFinite(ms) && ms > bestTime) {
+      bestTime = ms;
+      best = item.lastRunAt;
+    }
+  }
+  return best;
+}
 
 const expandedGroups = ref<Set<string>>(new Set());
 
@@ -484,6 +514,8 @@ const entries = computed<SubscriptionEntry[]>(() => {
       queued,
       errors,
       allOff,
+      kindSummary: kindBreakdown(items),
+      latestRunAt: latestGroupRun(items),
     };
   };
   const out: SubscriptionEntry[] = [];
@@ -646,57 +678,111 @@ const statusTone = computed(() => {
           "
         >
           <div v-if="entry.kind === 'group'" class="sub-group-head">
-            <div class="sub-group-main" @click="toggleGroup(entry.key)">
-              <span class="status-dot" :data-state="entry.dot"></span>
-              <div class="sub-group-text">
-                <span class="sub-group-title-line">
-                  <span class="sub-group-name" :title="entry.name">{{
-                    entry.name
-                  }}</span>
-                  <span class="sub-group-count"
-                    >{{ entry.items.length }} 个订阅</span
-                  >
-                </span>
-                <span
-                  v-if="
-                    entry.scanning ||
-                    entry.queued ||
-                    entry.errors ||
-                    entry.allOff
-                  "
-                  class="sub-group-status"
-                >
-                  <span v-if="entry.scanning" class="scan-state is-scanning"
-                    ><AtlasIcon name="refresh" class="scan-spin" />{{
-                      entry.scanning > 1
-                        ? "正在扫描 " + entry.scanning
-                        : "正在扫描"
-                    }}</span
-                  >
-                  <span v-if="entry.queued" class="scan-state is-queued"
-                    ><AtlasIcon name="clock" />排队中 {{ entry.queued }}</span
-                  >
-                  <span v-if="entry.errors" class="group-err"
-                    ><AtlasIcon name="alert" />{{ entry.errors }} 个出错</span
-                  >
+            <div class="sub-group-top">
+              <div class="sub-group-main" @click="toggleGroup(entry.key)">
+                <span class="status-dot" :data-state="entry.dot"></span>
+                <div class="sub-group-text">
+                  <span class="sub-group-title-line">
+                    <span class="sub-group-name" :title="entry.name">{{
+                      entry.name
+                    }}</span>
+                    <span class="sub-group-count"
+                      >{{ entry.items.length }} 个订阅</span
+                    >
+                  </span>
                   <span
-                    v-else-if="!entry.scanning && !entry.queued && entry.allOff"
-                    class="group-off"
-                    >已全部停用</span
+                    v-if="
+                      expandedGroups.has(entry.key) &&
+                      (entry.scanning ||
+                        entry.queued ||
+                        entry.errors ||
+                        entry.allOff)
+                    "
+                    class="sub-group-status"
                   >
-                </span>
+                    <span v-if="entry.scanning" class="scan-state is-scanning"
+                      ><AtlasIcon name="refresh" class="scan-spin" />{{
+                        entry.scanning > 1
+                          ? "正在扫描 " + entry.scanning
+                          : "正在扫描"
+                      }}</span
+                    >
+                    <span v-if="entry.queued" class="scan-state is-queued"
+                      ><AtlasIcon name="clock" />排队中 {{ entry.queued }}</span
+                    >
+                    <span v-if="entry.errors" class="group-err"
+                      ><AtlasIcon name="alert" />{{ entry.errors }} 个出错</span
+                    >
+                    <span
+                      v-else-if="
+                        !entry.scanning && !entry.queued && entry.allOff
+                      "
+                      class="group-off"
+                      >已全部停用</span
+                    >
+                  </span>
+                </div>
               </div>
+              <button
+                type="button"
+                class="group-toggle"
+                :aria-expanded="expandedGroups.has(entry.key)"
+                :data-toggle-sub-group="entry.key"
+                @click="toggleGroup(entry.key)"
+              >
+                {{ expandedGroups.has(entry.key) ? "收起" : "展开"
+                }}<AtlasIcon name="chevron" />
+              </button>
             </div>
-            <button
-              type="button"
-              class="group-toggle"
-              :aria-expanded="expandedGroups.has(entry.key)"
-              :data-toggle-sub-group="entry.key"
+            <div
+              v-if="!expandedGroups.has(entry.key)"
+              class="sub-group-foot"
               @click="toggleGroup(entry.key)"
             >
-              {{ expandedGroups.has(entry.key) ? "收起" : "展开"
-              }}<AtlasIcon name="chevron" />
-            </button>
+              <template v-if="entry.scanning"
+                ><span class="scan-state is-scanning"
+                  ><AtlasIcon name="refresh" class="scan-spin" />{{
+                    entry.scanning > 1
+                      ? "正在扫描 " + entry.scanning
+                      : "正在扫描"
+                  }}</span
+                ></template
+              >
+              <template v-if="entry.queued"
+                ><span v-if="entry.scanning" class="dot-sep">·</span
+                ><span class="scan-state is-queued"
+                  ><AtlasIcon name="clock" />排队中 {{ entry.queued }}</span
+                ></template
+              >
+              <template v-if="entry.errors"
+                ><span v-if="entry.scanning || entry.queued" class="dot-sep"
+                  >·</span
+                ><span class="group-err"
+                  ><AtlasIcon name="alert" />{{ entry.errors }} 个出错</span
+                ></template
+              >
+              <template
+                v-else-if="!entry.scanning && !entry.queued && entry.allOff"
+                ><span class="group-off">已全部停用</span></template
+              >
+              <span
+                v-if="
+                  entry.scanning || entry.queued || entry.errors || entry.allOff
+                "
+                class="dot-sep"
+                >·</span
+              >
+              <span>{{ entry.kindSummary }}</span>
+              <template v-if="entry.latestRunAt"
+                ><span class="dot-sep">·</span
+                ><span
+                  >最近扫描 <strong>{{ ago(entry.latestRunAt) }}</strong></span
+                ></template
+              >
+              <template v-else-if="!entry.scanning && !entry.queued"
+                ><span class="dot-sep">·</span><span>尚未扫描</span></template
+              >
+            </div>
           </div>
           <ul
             v-if="entry.kind === 'single' || expandedGroups.has(entry.key)"
@@ -1258,7 +1344,7 @@ const statusTone = computed(() => {
     font-size: var(--text-small);
   }
 
-  /* 订阅条目：上层身份与主操作，下层浅灰托盘放状态与选项 */
+  /* 订阅条目：单条与收起组统一为白底双行（主行 + 浅灰副行），不套灰框 */
   .sub-list,
   .sub-single-wrap {
     list-style: none;
@@ -1269,10 +1355,9 @@ const statusTone = computed(() => {
     border-block-start: 1px solid var(--line);
   }
   .sub-group-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
     padding: 14px 22px;
     background: var(--surface);
     transition: background-color 120ms var(--ease-out);
@@ -1281,7 +1366,29 @@ const statusTone = computed(() => {
     background: color-mix(in srgb, var(--subtle) 65%, var(--surface));
   }
   .sub-group.is-open .sub-group-head {
-    padding-block-end: 10px;
+    padding-block-end: 8px;
+  }
+  .sub-group-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    min-inline-size: 0;
+  }
+  .sub-group-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    min-block-size: 26px;
+    padding-inline-start: 16px;
+    color: var(--muted);
+    font-size: var(--text-small);
+    cursor: pointer;
+  }
+  .sub-group-foot strong {
+    color: var(--secondary);
+    font-weight: 500;
   }
   .sub-group-main {
     display: flex;
@@ -1382,7 +1489,7 @@ const statusTone = computed(() => {
   .sub-group-items::before {
     content: "";
     position: absolute;
-    inset-block: 0 18px;
+    inset-block: 0 14px;
     inset-inline-start: 25px;
     inline-size: 2px;
     border-radius: 999px;
@@ -1392,16 +1499,17 @@ const statusTone = computed(() => {
   .sub-item {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 11px;
-    padding: 16px 22px;
+    gap: 6px;
+    padding: 14px 22px;
   }
   .sub-item.is-grouped {
-    padding: 12px 0;
+    gap: 5px;
+    padding: 11px 0;
     border-block-start: 1px solid var(--line);
   }
   .sub-group-items > .sub-item.is-grouped:first-child {
     border-block-start: 0;
-    padding-block-start: 6px;
+    padding-block-start: 4px;
   }
   .sub-item.is-disabled:not(.is-editing) .sub-identity,
   .sub-item.is-disabled .sub-foot-left {
@@ -1718,9 +1826,8 @@ const statusTone = computed(() => {
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 8px 12px;
-    border-radius: 8px;
-    background: var(--subtle);
+    min-block-size: 26px;
+    padding: 0 0 0 16px;
     font-size: var(--text-small);
   }
   .sub-foot-left {
@@ -1978,9 +2085,15 @@ const statusTone = computed(() => {
       grid-template-columns: minmax(0, 1fr);
     }
     .sub-group-head {
+      padding: 13px 14px;
+    }
+    .sub-group-top {
       flex-wrap: wrap;
       row-gap: 8px;
-      padding: 13px 14px;
+    }
+    .sub-foot,
+    .sub-group-foot {
+      padding-inline-start: 0;
     }
     .sub-group-main {
       flex: 1 1 0;
