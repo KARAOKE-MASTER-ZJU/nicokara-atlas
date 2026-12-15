@@ -2709,6 +2709,161 @@ try {
   assert.equal(await ignorePage.locator("[data-ignore-video]").count(), 0);
   assert.equal(await ignorePage.locator("[data-batch-ignore]").count(), 0);
   assert.deepEqual(ignoreErrors, []);
+  // 超长标题、分 P 标题、歌名、演唱者和报错链接不把按钮挤出审核卡片（桌面 1200px 与手机 390px）
+  const longToken = "SuperLongUnbreakableTokenWithoutSpaces".repeat(4);
+  const longUrl =
+    "https://space.bilibili.com/4474587/lists/6710505?x=" + "a".repeat(120);
+  const longSong = {
+    ...sampleLibrary.songs[0],
+    id: "s_long_rev",
+    title: "超长曲名·ニコカラ·阿ni搜恩(洞哔曲)/卡拉OK字幕".repeat(3),
+    artists: [longToken],
+  };
+  const longReviewPage = await browser.newPage({
+    viewport: { width: 1200, height: 900 },
+    reducedMotion: "reduce",
+  });
+  await longReviewPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({
+        json: { ...sampleLibrary, songs: [longSong] },
+      });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/status")
+      return route.fulfill({ json: statusPayload });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/review/queue")
+      return route.fulfill({
+        json: {
+          version: "10",
+          reports: [
+            {
+              id: 77,
+              videoId: "v_long_r",
+              kind: "wrong_song",
+              note: longUrl,
+              reporter: "user:tester",
+              createdAt: stamp,
+            },
+          ],
+          excludedCounts: { songs: 0, videos: 0 },
+          songs: [longSong],
+          uploaders: [{ mid: 12345678, name: longToken }],
+          videos: [
+            {
+              id: "v_long_u",
+              songId: "s_long_rev",
+              bvid: "BV1Lt411x7aa",
+              cid: 501,
+              page: 1,
+              title: longToken,
+              partTitle: longUrl,
+              uploaderMid: 12345678,
+              durationSec: 256,
+              vocal: "off",
+              available: true,
+              priority: 0,
+              status: "unreviewed",
+              keywords: [],
+              sourceTags: [],
+              updatedAt: stamp,
+            },
+            {
+              id: "v_long_r",
+              songId: "s_long_rev",
+              bvid: "BV1rT411z7M5",
+              cid: 502,
+              page: 1,
+              title: longToken,
+              partTitle: "",
+              uploaderMid: 12345678,
+              durationSec: 215,
+              vocal: "off",
+              available: true,
+              priority: 0,
+              status: "reviewed",
+              keywords: [],
+              sourceTags: [],
+              updatedAt: stamp,
+            },
+          ],
+        },
+      });
+    return route.continue();
+  });
+  await longReviewPage.goto(origin + "/review");
+  await longReviewPage.locator("[data-review-item=v_long_u]").waitFor();
+  for (const width of [1200, 390]) {
+    await longReviewPage.setViewportSize({ width, height: 900 });
+    const panelRight = await longReviewPage
+      .locator(".review-panel")
+      .evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+    assert(
+      panelRight.sw <= panelRight.cw + 2,
+      "review-panel overflowed at " + width + ": " + JSON.stringify(panelRight),
+    );
+    for (const sel of [
+      "[data-review-item=v_long_u] .linked button",
+      "[data-approve-video=v_long_u]",
+      "[data-ignore-video=v_long_u]",
+    ]) {
+      const btnRight = await longReviewPage
+        .locator(sel)
+        .last()
+        .evaluate((el) => el.getBoundingClientRect().right);
+      assert(
+        btnRight <= panelRight.right + 1,
+        sel + " escaped review-panel at " + width,
+      );
+    }
+  }
+  await longReviewPage.locator("[data-review-tab=reported]").click();
+  await longReviewPage.locator("[data-review-item=v_long_r]").waitFor();
+  for (const width of [1200, 390]) {
+    await longReviewPage.setViewportSize({ width, height: 900 });
+    const panel = await longReviewPage
+      .locator(".review-panel")
+      .evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+    assert(
+      panel.sw <= panel.cw + 2,
+      "reported review-panel overflowed at " + width,
+    );
+    const resolveRight = await longReviewPage
+      .locator("[data-resolve-video=v_long_r]")
+      .evaluate((el) => el.getBoundingClientRect().right);
+    assert(
+      resolveRight <= panel.right + 1,
+      "resolve button escaped at " + width,
+    );
+  }
+  await longReviewPage.close();
+
   await ignorePage.close();
 
   // 订阅扫描停止：点「停止扫描」发出 /stop 并回到普通状态；状态页 stopped 记录显示「已停止」而非「失败」

@@ -1783,6 +1783,7 @@ const emptyText = {
   }
   .item-main {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     flex: 1;
     min-inline-size: 0;
     gap: 8px;
@@ -1819,6 +1820,10 @@ const emptyText = {
     margin-block-start: -4px;
     color: var(--muted);
     font-size: var(--text-small);
+  }
+  .item-meta > span {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
   }
   .item-meta > span + span::before {
     content: "·";
@@ -1876,6 +1881,10 @@ const emptyText = {
     color: var(--danger);
     font-size: var(--text-small);
   }
+  .report-bar > span {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
   .report-bar b {
     font-weight: 600;
   }
@@ -1894,6 +1903,7 @@ const emptyText = {
   }
   .song-name {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-inline-size: 0;
   }
   .song-name.inline {
@@ -1901,9 +1911,14 @@ const emptyText = {
     flex: 1;
     align-items: baseline;
     gap: 8px;
+    min-inline-size: 0;
   }
   .song-name b {
-    flex: none;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--ink);
     font-size: var(--text-body);
     font-weight: 600;
@@ -2129,11 +2144,13 @@ const emptyText = {
   .excluded-title {
     color: var(--ink);
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
   .excluded-artist {
     margin-block-start: -6px;
     color: var(--muted);
     font-size: var(--text-small);
+    overflow-wrap: anywhere;
   }
   .item-actions button {
     min-inline-size: 64px;
