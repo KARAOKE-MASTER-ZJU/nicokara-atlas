@@ -4543,6 +4543,233 @@ try {
   assert.deepEqual(vocalStatusErrors, []);
   await vocalStatusPage.close();
 
+  // 曲库分 P 标题：资源行分 P 在前且同名不重复、复制分享带分 P、未关联卡片用分 P 标题且搜总标题能找到、手机宽度不溢出
+  const partTitlePage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const partTitleErrors = [];
+  partTitlePage.on("pageerror", (error) => partTitleErrors.push(error.message));
+  await partTitlePage.addInitScript(() => {
+    window.__copiedTexts = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copiedTexts.push(text);
+        },
+      },
+    });
+  });
+  const partTitleLibrary = {
+    version: "1",
+    categories: [],
+    uploaders: [
+      { mid: 70001, name: "星野奏" },
+      { mid: 70002, name: "草菇烧笋" },
+    ],
+    songs: [
+      {
+        id: "s_sn",
+        title: "SUPER NOVA",
+        artists: ["765PRO ALLSTARS"],
+        aliases: [],
+        keywords: [],
+        note: "",
+        categoryIds: [],
+        groupId: null,
+        status: "active",
+        updatedAt: stamp,
+      },
+    ],
+    videos: [
+      {
+        id: "v_sn_p1",
+        songId: "s_sn",
+        bvid: "BV1SUPER01aa",
+        cid: 11,
+        page: 1,
+        title: "SUPER NOVA",
+        partTitle: "unit live ver",
+        uploaderMid: 70001,
+        durationSec: 228,
+        vocal: "on",
+        available: true,
+        priority: 10,
+        status: "reviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+      {
+        id: "v_sn_p2",
+        songId: "s_sn",
+        bvid: "BV1SUPER01aa",
+        cid: 12,
+        page: 2,
+        title: "SUPER NOVA",
+        partTitle: "SUPER NOVA",
+        uploaderMid: 70001,
+        durationSec: 225,
+        vocal: "off",
+        available: true,
+        priority: 5,
+        status: "reviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+      {
+        id: "v_sn_long",
+        songId: "s_sn",
+        bvid: "BV1SUPER02bb",
+        cid: 13,
+        page: 3,
+        title:
+          "【日K投屏/罗马音假名双语字幕】SUPER NOVA / 偶像大师百万现场 纯K练歌自制版",
+        partTitle: "Off Vocal (无导唱)",
+        uploaderMid: 70001,
+        durationSec: 226,
+        vocal: "off",
+        available: true,
+        priority: 1,
+        status: "unreviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+      {
+        id: "v_cg_p29",
+        songId: null,
+        bvid: "BV1CAOGU01aa",
+        cid: 29,
+        page: 29,
+        title: "纯K投屏教程之草菇烧笋制作",
+        partTitle: "ゴキゲンParty Night",
+        uploaderMid: 70002,
+        durationSec: 258,
+        vocal: "off",
+        available: true,
+        priority: 0,
+        status: "unreviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+      {
+        id: "v_cg_p30",
+        songId: null,
+        bvid: "BV1CAOGU01aa",
+        cid: 30,
+        page: 30,
+        title: "纯K投屏教程之草菇烧笋制作",
+        partTitle: "ミツボシ☆☆★",
+        uploaderMid: 70002,
+        durationSec: 252,
+        vocal: "off",
+        available: true,
+        priority: 0,
+        status: "unreviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+    ],
+  };
+  await partTitlePage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: partTitleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({ status: 401, json: { error: "未登录" } });
+    return route.continue();
+  });
+
+  await partTitlePage.goto(origin + "/");
+  await partTitlePage.locator("article[data-track-id=s_sn]").waitFor();
+  await partTitlePage.locator("[data-toggle-resources=s_sn]").click();
+
+  const p1Row = partTitlePage.locator("[data-resource-id=v_sn_p1]");
+  const p2Row = partTitlePage.locator("[data-resource-id=v_sn_p2]");
+  await p1Row
+    .locator(".resource-main")
+    .getByText("unit live ver", { exact: true })
+    .waitFor();
+  await p1Row
+    .locator(".resource-parent")
+    .getByText("SUPER NOVA", { exact: true })
+    .waitFor();
+  await p2Row
+    .locator(".resource-main")
+    .getByText("SUPER NOVA", { exact: true })
+    .waitFor();
+  assert.equal(await p2Row.locator(".resource-parent").count(), 0);
+  const p2Meta = await p2Row.locator(".resource-meta-text").textContent();
+  assert(p2Meta?.includes("P2"), p2Meta);
+
+  // 复制分享文本：有独立分 P 时带「分 P · 总标题」，同名时不重复
+  await p1Row
+    .locator("button.video-copy[aria-label='复制视频完整分享文本']")
+    .click();
+  await p2Row
+    .locator("button.video-copy[aria-label='复制视频完整分享文本']")
+    .click();
+  const copied = await partTitlePage.evaluate(() => window.__copiedTexts);
+  assert.equal(copied.length, 2);
+  assert(copied[0].startsWith("【unit live ver · SUPER NOVA】 "), copied[0]);
+  assert(copied[1].startsWith("【SUPER NOVA】 "), copied[1]);
+
+  // 未关联歌曲合集分 P：卡片主标题为分 P 标题，副行含 P 号与总标题，搜总标题仍能找到全部分 P
+  const p29Card = partTitlePage.locator("article[data-track-id=v_cg_p29]");
+  const p30Card = partTitlePage.locator("article[data-track-id=v_cg_p30]");
+  await p29Card
+    .locator("h2")
+    .getByText("ゴキゲンParty Night", { exact: true })
+    .waitFor();
+  await p30Card
+    .locator("h2")
+    .getByText("ミツボシ☆☆★", { exact: true })
+    .waitFor();
+  const p29Meta = await p29Card.locator(".track-unattached-meta").textContent();
+  assert(p29Meta?.includes("未关联歌曲"), p29Meta);
+  assert(p29Meta?.includes("P29"), p29Meta);
+  assert(p29Meta?.includes("纯K投屏教程之草菇烧笋制作"), p29Meta);
+
+  // 手机 390px 宽度不溢出
+  await partTitlePage.setViewportSize({ width: 390, height: 844 });
+  await partTitlePage.locator("[data-toggle-resources=v_cg_p29]").click();
+  await partTitlePage.locator("[data-resource-id=v_cg_p29]").waitFor();
+  const mobileOverflow = await partTitlePage.evaluate(() => ({
+    sw: document.documentElement.scrollWidth,
+    cw: document.documentElement.clientWidth,
+  }));
+  assert(
+    mobileOverflow.sw <= mobileOverflow.cw + 2,
+    "catalog part-title overflowed at 390px: " + JSON.stringify(mobileOverflow),
+  );
+
+  // 搜视频总标题「草菇烧笋」，仍能搜出两张分 P 卡片且不出现 SUPER NOVA
+  await partTitlePage.setViewportSize({ width: 1200, height: 844 });
+  await partTitlePage.locator("#search").fill("草菇烧笋");
+  await partTitlePage
+    .locator("article[data-track-id=s_sn]")
+    .waitFor({ state: "detached" });
+  await p29Card.waitFor();
+  await p30Card.waitFor();
+
+  assert.deepEqual(partTitleErrors, []);
+  await partTitlePage.close();
+
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
   );

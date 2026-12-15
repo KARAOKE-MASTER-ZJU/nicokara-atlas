@@ -5,6 +5,7 @@ import type {
   CatalogVideo,
 } from "@atlas/shared/rules/catalog";
 import type { CatalogSnapshot, Category, Resource, Song } from "./model.ts";
+import { distinctPartTitle } from "./resources.ts";
 
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -99,12 +100,13 @@ export const withUrl = (video: CatalogVideo): Resource => ({
 export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
   const songs: Song[] = [...snapshot.songs];
   for (const video of snapshot.videos)
-    if (!video.songId)
+    if (!video.songId) {
+      const part = distinctPartTitle(video);
       songs.push({
         id: video.id,
-        title: video.title,
+        title: part || video.title,
         artists: [],
-        aliases: video.partTitle ? [video.partTitle] : [],
+        aliases: part && video.title.trim() ? [video.title] : [],
         keywords: [],
         groupId: null,
         note: "",
@@ -113,6 +115,7 @@ export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
         updatedAt: video.updatedAt,
         unattached: true,
       });
+    }
   return { ...snapshot, songs };
 }
 

@@ -4,6 +4,25 @@ export function resourceUnavailable(resource: Resource) {
   return !resource.available;
 }
 
+/** 分 P 标题与视频总标题不同时返回修剪后的分 P 标题，否则返回空字符串 */
+export function distinctPartTitle(
+  resource: Pick<Resource, "title" | "partTitle">,
+) {
+  const part = resource.partTitle.trim();
+  const title = resource.title.trim();
+  return part && part !== title ? part : "";
+}
+
+/** 资源行、复制分享与点歌共用的显示名：有独立分 P 标题时写「分 P 标题 · 总标题」 */
+export function resourceDisplayTitle(
+  resource: Pick<Resource, "title" | "partTitle">,
+) {
+  const part = distinctPartTitle(resource);
+  const title = resource.title.trim();
+  if (!part) return title;
+  return title ? part + " · " + title : part;
+}
+
 /**
  * 同一首歌内的资源顺序：已审核在前，再按权重从高到低
  * 未审核的资源照常显示，只是排在后面
