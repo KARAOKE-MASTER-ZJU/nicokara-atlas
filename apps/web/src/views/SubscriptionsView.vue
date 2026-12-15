@@ -1147,6 +1147,7 @@ const statusTone = computed(() => {
     }
   }
   .sub-name-btn {
+    min-inline-size: 0;
     min-block-size: 28px;
     max-inline-size: 100%;
     margin-inline: -6px -4px;
@@ -1435,7 +1436,9 @@ const statusTone = computed(() => {
     }
   }
   .sub-error {
+    min-inline-size: 0;
     color: var(--danger);
+    overflow-wrap: anywhere;
   }
   .sub-foot-right {
     display: flex;

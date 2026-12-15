@@ -835,6 +835,7 @@ function close() {
   }
   .category-field {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     min-inline-size: 0;
     margin: 0;
@@ -861,6 +862,7 @@ function close() {
   /* 已选条、搜索、分类树收在同一个框里 */
   .category-picker {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-inline-size: 0;
     border: 1px solid var(--field-line);
     border-radius: var(--control-radius);
@@ -972,6 +974,7 @@ function close() {
   /* 和侧栏的分类树同一套：箭头、16px 缩进、引导线，勾上的行浅品红底 */
   .category-tree {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: 1px;
     max-block-size: 172px;
@@ -1174,6 +1177,7 @@ function close() {
     margin: 0;
     padding: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     max-block-size: 18rem;
     overflow: auto;
     border: 1px solid var(--line);
@@ -1191,6 +1195,7 @@ function close() {
   }
   .row-main {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     flex: 1;
     min-inline-size: 0;
     gap: 2px;
@@ -1339,6 +1344,7 @@ function close() {
   .error-text {
     color: var(--danger);
     font-size: 12px;
+    overflow-wrap: anywhere;
   }
   :global([data-association-page] .dialog-body) {
     min-block-size: 0;

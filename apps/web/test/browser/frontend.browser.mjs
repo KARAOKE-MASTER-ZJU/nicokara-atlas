@@ -2145,28 +2145,46 @@ try {
     { name: "星野奏卡拉OK频道" },
   ]);
 
-  // 订阅名和来源很长时，开关、扫描、删除和扫描间隔仍在卡片里
+  // 订阅名、来源和报错链接很长时，卡片不溢出且开关、扫描、删除和扫描间隔仍在卡片里
   subItem = {
     ...subItem,
     kind: "season",
-    name: "合集·ニコカラ·阿ni搜恩(洞哔曲)/卡拉OK字幕合集".repeat(3),
+    name: "SuperLongSubscriptionNameWithoutSpaces".repeat(4),
     target:
       "https://space.bilibili.com/4474587/lists/6710505?type=season&" +
       "x".repeat(120),
+    lastError:
+      "https://api.bilibili.com/x/polymer/web-space/seasons_archives_list?err=" +
+      "e".repeat(120),
   };
   await subPage.reload();
   await subRow.locator(".sub-controls").waitFor();
-  const subCard = await subPage
-    .locator("[data-subscriptions-page] .card")
-    .first()
-    .evaluate((el) => el.getBoundingClientRect().right);
-  for (const part of [".sub-controls", ".sub-foot-right"])
+  for (const width of [1200, 390]) {
+    await subPage.setViewportSize({ width, height: 844 });
+    const subCard = await subPage
+      .locator("[data-subscriptions-page] .card")
+      .first()
+      .evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
     assert(
-      (await subRow
-        .locator(part)
-        .evaluate((el) => el.getBoundingClientRect().right)) <= subCard,
-      part,
+      subCard.sw <= subCard.cw + 2,
+      "subscription card overflowed at " +
+        width +
+        ": " +
+        JSON.stringify(subCard),
     );
+    for (const part of [".sub-controls", ".sub-foot-right"])
+      assert(
+        (await subRow
+          .locator(part)
+          .evaluate((el) => el.getBoundingClientRect().right)) <=
+          subCard.right + 1,
+        part + " escaped at " + width,
+      );
+  }
   await subPage.close();
 
   // 收藏与偏好资源：乐观更新、按项锁定可连点、失败回滚且不影响并发项、成功后不再重下收藏夹
@@ -3428,6 +3446,112 @@ try {
   }
   assert.deepEqual(queueErrors, []);
   await queuePage.close();
+
+  // 添加资源弹窗：超长分类名和超长失败链接不撑出分类选择框与结果列表（1200px 与 390px）
+  const longAddToken = "SuperLongCategoryOrErrorWithoutSpaces".repeat(4);
+  const longAddUrl =
+    "https://www.bilibili.com/video/BV1Lt411x7aa?err=" + "y".repeat(120);
+  const longAddPage = await browser.newPage({
+    viewport: { width: 1200, height: 900 },
+    reducedMotion: "reduce",
+  });
+  await longAddPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({
+        json: {
+          ...sampleLibrary,
+          categories: [
+            {
+              id: "c_long_1",
+              name: longAddToken,
+              aliases: [],
+              parentId: null,
+              position: 0,
+              updatedAt: stamp,
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/status")
+      return route.fulfill({ json: statusPayload });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/submissions")
+      return route.fulfill({
+        json: {
+          results: [
+            { status: "failed", link: longAddUrl, message: longAddUrl },
+          ],
+        },
+      });
+    return route.continue();
+  });
+  await longAddPage.goto(origin + "/");
+  await longAddPage.locator("[data-add-resources]").click();
+  await longAddPage.locator("[data-add-mode=song]").click();
+  await longAddPage.locator(".category-row input").first().check();
+  for (const width of [1200, 390]) {
+    await longAddPage.setViewportSize({ width, height: 900 });
+    const picker = await longAddPage
+      .locator(".category-picker")
+      .evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+    assert(
+      picker.sw <= picker.cw + 2,
+      "category-picker overflowed at " + width + ": " + JSON.stringify(picker),
+    );
+    const clearRight = await longAddPage
+      .locator("[data-clear-categories]")
+      .evaluate((el) => el.getBoundingClientRect().right);
+    assert(
+      clearRight <= picker.right + 1,
+      "clear-categories escaped at " + width,
+    );
+  }
+  await longAddPage.setViewportSize({ width: 1200, height: 900 });
+  await longAddPage.locator("[data-add-mode=resources]").click();
+  await longAddPage
+    .locator("[data-add-resources-dialog] textarea")
+    .fill("BV1Lt411x7aa");
+  await longAddPage
+    .locator("[data-add-resources-dialog] button[type=submit]")
+    .click();
+  await longAddPage.locator("[data-submission-summary]").waitFor();
+  for (const width of [1200, 390]) {
+    await longAddPage.setViewportSize({ width, height: 900 });
+    const listBox = await longAddPage
+      .locator(".association-list")
+      .evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    assert(
+      listBox.sw <= listBox.cw + 2,
+      "association-list overflowed at " +
+        width +
+        ": " +
+        JSON.stringify(listBox),
+    );
+  }
+  await longAddPage.close();
 
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
