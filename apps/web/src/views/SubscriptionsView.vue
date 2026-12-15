@@ -611,10 +611,13 @@ const statusTone = computed(() => {
                 :href="sourceLink(item)"
                 target="_blank"
                 rel="noreferrer"
+                :title="sourceLabel(item)"
                 ><span>{{ sourceLabel(item) }}</span
                 ><AtlasIcon name="external"
               /></a>
-              <span v-else class="sub-link">{{ sourceLabel(item) }}</span>
+              <span v-else class="sub-link" :title="sourceLabel(item)">{{
+                sourceLabel(item)
+              }}</span>
               <p
                 v-if="editingId === item.id && editError"
                 class="sub-edit-error"
@@ -1077,6 +1080,7 @@ const statusTone = computed(() => {
   }
   .sub-item {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 11px;
     padding: 16px 22px;
   }
@@ -1146,6 +1150,8 @@ const statusTone = computed(() => {
     }
   }
   .sub-name-btn {
+    flex: 0 1 auto;
+    min-inline-size: 0;
     min-block-size: 28px;
     max-inline-size: 100%;
     margin-inline: -6px -4px;
@@ -1264,6 +1270,7 @@ const statusTone = computed(() => {
   }
   .sub-link {
     display: inline-flex;
+    flex: 0 999999 auto;
     align-items: center;
     gap: 3px;
     min-inline-size: 0;
@@ -1271,7 +1278,17 @@ const statusTone = computed(() => {
     font-size: var(--text-small);
     text-decoration: none;
   }
+  a.sub-link {
+    min-inline-size: 15px;
+  }
+  span.sub-link {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
   .sub-link > span {
+    min-inline-size: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -1434,7 +1451,9 @@ const statusTone = computed(() => {
     }
   }
   .sub-error {
+    min-inline-size: 0;
     color: var(--danger);
+    overflow-wrap: anywhere;
   }
   .sub-foot-right {
     display: flex;
@@ -1647,9 +1666,14 @@ const statusTone = computed(() => {
     }
     .sub-top,
     .sub-foot,
-    .sub-identity,
     .sub-foot-right {
       flex-wrap: wrap;
+    }
+    .sub-identity {
+      flex-basis: 100%;
+    }
+    .sub-controls {
+      margin-inline-start: auto;
     }
     .sub-name-edit {
       flex: 1 1 calc(100% - 20px);

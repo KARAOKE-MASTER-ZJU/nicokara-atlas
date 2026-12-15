@@ -714,8 +714,10 @@ const songText = (video: RunVideo) =>
                       ><span>{{ videoTitle(video) }}</span
                       ><AtlasIcon name="external"
                     /></a>
+                    <span v-if="songText(video)" class="video-song">{{
+                      songText(video)
+                    }}</span>
                     <span class="video-right">
-                      <span class="video-song">{{ songText(video) }}</span>
                       <span v-if="video.status === 'pending'" class="tag"
                         >待入库</span
                       >
@@ -1016,11 +1018,13 @@ const songText = (video: RunVideo) =>
   /* 后台任务：进行中的任务是浅灰子卡，右上角是进度 */
   .tasks-body {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     padding: 14px 22px 16px;
   }
   .live-task {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 9px;
     padding: 13px 15px;
     border: 1px solid var(--line);
@@ -1053,6 +1057,7 @@ const songText = (video: RunVideo) =>
   }
   .live-title,
   .recent-title {
+    flex: 0 1 auto;
     min-inline-size: 0;
     overflow: hidden;
     color: var(--ink);
@@ -1067,17 +1072,21 @@ const songText = (video: RunVideo) =>
     align-items: baseline;
     gap: 10px;
     margin-inline-start: auto;
+    white-space: nowrap;
   }
   .live-anchor {
+    flex: none;
     color: var(--ink);
     font-size: 0.8rem;
     font-weight: 600;
+    white-space: nowrap;
   }
   .live-time,
   .recent-time {
     flex: none;
     color: var(--muted);
     font-size: 0.75rem;
+    white-space: nowrap;
   }
   .bar {
     block-size: 5px;
@@ -1123,6 +1132,7 @@ const songText = (video: RunVideo) =>
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 10px;
+    min-inline-size: 0;
     padding-inline: 2px;
     font-size: 0.78rem;
   }
@@ -1365,8 +1375,8 @@ const songText = (video: RunVideo) =>
   .video-item {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 16px;
+    gap: 0;
+    min-inline-size: 0;
     padding: 6px 0;
     font-size: 0.78rem;
   }
@@ -1375,9 +1385,11 @@ const songText = (video: RunVideo) =>
   }
   .video-link {
     display: inline-flex;
+    flex: 0 1 auto;
     align-items: center;
     gap: 5px;
     min-inline-size: 0;
+    margin-inline-end: 10px;
     color: var(--ink);
     font-weight: 500;
     text-decoration: none;
@@ -1402,17 +1414,34 @@ const songText = (video: RunVideo) =>
     color: currentColor;
     opacity: 1;
   }
+  .video-song {
+    flex: 0 999999 auto;
+    min-inline-size: 0;
+    margin-inline-start: auto;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.75rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .video-song::after {
+    content: "";
+    display: inline-block;
+    inline-size: 8px;
+  }
   .video-right {
-    display: flex;
+    display: inline-flex;
     flex: none;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
+    margin-inline-start: auto;
     font-size: 0.75rem;
   }
-  .video-song {
-    color: var(--muted);
+  .video-song + .video-right {
+    margin-inline-start: 0;
   }
   .tag {
+    flex: none;
     padding: 1px 7px;
     border: 1px solid var(--line);
     border-radius: 5px;
@@ -1570,20 +1599,6 @@ const songText = (video: RunVideo) =>
     }
     .schedule-foot {
       grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  @media (max-width: 480px) {
-    .video-item {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 2px;
-    }
-    .video-link span {
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-    .video-right {
-      flex-wrap: wrap;
     }
   }
 }

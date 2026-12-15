@@ -1867,6 +1867,149 @@ try {
   );
   await importPage.close();
 
+  // 导入页超长企划名、工作程序名、核对详情和失败链接不撑出卡片（1200px 与 390px）
+  const longImpToken = "SuperLongImportTokenWithoutSpaces".repeat(4);
+  const longImpUrl =
+    "https://bestdori.com/info/songs/99999?detail=" + "z".repeat(120);
+  const longImportPage = await browser.newPage({
+    viewport: { width: 1200, height: 900 },
+    reducedMotion: "reduce",
+  });
+  await longImportPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/status")
+      return route.fulfill({ json: statusPayload });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/workers")
+      return route.fulfill({
+        json: [
+          {
+            id: "w_long",
+            name: longImpToken,
+            capabilities: ["import"],
+            lastSeenAt: stamp,
+            online: true,
+          },
+        ],
+      });
+    if (url.pathname === "/api/workers/jobs")
+      return route.fulfill({ json: [] });
+    if (url.pathname === "/api/keys") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/import/sources")
+      return route.fulfill({
+        json: [
+          {
+            id: "lovelive",
+            name: longImpToken,
+            enabled: true,
+            intervalHours: 168,
+            autoImport: false,
+            lastRequestedAt: stamp,
+            latest: {
+              id: "201",
+              source: "lovelive",
+              total: 10,
+              newSongs: 0,
+              reviews: 1,
+              failures: 1,
+              status: "completed",
+              result: null,
+              receivedAt: stamp,
+              decidedAt: stamp,
+            },
+          },
+        ],
+      });
+    if (url.pathname === "/api/import/catalogs/201")
+      return route.fulfill({
+        json: {
+          id: "201",
+          source: "lovelive",
+          total: 10,
+          newSongs: 0,
+          status: "completed",
+          result: null,
+          receivedAt: stamp,
+          decidedAt: stamp,
+          songs: [],
+          reviews: [
+            {
+              kind: "missing_artist",
+              ref: "ll:long:1",
+              title: longImpToken,
+              note: longImpUrl,
+              actionable: true,
+              draft: {
+                title: longImpToken,
+                artists: [],
+                aliases: [],
+                categoryIds: [],
+              },
+            },
+          ],
+          incomplete: [],
+          automatic: [],
+          ignored: [],
+          failures: [{ url: longImpUrl, reason: longImpUrl }],
+        },
+      });
+    return route.continue();
+  });
+  await longImportPage.goto(origin + "/import");
+  await longImportPage.locator("[data-source=lovelive]").waitFor();
+  await longImportPage.locator("[data-preview=lovelive]").click();
+  await longImportPage.locator('[data-review-ref="ll:long:1"]').waitFor();
+  for (const width of [1200, 390]) {
+    await longImportPage.setViewportSize({ width, height: 900 });
+    for (const card of await longImportPage
+      .locator("[data-import-page] .card")
+      .all()) {
+      const box = await card.evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+      assert(
+        box.sw <= box.cw + 2,
+        "import card overflowed at " + width + ": " + JSON.stringify(box),
+      );
+    }
+    const projectCardRight = await longImportPage
+      .locator("[data-source=lovelive]")
+      .evaluate((el) => el.getBoundingClientRect().right);
+    for (const sel of [
+      "[data-source=lovelive] .proj-actions",
+      "[data-source=lovelive] .proj-bar-right",
+      '[data-review-ref="ll:long:1"] .row-actions',
+    ]) {
+      const right = await longImportPage
+        .locator(sel)
+        .evaluate((el) => el.getBoundingClientRect().right);
+      assert(right <= projectCardRight + 1, sel + " escaped at " + width);
+    }
+  }
+  await longImportPage.close();
+
   // 订阅名称行内编辑：Esc 取消、空名称禁保存、保存失败保留输入并报错、回车保存成功、390px 无溢出
   const subPage = await browser.newPage({
     viewport: { width: 1200, height: 844 },
@@ -2001,6 +2144,47 @@ try {
     { name: "星野奏卡拉OK频道" },
     { name: "星野奏卡拉OK频道" },
   ]);
+
+  // 订阅名、来源和报错链接很长时，卡片不溢出且开关、扫描、删除和扫描间隔仍在卡片里
+  subItem = {
+    ...subItem,
+    kind: "season",
+    name: "SuperLongSubscriptionNameWithoutSpaces".repeat(4),
+    target:
+      "https://space.bilibili.com/4474587/lists/6710505?type=season&" +
+      "x".repeat(120),
+    lastError:
+      "https://api.bilibili.com/x/polymer/web-space/seasons_archives_list?err=" +
+      "e".repeat(120),
+  };
+  await subPage.reload();
+  await subRow.locator(".sub-controls").waitFor();
+  for (const width of [1200, 390]) {
+    await subPage.setViewportSize({ width, height: 844 });
+    const subCard = await subPage
+      .locator("[data-subscriptions-page] .card")
+      .first()
+      .evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+    assert(
+      subCard.sw <= subCard.cw + 2,
+      "subscription card overflowed at " +
+        width +
+        ": " +
+        JSON.stringify(subCard),
+    );
+    for (const part of [".sub-controls", ".sub-foot-right"])
+      assert(
+        (await subRow
+          .locator(part)
+          .evaluate((el) => el.getBoundingClientRect().right)) <=
+          subCard.right + 1,
+        part + " escaped at " + width,
+      );
+  }
   await subPage.close();
 
   // 收藏与偏好资源：乐观更新、按项锁定可连点、失败回滚且不影响并发项、成功后不再重下收藏夹
@@ -2686,6 +2870,161 @@ try {
   assert.equal(await ignorePage.locator("[data-ignore-video]").count(), 0);
   assert.equal(await ignorePage.locator("[data-batch-ignore]").count(), 0);
   assert.deepEqual(ignoreErrors, []);
+  // 超长标题、分 P 标题、歌名、演唱者和报错链接不把按钮挤出审核卡片（桌面 1200px 与手机 390px）
+  const longToken = "SuperLongUnbreakableTokenWithoutSpaces".repeat(4);
+  const longUrl =
+    "https://space.bilibili.com/4474587/lists/6710505?x=" + "a".repeat(120);
+  const longSong = {
+    ...sampleLibrary.songs[0],
+    id: "s_long_rev",
+    title: "超长曲名·ニコカラ·阿ni搜恩(洞哔曲)/卡拉OK字幕".repeat(3),
+    artists: [longToken],
+  };
+  const longReviewPage = await browser.newPage({
+    viewport: { width: 1200, height: 900 },
+    reducedMotion: "reduce",
+  });
+  await longReviewPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({
+        json: { ...sampleLibrary, songs: [longSong] },
+      });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/status")
+      return route.fulfill({ json: statusPayload });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/review/queue")
+      return route.fulfill({
+        json: {
+          version: "10",
+          reports: [
+            {
+              id: 77,
+              videoId: "v_long_r",
+              kind: "wrong_song",
+              note: longUrl,
+              reporter: "user:tester",
+              createdAt: stamp,
+            },
+          ],
+          excludedCounts: { songs: 0, videos: 0 },
+          songs: [longSong],
+          uploaders: [{ mid: 12345678, name: longToken }],
+          videos: [
+            {
+              id: "v_long_u",
+              songId: "s_long_rev",
+              bvid: "BV1Lt411x7aa",
+              cid: 501,
+              page: 1,
+              title: longToken,
+              partTitle: longUrl,
+              uploaderMid: 12345678,
+              durationSec: 256,
+              vocal: "off",
+              available: true,
+              priority: 0,
+              status: "unreviewed",
+              keywords: [],
+              sourceTags: [],
+              updatedAt: stamp,
+            },
+            {
+              id: "v_long_r",
+              songId: "s_long_rev",
+              bvid: "BV1rT411z7M5",
+              cid: 502,
+              page: 1,
+              title: longToken,
+              partTitle: "",
+              uploaderMid: 12345678,
+              durationSec: 215,
+              vocal: "off",
+              available: true,
+              priority: 0,
+              status: "reviewed",
+              keywords: [],
+              sourceTags: [],
+              updatedAt: stamp,
+            },
+          ],
+        },
+      });
+    return route.continue();
+  });
+  await longReviewPage.goto(origin + "/review");
+  await longReviewPage.locator("[data-review-item=v_long_u]").waitFor();
+  for (const width of [1200, 390]) {
+    await longReviewPage.setViewportSize({ width, height: 900 });
+    const panelRight = await longReviewPage
+      .locator(".review-panel")
+      .evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+    assert(
+      panelRight.sw <= panelRight.cw + 2,
+      "review-panel overflowed at " + width + ": " + JSON.stringify(panelRight),
+    );
+    for (const sel of [
+      "[data-review-item=v_long_u] .linked button",
+      "[data-approve-video=v_long_u]",
+      "[data-ignore-video=v_long_u]",
+    ]) {
+      const btnRight = await longReviewPage
+        .locator(sel)
+        .last()
+        .evaluate((el) => el.getBoundingClientRect().right);
+      assert(
+        btnRight <= panelRight.right + 1,
+        sel + " escaped review-panel at " + width,
+      );
+    }
+  }
+  await longReviewPage.locator("[data-review-tab=reported]").click();
+  await longReviewPage.locator("[data-review-item=v_long_r]").waitFor();
+  for (const width of [1200, 390]) {
+    await longReviewPage.setViewportSize({ width, height: 900 });
+    const panel = await longReviewPage
+      .locator(".review-panel")
+      .evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+    assert(
+      panel.sw <= panel.cw + 2,
+      "reported review-panel overflowed at " + width,
+    );
+    const resolveRight = await longReviewPage
+      .locator("[data-resolve-video=v_long_r]")
+      .evaluate((el) => el.getBoundingClientRect().right);
+    assert(
+      resolveRight <= panel.right + 1,
+      "resolve button escaped at " + width,
+    );
+  }
+  await longReviewPage.close();
+
   await ignorePage.close();
 
   // 订阅扫描停止：点「停止扫描」发出 /stop 并回到普通状态；状态页 stopped 记录显示「已停止」而非「失败」
@@ -3010,8 +3349,700 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth + 1,
     ),
   );
+  // 状态页进行中任务和展开资源列表含超长名称时，进度和时间不撑出卡片（1200px 与 390px）
+  const longStatusName = "SuperLongStatusSubscriptionName".repeat(5);
+  queueStatusPayload.running = [
+    {
+      id: "run_long_live",
+      kind: "subscription",
+      label: longStatusName,
+      status: "running",
+      progress: { pages: 3, created: 4, known: 21, failed: 0 },
+      videoCount: 4,
+      error: null,
+      startedAt: stamp,
+      updatedAt: stamp,
+      finishedAt: null,
+    },
+  ];
+  queueStatusPayload.queuedSubscriptions = [longStatusName];
+  queueStatusPayload.recent = [
+    {
+      id: "run_long_recent",
+      kind: "subscription",
+      label: longStatusName,
+      status: "done",
+      progress: { created: 1, known: 0, failed: 0 },
+      videoCount: 1,
+      error: null,
+      startedAt: stamp,
+      updatedAt: stamp,
+      finishedAt: stamp,
+    },
+  ];
+  await queuePage.route("**/api/status/runs/*", (route) =>
+    route.fulfill({
+      json: {
+        run: queueStatusPayload.recent[0],
+        videos: [
+          {
+            id: "v_status_long",
+            bvid: "BV1Lt411x7aa",
+            page: 1,
+            title: longStatusName,
+            partTitle: "",
+            status: "unreviewed",
+            available: true,
+            songTitle: longStatusName,
+            songArtists: [longStatusName],
+          },
+        ],
+      },
+    }),
+  );
+  await queuePage.setViewportSize({ width: 1200, height: 900 });
+  await queuePage.locator("[data-status-page] .refresh-mini").click();
+  await queuePage.locator("[data-run=run_long_live]").waitFor();
+  await queuePage
+    .locator("[data-recent-run=run_long_recent] .run-toggle")
+    .click();
+  await queuePage
+    .locator("[data-recent-run=run_long_recent] .video-item")
+    .waitFor();
+  for (const width of [1200, 390]) {
+    await queuePage.setViewportSize({ width, height: 900 });
+    const runCard = await queuePage
+      .locator("[data-running]")
+      .evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+    assert(
+      runCard.sw <= runCard.cw + 2,
+      "status running card overflowed at " +
+        width +
+        ": " +
+        JSON.stringify(runCard),
+    );
+    const liveRight = await queuePage
+      .locator("[data-run=run_long_live] .live-right")
+      .evaluate((el) => el.getBoundingClientRect().right);
+    assert(liveRight <= runCard.right + 1, "live-right escaped at " + width);
+    const recentCard = await queuePage
+      .locator("[data-recent]")
+      .evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+    assert(
+      recentCard.sw <= recentCard.cw + 2,
+      "status recent card overflowed at " +
+        width +
+        ": " +
+        JSON.stringify(recentCard),
+    );
+  }
   assert.deepEqual(queueErrors, []);
   await queuePage.close();
+
+  // 添加资源弹窗：超长分类名和超长失败链接不撑出分类选择框与结果列表（1200px 与 390px）
+  const longAddToken = "SuperLongCategoryOrErrorWithoutSpaces".repeat(4);
+  const longAddUrl =
+    "https://www.bilibili.com/video/BV1Lt411x7aa?err=" + "y".repeat(120);
+  const longAddPage = await browser.newPage({
+    viewport: { width: 1200, height: 900 },
+    reducedMotion: "reduce",
+  });
+  await longAddPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({
+        json: {
+          ...sampleLibrary,
+          categories: [
+            {
+              id: "c_long_1",
+              name: longAddToken,
+              aliases: [],
+              parentId: null,
+              position: 0,
+              updatedAt: stamp,
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/status")
+      return route.fulfill({ json: statusPayload });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/submissions")
+      return route.fulfill({
+        json: {
+          results: [
+            { status: "failed", link: longAddUrl, message: longAddUrl },
+          ],
+        },
+      });
+    return route.continue();
+  });
+  await longAddPage.goto(origin + "/");
+  await longAddPage.locator("[data-add-resources]").click();
+  await longAddPage.locator("[data-add-mode=song]").click();
+  await longAddPage.locator(".category-row input").first().check();
+  for (const width of [1200, 390]) {
+    await longAddPage.setViewportSize({ width, height: 900 });
+    const picker = await longAddPage
+      .locator(".category-picker")
+      .evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+    assert(
+      picker.sw <= picker.cw + 2,
+      "category-picker overflowed at " + width + ": " + JSON.stringify(picker),
+    );
+    const clearRight = await longAddPage
+      .locator("[data-clear-categories]")
+      .evaluate((el) => el.getBoundingClientRect().right);
+    assert(
+      clearRight <= picker.right + 1,
+      "clear-categories escaped at " + width,
+    );
+  }
+  await longAddPage.setViewportSize({ width: 1200, height: 900 });
+  await longAddPage.locator("[data-add-mode=resources]").click();
+  await longAddPage
+    .locator("[data-add-resources-dialog] textarea")
+    .fill("BV1Lt411x7aa");
+  await longAddPage
+    .locator("[data-add-resources-dialog] button[type=submit]")
+    .click();
+  await longAddPage.locator("[data-submission-summary]").waitFor();
+  for (const width of [1200, 390]) {
+    await longAddPage.setViewportSize({ width, height: 900 });
+    const listBox = await longAddPage
+      .locator(".association-list")
+      .evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    assert(
+      listBox.sw <= listBox.cw + 2,
+      "association-list overflowed at " +
+        width +
+        ": " +
+        JSON.stringify(listBox),
+    );
+  }
+  await longAddPage.close();
+
+  // 五处主次优先截断：空间只够放下主要信息时，先截次要信息，主要信息保持完整
+  const priorityPage = await browser.newPage({
+    viewport: { width: 1200, height: 900 },
+    reducedMotion: "reduce",
+  });
+  const priorityErrors = [];
+  priorityPage.on("pageerror", (error) => priorityErrors.push(error.message));
+  const prioSubUrl =
+    "https://space.bilibili.com/4474587/lists/6710505?type=season&sort=reverse&from=space_collection_long_query_01234567890123456789";
+  const prioLongSubName =
+    "合集·ACG日语卡拉OK字幕合集（持续更新・附带日文假名与罗马音双语滚动字幕完整典藏合集）";
+  const prioStatusRecent = {
+    id: "run_prio_recent",
+    kind: "subscription",
+    label: "穗村新手店员",
+    status: "done",
+    progress: { created: 1, known: 0, failed: 0 },
+    videoCount: 1,
+    error: null,
+    startedAt: stamp,
+    updatedAt: stamp,
+    finishedAt: stamp,
+  };
+  await priorityPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/maintenance")
+      return route.fulfill({
+        json: {
+          settings: {
+            fullScanEvery: 5,
+            recheckHours: 168,
+            checkIntervalHours: 24,
+          },
+          status: {
+            runningSince: null,
+            lastFinishedAt: stamp,
+            pausedUntil: null,
+            checked: 1,
+            changed: 0,
+            unknown: 0,
+          },
+        },
+      });
+    if (url.pathname === "/api/subscriptions")
+      return route.fulfill({
+        json: [
+          {
+            id: "sub_prio_1",
+            kind: "season",
+            target: prioSubUrl,
+            name: "合集·ACG日语卡拉OK字幕合集",
+            enabled: true,
+            intervalHours: 24,
+            running: false,
+            queuePosition: null,
+            lastStopped: false,
+            lastRunAt: stamp,
+            lastResult: { found: 10, created: 1, known: 9, failed: 0 },
+            lastError: null,
+          },
+          {
+            id: "sub_prio_2",
+            kind: "season",
+            target: prioSubUrl,
+            name: prioLongSubName,
+            enabled: true,
+            intervalHours: 24,
+            running: false,
+            queuePosition: null,
+            lastStopped: false,
+            lastRunAt: stamp,
+            lastResult: { found: 10, created: 1, known: 9, failed: 0 },
+            lastError: null,
+          },
+        ],
+      });
+    if (url.pathname === "/api/review/queue")
+      return route.fulfill({
+        json: {
+          version: "11",
+          reports: [],
+          excludedCounts: { songs: 0, videos: 0 },
+          songs: [
+            {
+              id: "s_prio_1",
+              title: "一番の宝物（Yui final ver.）",
+              artists: [
+                "Girls Dead Monster starring LiSA / 麻枝准 / Angel Beats! 完整双语字幕收录版（Off Vocal）",
+              ],
+              aliases: [],
+              keywords: [],
+              note: "",
+              categoryIds: [],
+              groupId: null,
+              status: "active",
+              updatedAt: stamp,
+            },
+          ],
+          uploaders: [
+            {
+              mid: 88001,
+              name: "丸山彩也是加把劲骑士（ACG日语卡拉OK字幕搬运与自制频道・每周更新）",
+            },
+          ],
+          videos: [
+            {
+              id: "v_prio_1",
+              songId: "s_prio_1",
+              bvid: "BV1Lt411x7aa",
+              cid: 601,
+              page: 12,
+              title: "【ACG日语卡拉OK】一番の宝物 Original ver. Off Vocal",
+              partTitle: "",
+              uploaderMid: 88001,
+              durationSec: 237,
+              vocal: "off",
+              available: true,
+              priority: 0,
+              status: "unreviewed",
+              keywords: [],
+              sourceTags: [],
+              updatedAt: stamp,
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/status")
+      return route.fulfill({
+        json: {
+          ...statusPayload,
+          running: [
+            {
+              id: "run_prio_live",
+              kind: "subscription",
+              label: prioLongSubName,
+              status: "running",
+              progress: { pages: 2, created: 4, known: 12, failed: 0 },
+              videoCount: 4,
+              error: null,
+              startedAt: stamp,
+              updatedAt: stamp,
+              finishedAt: null,
+            },
+          ],
+          recent: [prioStatusRecent],
+        },
+      });
+    if (url.pathname === "/api/status/runs/run_prio_recent")
+      return route.fulfill({
+        json: {
+          run: prioStatusRecent,
+          videos: [
+            {
+              id: "v_prio_status",
+              bvid: "BV1Lt411x7aa",
+              page: 1,
+              title:
+                "【ACG日语卡拉OK字幕】一番の宝物（Yui final ver.）Original ver. Off Vocal 高码率完整版",
+              partTitle: "",
+              status: "unreviewed",
+              available: true,
+              songTitle: "一番の宝物（Yui final ver.）",
+              songArtists: [
+                "Girls Dead Monster starring LiSA / 麻枝准 / Angel Beats! 完整双语字幕收录版",
+              ],
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/workers") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/workers/jobs")
+      return route.fulfill({ json: [] });
+    if (url.pathname === "/api/keys") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/import/sources")
+      return route.fulfill({
+        json: [
+          {
+            id: "bandori",
+            name: "BanG Dream!",
+            enabled: true,
+            intervalHours: 168,
+            autoImport: false,
+            lastRequestedAt: stamp,
+            latest: {
+              id: "301",
+              source: "bandori",
+              total: 10,
+              newSongs: 1,
+              reviews: 0,
+              failures: 1,
+              status: "pending",
+              result: null,
+              receivedAt: stamp,
+              decidedAt: null,
+            },
+          },
+        ],
+      });
+    if (url.pathname === "/api/import/catalogs/301")
+      return route.fulfill({
+        json: {
+          id: "301",
+          source: "bandori",
+          total: 10,
+          newSongs: 1,
+          status: "pending",
+          result: null,
+          receivedAt: stamp,
+          decidedAt: null,
+          songs: [
+            {
+              ref: "bd:prio:1",
+              title: "碧天伴走（TVアニメ『BanG Dream! It's MyGO!!!!!』挿入歌）",
+              artists: [
+                "MyGO!!!!!（高松燈・千早愛音・要楽奈・長崎そよ・椎名立希 / BanG Dream! Project Official Full Cast）",
+              ],
+              aliases: [],
+              categories: [["BanG Dream!"]],
+            },
+          ],
+          reviews: [],
+          incomplete: [],
+          automatic: [],
+          ignored: [],
+          failures: [
+            {
+              url: "https://bestdori.com/info/songs/460/detail?lang=jp&source=moenotes_merge_check_2026&retry=3&catalog=bangdream_full_export",
+              reason: "上游返回 503 服务暂不可用，已跳过本条待下次重试",
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/bilibili-search")
+      return route.fulfill({
+        json: {
+          success: true,
+          items: [
+            {
+              bvid: "BV1gL411p7R2",
+              title: "【ACG日语卡拉OK字幕】紅蓮華 / LiSA Off Vocal",
+              author:
+                "丸山彩也是加把劲骑士（ACG日语卡拉OK字幕搬运与自制频道・每周持续更新汇总合集）",
+              duration: 237,
+              pic: "",
+            },
+          ],
+        },
+      });
+    return route.continue();
+  });
+
+  const measure = (locator) =>
+    locator.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        top: Math.round(r.top),
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      };
+    });
+  const prioFailures = [];
+  const expectOk = (cond, msg) => {
+    if (!cond) prioFailures.push(msg);
+  };
+
+  // 1. 订阅页：订阅名完整显示，来源链接先截断；订阅名也超长时来源链接仍保留外链图标
+  await priorityPage.goto(origin + "/subscriptions");
+  await priorityPage.locator("[data-subscription=sub_prio_1]").waitFor();
+  const sub1Name = await measure(
+    priorityPage.locator("[data-subscription=sub_prio_1] .sub-name-text"),
+  );
+  const sub1Link = await measure(
+    priorityPage.locator("[data-subscription=sub_prio_1] .sub-link > span"),
+  );
+  expectOk(
+    sub1Name.sw <= sub1Name.cw + 1 && sub1Link.sw > sub1Link.cw + 1,
+    "subscriptions(1200): primary intact while secondary truncates: " +
+      JSON.stringify({ sub1Name, sub1Link }),
+  );
+  expectOk(
+    Math.abs(sub1Link.top - sub1Name.top) < 12,
+    "subscriptions(1200): same line: " + JSON.stringify({ sub1Name, sub1Link }),
+  );
+  const sub2LinkBox = await measure(
+    priorityPage.locator("[data-subscription=sub_prio_2] .sub-link"),
+  );
+  expectOk(
+    sub2LinkBox.w >= 12,
+    "subscriptions(1200): sub2 external icon remains visible: " +
+      JSON.stringify(sub2LinkBox),
+  );
+  await priorityPage.setViewportSize({ width: 390, height: 900 });
+  const sub1NameM = await measure(
+    priorityPage.locator("[data-subscription=sub_prio_1] .sub-name-text"),
+  );
+  const sub1LinkM = await measure(
+    priorityPage.locator("[data-subscription=sub_prio_1] .sub-link > span"),
+  );
+  expectOk(
+    sub1NameM.sw <= sub1NameM.cw + 1 &&
+      sub1LinkM.sw > sub1LinkM.cw + 1 &&
+      Math.abs(sub1LinkM.top - sub1NameM.top) < 12,
+    "subscriptions(390): primary intact while secondary truncates on same line: " +
+      JSON.stringify({ sub1NameM, sub1LinkM }),
+  );
+  await priorityPage.setViewportSize({ width: 1200, height: 900 });
+
+  // 2. 审核页：关联歌名完整显示时演唱者先截断；元信息行 UP 主完整显示时 BV 号在同行先截断
+  await priorityPage.goto(origin + "/review");
+  await priorityPage.locator("[data-review-item=v_prio_1]").waitFor();
+  const revSong = await measure(
+    priorityPage.locator(
+      "[data-review-item=v_prio_1] .slot.linked .song-name b",
+    ),
+  );
+  const revArtist = await measure(
+    priorityPage.locator(
+      "[data-review-item=v_prio_1] .slot.linked .song-name small",
+    ),
+  );
+  expectOk(
+    revSong.sw <= revSong.cw + 1 && revArtist.sw > revArtist.cw + 1,
+    "review(song): primary intact while secondary truncates: " +
+      JSON.stringify({ revSong, revArtist }),
+  );
+  const revUp = await measure(
+    priorityPage
+      .locator("[data-review-item=v_prio_1] .item-meta span")
+      .filter({ hasText: "丸山彩也是加把劲骑士" })
+      .first(),
+  );
+  const revBvid = await measure(
+    priorityPage.locator("[data-review-item=v_prio_1] .item-meta .bvid"),
+  );
+  expectOk(
+    revUp.sw <= revUp.cw + 1 &&
+      revUp.h < 28 &&
+      revBvid.sw > revBvid.cw + 1 &&
+      Math.abs(revBvid.top - revUp.top) < 12,
+    "review(meta): UP intact while bvid truncates on same line: " +
+      JSON.stringify({ revUp, revBvid }),
+  );
+
+  // 3. 状态页：进行中任务开始时间与进度固定不缩；展开资源列表视频标题完整显示时关联歌曲先截断
+  await priorityPage.goto(origin + "/status");
+  await priorityPage.locator("[data-run=run_prio_live]").waitFor();
+  const liveAnchor = await measure(
+    priorityPage.locator("[data-run=run_prio_live] .live-anchor"),
+  );
+  const liveTime = await measure(
+    priorityPage.locator("[data-run=run_prio_live] .live-time"),
+  );
+  expectOk(
+    liveAnchor.sw <= liveAnchor.cw + 1 &&
+      liveAnchor.h < 28 &&
+      liveTime.sw <= liveTime.cw + 1 &&
+      liveTime.h < 28,
+    "status(live): progress and start time stay fixed: " +
+      JSON.stringify({ liveAnchor, liveTime }),
+  );
+  await priorityPage
+    .locator("[data-recent-run=run_prio_recent] .run-toggle")
+    .click();
+  await priorityPage
+    .locator("[data-recent-run=run_prio_recent] .video-item")
+    .waitFor();
+  const stVideo = await measure(
+    priorityPage.locator("[data-recent-run=run_prio_recent] .video-link span"),
+  );
+  const stSong = await measure(
+    priorityPage.locator("[data-recent-run=run_prio_recent] .video-song"),
+  );
+  expectOk(
+    stVideo.sw <= stVideo.cw + 1 && stSong.sw > stSong.cw + 1,
+    "status(video): title intact while linked song truncates: " +
+      JSON.stringify({ stVideo, stSong }),
+  );
+
+  // 4. 导入页：新歌曲名完整显示时演唱者先截断；失败原因完整显示时来源链接先截断
+  await priorityPage.goto(origin + "/import");
+  await priorityPage.locator("[data-source=bandori]").waitFor();
+  await priorityPage.locator("[data-preview=bandori]").click();
+  await priorityPage.locator(".song-list .song-row").first().waitFor();
+  const impSong = await measure(
+    priorityPage
+      .locator(".song-list .song-row .song-left > *")
+      .filter({ hasText: "碧天伴走" })
+      .first(),
+  );
+  const impArtist = await measure(
+    priorityPage
+      .locator(".song-list .song-row .song-left > *")
+      .filter({ hasText: "高松燈" })
+      .first(),
+  );
+  expectOk(
+    impSong.sw <= impSong.cw + 1 &&
+      impSong.h < 28 &&
+      impArtist.sw > impArtist.cw + 1,
+    "import(songs): title intact while artist truncates: " +
+      JSON.stringify({ impSong, impArtist }),
+  );
+  await priorityPage
+    .locator("[data-source=bandori]")
+    .getByRole("tab", { name: /失败/ })
+    .click();
+  await priorityPage.locator(".song-list .song-row").first().waitFor();
+  const impReason = await measure(
+    priorityPage
+      .locator(".song-list .song-row .song-left > *")
+      .filter({ hasText: "上游返回 503" })
+      .first(),
+  );
+  const impFailUrl = await measure(
+    priorityPage
+      .locator(".song-list .song-row .song-left > *")
+      .filter({ hasText: "bestdori.com" })
+      .first(),
+  );
+  expectOk(
+    impReason.sw <= impReason.cw + 1 &&
+      impReason.h < 28 &&
+      impFailUrl.sw > impFailUrl.cw + 1,
+    "import(failures): reason intact while url truncates: " +
+      JSON.stringify({ impReason, impFailUrl }),
+  );
+
+  // 5. 添加资源弹窗：搜索结果行 UP 主放得下时保持完整，BV 号先截断
+  await priorityPage.goto(origin + "/");
+  await priorityPage.locator("[data-find-resources=s_bind_01]").click();
+  await priorityPage
+    .locator("[data-add-resources-dialog]")
+    .getByRole("button", { name: "在 B 站搜索", exact: true })
+    .click();
+  await priorityPage.locator("[data-search-hits] .row").first().waitFor();
+  const addMetaCheck = await priorityPage
+    .locator("[data-search-hits] .row .row-meta")
+    .first()
+    .evaluate((meta) => {
+      const children = [...meta.children];
+      const authorEl =
+        children.find((el) =>
+          el.textContent?.includes("丸山彩也是加把劲骑士"),
+        ) ?? meta;
+      const bvidEl =
+        children.find((el) => el.textContent?.includes("BV1gL411p7R2")) ?? meta;
+      return {
+        authorSw: authorEl.scrollWidth,
+        authorCw: authorEl.clientWidth,
+        bvidSw: bvidEl.scrollWidth,
+        bvidCw: bvidEl.clientWidth,
+      };
+    });
+  expectOk(
+    addMetaCheck.authorSw <= addMetaCheck.authorCw + 1 &&
+      addMetaCheck.bvidSw > addMetaCheck.bvidCw + 1,
+    "addDialog(hits): author intact while bvid truncates: " +
+      JSON.stringify(addMetaCheck),
+  );
+
+  assert.deepEqual(priorityErrors, []);
+  assert.deepEqual(
+    prioFailures,
+    [],
+    "Priority truncation failures:\n" + prioFailures.join("\n"),
+  );
+  await priorityPage.close();
 
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
