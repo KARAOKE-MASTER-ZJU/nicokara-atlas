@@ -4543,7 +4543,7 @@ try {
   assert.deepEqual(vocalStatusErrors, []);
   await vocalStatusPage.close();
 
-  // 曲库分 P 标题：资源行分 P 在前且同名不重复、复制分享带分 P、未关联卡片用分 P 标题且搜总标题能找到、手机宽度不溢出
+  // 曲库分 P 标题：资源行总标题在前且分 P 同名不重复、复制分享为「总标题 · 分 P」、未关联卡片用总标题且副行带分 P 搜分 P 能找到、手机宽度不溢出
   const partTitlePage = await browser.newPage({
     viewport: { width: 1200, height: 844 },
     reducedMotion: "reduce",
@@ -4703,21 +4703,21 @@ try {
   const p2Row = partTitlePage.locator("[data-resource-id=v_sn_p2]");
   await p1Row
     .locator(".resource-main")
-    .getByText("unit live ver", { exact: true })
+    .getByText("SUPER NOVA", { exact: true })
     .waitFor();
   await p1Row
-    .locator(".resource-parent")
-    .getByText("SUPER NOVA", { exact: true })
+    .locator(".resource-part")
+    .getByText("unit live ver", { exact: true })
     .waitFor();
   await p2Row
     .locator(".resource-main")
     .getByText("SUPER NOVA", { exact: true })
     .waitFor();
-  assert.equal(await p2Row.locator(".resource-parent").count(), 0);
+  assert.equal(await p2Row.locator(".resource-part").count(), 0);
   const p2Meta = await p2Row.locator(".resource-meta-text").textContent();
   assert(p2Meta?.includes("P2"), p2Meta);
 
-  // 复制分享文本：有独立分 P 时带「分 P · 总标题」，同名时不重复
+  // 复制分享文本：有独立分 P 时带「总标题 · 分 P」，同名时不重复
   await p1Row
     .locator("button.video-copy[aria-label='复制视频完整分享文本']")
     .click();
@@ -4726,24 +4726,27 @@ try {
     .click();
   const copied = await partTitlePage.evaluate(() => window.__copiedTexts);
   assert.equal(copied.length, 2);
-  assert(copied[0].startsWith("【unit live ver · SUPER NOVA】 "), copied[0]);
+  assert(copied[0].startsWith("【SUPER NOVA · unit live ver】 "), copied[0]);
   assert(copied[1].startsWith("【SUPER NOVA】 "), copied[1]);
 
-  // 未关联歌曲合集分 P：卡片主标题为分 P 标题，副行含 P 号与总标题，搜总标题仍能找到全部分 P
+  // 未关联歌曲合集分 P：卡片主标题为视频总标题，副行含 P 号与分 P 标题，搜分 P 标题仍能找到对应卡片
   const p29Card = partTitlePage.locator("article[data-track-id=v_cg_p29]");
   const p30Card = partTitlePage.locator("article[data-track-id=v_cg_p30]");
   await p29Card
     .locator("h2")
-    .getByText("ゴキゲンParty Night", { exact: true })
+    .getByText("纯K投屏教程之草菇烧笋制作", { exact: true })
     .waitFor();
   await p30Card
     .locator("h2")
-    .getByText("ミツボシ☆☆★", { exact: true })
+    .getByText("纯K投屏教程之草菇烧笋制作", { exact: true })
     .waitFor();
   const p29Meta = await p29Card.locator(".track-unattached-meta").textContent();
   assert(p29Meta?.includes("未关联歌曲"), p29Meta);
   assert(p29Meta?.includes("P29"), p29Meta);
-  assert(p29Meta?.includes("纯K投屏教程之草菇烧笋制作"), p29Meta);
+  assert(p29Meta?.includes("ゴキゲンParty Night"), p29Meta);
+  const p30Meta = await p30Card.locator(".track-unattached-meta").textContent();
+  assert(p30Meta?.includes("P30"), p30Meta);
+  assert(p30Meta?.includes("ミツボシ☆☆★"), p30Meta);
 
   // 手机 390px 宽度不溢出
   await partTitlePage.setViewportSize({ width: 390, height: 844 });
@@ -4758,14 +4761,14 @@ try {
     "catalog part-title overflowed at 390px: " + JSON.stringify(mobileOverflow),
   );
 
-  // 搜视频总标题「草菇烧笋」，仍能搜出两张分 P 卡片且不出现 SUPER NOVA
+  // 搜分 P 标题「ゴキゲンParty Night」，仍能找到对应未关联卡片且排除其他卡片
   await partTitlePage.setViewportSize({ width: 1200, height: 844 });
-  await partTitlePage.locator("#search").fill("草菇烧笋");
+  await partTitlePage.locator("#search").fill("ゴキゲンParty Night");
   await partTitlePage
     .locator("article[data-track-id=s_sn]")
     .waitFor({ state: "detached" });
+  await p30Card.waitFor({ state: "detached" });
   await p29Card.waitFor();
-  await p30Card.waitFor();
 
   assert.deepEqual(partTitleErrors, []);
   await partTitlePage.close();

@@ -149,8 +149,8 @@ export function ktvSongTitle(candidate: KtvCandidate) {
   const normalizedPart = part ? normalizeKtvTitle(part) : "";
   const combined =
     normalizedPart && title && normalizedPart !== title
-      ? normalizedPart + " · " + title
-      : normalizedPart || title;
+      ? title + " · " + normalizedPart
+      : title || normalizedPart;
   return (combined || candidate.trackTitle || "B站视频").trim().slice(0, 100);
 }
 

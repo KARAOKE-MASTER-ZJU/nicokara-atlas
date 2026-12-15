@@ -104,9 +104,9 @@ export function catalogForReading(snapshot: CatalogSnapshot): CatalogSnapshot {
       const part = distinctPartTitle(video);
       songs.push({
         id: video.id,
-        title: part || video.title,
+        title: video.title || part,
         artists: [],
-        aliases: part && video.title.trim() ? [video.title] : [],
+        aliases: part && video.title.trim() ? [part] : [],
         keywords: [],
         groupId: null,
         note: "",
