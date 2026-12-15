@@ -4261,7 +4261,7 @@ try {
     "[data-subscription-group='uploader:33091201']",
   );
   await g1.getByText("右代宫初音", { exact: true }).waitFor();
-  await g1.getByText("2 个订阅", { exact: true }).waitFor();
+  await g1.getByText("已启用 2/2", { exact: true }).waitFor();
   await g1
     .locator(".sub-group-foot")
     .getByText("正在扫描", { exact: true })
@@ -4278,6 +4278,7 @@ try {
     "[data-subscription-group='uploader:4474587']",
   );
   await g2.getByText("UP 主 4474587", { exact: true }).waitFor();
+  await g2.getByText("已启用 2/2", { exact: true }).waitFor();
   await g2
     .locator(".sub-group-foot")
     .getByText("1 个出错", { exact: true })
@@ -4286,13 +4287,21 @@ try {
     .locator(".sub-group-foot")
     .getByText("合集 1、收藏夹 1", { exact: true })
     .waitFor();
+  // 其他组含 1 条启用（视频分 P）+ 1 条停用（收藏夹）：组头显示 1/2，副行只列已启用的类型
   const gOther = subGroupPage.locator("[data-subscription-group='other']");
   await gOther.getByText("其他", { exact: true }).waitFor();
-  await gOther.getByText("2 个订阅", { exact: true }).waitFor();
+  await gOther.getByText("已启用 1/2", { exact: true }).waitFor();
   await gOther
     .locator(".sub-group-foot")
-    .getByText("视频分 P 1、收藏夹 1", { exact: true })
+    .getByText("1 个视频分 P", { exact: true })
     .waitFor();
+  assert.equal(
+    await gOther
+      .locator(".sub-group-foot")
+      .getByText(/收藏夹/)
+      .count(),
+    0,
+  );
 
   // 收起态分组与单条订阅均为统一轻双行，高度节奏一致
   const g1Height = await g1.evaluate((el) => el.getBoundingClientRect().height);
@@ -4336,6 +4345,24 @@ try {
   await g1.locator("[data-toggle-sub-group='uploader:33091201']").click();
   assert.equal(
     await subGroupPage.locator("[data-subscription=sg_u1_1]").count(),
+    0,
+  );
+
+  // 整组全部停用时：组头显示 0/2，副行只显示「已全部停用」而不列已停用类型
+  groupedSubs = groupedSubs.map((item) =>
+    item.id === "sg_other_1" ? { ...item, enabled: false } : item,
+  );
+  await subGroupPage.reload();
+  await gOther.getByText("已启用 0/2", { exact: true }).waitFor();
+  await gOther
+    .locator(".sub-group-foot")
+    .getByText("已全部停用", { exact: true })
+    .waitFor();
+  assert.equal(
+    await gOther
+      .locator(".sub-group-foot")
+      .getByText(/视频分 P|收藏夹/)
+      .count(),
     0,
   );
 

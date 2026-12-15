@@ -411,6 +411,7 @@ type SubscriptionEntry =
       name: string;
       items: Subscription[];
       dot: "scanning" | "error" | "on" | "off";
+      enabledCount: number;
       scanning: number;
       queued: number;
       errors: number;
@@ -425,11 +426,12 @@ function kindBreakdown(items: Subscription[]) {
     counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
   }
   return [...counts.entries()]
-    .map(([kind, count]) =>
-      counts.size === 1
-        ? count + " 个" + kindNames[kind]
-        : kindNames[kind] + " " + count,
-    )
+    .map(([kind, count]) => {
+      const label = kindNames[kind];
+      return counts.size === 1
+        ? count + " 个" + (/^[A-Za-z]/.test(label) ? " " + label : label)
+        : label + " " + count;
+    })
     .join("、");
 }
 
@@ -496,7 +498,8 @@ const entries = computed<SubscriptionEntry[]>(() => {
     const errors = items.filter(
       (i) => i.enabled && i.lastError && !i.running,
     ).length;
-    const allOff = items.every((i) => !i.enabled);
+    const enabledItems = items.filter((i) => i.enabled);
+    const allOff = enabledItems.length === 0;
     const dot = scanning
       ? "scanning"
       : errors
@@ -510,11 +513,12 @@ const entries = computed<SubscriptionEntry[]>(() => {
       name: groupName,
       items,
       dot,
+      enabledCount: enabledItems.length,
       scanning,
       queued,
       errors,
       allOff,
-      kindSummary: kindBreakdown(items),
+      kindSummary: kindBreakdown(enabledItems),
       latestRunAt: latestGroupRun(items),
     };
   };
@@ -686,8 +690,18 @@ const statusTone = computed(() => {
                     <span class="sub-group-name" :title="entry.name">{{
                       entry.name
                     }}</span>
-                    <span class="sub-group-count"
-                      >{{ entry.items.length }} 个订阅</span
+                    <span
+                      class="sub-group-count"
+                      :title="
+                        '已启用 ' +
+                        entry.enabledCount +
+                        ' / 共 ' +
+                        entry.items.length +
+                        ' 个订阅'
+                      "
+                      >已启用 {{ entry.enabledCount }}/{{
+                        entry.items.length
+                      }}</span
                     >
                   </span>
                   <span
@@ -765,14 +779,18 @@ const statusTone = computed(() => {
                 v-else-if="!entry.scanning && !entry.queued && entry.allOff"
                 ><span class="group-off">已全部停用</span></template
               >
-              <span
-                v-if="
-                  entry.scanning || entry.queued || entry.errors || entry.allOff
-                "
-                class="dot-sep"
-                >·</span
+              <template v-if="entry.kindSummary"
+                ><span
+                  v-if="
+                    entry.scanning ||
+                    entry.queued ||
+                    entry.errors ||
+                    entry.allOff
+                  "
+                  class="dot-sep"
+                  >·</span
+                ><span>{{ entry.kindSummary }}</span></template
               >
-              <span>{{ entry.kindSummary }}</span>
               <template v-if="entry.latestRunAt"
                 ><span class="dot-sep">·</span
                 ><span
