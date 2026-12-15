@@ -4261,23 +4261,76 @@ try {
     "[data-subscription-group='uploader:33091201']",
   );
   await g1.getByText("右代宫初音", { exact: true }).waitFor();
-  await g1.getByText("2 个订阅", { exact: true }).waitFor();
-  await g1.getByText("正在扫描", { exact: true }).waitFor();
-  await g1.getByText("排队中 1", { exact: true }).waitFor();
+  await g1.getByText("已启用 2/2", { exact: true }).waitFor();
+  await g1
+    .locator(".sub-group-foot")
+    .getByText("正在扫描", { exact: true })
+    .waitFor();
+  await g1
+    .locator(".sub-group-foot")
+    .getByText("排队中 1", { exact: true })
+    .waitFor();
+  await g1
+    .locator(".sub-group-foot")
+    .getByText("2 个合集", { exact: true })
+    .waitFor();
   const g2 = subGroupPage.locator(
     "[data-subscription-group='uploader:4474587']",
   );
   await g2.getByText("UP 主 4474587", { exact: true }).waitFor();
-  await g2.getByText("1 个出错", { exact: true }).waitFor();
+  await g2.getByText("已启用 2/2", { exact: true }).waitFor();
+  await g2
+    .locator(".sub-group-foot")
+    .getByText("1 个出错", { exact: true })
+    .waitFor();
+  await g2
+    .locator(".sub-group-foot")
+    .getByText("合集 1、收藏夹 1", { exact: true })
+    .waitFor();
+  // 其他组含 1 条启用（视频分 P）+ 1 条停用（收藏夹）：组头显示 1/2，副行只列已启用的类型
   const gOther = subGroupPage.locator("[data-subscription-group='other']");
   await gOther.getByText("其他", { exact: true }).waitFor();
-  await gOther.getByText("2 个订阅", { exact: true }).waitFor();
+  await gOther.getByText("已启用 1/2", { exact: true }).waitFor();
+  await gOther
+    .locator(".sub-group-foot")
+    .getByText("1 个视频分 P", { exact: true })
+    .waitFor();
+  assert.equal(
+    await gOther
+      .locator(".sub-group-foot")
+      .getByText(/收藏夹/)
+      .count(),
+    0,
+  );
 
-  // 点展开：组内订阅按添加顺序显示且操作按钮可用，桌面和 390px 手机均无横向溢出
+  // 收起态分组与单条订阅均为统一轻双行，高度节奏一致
+  const g1Height = await g1.evaluate((el) => el.getBoundingClientRect().height);
+  const singleHeight = await subGroupPage
+    .locator("[data-subscription=sg_single_1]")
+    .evaluate((el) => el.getBoundingClientRect().height);
+  assert(
+    Math.abs(g1Height - singleHeight) <= 12,
+    "collapsed group and single row height diverged: " +
+      JSON.stringify({ g1Height, singleHeight }),
+  );
+
+  // 点展开：组头不再重复显示汇总状态文字，状态只在具体子项上显示；桌面和 390px 手机均无横向溢出
   await g1.locator("[data-toggle-sub-group='uploader:33091201']").click();
+  assert.equal(await g1.locator(".sub-group-foot").count(), 0);
+  assert.equal(
+    await g1
+      .locator(".sub-group-head")
+      .getByText(/正在扫描|排队中/)
+      .count(),
+    0,
+  );
   await subGroupPage.locator("[data-subscription=sg_u1_1]").waitFor();
   await subGroupPage.locator("[data-subscription=sg_u1_2]").waitFor();
   await g2.locator("[data-toggle-sub-group='uploader:4474587']").click();
+  assert.equal(
+    await g2.locator(".sub-group-head").getByText(/出错/).count(),
+    0,
+  );
   await subGroupPage.locator("[data-subscription=sg_u2_1]").waitFor();
   for (const width of [1200, 390]) {
     await subGroupPage.setViewportSize({ width, height: 900 });
@@ -4295,10 +4348,36 @@ try {
   }
   await subGroupPage.setViewportSize({ width: 1200, height: 900 });
 
-  // 再次点收起：组内子项隐藏
+  // 再次点收起：组内子项隐藏，组头汇总状态重新出现
   await g1.locator("[data-toggle-sub-group='uploader:33091201']").click();
   assert.equal(
     await subGroupPage.locator("[data-subscription=sg_u1_1]").count(),
+    0,
+  );
+  await g1
+    .locator(".sub-group-head")
+    .getByText("正在扫描", { exact: true })
+    .waitFor();
+  await g1
+    .locator(".sub-group-head")
+    .getByText("排队中 1", { exact: true })
+    .waitFor();
+
+  // 整组全部停用时：组头显示 0/2，副行只显示「已全部停用」而不列已停用类型
+  groupedSubs = groupedSubs.map((item) =>
+    item.id === "sg_other_1" ? { ...item, enabled: false } : item,
+  );
+  await subGroupPage.reload();
+  await gOther.getByText("已启用 0/2", { exact: true }).waitFor();
+  await gOther
+    .locator(".sub-group-foot")
+    .getByText("已全部停用", { exact: true })
+    .waitFor();
+  assert.equal(
+    await gOther
+      .locator(".sub-group-foot")
+      .getByText(/视频分 P|收藏夹/)
+      .count(),
     0,
   );
 
