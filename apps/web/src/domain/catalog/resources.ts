@@ -13,14 +13,14 @@ export function distinctPartTitle(
   return part && part !== title ? part : "";
 }
 
-/** 资源行、复制分享与点歌共用的显示名：有独立分 P 标题时写「分 P 标题 · 总标题」 */
+/** 资源行、复制分享与点歌共用的显示名：有独立分 P 标题时写「总标题 · 分 P 标题」 */
 export function resourceDisplayTitle(
   resource: Pick<Resource, "title" | "partTitle">,
 ) {
-  const part = distinctPartTitle(resource);
   const title = resource.title.trim();
+  const part = distinctPartTitle(resource);
   if (!part) return title;
-  return title ? part + " · " + title : part;
+  return title ? title + " · " + part : part;
 }
 
 /**

@@ -121,7 +121,7 @@ const unattachedSource = computed(() => {
   const part = distinctPartTitle(video);
   return {
     page: video.page,
-    parentTitle: part ? video.title.trim() : "",
+    partTitle: video.title.trim() ? part : "",
   };
 });
 const favoriteLabel = computed(() =>
@@ -238,13 +238,11 @@ function focusEditorTrigger() {
             <span class="meta-sep" aria-hidden="true">·</span>
             <span class="part-num">P{{ unattachedSource.page }}</span>
           </template>
-          <template v-if="unattachedSource?.parentTitle">
+          <template v-if="unattachedSource?.partTitle">
             <span class="meta-sep" aria-hidden="true">·</span>
-            <span
-              class="unattached-parent"
-              :title="unattachedSource.parentTitle"
-              >{{ unattachedSource.parentTitle }}</span
-            >
+            <span class="unattached-part" :title="unattachedSource.partTitle">{{
+              unattachedSource.partTitle
+            }}</span>
           </template>
         </div>
         <div v-else class="track-meta">
@@ -534,7 +532,7 @@ function focusEditorTrigger() {
   .track-unattached-meta .part-num {
     flex: none;
   }
-  .track-unattached-meta .unattached-parent {
+  .track-unattached-meta .unattached-part {
     flex: 0 1 auto;
     min-inline-size: 0;
     overflow: hidden;

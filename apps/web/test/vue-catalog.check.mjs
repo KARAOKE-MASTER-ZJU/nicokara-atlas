@@ -910,7 +910,7 @@ test("规则预审：待审核按完整程度排序，缺得多的在前并写�
   assert.equal(reviewCounts(snapshot, []).pending, 2);
 });
 
-test("分 P 标题为主：未关联卡片用分 P 标题并保留总标题可搜；资源展示与点歌名去重且不留孤立分隔符", () => {
+test("总标题为主：未关联卡片用总标题并将分 P 标题记入别名可搜；资源展示与点歌名去重且不留孤立分隔符", () => {
   const snapshot = catalogForReading({
     version: "1",
     categories: [],
@@ -929,8 +929,8 @@ test("分 P 标题为主：未关联卡片用分 P 标题并保留总标题可�
     ],
   });
   const byId = new Map(snapshot.songs.map((item) => [item.id, item]));
-  assert.equal(byId.get("p29").title, "ゴキゲンParty Night");
-  assert.deepEqual(byId.get("p29").aliases, ["纯K投屏教程之草菇烧笋制作"]);
+  assert.equal(byId.get("p29").title, "纯K投屏教程之草菇烧笋制作");
+  assert.deepEqual(byId.get("p29").aliases, ["ゴキゲンParty Night"]);
   assert.equal(byId.get("same").title, "SUPER NOVA");
   assert.deepEqual(byId.get("same").aliases, []);
   assert.equal(
@@ -950,7 +950,7 @@ test("分 P 标题为主：未关联卡片用分 P 标题并保留总标题可�
 
   assert.equal(
     resourceDisplayTitle({ title: "SUPER NOVA", partTitle: "unit live ver" }),
-    "unit live ver · SUPER NOVA",
+    "SUPER NOVA · unit live ver",
   );
   assert.equal(
     resourceDisplayTitle({ title: "SUPER NOVA", partTitle: "SUPER NOVA" }),
@@ -966,7 +966,7 @@ test("分 P 标题为主：未关联卡片用分 P 标题并保留总标题可�
       video: video("v1", "s1", "SUPER NOVA", { partTitle: "unit live ver" }),
       trackTitle: "SUPER NOVA",
     }),
-    "unit live ver · SUPER NOVA",
+    "SUPER NOVA · unit live ver",
   );
   assert.equal(
     ktvSongTitle({

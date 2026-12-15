@@ -59,10 +59,12 @@ const uploader = computed(() =>
     : undefined,
 );
 const partTitle = computed(() => distinctPartTitle(props.resource));
-const parentTitle = computed(() =>
-  partTitle.value ? props.resource.title.trim() : "",
+const primaryTitle = computed(
+  () => props.resource.title.trim() || partTitle.value,
 );
-const primaryTitle = computed(() => partTitle.value || props.resource.title);
+const secondaryPart = computed(() =>
+  props.resource.title.trim() ? partTitle.value : "",
+);
 const displayTitle = computed(() => resourceDisplayTitle(props.resource));
 const metadata = computed(() =>
   [
@@ -136,8 +138,8 @@ function chooseResource(event: MouseEvent) {
         @click="openResource"
       >
         <strong class="resource-main">{{ primaryTitle }}</strong
-        ><span v-if="parentTitle" class="resource-parent">{{
-          parentTitle
+        ><span v-if="secondaryPart" class="resource-part">{{
+          secondaryPart
         }}</span>
       </a>
       <a
@@ -148,8 +150,8 @@ function chooseResource(event: MouseEvent) {
         @click="unavailable && emit('unavailable')"
       >
         <strong class="resource-main">{{ primaryTitle }}</strong
-        ><span v-if="parentTitle" class="resource-parent">{{
-          parentTitle
+        ><span v-if="secondaryPart" class="resource-part">{{
+          secondaryPart
         }}</span>
       </a>
       <div class="video-meta">
@@ -291,7 +293,7 @@ function chooseResource(event: MouseEvent) {
     white-space: nowrap;
     font-weight: 500;
   }
-  .resource-parent {
+  .resource-part {
     flex: 0 999999 auto;
     min-inline-size: 0;
     overflow: hidden;
@@ -300,7 +302,7 @@ function chooseResource(event: MouseEvent) {
     color: var(--muted);
     font-weight: 400;
   }
-  .resource-parent::before {
+  .resource-part::before {
     content: "·";
     margin-inline: 5px;
     color: var(--muted);
@@ -310,7 +312,7 @@ function chooseResource(event: MouseEvent) {
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .video-edit-row :is(.resource-main, .resource-parent) {
+  .video-edit-row :is(.resource-main, .resource-part) {
     white-space: normal;
     overflow: visible;
   }
@@ -319,11 +321,11 @@ function chooseResource(event: MouseEvent) {
     text-decoration: underline;
     text-underline-offset: 2px;
   }
-  .resource-link[href]:hover .resource-parent {
+  .resource-link[href]:hover .resource-part {
     color: var(--accent);
   }
   .resource-unavailable .resource-link,
-  .resource-unavailable .resource-parent {
+  .resource-unavailable .resource-part {
     color: var(--muted);
     text-decoration: line-through;
   }
