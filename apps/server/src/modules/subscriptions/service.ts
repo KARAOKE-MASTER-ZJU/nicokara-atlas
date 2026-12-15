@@ -55,6 +55,8 @@ export interface Subscription {
   readonly id: string;
   readonly kind: SubscriptionKind;
   readonly target: string;
+  readonly ownerMid: number | null;
+  readonly ownerName: string | null;
   readonly name: string;
   readonly enabled: boolean;
   readonly intervalHours: number;
@@ -83,14 +85,40 @@ const columns = `id,kind,target,name,enabled,interval_hours,
   running_since IS NOT NULL AS running,
   to_json(last_run_at)#>>'{}' AS last_run_at,last_result,last_error,last_stopped,cursor`;
 
-const subscriptionRows = `SELECT ${columns},created_at,
-  CASE WHEN queued THEN (row_number() OVER (PARTITION BY queued ORDER BY ${scanOrder}))::int END AS queue_position
-  FROM subscriptions`;
+// 收藏夹的纯数字 target 是收藏夹编号，只有 UP 主订阅的纯数字才是 UID。
+// 视频按 BV 查已收录的分 P；av 订阅还可以从该订阅收录的资源找到 UP 主。
+const subscriptionRows = `WITH owned AS (
+  SELECT ${columns},created_at,
+    CASE WHEN queued THEN (row_number() OVER (PARTITION BY queued ORDER BY ${scanOrder}))::int END AS queue_position,
+    CASE
+      WHEN kind='uploader' AND target ~ '^[1-9][0-9]*$' THEN target
+      WHEN kind='video' AND target LIKE 'av%' THEN (
+        SELECT uploader_mid::text FROM videos
+        WHERE source='subscription:'||s.id AND uploader_mid>0 LIMIT 1
+      )
+      WHEN kind='video' THEN (
+        SELECT uploader_mid::text FROM videos
+        WHERE bvid=s.target AND uploader_mid>0 LIMIT 1
+      )
+      ELSE substring(target FROM '(?i)^https?://space[.]bilibili[.]com/([1-9][0-9]*)(?:[/?#]|$)')
+    END AS owner_mid
+  FROM subscriptions s
+), names AS (
+  SELECT DISTINCT ON (owner_mid) owner_mid,name FROM owned
+    WHERE kind='uploader' AND owner_mid IS NOT NULL AND name<>''
+    ORDER BY owner_mid,created_at,id
+)
+SELECT owned.*,coalesce(nullif(u.name,''),names.name) AS owner_name
+  FROM owned
+  LEFT JOIN uploaders u ON u.mid::text=owned.owner_mid
+  LEFT JOIN names USING (owner_mid)`;
 
 type Row = {
   id: string;
   kind: SubscriptionKind;
   target: string;
+  owner_mid: string | null;
+  owner_name: string | null;
   name: string;
   enabled: boolean;
   interval_hours: number;
@@ -109,20 +137,26 @@ type Row = {
   };
 };
 
-const toSubscription = (row: Row): Subscription => ({
-  id: row.id,
-  kind: row.kind,
-  target: row.target,
-  name: row.name,
-  enabled: row.enabled,
-  intervalHours: row.interval_hours,
-  running: row.running,
-  queuePosition: row.queue_position,
-  lastStopped: row.last_stopped,
-  lastRunAt: row.last_run_at,
-  lastResult: row.last_result,
-  lastError: row.last_error,
-});
+const toSubscription = (row: Row): Subscription => {
+  const mid = Number(row.owner_mid);
+  const ownerMid = Number.isSafeInteger(mid) && mid > 0 ? mid : null;
+  return {
+    id: row.id,
+    kind: row.kind,
+    target: row.target,
+    ownerMid,
+    ownerName: ownerMid === null ? null : row.owner_name,
+    name: row.name,
+    enabled: row.enabled,
+    intervalHours: row.interval_hours,
+    running: row.running,
+    queuePosition: row.queue_position,
+    lastStopped: row.last_stopped,
+    lastRunAt: row.last_run_at,
+    lastResult: row.last_result,
+    lastError: row.last_error,
+  };
+};
 
 function requireAdmin(actor: Actor) {
   if (!canManage(actor))
