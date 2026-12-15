@@ -65,14 +65,14 @@ export async function finishRun(
 }
 
 /**
- * 可写实例启动时结束中断的扫描记录并释放订阅，保留游标供下轮续扫。
+ * 可写实例启动时结束中断的扫描记录，将仍启用的订阅重新排队，保留已有游标。
  * 失效检查跨多轮延续，外部工作程序的任务由各自的进程继续执行。
  */
 export async function closeInterruptedRuns(db: DatabaseQuery) {
   await db.query(
     `UPDATE task_runs SET status='failed',error='服务重启，扫描中断',finished_at=now()
       WHERE status='running' AND kind NOT IN ('availability','job');
-     UPDATE subscriptions SET running_since=NULL WHERE running_since IS NOT NULL`,
+     UPDATE subscriptions SET running_since=NULL,queued=enabled WHERE running_since IS NOT NULL`,
   );
 }
 
