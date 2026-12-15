@@ -1867,6 +1867,149 @@ try {
   );
   await importPage.close();
 
+  // 导入页超长企划名、工作程序名、核对详情和失败链接不撑出卡片（1200px 与 390px）
+  const longImpToken = "SuperLongImportTokenWithoutSpaces".repeat(4);
+  const longImpUrl =
+    "https://bestdori.com/info/songs/99999?detail=" + "z".repeat(120);
+  const longImportPage = await browser.newPage({
+    viewport: { width: 1200, height: 900 },
+    reducedMotion: "reduce",
+  });
+  await longImportPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/status")
+      return route.fulfill({ json: statusPayload });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/workers")
+      return route.fulfill({
+        json: [
+          {
+            id: "w_long",
+            name: longImpToken,
+            capabilities: ["import"],
+            lastSeenAt: stamp,
+            online: true,
+          },
+        ],
+      });
+    if (url.pathname === "/api/workers/jobs")
+      return route.fulfill({ json: [] });
+    if (url.pathname === "/api/keys") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/import/sources")
+      return route.fulfill({
+        json: [
+          {
+            id: "lovelive",
+            name: longImpToken,
+            enabled: true,
+            intervalHours: 168,
+            autoImport: false,
+            lastRequestedAt: stamp,
+            latest: {
+              id: "201",
+              source: "lovelive",
+              total: 10,
+              newSongs: 0,
+              reviews: 1,
+              failures: 1,
+              status: "completed",
+              result: null,
+              receivedAt: stamp,
+              decidedAt: stamp,
+            },
+          },
+        ],
+      });
+    if (url.pathname === "/api/import/catalogs/201")
+      return route.fulfill({
+        json: {
+          id: "201",
+          source: "lovelive",
+          total: 10,
+          newSongs: 0,
+          status: "completed",
+          result: null,
+          receivedAt: stamp,
+          decidedAt: stamp,
+          songs: [],
+          reviews: [
+            {
+              kind: "missing_artist",
+              ref: "ll:long:1",
+              title: longImpToken,
+              note: longImpUrl,
+              actionable: true,
+              draft: {
+                title: longImpToken,
+                artists: [],
+                aliases: [],
+                categoryIds: [],
+              },
+            },
+          ],
+          incomplete: [],
+          automatic: [],
+          ignored: [],
+          failures: [{ url: longImpUrl, reason: longImpUrl }],
+        },
+      });
+    return route.continue();
+  });
+  await longImportPage.goto(origin + "/import");
+  await longImportPage.locator("[data-source=lovelive]").waitFor();
+  await longImportPage.locator("[data-preview=lovelive]").click();
+  await longImportPage.locator('[data-review-ref="ll:long:1"]').waitFor();
+  for (const width of [1200, 390]) {
+    await longImportPage.setViewportSize({ width, height: 900 });
+    for (const card of await longImportPage
+      .locator("[data-import-page] .card")
+      .all()) {
+      const box = await card.evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+      }));
+      assert(
+        box.sw <= box.cw + 2,
+        "import card overflowed at " + width + ": " + JSON.stringify(box),
+      );
+    }
+    const projectCardRight = await longImportPage
+      .locator("[data-source=lovelive]")
+      .evaluate((el) => el.getBoundingClientRect().right);
+    for (const sel of [
+      "[data-source=lovelive] .proj-actions",
+      "[data-source=lovelive] .proj-bar-right",
+      '[data-review-ref="ll:long:1"] .row-actions',
+    ]) {
+      const right = await longImportPage
+        .locator(sel)
+        .evaluate((el) => el.getBoundingClientRect().right);
+      assert(right <= projectCardRight + 1, sel + " escaped at " + width);
+    }
+  }
+  await longImportPage.close();
+
   // 订阅名称行内编辑：Esc 取消、空名称禁保存、保存失败保留输入并报错、回车保存成功、390px 无溢出
   const subPage = await browser.newPage({
     viewport: { width: 1200, height: 844 },

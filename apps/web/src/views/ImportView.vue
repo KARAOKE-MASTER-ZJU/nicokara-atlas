@@ -1778,13 +1778,16 @@ const linkOf = (note?: string) => {
     block-size: 14px;
   }
   .worker-name {
+    min-inline-size: 0;
     color: var(--ink);
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
 
   /* 企划 */
   .project {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     padding: 18px 22px;
   }
@@ -1804,9 +1807,13 @@ const linkOf = (note?: string) => {
     min-inline-size: 0;
   }
   .proj-name {
+    min-inline-size: 0;
+    overflow: hidden;
     color: var(--ink);
     font-size: var(--text-title);
     font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .pending-note {
     color: var(--accent);
@@ -1856,6 +1863,7 @@ const linkOf = (note?: string) => {
   }
   .progress-box {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     padding: 12px 14px;
     border: 1px solid var(--line);
@@ -2056,6 +2064,7 @@ const linkOf = (note?: string) => {
   }
   .song-left {
     display: flex;
+    flex: 1 1 auto;
     align-items: baseline;
     gap: 10px;
     min-inline-size: 0;
@@ -2066,10 +2075,11 @@ const linkOf = (note?: string) => {
     align-items: center;
     gap: 4px;
     min-inline-size: 0;
+    max-inline-size: 100%;
     color: var(--ink);
     font-weight: 500;
     text-decoration: none;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   a.song-title:hover {
     color: var(--accent);
@@ -2129,12 +2139,15 @@ const linkOf = (note?: string) => {
   }
   .song-detail-stack {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: 1;
     gap: 2px;
     min-inline-size: 0;
   }
   .song-detail-stack .song-artist {
     white-space: normal;
     overflow: visible;
+    overflow-wrap: anywhere;
     text-overflow: unset;
   }
   .song-right {
