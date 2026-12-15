@@ -105,7 +105,7 @@ async function setup() {
   return { db, call, status, bilibili };
 }
 
-test("状态页不登录也能看：曲库概况按审核、报错、可用性分别计数", async () => {
+test("状态页不登录也能看：曲库概况按审核、报错、可用性分别计数，人声分布只算曲库里显示的资源", async () => {
   const { db, call, status, bilibili } = await setup();
   try {
     bilibili.upload("BV1aa411c7mA", "春日影 卡拉OK");
@@ -155,8 +155,8 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
       excluded: 1,
       dueForCheck: 0,
       vocalOn: 1,
-      vocalOff: 1,
-      vocalUnknown: 3,
+      vocalOff: 0,
+      vocalUnknown: 2,
     });
     assert.equal(service.readOnly, false);
     assert.equal(access.state, "ok");
