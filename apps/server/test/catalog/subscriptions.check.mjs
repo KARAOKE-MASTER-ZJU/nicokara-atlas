@@ -33,25 +33,34 @@ function fakeBilibili() {
   let uploads = [];
   const gone = new Set();
   const sourceCalls = [];
+  const videoCalls = [];
   const add = (bvid, title, pages) =>
     videos.set(bvid, video(bvid, title, pages));
   return {
     videos,
     gone,
     sourceCalls,
+    videoCalls,
     upload(bvid, title, pages) {
       add(bvid, title, pages);
       uploads = [{ bvid, title }, ...uploads];
     },
     readers: {
       async video(id) {
+        videoCalls.push(id);
         if (!videos.has(id)) throw new Error("视频不存在");
         return videos.get(id);
       },
       async source({ page }) {
         sourceCalls.push(page);
         const size = 2;
-        const items = uploads.slice((page - 1) * size, page * size);
+        // 投稿列表自带每个视频的分 P 编号，扫描据此比对库里收全了没有
+        const items = uploads
+          .slice((page - 1) * size, page * size)
+          .map((item) => ({
+            ...item,
+            cids: videos.get(item.bvid)?.parts.map((part) => part.cid),
+          }));
         return { page, items, finished: page * size >= uploads.length };
       },
       async availability(bvid) {
@@ -286,6 +295,96 @@ test("UP 主订阅增量扫描只收新投稿，已在库里的分 P 和被排�
   } finally {
     await db.end();
   }
+});
+
+test("已收录的视频后来加了分 P：下次扫描只补缺的，收全后不再读详情", async (t) => {
+  const { db, call, library, bilibili } = await setup();
+  t.after(() => db.end());
+  bilibili.upload("BV1aa411c7mA", "群青");
+  bilibili.upload("BV1bb411c7mB", "夜に駆ける", 2);
+  await call("POST", "/subscriptions", {
+    link: "https://space.bilibili.com/101",
+  });
+  await runDueSubscription(db, bilibili.readers);
+  assert.deepEqual(
+    (await library()).videos.map((v) => [v.bvid, v.page]).sort(),
+    [
+      ["BV1aa411c7mA", 1],
+      ["BV1bb411c7mB", 1],
+      ["BV1bb411c7mB", 2],
+    ],
+  );
+
+  // 作者给群青加了一 P：下次扫描补收缺的那一 P，只读这一个视频的详情
+  bilibili.videos.get("BV1aa411c7mA").parts.push({
+    page: 2,
+    cid: 2002,
+    part: "群青 P2",
+    duration: 200,
+  });
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  const reads = bilibili.videoCalls.length;
+  assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
+    found: 2,
+    created: 1,
+    known: 3,
+    failed: 0,
+  });
+  assert.deepEqual(
+    bilibili.videoCalls.slice(reads),
+    ["BV1aa411c7mA"],
+    "只为缺分 P 的视频读详情",
+  );
+  let videos = (await library()).videos;
+  assert.deepEqual(
+    videos
+      .filter((v) => v.bvid === "BV1aa411c7mA")
+      .map((v) => v.page)
+      .sort(),
+    [1, 2],
+  );
+
+  // 收全了：再扫一次不读任何详情
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  const settled = bilibili.videoCalls.length;
+  assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
+    found: 2,
+    created: 0,
+    known: 4,
+    failed: 0,
+  });
+  assert.equal(bilibili.videoCalls.length, settled, "分 P 齐全时不读详情");
+
+  // 忽略掉刚收的那一 P：它算缺，下次扫描收回来
+  const ignored = videos.find((v) => v.bvid === "BV1aa411c7mA" && v.page === 2);
+  assert.equal(
+    (
+      await call("POST", "/changes", {
+        changes: [{ type: "video.delete", id: ignored.id }],
+      })
+    ).status,
+    200,
+  );
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  assert.equal(
+    (await runDueSubscription(db, bilibili.readers)).created,
+    1,
+    "被忽略的分 P 会收回来",
+  );
+  videos = (await library()).videos;
+  assert.deepEqual(
+    videos
+      .filter((v) => v.bvid === "BV1aa411c7mA")
+      .map((v) => v.page)
+      .sort(),
+    [1, 2],
+  );
 });
 
 test("订阅扫描将仅标签命中的「白線」收为未审核，无关键词的投稿列入待入库", async (t) => {

@@ -15,6 +15,7 @@ import type {
   PartResult,
   SubmissionReaders,
 } from "@/modules/submissions/service.js";
+import type { SourceItem } from "@atlas/bilibili";
 import {
   applyAvailability,
   availabilityRunning,
@@ -472,8 +473,43 @@ function claimNext(pool: Pool) {
 }
 
 /**
- * 扫描一个订阅：按页读取来源，跳过已在库里的视频（含被排除的），
- * 新视频交给收录流水线，从详情判定为未审核或待入库。
+ * 列表里的视频中，库里还没收全分 P 的那些：缺分 P 的交给收录流水线补齐，
+ * 收全了的跳过。列表里带分 P 编号时逐个比 cid。
+ * 已排除的资源仍在表里，算已收录；被忽略（已删除）的算缺。
+ */
+async function uncollectedParts(
+  pool: Pool,
+  items: readonly SourceItem[],
+  counts: ScanResult,
+) {
+  const { rows } = await pool.query<{
+    bvid: string;
+    parts: number;
+    cids: string[];
+  }>(
+    `SELECT bvid,count(*)::int AS parts,array_agg(cid::text) AS cids
+       FROM videos WHERE bvid=ANY($1) GROUP BY bvid`,
+    [items.map((item) => item.bvid!)],
+  );
+  const existing = new Map(
+    rows.map((row) => [
+      row.bvid,
+      { parts: row.parts, cids: new Set(row.cids.map(Number)) },
+    ]),
+  );
+  for (const row of rows) counts.known += row.parts;
+  return items.filter((item) => {
+    const known = existing.get(item.bvid!);
+    if (!known) return true;
+    if (item.cids?.length)
+      return !item.cids.every((cid) => known.cids.has(cid));
+    return false;
+  });
+}
+
+/**
+ * 扫描一个订阅：按页读取来源，跳过库里已经收全分 P 的视频（含被排除的），
+ * 缺分 P 的和新视频交给收录流水线，从详情判定为未审核或待入库。
  */
 async function scan(
   pool: Pool,
@@ -526,16 +562,7 @@ async function scan(
       const bvids = items.map((item) => item.bvid!);
       await confirmListed(pool, bvids);
       counts.found += items.length;
-      const { rows } = await pool.query<{ bvid: string; parts: number }>(
-        "SELECT bvid,count(*)::int AS parts FROM videos WHERE bvid=ANY($1) GROUP BY bvid",
-        [bvids],
-      );
-      const known = new Set<string>();
-      for (const { bvid, parts } of rows) {
-        known.add(bvid);
-        counts.known += parts;
-      }
-      const fresh = items.filter((item) => !known.has(item.bvid!));
+      const fresh = await uncollectedParts(pool, items, counts);
       for (let i = 0; i < fresh.length; i += 5) {
         const { results, rejection } = await collectVideos(
           pool,

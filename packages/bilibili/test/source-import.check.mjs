@@ -467,6 +467,48 @@ test("UP listing returns collaborations from short playback pages without fetchi
   assert.deepEqual(calls, Array(3).fill("/x/v2/medialist/resource/list"));
 });
 
+test("UP listing carries the part cids so scans can tell whether a video is complete", async () => {
+  const fetcher = async () =>
+    Response.json({
+      code: 0,
+      data: {
+        media_list: [
+          {
+            bv_id: "BV1aa411c7mA",
+            id: 1,
+            upper: { mid: 123 },
+            title: "群青",
+            duration: 200,
+            pubtime: 100,
+            pages: [
+              { id: 1001, title: "群青" },
+              { id: 1002, title: "群青 (off vocal)" },
+            ],
+          },
+          {
+            bv_id: "BV1bb411c7mB",
+            id: 2,
+            upper: { mid: 123 },
+            title: "夜に駆ける",
+            duration: 200,
+            pubtime: 100,
+          },
+        ],
+        total_count: 2,
+        has_more: false,
+      },
+    });
+  const response = await readSourcePage(
+    { kind: "uploader", input: "123", page: 1 },
+    { fetcher },
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    response.body.items.map((item) => item.cids),
+    [[1001, 1002], undefined],
+  );
+});
+
 test("UP listing accepts an explicit empty end and rejects missing or incomplete pages", async () => {
   for (const data of [
     { has_more: false },

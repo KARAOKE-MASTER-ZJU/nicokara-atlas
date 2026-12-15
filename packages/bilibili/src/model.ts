@@ -142,6 +142,8 @@ export interface SourceItem {
   title?: string;
   sourceSignature?: string;
   unavailable?: boolean;
+  /** 列表自带的分 P 编号（cid）：拿来和库里比，判断这个视频收全了没有 */
+  cids?: number[];
 }
 export interface SourcePage {
   /** 来源自身的标题，与列表中每个视频的标题分开。 */

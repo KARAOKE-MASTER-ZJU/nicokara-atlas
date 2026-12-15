@@ -29,6 +29,9 @@ interface SourceArchive {
   page?: number;
   cid?: number | string;
   pubdate?: number;
+  // UP 主投稿列表自带每个分 P 的编号和标题
+  pages?: { id?: number | string; title?: string }[] | null;
+  cids?: number[];
 }
 interface SourcePageWire {
   page?: { total?: number };
@@ -309,12 +312,17 @@ export async function readSourcePage(
       if (rows.length && next === after)
         throw Error("UP 主视频列表游标未推进，请稍后继续");
       nextSourceCursor = next || undefined;
-      rows = rows!.map((row) => ({
-        bvid: row.bv_id,
-        title: row.title,
-        length: uploaderLength(row.duration),
-        created: row.pubtime,
-      }));
+      rows = rows!.map((row) => {
+        // 列表里的分 P 编号就是 cid，扫描时据此判断库里是不是已经收全
+        const cids = (row.pages ?? []).map((part) => Number(part?.id));
+        return {
+          bvid: row.bv_id,
+          title: row.title,
+          length: uploaderLength(row.duration),
+          created: row.pubtime,
+          ...(cids.length && cids.every(Number.isSafeInteger) ? { cids } : {}),
+        };
+      });
     } else if (kind === "favorite") {
       const data = await get<SourcePageWire | null>(favoriteListPath, {
         ...source,
@@ -383,6 +391,7 @@ export async function readSourcePage(
           row.cid ?? null,
           row.pubdate ?? (kind === "uploader" ? row.created : null) ?? null,
         ]),
+        ...(row.cids?.length ? { cids: row.cids } : {}),
         unavailable:
           !/^BV[0-9A-Za-z]{10}$/.test(row.bvid || "") ||
           row.title === "已失效视频",
