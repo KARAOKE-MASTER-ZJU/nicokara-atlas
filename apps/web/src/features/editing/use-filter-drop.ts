@@ -8,7 +8,8 @@ import { useEditingUi } from "./editing-ui.ts";
 
 /**
  * 歌曲卡片 / 资源行接住从侧栏拖来的筛选项：
- * 分类加到歌曲上（连同上级），人声改资源的人声；有多选时作用于全部选中项
+ * 分类加到歌曲上（连同上级），人声改资源的人声；有多选时作用于全部选中项。
+ * 人声拖到歌曲上只改当前筛选下列出的资源，被筛掉的不动
  */
 export function useFilterDrop(kind: "track" | "video", id: () => string) {
   const edit = useEditingStore(),
@@ -49,7 +50,12 @@ export function useFilterDrop(kind: "track" | "video", id: () => string) {
     try {
       if (vocal) {
         const changed = edit.change((next) =>
-          setVocal(next.data, picks, vocal),
+          setVocal(
+            next.data,
+            picks,
+            vocal,
+            ui.visibleVideos.value ?? undefined,
+          ),
         );
         notify(
           changed ? "已修改 " + changed + " 个资源的人声" : "人声没有变化",

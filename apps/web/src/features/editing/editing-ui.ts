@@ -15,13 +15,23 @@ function controller() {
     null,
   );
   const selection = shallowRef<readonly CatalogPick[]>([]);
+  // 当前筛选下列出的资源：拖人声到歌曲上时只改这些
+  const visibleVideos = shallowRef<ReadonlySet<string> | null>(null);
   function show(value: EditPrompt) {
     prompt.value = value;
   }
   function close() {
     prompt.value = null;
   }
-  return { prompt, dragged, mergedCategory, selection, show, close };
+  return {
+    prompt,
+    dragged,
+    mergedCategory,
+    selection,
+    visibleVideos,
+    show,
+    close,
+  };
 }
 
 const key: InjectionKey<ReturnType<typeof controller>> =

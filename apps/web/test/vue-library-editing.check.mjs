@@ -30,6 +30,7 @@ import {
   moveCategory,
   orderedSiblings,
   parentChoices,
+  setVocal,
 } from "../src/domain/library/edit-categories.ts";
 
 async function server() {
@@ -626,4 +627,27 @@ test("排除没挂资源的歌后，前台看不到它；挂着资源的歌不�
   } finally {
     await db.end();
   }
+});
+
+test("人声拖到歌曲上只改当前筛选下列出的资源，被筛掉的不动；没有筛选时改全部", () => {
+  const draft = () => ({
+    songs: [{ id: "s_emotion" }],
+    videos: [
+      { id: "v_live", songId: "s_emotion", vocal: "unknown" },
+      { id: "v_live_p2", songId: "s_emotion", vocal: "unknown" },
+      { id: "v_off", songId: "s_emotion", vocal: "off" },
+    ],
+  });
+  const song = [{ kind: "track", id: "s_emotion" }];
+  const filtered = draft();
+  assert.equal(
+    setVocal(filtered, song, "on", new Set(["v_live", "v_live_p2"])),
+    2,
+  );
+  assert.deepEqual(
+    filtered.videos.map((video) => video.vocal),
+    ["on", "on", "off"],
+  );
+  const all = draft();
+  assert.equal(setVocal(all, song, "on"), 3);
 });

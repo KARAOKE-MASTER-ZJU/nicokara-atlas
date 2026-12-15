@@ -185,6 +185,15 @@ export function useCatalogPage(props: CatalogPage, emit: CatalogEvents) {
   watch(editPicks, (items) => {
     ui.selection.value = items;
   });
+  watch(
+    results,
+    (items) => {
+      ui.visibleVideos.value = new Set(
+        items.flatMap((item) => item.resources.map((video) => video.id)),
+      );
+    },
+    { immediate: true },
+  );
   watch(editing, () => {
     selection.leave();
     ui.dragged.value = "";
