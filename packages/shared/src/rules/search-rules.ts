@@ -11,7 +11,7 @@ const normalize = (value: unknown) =>
   String(value || "")
     .normalize("NFKC")
     .toLowerCase();
-const compact = (value: unknown) =>
+export const compact = (value: unknown) =>
   normalize(value).replace(/[\p{P}\p{S}\s_]+/gu, "");
 
 const boundaryText = (value: unknown) =>
@@ -160,15 +160,25 @@ function permitsKanaTypo(song: string) {
   return [...song].length >= 6 && /[ぁ-ゖァ-ヺー]/u.test(song);
 }
 
-/** 批量查同名候选时，按曲名复用边界和假名容错规则。 */
+export interface SongNameMatch {
+  readonly name: string;
+  readonly length: number;
+  readonly quality: "complete" | "partial" | "kanaTypo";
+}
+
+/** 长歌名先做包含判断，实际命中后才需要检查完整边界。 */
 export function prepareSongName(name: string) {
   const key = compact(name);
-  const short = [...key].length <= 2;
+  let boundary: ReturnType<typeof prepareBoundary> | undefined;
   return {
+    name,
     key,
-    short,
-    boundary:
-      short || permitsKanaTypo(key) ? prepareBoundary(name, !short) : null,
+    length: [...key].length,
+    get boundary() {
+      if (boundary === undefined) boundary = prepareBoundary(name);
+      return boundary;
+    },
+    typo: permitsKanaTypo(key) ? prepareBoundary(name, true) : null,
   };
 }
 
@@ -176,10 +186,17 @@ export function prepareSongName(name: string) {
 export function songTitleMatcher(title: string) {
   const key = compact(title);
   const text = boundaryText(title);
-  return (name: ReturnType<typeof prepareSongName>) => {
-    if (!name.key) return false;
-    if (!name.short && key.includes(name.key)) return true;
-    return completeNameBoundary(text, name.boundary);
+  return (rule: ReturnType<typeof prepareSongName>): SongNameMatch | null => {
+    const { name, length } = rule;
+    if (!length) return null;
+    if (length <= 2 || key.includes(rule.key)) {
+      if (completeNameBoundary(text, rule.boundary))
+        return { name, length, quality: "complete" };
+      if (length > 2) return { name, length, quality: "partial" };
+    }
+    return completeNameBoundary(text, rule.typo)
+      ? { name, length, quality: "kanaTypo" }
+      : null;
   };
 }
 

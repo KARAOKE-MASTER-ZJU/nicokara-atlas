@@ -352,6 +352,40 @@ test("多 P 视频按各分 P 的标题分别匹配；带 ?p= 只收那一 P", a
   }
 });
 
+test("添加多 P 视频时版本名可从总标题找歌，候选结合两边的署名排序，保留原来的自动推荐", async (t) => {
+  const { db, call } = await setup();
+  t.after(() => db.end());
+  const bvid = "BV1dd411c7mD";
+  videos[bvid] = {
+    ...videos.BV1cc411c7mC,
+    bvid,
+    title: "【KTV】春日影 - 另一位歌手",
+    parts: [
+      { page: 1, cid: 4001, part: "off vocal", duration: 270 },
+      { page: 2, cid: 4002, part: "迷星叫 - MyGO!!!!!", duration: 260 },
+      { page: 3, cid: 4003, part: "春日影", duration: 270 },
+    ],
+  };
+  t.after(() => {
+    delete videos[bvid];
+  });
+  const { body } = await call("POST", "/submissions", {
+    links: [bvid],
+    reviewed: true,
+  });
+  assert.deepEqual(
+    body.results.map((row) => [
+      row.suggestedSongId,
+      row.candidates.map((song) => song.id),
+    ]),
+    [
+      [null, ["s_haru_cover", "s_haru"]],
+      ["s_mei", ["s_mei", "s_haru", "s_haru_cover"]],
+      [null, ["s_haru_cover", "s_haru"]],
+    ],
+  );
+});
+
 test("从歌曲找单 P 资源时目标歌曲排在首位，关闭后资源仍然未挂歌", async () => {
   const { db, call, video } = await setup();
   try {
