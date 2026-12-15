@@ -10,6 +10,8 @@ function controller() {
   const prompt = shallowRef<EditPrompt | null>(null);
   // 正在从侧栏拖的筛选项（分类或人声）
   const dragged = ref("");
+  // 编辑模式下正在拖动的资源 id（单条或批量多选）
+  const draggedVideos = shallowRef<readonly string[]>([]);
   // 刚合并的分类，侧栏已选的被合并分类要换成合并进去的那个
   const mergedCategory = shallowRef<{ source: string; target: string } | null>(
     null,
@@ -26,6 +28,7 @@ function controller() {
   return {
     prompt,
     dragged,
+    draggedVideos,
     mergedCategory,
     selection,
     visibleVideos,
