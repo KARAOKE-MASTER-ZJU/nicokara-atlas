@@ -51,16 +51,18 @@ function fakeBilibili() {
         if (!videos.has(id)) throw new Error("视频不存在");
         return videos.get(id);
       },
-      async source({ page }) {
+      async source({ page, kind }) {
         sourceCalls.push(page);
         const size = 2;
-        // 投稿列表自带每个视频的分 P 编号，扫描据此比对库里收全了没有
         const items = uploads
           .slice((page - 1) * size, page * size)
-          .map((item) => ({
-            ...item,
-            cids: videos.get(item.bvid)?.parts.map((part) => part.cid),
-          }));
+          .map((item) => {
+            const parts = videos.get(item.bvid)?.parts ?? [];
+            // 投稿列表自带每个分 P 的编号；收藏夹列表只有分 P 数（和真接口一致）
+            return kind === "favorite"
+              ? { ...item, partCount: parts.length }
+              : { ...item, cids: parts.map((part) => part.cid) };
+          });
         return { page, items, finished: page * size >= uploads.length };
       },
       async availability(bvid) {
@@ -384,6 +386,90 @@ test("已收录的视频后来加了分 P：下次扫描只补缺的，收全后
       .map((v) => v.page)
       .sort(),
     [1, 2],
+  );
+});
+
+test("收藏夹订阅按分 P 数比对：作者加了分 P 才读详情，忽略的会收回来", async (t) => {
+  const { db, call, library, bilibili } = await setup();
+  t.after(() => db.end());
+  bilibili.upload("BV1aa411c7mA", "群青");
+  bilibili.upload("BV1bb411c7mB", "夜に駆ける", 2);
+  await call("POST", "/subscriptions", {
+    link: "https://www.bilibili.com/medialist/detail/ml456",
+  });
+  await runDueSubscription(db, bilibili.readers);
+  assert.equal((await library()).videos.length, 3);
+
+  // 作者给群青加了一 P：分 P 数和库里的条数对不上，只为它读详情
+  bilibili.videos.get("BV1aa411c7mA").parts.push({
+    page: 2,
+    cid: 2002,
+    part: "群青 P2",
+    duration: 200,
+  });
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  const reads = bilibili.videoCalls.length;
+  assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
+    found: 2,
+    created: 1,
+    known: 3,
+    failed: 0,
+  });
+  assert.deepEqual(bilibili.videoCalls.slice(reads), ["BV1aa411c7mA"]);
+
+  // 分 P 数对上了：再扫一次不读任何详情
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  const settled = bilibili.videoCalls.length;
+  assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
+    found: 2,
+    created: 0,
+    known: 4,
+    failed: 0,
+  });
+  assert.equal(bilibili.videoCalls.length, settled, "分 P 齐全时不读详情");
+
+  // 忽略掉刚收的那一 P：库里少了，下次扫描收回来
+  const videos = (await library()).videos;
+  const ignored = videos.find((v) => v.bvid === "BV1aa411c7mA" && v.page === 2);
+  await call("POST", "/changes", {
+    changes: [{ type: "video.delete", id: ignored.id }],
+  });
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  assert.equal((await runDueSubscription(db, bilibili.readers)).created, 1);
+});
+
+test("收藏夹里分 P 数比库里少时，不再读详情", async (t) => {
+  const { db, call, library, bilibili } = await setup();
+  t.after(() => db.end());
+  bilibili.upload("BV1bb411c7mB", "夜に駆ける", 2);
+  await call("POST", "/subscriptions", {
+    link: "https://www.bilibili.com/medialist/detail/ml456",
+  });
+  await runDueSubscription(db, bilibili.readers);
+  assert.equal((await library()).videos.length, 2);
+
+  // 作者删掉第 2 P：库里那条只标不可用、不删，条数比列表里的分 P 数多
+  bilibili.videos.get("BV1bb411c7mB").parts.pop();
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  const reads = bilibili.videoCalls.length;
+  assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
+    found: 1,
+    created: 0,
+    known: 2,
+    failed: 0,
+  });
+  assert.equal(
+    bilibili.videoCalls.length,
+    reads,
+    "库里的条数不比列表少，不读详情",
   );
 });
 

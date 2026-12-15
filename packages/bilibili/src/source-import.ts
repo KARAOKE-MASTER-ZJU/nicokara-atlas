@@ -381,21 +381,30 @@ export async function readSourcePage(
     return json({
       ...(title ? { title } : {}),
       ...(nextSourceCursor ? { nextSourceCursor } : {}),
-      items: rows.map((row) => ({
-        bvid: row.bvid,
-        title: row.title || "",
-        sourceSignature: JSON.stringify([
-          row.title || "",
-          row.duration ?? (kind === "uploader" ? row.length : null) ?? null,
-          row.page ?? null,
-          row.cid ?? null,
-          row.pubdate ?? (kind === "uploader" ? row.created : null) ?? null,
-        ]),
-        ...(row.cids?.length ? { cids: row.cids } : {}),
-        unavailable:
-          !/^BV[0-9A-Za-z]{10}$/.test(row.bvid || "") ||
-          row.title === "已失效视频",
-      })),
+      items: rows.map((row) => {
+        // 收藏夹列表只给分 P 数（page），没有分 P 编号，扫描时拿它比库里的条数
+        const partCount = Number(row.page);
+        return {
+          bvid: row.bvid,
+          title: row.title || "",
+          sourceSignature: JSON.stringify([
+            row.title || "",
+            row.duration ?? (kind === "uploader" ? row.length : null) ?? null,
+            row.page ?? null,
+            row.cid ?? null,
+            row.pubdate ?? (kind === "uploader" ? row.created : null) ?? null,
+          ]),
+          ...(row.cids?.length ? { cids: row.cids } : {}),
+          ...(kind === "favorite" &&
+          Number.isSafeInteger(partCount) &&
+          partCount > 0
+            ? { partCount }
+            : {}),
+          unavailable:
+            !/^BV[0-9A-Za-z]{10}$/.test(row.bvid || "") ||
+            row.title === "已失效视频",
+        };
+      }),
       page: pn,
       total: Number.isFinite(total) ? total! : null,
       finished,

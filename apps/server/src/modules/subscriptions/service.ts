@@ -474,7 +474,7 @@ function claimNext(pool: Pool) {
 
 /**
  * 列表里的视频中，库里还没收全分 P 的那些：缺分 P 的交给收录流水线补齐，
- * 收全了的跳过。列表里带分 P 编号时逐个比 cid。
+ * 收全了的跳过。列表里带分 P 编号时逐个比 cid，只给分 P 数时比条数。
  * 已排除的资源仍在表里，算已收录；被忽略（已删除）的算缺。
  */
 async function uncollectedParts(
@@ -503,6 +503,9 @@ async function uncollectedParts(
     if (!known) return true;
     if (item.cids?.length)
       return !item.cids.every((cid) => known.cids.has(cid));
+    // 收藏夹列表只有分 P 数。作者删掉分 P 时库里还留着（只标不可用），条数会比列表多，
+    // 这时不必再读详情；删一个又加一个、条数正好相等的情况留给失效检查兜底。
+    if (typeof item.partCount === "number") return known.parts < item.partCount;
     return false;
   });
 }
