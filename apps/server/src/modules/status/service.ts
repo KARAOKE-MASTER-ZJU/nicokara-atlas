@@ -161,9 +161,9 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
       (SELECT count(*)::int FROM songs WHERE status<>'excluded') AS songs,
       count(*) FILTER (WHERE status NOT IN ('rejected','pending'))::int AS videos,
       count(*) FILTER (WHERE status NOT IN ('rejected','pending') AND created_at > now()-interval '7 days')::int AS recent,
-      count(*) FILTER (WHERE vocal='on')::int AS "vocalOn",
-      count(*) FILTER (WHERE vocal='off')::int AS "vocalOff",
-      count(*) FILTER (WHERE vocal='unknown')::int AS "vocalUnknown",
+      count(*) FILTER (WHERE vocal='on' AND status NOT IN ('rejected','pending'))::int AS "vocalOn",
+      count(*) FILTER (WHERE vocal='off' AND status NOT IN ('rejected','pending'))::int AS "vocalOff",
+      count(*) FILTER (WHERE vocal='unknown' AND status NOT IN ('rejected','pending'))::int AS "vocalUnknown",
       count(*) FILTER (WHERE status='pending')::int AS pending,
       count(*) FILTER (WHERE status='unreviewed')::int AS unreviewed,
       (SELECT count(DISTINCT r.video_id)::int FROM reports r JOIN videos v ON v.id=r.video_id
