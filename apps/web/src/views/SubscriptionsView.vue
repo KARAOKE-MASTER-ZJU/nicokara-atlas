@@ -402,6 +402,108 @@ function ago(value: string) {
 const enabledCount = computed(
   () => list.value.filter((item) => item.enabled).length,
 );
+
+type SubscriptionEntry =
+  | { kind: "single"; key: string; item: Subscription }
+  | {
+      kind: "group";
+      key: string;
+      name: string;
+      items: Subscription[];
+      dot: "scanning" | "error" | "on" | "off";
+      scanning: number;
+      queued: number;
+      errors: number;
+      allOff: boolean;
+    };
+
+const expandedGroups = ref<Set<string>>(new Set());
+
+function toggleGroup(key: string) {
+  const next = new Set(expandedGroups.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  expandedGroups.value = next;
+  if (editingId.value && !savingName.value && !next.has(key)) {
+    const entry = entries.value.find(
+      (item) => item.kind === "group" && item.key === key,
+    );
+    if (
+      entry?.kind === "group" &&
+      entry.items.some((item) => item.id === editingId.value)
+    )
+      cancelEdit();
+  }
+}
+
+const entries = computed<SubscriptionEntry[]>(() => {
+  const buckets = new Map<number, Subscription[]>();
+  const order: number[] = [];
+  const unknown: Subscription[] = [];
+  for (const item of list.value) {
+    const mid = item.ownerMid ?? null;
+    if (mid === null) {
+      unknown.push(item);
+      continue;
+    }
+    let group = buckets.get(mid);
+    if (!group) {
+      group = [];
+      buckets.set(mid, group);
+      order.push(mid);
+    }
+    group.push(item);
+  }
+  const buildGroup = (
+    key: string,
+    groupName: string,
+    items: Subscription[],
+  ): SubscriptionEntry => {
+    const scanning = items.filter((i) => i.running).length;
+    const queued = items.filter(
+      (i) => !i.running && i.queuePosition !== null,
+    ).length;
+    const errors = items.filter(
+      (i) => i.enabled && i.lastError && !i.running,
+    ).length;
+    const allOff = items.every((i) => !i.enabled);
+    const dot = scanning
+      ? "scanning"
+      : errors
+        ? "error"
+        : allOff
+          ? "off"
+          : "on";
+    return {
+      kind: "group",
+      key,
+      name: groupName,
+      items,
+      dot,
+      scanning,
+      queued,
+      errors,
+      allOff,
+    };
+  };
+  const out: SubscriptionEntry[] = [];
+  for (const mid of order) {
+    const items = buckets.get(mid)!;
+    if (items.length === 1) {
+      out.push({ kind: "single", key: items[0]!.id, item: items[0]! });
+    } else {
+      const groupName =
+        items.find((i) => i.ownerName)?.ownerName || "UP 主 " + mid;
+      out.push(buildGroup("uploader:" + mid, groupName, items));
+    }
+  }
+  if (unknown.length === 1) {
+    out.push({ kind: "single", key: unknown[0]!.id, item: unknown[0]! });
+  } else if (unknown.length > 1) {
+    out.push(buildGroup("other", "其他", unknown));
+  }
+  return out;
+});
 /** 来源的简短显示：去掉协议，过长的省略交给样式 */
 function sourceLabel(item: Subscription) {
   if (item.kind === "favorite" && /^\d+$/.test(item.target))
@@ -532,222 +634,306 @@ const statusTone = computed(() => {
       </div>
       <ul v-else ref="subList" class="sub-list">
         <li
-          v-for="item in list"
-          :key="item.id"
-          class="sub-item"
+          v-for="entry in entries"
+          :key="entry.key"
+          class="sub-entry"
           :class="{
-            'is-disabled': !item.enabled,
-            'is-editing': editingId === item.id,
+            'sub-group': entry.kind === 'group',
+            'is-open': entry.kind === 'group' && expandedGroups.has(entry.key),
           }"
-          :data-subscription="item.id"
+          :data-subscription-group="
+            entry.kind === 'group' ? entry.key : undefined
+          "
         >
-          <div class="sub-top">
-            <div class="sub-identity">
-              <span
-                class="status-dot"
-                :data-state="
-                  !item.enabled
-                    ? 'off'
-                    : item.running
-                      ? 'scanning'
-                      : item.lastError
-                        ? 'error'
-                        : 'on'
-                "
-              ></span>
-              <form
-                v-if="editingId === item.id"
-                class="sub-name-edit"
-                :data-edit-name-form="item.id"
-                @submit.prevent="saveName(item)"
-              >
-                <input
-                  v-model="draftName"
-                  class="sub-name-input"
-                  :class="{ 'is-error': !!editError }"
-                  type="text"
-                  name="subscriptionName"
-                  maxlength="100"
-                  aria-label="订阅名称"
-                  :data-edit-name-input="item.id"
-                  :disabled="savingName"
-                  @input="editError = ''"
-                  @keydown.escape.prevent="cancelEdit(true)"
-                />
-                <button
-                  type="submit"
-                  class="btn-inline-save"
-                  :data-edit-name-save="item.id"
-                  :disabled="savingName || !draftName.trim()"
-                >
-                  {{ savingName ? "保存中…" : "保存" }}
-                </button>
-                <button
-                  type="button"
-                  class="btn-inline-cancel"
-                  :data-edit-name-cancel="item.id"
-                  :disabled="savingName"
-                  @click="cancelEdit(true)"
-                >
-                  取消
-                </button>
-              </form>
-              <button
-                v-else
-                type="button"
-                class="sub-name-btn"
-                :aria-label="'编辑订阅名称：' + item.name"
-                :data-edit-name="item.id"
-                :disabled="savingName || pending === item.id"
-                @click="startEdit(item)"
-              >
-                <span class="sub-name-text">{{ item.name }}</span
-                ><AtlasIcon name="edit" class="sub-name-pencil" />
-              </button>
-              <span class="kind-tag">{{ kindNames[item.kind] }}</span>
-              <a
-                v-if="sourceLink(item)"
-                class="sub-link"
-                :href="sourceLink(item)"
-                target="_blank"
-                rel="noreferrer"
-                :title="sourceLabel(item)"
-                ><span>{{ sourceLabel(item) }}</span
-                ><AtlasIcon name="external"
-              /></a>
-              <span v-else class="sub-link" :title="sourceLabel(item)">{{
-                sourceLabel(item)
-              }}</span>
-              <p
-                v-if="editingId === item.id && editError"
-                class="sub-edit-error"
-                role="alert"
-                data-edit-name-error
-              >
-                <AtlasIcon name="alert" /><span>{{ editError }}</span>
-              </p>
-            </div>
-            <div class="sub-controls">
-              <button
-                type="button"
-                class="toggle"
-                role="switch"
-                :aria-checked="item.enabled"
-                :aria-label="item.enabled ? '停用订阅' : '启用订阅'"
-                :disabled="rowBusy(item.id)"
-                @click="change(item, { enabled: !item.enabled })"
-              ></button>
-              <span class="divider-v"></span>
-              <button
-                v-if="item.running"
-                type="button"
-                class="btn-soft is-stop"
-                :data-stop="item.id"
-                :disabled="rowBusy(item.id)"
-                @click="stop(item)"
-              >
-                <AtlasIcon name="stop" />停止扫描
-              </button>
-              <button
-                v-else-if="item.queuePosition !== null"
-                type="button"
-                class="btn-soft is-cancel-queue"
-                :data-cancel-queue="item.id"
-                :disabled="rowBusy(item.id)"
-                @click="cancelQueue(item)"
-              >
-                <AtlasIcon name="close" />取消排队
-              </button>
-              <button
-                v-else
-                type="button"
-                class="btn-soft"
-                :data-run="item.id"
-                :disabled="rowBusy(item.id)"
-                @click="run(item)"
-              >
-                <AtlasIcon name="refresh" />立即扫描
-              </button>
-              <button
-                type="button"
-                class="btn-icon-ghost"
-                :data-remove="item.id"
-                aria-label="取消订阅"
-                title="取消订阅"
-                :disabled="rowBusy(item.id)"
-                @click="remove(item)"
-              >
-                <AtlasIcon name="trash" />
-              </button>
-            </div>
-          </div>
-
-          <div class="sub-foot">
-            <div class="sub-foot-left">
-              <template v-if="item.running"
-                ><span class="scan-state is-scanning"
-                  ><AtlasIcon name="refresh" class="scan-spin" />正在扫描…</span
-                ></template
-              >
-              <template v-else-if="item.queuePosition !== null"
-                ><span class="scan-state is-queued"
-                  ><AtlasIcon name="clock" />排队中</span
-                ></template
-              >
-              <template v-else>
-                <template v-if="!item.enabled"
-                  ><span>已暂停定时扫描</span
-                  ><span class="dot-sep">·</span></template
-                >
-                <template v-if="item.lastRunAt">
-                  <span
-                    >上次扫描 <strong>{{ ago(item.lastRunAt) }}</strong></span
+          <div v-if="entry.kind === 'group'" class="sub-group-head">
+            <div class="sub-group-main" @click="toggleGroup(entry.key)">
+              <span class="status-dot" :data-state="entry.dot"></span>
+              <div class="sub-group-text">
+                <span class="sub-group-title-line">
+                  <span class="sub-group-name" :title="entry.name">{{
+                    entry.name
+                  }}</span>
+                  <span class="sub-group-count"
+                    >{{ entry.items.length }} 个订阅</span
                   >
-                  <template v-if="item.lastStopped">
-                    <span class="dot-sep">·</span>
-                    <span>已停止</span>
-                  </template>
-                  <template v-if="item.lastResult && item.enabled">
-                    <span class="dot-sep">·</span>
-                    <span>{{ resultText(item) }}</span>
-                  </template>
-                </template>
-                <span v-else>尚未扫描</span>
-              </template>
-              <span v-if="item.lastError && !item.running" class="sub-error">{{
-                item.lastError
-              }}</span>
-            </div>
-            <div class="sub-foot-right">
-              <select
-                class="soft-select"
-                aria-label="扫描间隔"
-                :value="item.intervalHours"
-                :disabled="rowBusy(item.id)"
-                @change="
-                  change(item, {
-                    intervalHours: Number(
-                      ($event.target as HTMLSelectElement).value,
-                    ),
-                  })
-                "
-              >
-                <option
-                  v-for="option in intervals"
-                  :key="option.value"
-                  :value="option.value"
+                </span>
+                <span
+                  v-if="
+                    entry.scanning ||
+                    entry.queued ||
+                    entry.errors ||
+                    entry.allOff
+                  "
+                  class="sub-group-status"
                 >
-                  {{ option.label }}
-                </option>
-                <option
-                  v-if="!intervals.some((o) => o.value === item.intervalHours)"
-                  :value="item.intervalHours"
-                >
-                  每 {{ item.intervalHours }} 小时
-                </option>
-              </select>
+                  <span v-if="entry.scanning" class="scan-state is-scanning"
+                    ><AtlasIcon name="refresh" class="scan-spin" />{{
+                      entry.scanning > 1
+                        ? "正在扫描 " + entry.scanning
+                        : "正在扫描"
+                    }}</span
+                  >
+                  <span v-if="entry.queued" class="scan-state is-queued"
+                    ><AtlasIcon name="clock" />排队中 {{ entry.queued }}</span
+                  >
+                  <span v-if="entry.errors" class="group-err"
+                    ><AtlasIcon name="alert" />{{ entry.errors }} 个出错</span
+                  >
+                  <span
+                    v-else-if="!entry.scanning && !entry.queued && entry.allOff"
+                    class="group-off"
+                    >已全部停用</span
+                  >
+                </span>
+              </div>
             </div>
+            <button
+              type="button"
+              class="group-toggle"
+              :aria-expanded="expandedGroups.has(entry.key)"
+              :data-toggle-sub-group="entry.key"
+              @click="toggleGroup(entry.key)"
+            >
+              {{ expandedGroups.has(entry.key) ? "收起" : "展开"
+              }}<AtlasIcon name="chevron" />
+            </button>
           </div>
+          <ul
+            v-if="entry.kind === 'single' || expandedGroups.has(entry.key)"
+            :class="
+              entry.kind === 'group' ? 'sub-group-items' : 'sub-single-wrap'
+            "
+          >
+            <li
+              v-for="item in entry.kind === 'group'
+                ? entry.items
+                : [entry.item]"
+              :key="item.id"
+              class="sub-item"
+              :class="{
+                'is-grouped': entry.kind === 'group',
+                'is-disabled': !item.enabled,
+                'is-editing': editingId === item.id,
+              }"
+              :data-subscription="item.id"
+            >
+              <div class="sub-top">
+                <div class="sub-identity">
+                  <span
+                    class="status-dot"
+                    :data-state="
+                      !item.enabled
+                        ? 'off'
+                        : item.running
+                          ? 'scanning'
+                          : item.lastError
+                            ? 'error'
+                            : 'on'
+                    "
+                  ></span>
+                  <form
+                    v-if="editingId === item.id"
+                    class="sub-name-edit"
+                    :data-edit-name-form="item.id"
+                    @submit.prevent="saveName(item)"
+                  >
+                    <input
+                      v-model="draftName"
+                      class="sub-name-input"
+                      :class="{ 'is-error': !!editError }"
+                      type="text"
+                      name="subscriptionName"
+                      maxlength="100"
+                      aria-label="订阅名称"
+                      :data-edit-name-input="item.id"
+                      :disabled="savingName"
+                      @input="editError = ''"
+                      @keydown.escape.prevent="cancelEdit(true)"
+                    />
+                    <button
+                      type="submit"
+                      class="btn-inline-save"
+                      :data-edit-name-save="item.id"
+                      :disabled="savingName || !draftName.trim()"
+                    >
+                      {{ savingName ? "保存中…" : "保存" }}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-inline-cancel"
+                      :data-edit-name-cancel="item.id"
+                      :disabled="savingName"
+                      @click="cancelEdit(true)"
+                    >
+                      取消
+                    </button>
+                  </form>
+                  <button
+                    v-else
+                    type="button"
+                    class="sub-name-btn"
+                    :aria-label="'编辑订阅名称：' + item.name"
+                    :data-edit-name="item.id"
+                    :disabled="savingName || pending === item.id"
+                    @click="startEdit(item)"
+                  >
+                    <span class="sub-name-text">{{ item.name }}</span
+                    ><AtlasIcon name="edit" class="sub-name-pencil" />
+                  </button>
+                  <span class="kind-tag">{{ kindNames[item.kind] }}</span>
+                  <a
+                    v-if="sourceLink(item)"
+                    class="sub-link"
+                    :href="sourceLink(item)"
+                    target="_blank"
+                    rel="noreferrer"
+                    :title="sourceLabel(item)"
+                    ><span>{{ sourceLabel(item) }}</span
+                    ><AtlasIcon name="external"
+                  /></a>
+                  <span v-else class="sub-link" :title="sourceLabel(item)">{{
+                    sourceLabel(item)
+                  }}</span>
+                  <p
+                    v-if="editingId === item.id && editError"
+                    class="sub-edit-error"
+                    role="alert"
+                    data-edit-name-error
+                  >
+                    <AtlasIcon name="alert" /><span>{{ editError }}</span>
+                  </p>
+                </div>
+                <div class="sub-controls">
+                  <button
+                    type="button"
+                    class="toggle"
+                    role="switch"
+                    :aria-checked="item.enabled"
+                    :aria-label="item.enabled ? '停用订阅' : '启用订阅'"
+                    :disabled="rowBusy(item.id)"
+                    @click="change(item, { enabled: !item.enabled })"
+                  ></button>
+                  <span class="divider-v"></span>
+                  <button
+                    v-if="item.running"
+                    type="button"
+                    class="btn-soft is-stop"
+                    :data-stop="item.id"
+                    :disabled="rowBusy(item.id)"
+                    @click="stop(item)"
+                  >
+                    <AtlasIcon name="stop" />停止扫描
+                  </button>
+                  <button
+                    v-else-if="item.queuePosition !== null"
+                    type="button"
+                    class="btn-soft is-cancel-queue"
+                    :data-cancel-queue="item.id"
+                    :disabled="rowBusy(item.id)"
+                    @click="cancelQueue(item)"
+                  >
+                    <AtlasIcon name="close" />取消排队
+                  </button>
+                  <button
+                    v-else
+                    type="button"
+                    class="btn-soft"
+                    :data-run="item.id"
+                    :disabled="rowBusy(item.id)"
+                    @click="run(item)"
+                  >
+                    <AtlasIcon name="refresh" />立即扫描
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-icon-ghost"
+                    :data-remove="item.id"
+                    aria-label="取消订阅"
+                    title="取消订阅"
+                    :disabled="rowBusy(item.id)"
+                    @click="remove(item)"
+                  >
+                    <AtlasIcon name="trash" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="sub-foot">
+                <div class="sub-foot-left">
+                  <template v-if="item.running"
+                    ><span class="scan-state is-scanning"
+                      ><AtlasIcon
+                        name="refresh"
+                        class="scan-spin"
+                      />正在扫描…</span
+                    ></template
+                  >
+                  <template v-else-if="item.queuePosition !== null"
+                    ><span class="scan-state is-queued"
+                      ><AtlasIcon name="clock" />排队中</span
+                    ></template
+                  >
+                  <template v-else>
+                    <template v-if="!item.enabled"
+                      ><span>已暂停定时扫描</span
+                      ><span class="dot-sep">·</span></template
+                    >
+                    <template v-if="item.lastRunAt">
+                      <span
+                        >上次扫描
+                        <strong>{{ ago(item.lastRunAt) }}</strong></span
+                      >
+                      <template v-if="item.lastStopped">
+                        <span class="dot-sep">·</span>
+                        <span>已停止</span>
+                      </template>
+                      <template v-if="item.lastResult && item.enabled">
+                        <span class="dot-sep">·</span>
+                        <span>{{ resultText(item) }}</span>
+                      </template>
+                    </template>
+                    <span v-else>尚未扫描</span>
+                  </template>
+                  <span
+                    v-if="item.lastError && !item.running"
+                    class="sub-error"
+                    >{{ item.lastError }}</span
+                  >
+                </div>
+                <div class="sub-foot-right">
+                  <select
+                    class="soft-select"
+                    aria-label="扫描间隔"
+                    :value="item.intervalHours"
+                    :disabled="rowBusy(item.id)"
+                    @change="
+                      change(item, {
+                        intervalHours: Number(
+                          ($event.target as HTMLSelectElement).value,
+                        ),
+                      })
+                    "
+                  >
+                    <option
+                      v-for="option in intervals"
+                      :key="option.value"
+                      :value="option.value"
+                    >
+                      {{ option.label }}
+                    </option>
+                    <option
+                      v-if="
+                        !intervals.some((o) => o.value === item.intervalHours)
+                      "
+                      :value="item.intervalHours"
+                    >
+                      每 {{ item.intervalHours }} 小时
+                    </option>
+                  </select>
+                </div>
+              </div>
+            </li>
+          </ul>
         </li>
       </ul>
     </div>
@@ -1073,10 +1259,135 @@ const statusTone = computed(() => {
   }
 
   /* 订阅条目：上层身份与主操作，下层浅灰托盘放状态与选项 */
-  .sub-list {
+  .sub-list,
+  .sub-single-wrap {
     list-style: none;
     margin: 0;
     padding: 0;
+  }
+  .sub-entry + .sub-entry {
+    border-block-start: 1px solid var(--line);
+  }
+  .sub-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 14px 22px;
+    background: var(--surface);
+    transition: background-color 120ms var(--ease-out);
+  }
+  .sub-group-head:hover {
+    background: color-mix(in srgb, var(--subtle) 65%, var(--surface));
+  }
+  .sub-group.is-open .sub-group-head {
+    padding-block-end: 10px;
+  }
+  .sub-group-main {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 9px;
+    min-inline-size: 0;
+    cursor: pointer;
+  }
+  .sub-group-text {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: baseline;
+    gap: 0;
+    min-inline-size: 0;
+  }
+  .sub-group-title-line {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: baseline;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  .sub-group-name {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink);
+    font-size: var(--text-body);
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .sub-group-count {
+    flex: none;
+    margin-inline-start: 8px;
+    color: var(--muted);
+    font-size: var(--text-small);
+    white-space: nowrap;
+  }
+  .sub-group-status {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    margin-inline-start: 12px;
+    font-size: var(--text-small);
+    white-space: nowrap;
+  }
+  .group-err {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--danger);
+    font-weight: 500;
+  }
+  .subs-page .group-err :deep(svg) {
+    inline-size: 13.5px;
+    block-size: 13.5px;
+    flex: none;
+  }
+  .group-off {
+    color: var(--muted);
+  }
+  .group-toggle {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    min-block-size: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface);
+    color: var(--secondary);
+    font-size: var(--text-small);
+    white-space: nowrap;
+  }
+  .group-toggle:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .subs-page .group-toggle :deep(svg) {
+    inline-size: 14px;
+    block-size: 14px;
+    transition: transform 150ms var(--ease-out);
+  }
+  .group-toggle[aria-expanded="true"] :deep(svg) {
+    transform: rotate(180deg);
+  }
+  .sub-group-items {
+    position: relative;
+    list-style: none;
+    margin: 0;
+    padding: 0 22px 0 42px;
+  }
+  .sub-group-items::before {
+    content: "";
+    position: absolute;
+    inset-block: 0 18px;
+    inset-inline-start: 25px;
+    inline-size: 2px;
+    border-radius: 999px;
+    background: var(--line);
+    pointer-events: none;
   }
   .sub-item {
     display: grid;
@@ -1084,8 +1395,13 @@ const statusTone = computed(() => {
     gap: 11px;
     padding: 16px 22px;
   }
-  .sub-item + .sub-item {
+  .sub-item.is-grouped {
+    padding: 12px 0;
     border-block-start: 1px solid var(--line);
+  }
+  .sub-group-items > .sub-item.is-grouped:first-child {
+    border-block-start: 0;
+    padding-block-start: 6px;
   }
   .sub-item.is-disabled:not(.is-editing) .sub-identity,
   .sub-item.is-disabled .sub-foot-left {
@@ -1661,8 +1977,40 @@ const statusTone = computed(() => {
     .add-tray {
       grid-template-columns: minmax(0, 1fr);
     }
+    .sub-group-head {
+      flex-wrap: wrap;
+      row-gap: 8px;
+      padding: 13px 14px;
+    }
+    .sub-group-main {
+      flex: 1 1 0;
+      align-items: flex-start;
+    }
+    .sub-group-main .status-dot {
+      margin-block-start: 6px;
+    }
+    .sub-group-text {
+      flex-wrap: wrap;
+      row-gap: 3px;
+    }
+    .sub-group-title-line {
+      flex-basis: 100%;
+    }
+    .sub-group-status {
+      flex-basis: 100%;
+      margin-inline-start: 0;
+    }
+    .sub-group-items {
+      padding: 0 14px 0 28px;
+    }
+    .sub-group-items::before {
+      inset-inline-start: 17px;
+    }
     .sub-item {
       padding: 14px;
+    }
+    .sub-item.is-grouped {
+      padding: 11px 0;
     }
     .sub-top,
     .sub-foot,
