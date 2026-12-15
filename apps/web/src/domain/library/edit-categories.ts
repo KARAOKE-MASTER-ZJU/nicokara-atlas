@@ -276,16 +276,18 @@ export function addCategory(
 }
 
 /**
- * 改资源的人声（选中歌曲时改它的全部资源）
+ * 改资源的人声（选中歌曲时改它的资源）
+ * @param visible 当前筛选下列出的资源；给了就只改其中的，被筛掉的不动
  * @returns 实际改动的资源数
  */
 export function setVocal(
   data: LibraryDraft,
   picks: readonly CatalogPick[],
   vocal: Vocal,
+  visible?: ReadonlySet<string>,
 ) {
   const targets = selectedItems(data, picks).videos.filter(
-    (item) => item.vocal !== vocal,
+    (item) => item.vocal !== vocal && (!visible || visible.has(item.id)),
   );
   for (const item of targets) item.vocal = vocal;
   return targets.length;
