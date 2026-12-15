@@ -113,7 +113,15 @@ class Halted(Exception):
     """这一轮已被 B 站拒绝，预取的下一个不再请求。"""
 
 
-def process(atlas, todo, state, fetch, score, stop, tick=lambda: None):
+def batch_progress(total=0):
+    return {
+        "state": "running" if total else "idle",
+        "startedAt": now().isoformat() if total else None,
+        "total": total, "done": 0,
+        "on": 0, "off": 0, "undecided": 0, "failed": 0,
+    }
+
+def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=False: None):
     """逐个下载、打分、判定；推理这一个时已在下载下一个（下载只用一个线程）。
     B 站拒绝时这一轮停下：剩下的不再请求，被拒的这条不记失败，下一轮再读。"""
     from concurrent.futures import ThreadPoolExecutor
@@ -130,18 +138,18 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda: None):
             halted.set()
             raise
 
-    done = 0
+    progress = batch_progress(len(todo))
+    tick(progress, force=True)
     with ThreadPoolExecutor(1) as downloads:
         pending = downloads.submit(guarded, todo[0]) if todo else None
         for index, item in enumerate(todo):
             if stop.is_set():
                 break
-            tick()
+            tick(progress)
             started = time.time()
             current = pending
             pending = downloads.submit(guarded, todo[index + 1]) if index + 1 < len(todo) else None
             cleanup = None
-            rejected = False
             try:
                 cleanup, audio = current.result()
                 result = score(audio, POLICY)
@@ -149,27 +157,31 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda: None):
                 if label:
                     check(*atlas.call("PATCH", "/api/videos/" + item["id"], {"vocal": label}), "改人声")
                     state.pop(item["id"], None)
+                    progress[label] += 1
                     note = label
                 else:
                     state[item["id"]] = {"result": "undecided", "model": POLICY["model"], "at": now().isoformat(), "mean": result.get("mean")}
+                    progress["undecided"] += 1
                     note = "拿不准，留给人"
             except Rejected as error:  # 被 B 站拒绝：不算在这条资源头上
-                rejected = True
+                progress["state"] = "paused"
                 note = f"被 B 站拒绝（{error}），这一轮停下，下一轮再读"
             except Exception as error:  # 下载或推理失败：记下来，隔天再试
                 seen = state.get(item["id"]) or {}
                 attempts = seen.get("attempts", 0) + 1 if seen.get("result") == "failed" else 1
                 state[item["id"]] = {"result": "failed", "model": POLICY["model"], "at": now().isoformat(), "attempts": attempts, "error": str(error)[:200]}
+                progress["failed"] += 1
                 note = "失败：" + (str(error)[:120] or type(error).__name__)
             finally:
                 if cleanup:
                     cleanup()
-            done += 1
-            if done % SAVE_EVERY == 0:
-                save_state(atlas, state)
-            print(f"[{done}/{len(todo)}] {item['bvid']} P{item['page']} {note} ({time.time() - started:.1f}s)", flush=True)
-            if rejected:
+            print(f"[{index + 1}/{len(todo)}] {item['bvid']} P{item['page']} {note} ({time.time() - started:.1f}s)", flush=True)
+            if progress["state"] == "paused":
                 break
+            progress["done"] += 1
+            if progress["done"] % SAVE_EVERY == 0 and progress["done"] < len(todo):
+                save_state(atlas, state)
+                tick(progress, force=True)
         if pending:  # 停下时预取的那个不用了
             try:
                 cleanup, _ = pending.result()
@@ -177,17 +189,25 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda: None):
             except Exception:
                 pass
     save_state(atlas, state)
-    return done
+    if progress["state"] == "running":
+        progress["state"] = "idle"
+    tick(progress, force=True)
+    return progress["done"]
 
 
 def run(atlas, fetch, score, stop, poll_seconds=900):
     """常驻：心跳；每隔一段时间读一次曲库，有要检测的就做；连不上本站就过一会儿再试。"""
-    last_beat = [0.0]
+    last_beat = None
+    progress = batch_progress()
 
-    def beat():
-        if time.time() - last_beat[0] >= HEARTBEAT_SECONDS:
-            check(*atlas.call("POST", "/api/workers/heartbeat", {"version": VERSION, "capabilities": []}), "心跳")
-            last_beat[0] = time.time()
+    def beat(current=None, force=False):
+        nonlocal last_beat, progress
+        if current is not None:
+            progress = current
+        if force or last_beat is None or time.monotonic() - last_beat >= HEARTBEAT_SECONDS:
+            body = {"version": VERSION, "capabilities": [], "vocal": progress.copy()}
+            check(*atlas.call("POST", "/api/workers/heartbeat", body), "心跳")
+            last_beat = time.monotonic()
 
     while not stop.is_set():
         try:
@@ -200,7 +220,11 @@ def run(atlas, fetch, score, stop, poll_seconds=900):
                 process(atlas, todo, state, fetch, score, stop, beat)
             else:
                 save_state(atlas, state)
+                if progress["total"]:
+                    beat(batch_progress(), force=True)
         except (OSError, RuntimeError) as error:
+            progress = batch_progress()
+            last_beat = None
             print(f"连接本站失败：{error}；{RETRY_SECONDS} 秒后重试", flush=True)
             stop.wait(RETRY_SECONDS)
             continue

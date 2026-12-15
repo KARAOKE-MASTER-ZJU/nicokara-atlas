@@ -116,6 +116,54 @@ test("一个 API Key 就是一个工作程序：添加后未连接，发过心�
   }
 });
 
+test("只有在线的人声检测程序出现在公开状态里，每个程序只显示最新进度", async (t) => {
+  const { db, call, status } = await setup();
+  t.after(() => db.end());
+  const { body: key } = await call("POST", "/keys", {
+    name: "人声检测",
+    scopes: ["vocal"],
+  });
+  const beat = (vocal) =>
+    call("POST", "/workers/heartbeat", { vocal }, key.token);
+  const progress = {
+    state: "running",
+    startedAt: "2026-12-01T08:00:00.000Z",
+    total: 20,
+    on: 4,
+    off: 3,
+    undecided: 2,
+    failed: 1,
+  };
+  const other = await worker(call);
+  assert.equal(
+    (await other.as("POST", "/workers/heartbeat", { vocal: progress })).status,
+    403,
+  );
+  assert.deepEqual((await status()).vocalWorkers, []);
+  assert.equal((await beat(progress)).status, 200);
+  const [running] = (await status()).vocalWorkers;
+  assert.ok(running.lastSeenAt);
+  assert.deepEqual(running, {
+    ...progress,
+    done: 10,
+    lastSeenAt: running.lastSeenAt,
+  });
+  await beat({ ...progress, state: "paused", on: 5 });
+  const paused = (await status()).vocalWorkers;
+  assert.equal(paused.length, 1);
+  assert.equal(paused[0].state, "paused");
+  assert.equal(paused[0].done, 11);
+  await db.query(
+    "UPDATE api_keys SET last_seen_at=now()-interval '4 minutes' WHERE id=$1",
+    [key.id],
+  );
+  assert.deepEqual((await status()).vocalWorkers, []);
+  await beat({ ...progress, state: "idle", on: 14 });
+  assert.equal((await status()).vocalWorkers[0].state, "idle");
+  await call("DELETE", "/keys/" + key.id, {});
+  assert.deepEqual((await status()).vocalWorkers, []);
+});
+
 test("工作程序领到任务、报进度、报结束；进度和结果出现在状态页", async () => {
   const { db, call, status } = await setup();
   try {

@@ -120,8 +120,10 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
     const { videos } = (await call("GET", "/library?all=1")).body;
     const id = (bvid, page = 1) =>
       videos.find((v) => v.bvid === bvid && v.page === page).id;
+    await call("PATCH", "/videos/" + id("BV1aa411c7mA"), { vocal: "on" });
     await call("PATCH", "/videos/" + id("BV1cc411c7mC"), {
       status: "rejected",
+      vocal: "off",
     });
     // 模拟订阅收录（机器判断）的资源：等人确认
     await db.query(
@@ -152,6 +154,9 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
       unavailable: 1,
       excluded: 1,
       dueForCheck: 0,
+      vocalOn: 1,
+      vocalOff: 1,
+      vocalUnknown: 3,
     });
     assert.equal(service.readOnly, false);
     assert.equal(access.state, "ok");

@@ -5,6 +5,10 @@ import { canManage, fail } from "@/modules/catalog/model.js";
 import { recentlyThrottled } from "@/modules/catalog/quota.js";
 import { readSettings, readStatus } from "@/modules/subscriptions/settings.js";
 import { backgroundJobs, scanOrder } from "@/modules/subscriptions/service.js";
+import {
+  readVocalWorkers,
+  type VocalWorker,
+} from "@/modules/workers/service.js";
 import type { RunKind, RunProgress } from "./runs.js";
 
 const startedAt = new Date().toISOString();
@@ -47,8 +51,12 @@ export interface SiteStatus {
     unavailable: number;
     excluded: number;
     dueForCheck: number;
+    vocalOn: number;
+    vocalOff: number;
+    vocalUnknown: number;
   };
   running: TaskRun[];
+  vocalWorkers: VocalWorker[];
   queuedSubscriptions: string[];
   availability: { pausedUntil: string | null; nextAt: string | null };
   nextSubscription: { name: string; at: string } | null;
@@ -153,6 +161,9 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
       (SELECT count(*)::int FROM songs WHERE status<>'excluded') AS songs,
       count(*) FILTER (WHERE status NOT IN ('rejected','pending'))::int AS videos,
       count(*) FILTER (WHERE status NOT IN ('rejected','pending') AND created_at > now()-interval '7 days')::int AS recent,
+      count(*) FILTER (WHERE vocal='on')::int AS "vocalOn",
+      count(*) FILTER (WHERE vocal='off')::int AS "vocalOff",
+      count(*) FILTER (WHERE vocal='unknown')::int AS "vocalUnknown",
       count(*) FILTER (WHERE status='pending')::int AS pending,
       count(*) FILTER (WHERE status='unreviewed')::int AS unreviewed,
       (SELECT count(DISTINCT r.video_id)::int FROM reports r JOIN videos v ON v.id=r.video_id
@@ -202,6 +213,7 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
     bilibili: bilibiliStatus(now),
     catalog: counts.rows[0]!,
     running: running.rows.map(toRun),
+    vocalWorkers: await readVocalWorkers(db),
     queuedSubscriptions: queued.rows.map((row) => row.name),
     availability: {
       pausedUntil,
