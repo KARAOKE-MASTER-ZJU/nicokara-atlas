@@ -207,7 +207,7 @@ async function createSong() {
         },
       },
     ]);
-    await catalog.reload();
+    void catalog.reload();
     notify("已新建歌曲「" + title + "」");
     try {
       await prefill?.onCreated?.();
@@ -336,7 +336,7 @@ async function associate() {
   error.value = "";
   try {
     await saveChanges(changes);
-    await catalog.reload();
+    void catalog.reload();
     notify("已关联 " + changes.length + " 个资源");
     close();
   } catch (failure) {
@@ -406,7 +406,7 @@ async function submit() {
       item.status === "created" ? [[item.id, item.suggestedSongId]] : [],
     ),
   );
-  if (summary.value.created) await catalog.reload();
+  if (summary.value.created) void catalog.reload();
 }
 
 /** 第二步的「继续添加」：回到输入；没点「关联」的选择作废，资源保持不挂 */
