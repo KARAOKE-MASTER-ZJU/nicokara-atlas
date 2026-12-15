@@ -479,6 +479,27 @@ test("失效检查是一条进行中的记录，暂停后接着累计进度，�
   }
 });
 
+test("重启后未到期的中断扫描重新排队，停用的订阅跳过", async (t) => {
+  const { db, call, status, bilibili } = await setup();
+  t.after(() => db.end());
+  await db.query(`INSERT INTO subscriptions(id,kind,target,name,enabled,queued,running_since,last_run_at) VALUES
+    ('u_101','uploader','101','刚扫过',true,false,now(),now()),
+    ('u_102','uploader','102','已停用',false,false,now(),now()),
+    ('u_103','uploader','103','未扫过',true,true,NULL,NULL)`);
+  await closeInterruptedRuns(db);
+  assert.deepEqual((await status()).queuedSubscriptions, ["未扫过", "刚扫过"]);
+
+  const requests = [];
+  bilibili.readers.source = async ({ input }) => {
+    requests.push(input);
+    return { items: [], finished: true };
+  };
+  const stop = startBackgroundJobs(db, bilibili.readers);
+  t.after(stop);
+  await waitForIdle(call);
+  assert.deepEqual(requests, ["103", "101"]);
+});
+
 test("服务重启后中断的订阅可立即从断点续扫，失效检查继续", async () => {
   const { db, call, status, bilibili } = await setup();
   try {
