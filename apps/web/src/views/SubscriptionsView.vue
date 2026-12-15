@@ -704,37 +704,6 @@ const statusTone = computed(() => {
                       }}</span
                     >
                   </span>
-                  <span
-                    v-if="
-                      expandedGroups.has(entry.key) &&
-                      (entry.scanning ||
-                        entry.queued ||
-                        entry.errors ||
-                        entry.allOff)
-                    "
-                    class="sub-group-status"
-                  >
-                    <span v-if="entry.scanning" class="scan-state is-scanning"
-                      ><AtlasIcon name="refresh" class="scan-spin" />{{
-                        entry.scanning > 1
-                          ? "正在扫描 " + entry.scanning
-                          : "正在扫描"
-                      }}</span
-                    >
-                    <span v-if="entry.queued" class="scan-state is-queued"
-                      ><AtlasIcon name="clock" />排队中 {{ entry.queued }}</span
-                    >
-                    <span v-if="entry.errors" class="group-err"
-                      ><AtlasIcon name="alert" />{{ entry.errors }} 个出错</span
-                    >
-                    <span
-                      v-else-if="
-                        !entry.scanning && !entry.queued && entry.allOff
-                      "
-                      class="group-off"
-                      >已全部停用</span
-                    >
-                  </span>
                 </div>
               </div>
               <button
@@ -1386,6 +1355,12 @@ const statusTone = computed(() => {
   .sub-group.is-open .sub-group-head {
     padding-block-end: 8px;
   }
+  .sub-group.is-open .sub-group-head .status-dot {
+    border: 1.5px solid var(--field-line);
+    background: var(--surface);
+    box-shadow: none;
+    animation: none;
+  }
   .sub-group-top {
     display: flex;
     align-items: center;
@@ -1448,15 +1423,7 @@ const statusTone = computed(() => {
     font-size: var(--text-small);
     white-space: nowrap;
   }
-  .sub-group-status {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 10px;
-    margin-inline-start: 12px;
-    font-size: var(--text-small);
-    white-space: nowrap;
-  }
+
   .group-err {
     display: inline-flex;
     align-items: center;
@@ -2127,10 +2094,7 @@ const statusTone = computed(() => {
     .sub-group-title-line {
       flex-basis: 100%;
     }
-    .sub-group-status {
-      flex-basis: 100%;
-      margin-inline-start: 0;
-    }
+
     .sub-group-items {
       padding: 0 14px 0 28px;
     }
