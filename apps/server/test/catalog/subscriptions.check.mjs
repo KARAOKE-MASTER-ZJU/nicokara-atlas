@@ -34,6 +34,8 @@ function fakeBilibili() {
   const gone = new Set();
   const sourceCalls = [];
   const videoCalls = [];
+  const seasonCalls = [];
+  const seasonBroken = { value: false };
   const add = (bvid, title, pages) =>
     videos.set(bvid, video(bvid, title, pages));
   return {
@@ -41,6 +43,8 @@ function fakeBilibili() {
     gone,
     sourceCalls,
     videoCalls,
+    seasonCalls,
+    seasonBroken,
     upload(bvid, title, pages) {
       add(bvid, title, pages);
       uploads = [{ bvid, title }, ...uploads];
@@ -64,6 +68,24 @@ function fakeBilibili() {
               : { ...item, cids: parts.map((part) => part.cid) };
           });
         return { page, items, finished: page * size >= uploads.length };
+      },
+      // 合集：一次读全，每集带完整分 P；seasonBroken 时假装读不到合集面板
+      async collection({ anchor }) {
+        seasonCalls.push(anchor ?? null);
+        if (seasonBroken.value)
+          return { page: 1, total: null, finished: false };
+        const items = uploads.map((item) => ({
+          bvid: item.bvid,
+          title: item.title,
+          cids: videos.get(item.bvid)?.parts.map((part) => part.cid),
+        }));
+        return {
+          items,
+          page: 1,
+          total: items.length,
+          finished: true,
+          anchor: items[0]?.bvid,
+        };
       },
       async availability(bvid) {
         if (gone.has(bvid)) return { status: "gone", reason: "视频已失效" };
@@ -471,6 +493,90 @@ test("收藏夹里分 P 数比库里少时，不再读详情", async (t) => {
     reads,
     "库里的条数不比列表少，不读详情",
   );
+});
+
+test("合集订阅一次读全分 P：读不到合集面板时退回逐页读列表", async (t) => {
+  const { db, call, library, bilibili } = await setup();
+  t.after(() => db.end());
+  bilibili.upload("BV1aa411c7mA", "群青");
+  bilibili.upload("BV1bb411c7mB", "夜に駆ける", 2);
+  await call("POST", "/subscriptions", {
+    link: "https://space.bilibili.com/101/lists/456?type=season",
+  });
+  const listed = bilibili.sourceCalls.length;
+
+  assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
+    found: 2,
+    created: 3,
+    known: 0,
+    failed: 0,
+  });
+  assert.equal(bilibili.seasonCalls.length, 1, "整个合集只读一次");
+  assert.equal(bilibili.sourceCalls.length, listed, "不再逐页翻列表");
+
+  // 作者给群青加了一 P：合集面板里就有，下次扫描补收，沿用上次的成员读详情
+  bilibili.videos.get("BV1aa411c7mA").parts.push({
+    page: 2,
+    cid: 2002,
+    part: "群青 P2",
+    duration: 200,
+  });
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  const reads = bilibili.videoCalls.length;
+  assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
+    found: 2,
+    created: 1,
+    known: 3,
+    failed: 0,
+  });
+  assert.equal(bilibili.seasonCalls.length, 2);
+  assert.equal(
+    bilibili.seasonCalls[1],
+    "BV1bb411c7mB",
+    "记住上次用来读详情的成员",
+  );
+  assert.deepEqual(bilibili.videoCalls.slice(reads), ["BV1aa411c7mA"]);
+
+  // 收全了：再扫一次不读任何详情
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  const settled = bilibili.videoCalls.length;
+  assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
+    found: 2,
+    created: 0,
+    known: 4,
+    failed: 0,
+  });
+  assert.equal(bilibili.videoCalls.length, settled, "分 P 齐全时不读详情");
+
+  // 合集面板读不到：退回逐页读列表，计数和结果照旧
+  bilibili.seasonBroken.value = true;
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  const paged = bilibili.sourceCalls.length;
+  assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
+    found: 2,
+    created: 0,
+    known: 4,
+    failed: 0,
+  });
+  assert.ok(bilibili.sourceCalls.length > paged, "退回逐页读列表");
+
+  // 忽略掉刚收的那一 P：库里少了，下次扫描收回来
+  bilibili.seasonBroken.value = false;
+  const videos = (await library()).videos;
+  const ignored = videos.find((v) => v.bvid === "BV1aa411c7mA" && v.page === 2);
+  await call("POST", "/changes", {
+    changes: [{ type: "video.delete", id: ignored.id }],
+  });
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  assert.equal((await runDueSubscription(db, bilibili.readers)).created, 1);
 });
 
 test("订阅扫描将仅标签命中的「白線」收为未审核，无关键词的投稿列入待入库", async (t) => {

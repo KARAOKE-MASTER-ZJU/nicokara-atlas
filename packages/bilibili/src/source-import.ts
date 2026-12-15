@@ -1,11 +1,14 @@
 import type {
   BilibiliError,
   BilibiliResult,
+  SeasonCollection,
   SourceInput,
+  SourceItem,
   SourceKind,
   SourceQuery,
   SourceResult,
   UpstreamEnvelope,
+  VideoResponse,
 } from "./model.js";
 import type { BilibiliGateway } from "./gateway.js";
 import { readUserCard } from "./user-card.js";
@@ -422,4 +425,88 @@ export async function readSourcePage(
       error.code === "SOURCE_NOT_FOUND" ? 410 : 502,
     );
   }
+}
+
+/** 一个分 P 目录：每一条都要有正整数 cid，且同一个合集里不能重复 */
+function partCids(pages: readonly { cid?: number | string }[] | undefined) {
+  const cids = (pages ?? []).map((part) => Number(part?.cid));
+  return cids.length &&
+    cids.every((cid) => Number.isSafeInteger(cid) && cid > 0) &&
+    new Set(cids).size === cids.length
+    ? cids
+    : null;
+}
+
+/**
+ * 合集一次读全：视频详情里的合集面板（ugc_season）带整个合集的每一集，
+ * 每集自带完整分 P，所以读任意一个成员就能拿到全部，不用再翻列表。
+ * 第一次不知道读哪个视频时，先读列表第一页拿第一个成员。
+ * 拿不到合集、总数对不上或有分 P 读不全时不给 items，调用方退回逐页读列表。
+ */
+export async function readSeasonCollection(
+  gateway: BilibiliGateway,
+  {
+    input,
+    anchor,
+    signal,
+  }: { input: string; anchor?: string; signal?: AbortSignal },
+): Promise<SeasonCollection> {
+  const { mid, season_id } = parseImportSource("season", input);
+  const referer = `https://space.bilibili.com/${mid}/lists/${season_id}?type=season`;
+  let title: string | undefined;
+  let member = anchor;
+  if (!member) {
+    const body = await gateway.get<UpstreamEnvelope<SourcePageWire>>(
+      "https://api.bilibili.com/x/polymer/web-space/seasons_archives_list?" +
+        new URLSearchParams({
+          mid: mid!,
+          season_id: season_id!,
+          page_num: "1",
+          page_size: "30",
+          sort_reverse: "false",
+        }),
+      { label: "合集", signal, referer, allowedCodes: [-404] },
+    );
+    if (body.code !== 0) return {};
+    title = titleText(body.data?.meta?.name);
+    member = (body.data?.archives ?? []).find((row) =>
+      /^BV[0-9A-Za-z]{10}$/.test(row.bvid || ""),
+    )?.bvid;
+    if (!member) return { title };
+  }
+  const view = await gateway.get<VideoResponse>(
+    "https://api.bilibili.com/x/web-interface/wbi/view",
+    {
+      label: "合集详情",
+      signal,
+      referer,
+      sign: { bvid: member },
+      allowedCodes: [-404, 62002, 62004, 62012],
+    },
+  );
+  const season = view.code === 0 ? view.data?.ugc_season : undefined;
+  // 读到的不是这个合集（成员被移出、改成别的合集）就不算数
+  if (!season || String(season.id ?? "") !== String(season_id))
+    return { title };
+  const episodes = (season.sections ?? []).flatMap(
+    (section) => section?.episodes ?? [],
+  );
+  const expected = Number(season.ep_count);
+  if (!episodes.length) return { title };
+  if (Number.isFinite(expected) && expected > 0 && expected !== episodes.length)
+    return { title };
+  const items: SourceItem[] = [];
+  for (const episode of episodes) {
+    const bvid = episode?.bvid;
+    const cids = partCids(episode?.pages);
+    if (!/^BV[0-9A-Za-z]{10}$/.test(bvid || "") || !cids) return { title };
+    items.push({ bvid, title: episode.title || "", cids });
+  }
+  if (new Set(items.map((item) => item.bvid)).size !== items.length)
+    return { title };
+  return {
+    ...(season.title || title ? { title: season.title || title } : {}),
+    anchor: member,
+    items,
+  };
 }
