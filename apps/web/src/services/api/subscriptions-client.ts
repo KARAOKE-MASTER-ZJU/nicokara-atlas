@@ -14,6 +14,8 @@ export interface Subscription {
   readonly id: string;
   readonly kind: SubscriptionKind;
   readonly target: string;
+  readonly ownerMid: number | null;
+  readonly ownerName: string | null;
   readonly name: string;
   readonly enabled: boolean;
   readonly intervalHours: number;

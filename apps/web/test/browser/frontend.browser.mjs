@@ -3166,6 +3166,8 @@ try {
       id: "sub_q_1",
       kind: "uploader",
       target: "39140821",
+      ownerMid: 39140821,
+      ownerName: "穗村新手店员",
       name: "穗村新手店员",
       enabled: true,
       intervalHours: 24,
@@ -3180,6 +3182,8 @@ try {
       id: "sub_q_2",
       kind: "uploader",
       target: "28471902",
+      ownerMid: 28471902,
+      ownerName: "右代宫初音",
       name: "右代宫初音",
       enabled: true,
       intervalHours: 24,
@@ -3194,6 +3198,8 @@ try {
       id: "sub_q_3",
       kind: "season",
       target: "https://space.bilibili.com/4910283/lists/182736",
+      ownerMid: 4910283,
+      ownerName: "丸山彩也是加把劲骑士",
       name: "丸山彩也是加把劲骑士",
       enabled: true,
       intervalHours: 24,
@@ -3624,6 +3630,8 @@ try {
             id: "sub_prio_1",
             kind: "season",
             target: prioSubUrl,
+            ownerMid: 4474587,
+            ownerName: null,
             name: "合集·ACG日语卡拉OK字幕合集",
             enabled: true,
             intervalHours: 24,
@@ -3638,6 +3646,8 @@ try {
             id: "sub_prio_2",
             kind: "season",
             target: prioSubUrl,
+            ownerMid: 4474588,
+            ownerName: null,
             name: prioLongSubName,
             enabled: true,
             intervalHours: 24,
@@ -4043,6 +4053,272 @@ try {
     "Priority truncation failures:\n" + prioFailures.join("\n"),
   );
   await priorityPage.close();
+
+  // 订阅页按 UP 主自动归组：同 UP 主 >= 2 收成一组默认收起、1 条照常单行、未知 UP 主放末尾（1 条单行 / >= 2 收成「其他」），收起态可见扫描/排队/出错状态
+  const subGroupPage = await browser.newPage({
+    viewport: { width: 1200, height: 900 },
+    reducedMotion: "reduce",
+  });
+  const subGroupErrors = [];
+  subGroupPage.on("pageerror", (error) => subGroupErrors.push(error.message));
+  let groupedSubs = [
+    {
+      id: "sg_u1_1",
+      kind: "season",
+      target: "https://space.bilibili.com/33091201/lists/1827361?type=season",
+      ownerMid: 33091201,
+      ownerName: "右代宫初音",
+      name: "合集·游戏/同人/其他投屏合集",
+      enabled: true,
+      intervalHours: 24,
+      running: true,
+      queuePosition: null,
+      lastStopped: false,
+      lastRunAt: stamp,
+      lastResult: null,
+      lastError: null,
+    },
+    {
+      id: "sg_single_1",
+      kind: "uploader",
+      target: "39140821",
+      ownerMid: 39140821,
+      ownerName: "穗村新手店员",
+      name: "穗村新手店员",
+      enabled: true,
+      intervalHours: 24,
+      running: false,
+      queuePosition: null,
+      lastStopped: false,
+      lastRunAt: stamp,
+      lastResult: { found: 10, created: 2, known: 8, failed: 0 },
+      lastError: null,
+    },
+    {
+      id: "sg_other_1",
+      kind: "video",
+      target: "BV1gL411p7R2",
+      ownerMid: null,
+      ownerName: null,
+      name: "未知 UP 主视频 A",
+      enabled: true,
+      intervalHours: 24,
+      running: false,
+      queuePosition: null,
+      lastStopped: false,
+      lastRunAt: null,
+      lastResult: null,
+      lastError: null,
+    },
+    {
+      id: "sg_u2_1",
+      kind: "season",
+      target: prioSubUrl,
+      ownerMid: 4474587,
+      ownerName: null,
+      name: "合集·ACG日语卡拉OK字幕合集",
+      enabled: true,
+      intervalHours: 24,
+      running: false,
+      queuePosition: null,
+      lastStopped: false,
+      lastRunAt: stamp,
+      lastResult: null,
+      lastError: "上游拦截（412）",
+    },
+    {
+      id: "sg_u1_2",
+      kind: "season",
+      target: "https://space.bilibili.com/33091201/lists/1827362?type=season",
+      ownerMid: 33091201,
+      ownerName: "右代宫初音",
+      name: "合集·anisong投屏合集",
+      enabled: true,
+      intervalHours: 24,
+      running: false,
+      queuePosition: 1,
+      lastStopped: false,
+      lastRunAt: stamp,
+      lastResult: null,
+      lastError: null,
+    },
+    {
+      id: "sg_u2_2",
+      kind: "favorite",
+      target: "https://space.bilibili.com/4474587/favlist?fid=291847102",
+      ownerMid: 4474587,
+      ownerName: null,
+      name: "收藏夹·纯K投屏备用整理",
+      enabled: true,
+      intervalHours: 168,
+      running: false,
+      queuePosition: null,
+      lastStopped: false,
+      lastRunAt: stamp,
+      lastResult: { found: 24, created: 0, known: 24, failed: 0 },
+      lastError: null,
+    },
+    {
+      id: "sg_other_2",
+      kind: "favorite",
+      target: "8810293",
+      ownerMid: null,
+      ownerName: null,
+      name: "早期收藏夹 8810293",
+      enabled: false,
+      intervalHours: 168,
+      running: false,
+      queuePosition: null,
+      lastStopped: false,
+      lastRunAt: stamp,
+      lastResult: { found: 12, created: 0, known: 12, failed: 0 },
+      lastError: null,
+    },
+  ];
+  await subGroupPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/maintenance")
+      return route.fulfill({
+        json: {
+          settings: {
+            fullScanEvery: 5,
+            recheckHours: 168,
+            checkIntervalHours: 24,
+          },
+          status: {
+            runningSince: null,
+            lastFinishedAt: stamp,
+            pausedUntil: null,
+            checked: 1,
+            changed: 0,
+            unknown: 0,
+          },
+        },
+      });
+    if (url.pathname === "/api/subscriptions")
+      return route.fulfill({ json: groupedSubs });
+    return route.continue();
+  });
+
+  await subGroupPage.goto(origin + "/subscriptions");
+  await subGroupPage
+    .locator("[data-subscription-group='uploader:33091201']")
+    .waitFor();
+
+  // 顺序：右代宫初音组(最早) → 穗村新手店员(单行) → UP 主 4474587 组 → 其他组(末尾)
+  const entryOrder = await subGroupPage
+    .locator(".sub-list > .sub-entry")
+    .evaluateAll((els) =>
+      els.map((el) => {
+        const g = el.getAttribute("data-subscription-group");
+        if (g) return "group:" + g;
+        return (
+          "single:" +
+          el
+            .querySelector("[data-subscription]")
+            ?.getAttribute("data-subscription")
+        );
+      }),
+    );
+  assert.deepEqual(entryOrder, [
+    "group:uploader:33091201",
+    "single:sg_single_1",
+    "group:uploader:4474587",
+    "group:other",
+  ]);
+
+  // 默认全部收起：组内子项不可见，单行直接可见；组头展示名称/回退名、订阅数和扫描/排队/出错状态
+  assert.equal(
+    await subGroupPage.locator("[data-subscription=sg_u1_1]").count(),
+    0,
+  );
+  assert.equal(
+    await subGroupPage.locator("[data-subscription=sg_single_1]").count(),
+    1,
+  );
+  const g1 = subGroupPage.locator(
+    "[data-subscription-group='uploader:33091201']",
+  );
+  await g1.getByText("右代宫初音", { exact: true }).waitFor();
+  await g1.getByText("2 个订阅", { exact: true }).waitFor();
+  await g1.getByText("正在扫描", { exact: true }).waitFor();
+  await g1.getByText("排队中 1", { exact: true }).waitFor();
+  const g2 = subGroupPage.locator(
+    "[data-subscription-group='uploader:4474587']",
+  );
+  await g2.getByText("UP 主 4474587", { exact: true }).waitFor();
+  await g2.getByText("1 个出错", { exact: true }).waitFor();
+  const gOther = subGroupPage.locator("[data-subscription-group='other']");
+  await gOther.getByText("其他", { exact: true }).waitFor();
+  await gOther.getByText("2 个订阅", { exact: true }).waitFor();
+
+  // 点展开：组内订阅按添加顺序显示且操作按钮可用，桌面和 390px 手机均无横向溢出
+  await g1.locator("[data-toggle-sub-group='uploader:33091201']").click();
+  await subGroupPage.locator("[data-subscription=sg_u1_1]").waitFor();
+  await subGroupPage.locator("[data-subscription=sg_u1_2]").waitFor();
+  await g2.locator("[data-toggle-sub-group='uploader:4474587']").click();
+  await subGroupPage.locator("[data-subscription=sg_u2_1]").waitFor();
+  for (const width of [1200, 390]) {
+    await subGroupPage.setViewportSize({ width, height: 900 });
+    const cardBox = await subGroupPage
+      .locator("[data-subscriptions-page] .card")
+      .first()
+      .evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    assert(
+      cardBox.sw <= cardBox.cw + 2,
+      "grouped subscriptions card overflowed at " +
+        width +
+        ": " +
+        JSON.stringify(cardBox),
+    );
+  }
+  await subGroupPage.setViewportSize({ width: 1200, height: 900 });
+
+  // 再次点收起：组内子项隐藏
+  await g1.locator("[data-toggle-sub-group='uploader:33091201']").click();
+  assert.equal(
+    await subGroupPage.locator("[data-subscription=sg_u1_1]").count(),
+    0,
+  );
+
+  // 认不出 UP 主的订阅只有 1 条时：不建「其他」组，照常单行放在末尾
+  groupedSubs = groupedSubs.filter((item) => item.id !== "sg_other_2");
+  await subGroupPage.reload();
+  await subGroupPage.locator("[data-subscription=sg_other_1]").waitFor();
+  assert.equal(
+    await subGroupPage.locator("[data-subscription-group='other']").count(),
+    0,
+  );
+  const lastEntryId = await subGroupPage
+    .locator(".sub-list > .sub-entry")
+    .last()
+    .locator("[data-subscription]")
+    .getAttribute("data-subscription");
+  assert.equal(lastEntryId, "sg_other_1");
+
+  assert.deepEqual(subGroupErrors, []);
+  await subGroupPage.close();
 
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",

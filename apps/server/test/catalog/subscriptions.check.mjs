@@ -148,6 +148,62 @@ test("添加时留空才查来源名称，失败可用默认名创建，改名�
   assert.equal(saved.name, "收藏");
 });
 
+test("订阅按来源识别 UP 主，站内昵称优先于该 UP 主的订阅名", async (t) => {
+  const { db, call, bilibili } = await setup();
+  t.after(() => db.end());
+  const add = async (link, name) => {
+    const result = await call("POST", "/subscriptions", { link, name });
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    return result.body;
+  };
+  const owner = (sub) => [sub.ownerMid, sub.ownerName];
+  const uploader = await add("https://space.bilibili.com/101", "常听的字幕组");
+  assert.deepEqual(owner(uploader), [101, "常听的字幕组"]);
+  const season = await add(
+    "https://space.bilibili.com/101/lists/765?type=season",
+    "合集",
+  );
+  assert.deepEqual(owner(season), [101, "常听的字幕组"]);
+  const series = await add(
+    "https://space.bilibili.com/202/channel/seriesdetail?sid=101",
+    "列表",
+  );
+  assert.deepEqual(owner(series), [202, null]);
+  const favorite = await add(
+    "https://space.bilibili.com/101/favlist?fid=202",
+    "收藏夹",
+  );
+  assert.deepEqual(owner(favorite), [101, "常听的字幕组"]);
+  assert.deepEqual(
+    owner(
+      await add(
+        "https://www.bilibili.com/medialist/detail/ml101",
+        "公开收藏夹",
+      ),
+    ),
+    [null, null],
+  );
+  await db.query(
+    "INSERT INTO subscriptions(id,kind,target,name) VALUES('u_folder','favorite','101','只有收藏夹编号')",
+  );
+  const bvid = "BV1aa411c7mA";
+  const single = await add(bvid, "视频");
+  assert.deepEqual(owner(single), [null, null]);
+
+  bilibili.upload(bvid, "多 P 卡拉OK", 2);
+  await call("POST", "/submissions", { links: [bvid] });
+  const list = (await call("GET", "/subscriptions")).body;
+  assert.equal(list.length, 7);
+  for (const { id } of [uploader, season, favorite, single]) {
+    assert.deepEqual(owner(list.find((s) => s.id === id)), [101, "字幕组"]);
+  }
+  assert.deepEqual(owner(list.find((s) => s.id === "u_folder")), [null, null]);
+  const updated = await call("PATCH", "/subscriptions/" + series.id, {
+    name: "改名后的列表",
+  });
+  assert.deepEqual(owner(updated.body), [202, null]);
+});
+
 test("只有管理员能管理订阅；同一来源不能订阅两次", async () => {
   const { db, call } = await setup();
   try {
