@@ -68,11 +68,13 @@ const secondaryPart = computed(() =>
   props.resource.title.trim() ? partTitle.value : "",
 );
 const displayTitle = computed(() => resourceDisplayTitle(props.resource));
-const metadata = computed(() =>
+// 有独立分 P 标题行时，P 号跟在分 P 标题前；无分 P 标题行时 P 号留在元信息前
+const fixedMeta = computed(() =>
   [
-    props.resource.page > 1 ? "P" + props.resource.page : "",
+    props.resource.page > 1 && !secondaryPart.value
+      ? "P" + props.resource.page
+      : "",
     duration.value,
-    uploader.value ? "UP 主：" + uploader.value : "",
   ]
     .filter(Boolean)
     .join(" · "),
@@ -194,7 +196,7 @@ function chooseResource(event: MouseEvent) {
     :data-drag-video="editing ? resource.id : undefined"
     :data-drop-video="editing ? resource.id : undefined"
   >
-    <div class="video-info">
+    <div class="video-title-block">
       <a
         v-if="url"
         class="resource-link"
@@ -205,10 +207,13 @@ function chooseResource(event: MouseEvent) {
         :title="displayTitle"
         @click="openResource"
       >
-        <strong class="resource-main">{{ primaryTitle }}</strong
-        ><span v-if="secondaryPart" class="resource-part">{{
-          secondaryPart
-        }}</span>
+        <strong class="resource-main">{{ primaryTitle }}</strong>
+        <span v-if="secondaryPart" class="resource-part-line">
+          <span v-if="resource.page > 1" class="resource-part-page"
+            >P{{ resource.page }}</span
+          >
+          <span class="resource-part">{{ secondaryPart }}</span>
+        </span>
       </a>
       <a
         v-else
@@ -218,14 +223,30 @@ function chooseResource(event: MouseEvent) {
         :title="unavailable ? status : displayTitle"
         @click="unavailable && emit('unavailable')"
       >
-        <strong class="resource-main">{{ primaryTitle }}</strong
-        ><span v-if="secondaryPart" class="resource-part">{{
-          secondaryPart
-        }}</span>
+        <strong class="resource-main">{{ primaryTitle }}</strong>
+        <span v-if="secondaryPart" class="resource-part-line">
+          <span v-if="resource.page > 1" class="resource-part-page"
+            >P{{ resource.page }}</span
+          >
+          <span class="resource-part">{{ secondaryPart }}</span>
+        </span>
       </a>
+    </div>
+    <div class="video-foot">
       <div class="video-meta">
-        <span v-if="metadata" class="resource-meta-text">{{ metadata }}</span>
-        <span class="video-tags">
+        <span v-if="fixedMeta || uploader" class="resource-meta-text">
+          <span v-if="fixedMeta" class="meta-fixed">{{ fixedMeta }}</span>
+          <span v-if="fixedMeta && uploader" class="meta-sep" aria-hidden="true"
+            >·</span
+          >
+          <span
+            v-if="uploader"
+            class="meta-uploader"
+            :title="'UP 主：' + uploader"
+            ><span class="wide-only">UP 主：</span>{{ uploader }}</span
+          >
+        </span>
+        <span v-if="review || unavailable" class="video-tags">
           <span
             v-if="review"
             class="mini-tag review-badge"
@@ -237,62 +258,62 @@ function chooseResource(event: MouseEvent) {
           >
         </span>
       </div>
-    </div>
-    <ResourceEditControls v-if="editing" :resource="resource" />
-    <div v-else class="video-resource-actions">
-      <span v-if="vocal.length" class="video-vocal-tags">
-        <template v-for="(tag, index) in vocal" :key="tag.id"
-          ><span v-if="index"> / </span
-          ><span :class="'vocal-' + tag.id">{{ tag.name }}</span></template
+      <ResourceEditControls v-if="editing" :resource="resource" />
+      <div v-else class="video-resource-actions">
+        <span v-if="vocal.length" class="video-vocal-tags">
+          <template v-for="(tag, index) in vocal" :key="tag.id"
+            ><span v-if="index"> / </span
+            ><span :class="'vocal-' + tag.id">{{ tag.name }}</span></template
+          >
+        </span>
+        <button
+          v-if="preferable !== false"
+          type="button"
+          class="resource-preference"
+          :aria-pressed="preferred"
+          :data-prefer-resource="resource.id"
+          :data-prefer-track="trackId"
+          :aria-label="preferred ? '取消偏好资源' : '设为偏好资源'"
+          :title="preferred ? '取消偏好资源' : '设为偏好资源'"
+          :disabled="preferenceBusy || (unavailable && !preferred)"
+          @click="emit('prefer')"
         >
-      </span>
-      <button
-        v-if="preferable !== false"
-        type="button"
-        class="resource-preference"
-        :aria-pressed="preferred"
-        :data-prefer-resource="resource.id"
-        :data-prefer-track="trackId"
-        :aria-label="preferred ? '取消偏好资源' : '设为偏好资源'"
-        :title="preferred ? '取消偏好资源' : '设为偏好资源'"
-        :disabled="preferenceBusy || (unavailable && !preferred)"
-        @click="emit('prefer')"
-      >
-        <AtlasIcon name="star" />
-      </button>
-      <button
-        v-if="ktv && !batch && ktvEligible(resource)"
-        type="button"
-        class="video-copy ktv-song-button"
-        :data-ktv-video="resource.id"
-        :aria-label="'点歌：' + displayTitle"
-        :disabled="ktv.activeId === resource.id"
-        title="点歌"
-        @click="emit('queue')"
-      >
-        点歌
-      </button>
-      <button
-        v-else-if="!ktv && url"
-        type="button"
-        class="video-copy"
-        aria-label="复制视频完整分享文本"
-        title="复制完整分享文本"
-        @click="copy"
-      >
-        <AtlasIcon name="copy" />
-      </button>
-      <button
-        v-if="catalog.online && !batch"
-        type="button"
-        class="video-copy report-button"
-        :data-report-video="resource.id"
-        aria-label="报错"
-        title="报错：歌曲关联错误、链接失效或标签有误"
-        @click="emit('report')"
-      >
-        <AtlasIcon name="flag" />
-      </button>
+          <AtlasIcon name="star" />
+        </button>
+        <button
+          v-if="ktv && !batch && ktvEligible(resource)"
+          type="button"
+          class="video-copy ktv-song-button"
+          :data-ktv-video="resource.id"
+          :aria-label="'点歌：' + displayTitle"
+          :disabled="ktv.activeId === resource.id"
+          title="点歌"
+          @click="emit('queue')"
+        >
+          点歌
+        </button>
+        <button
+          v-else-if="!ktv && url"
+          type="button"
+          class="video-copy"
+          aria-label="复制视频完整分享文本"
+          title="复制完整分享文本"
+          @click="copy"
+        >
+          <AtlasIcon name="copy" />
+        </button>
+        <button
+          v-if="catalog.online && !batch"
+          type="button"
+          class="video-copy report-button"
+          :data-report-video="resource.id"
+          aria-label="报错"
+          title="报错：歌曲关联错误、链接失效或标签有误"
+          @click="emit('report')"
+        >
+          <AtlasIcon name="flag" />
+        </button>
+      </div>
     </div>
     <BatchPickBox
       v-if="batch"
@@ -322,9 +343,11 @@ function chooseResource(event: MouseEvent) {
     color: var(--danger);
   }
   .video-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 14px;
+    column-gap: 14px;
+    row-gap: 2px;
     padding: 9px 10px;
     border-radius: var(--control-radius);
   }
@@ -350,82 +373,129 @@ function chooseResource(event: MouseEvent) {
     background: var(--accent-soft);
   }
   .batch-resource-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
     padding-inline: 42px 30px;
     border-radius: 0;
   }
   .batch-resource-selected {
     background: var(--accent-soft);
   }
-  .video-info {
-    flex: 1;
+  .video-title-block {
+    grid-column: 1;
+    grid-row: 1;
     min-inline-size: 0;
   }
-  .resource-link {
+  .video-foot {
+    display: contents;
+  }
+  .video-meta {
+    grid-column: 1;
+    grid-row: 2;
     display: flex;
-    align-items: baseline;
+    align-items: center;
+    gap: 4px 8px;
+    min-inline-size: 0;
+    font-size: var(--text-small);
+  }
+  .video-resource-actions,
+  .video-foot > :deep(.video-edit-actions) {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+  .video-row > :deep(.batch-pick) {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+  .resource-link {
+    display: grid;
+    gap: 1px;
     min-inline-size: 0;
     color: inherit;
     text-decoration: none;
   }
   .resource-main {
-    flex: 0 1 auto;
+    display: block;
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 500;
   }
+  .resource-part-line {
+    display: flex;
+    align-items: baseline;
+    min-inline-size: 0;
+    color: var(--secondary);
+    font-size: var(--text-small);
+    font-weight: 400;
+  }
+  .resource-part-page {
+    flex: none;
+    color: var(--muted);
+  }
+  .resource-part-page::after {
+    content: "·";
+    margin-inline: 5px;
+  }
   .resource-part {
-    flex: 0 999999 auto;
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--muted);
-    font-weight: 400;
-  }
-  .resource-part::before {
-    content: "·";
-    margin-inline: 5px;
-    color: var(--muted);
-  }
-  .video-edit-row .resource-link {
-    display: block;
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
   .video-edit-row :is(.resource-main, .resource-part) {
     white-space: normal;
     overflow: visible;
+    overflow-wrap: anywhere;
   }
   .resource-link[href]:hover {
     color: var(--accent);
+  }
+  .resource-link[href]:hover .resource-main {
     text-decoration: underline;
     text-underline-offset: 2px;
   }
-  .resource-link[href]:hover .resource-part {
+  .resource-link[href]:hover :is(.resource-part-line, .resource-part-page) {
     color: var(--accent);
   }
-  .resource-unavailable .resource-link,
-  .resource-unavailable .resource-part {
+  .resource-unavailable
+    :is(.resource-link, .resource-part-line, .resource-part-page) {
     color: var(--muted);
     text-decoration: line-through;
   }
-  .video-meta,
-  .video-tags,
-  .video-resource-actions {
+  .resource-meta-text {
     display: flex;
+    align-items: baseline;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    color: var(--muted);
+  }
+  .meta-fixed {
+    flex: none;
+    white-space: nowrap;
+  }
+  .meta-sep {
+    flex: none;
+    margin-inline: 5px;
+  }
+  .meta-uploader {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .video-tags {
+    display: flex;
+    flex: none;
     align-items: center;
     gap: 4px 7px;
-    flex-wrap: wrap;
   }
-  .video-meta {
-    margin-block-start: 2px;
-    gap: 4px 10px;
-    font-size: var(--text-small);
-  }
-  .resource-meta-text {
-    color: var(--muted);
+  .video-resource-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px 7px;
   }
   .video-vocal-tags {
     padding-inline-end: 2px;
@@ -464,19 +534,65 @@ function chooseResource(event: MouseEvent) {
     fill: currentColor;
   }
   @media (max-width: 960px) {
-    .video-row {
-      gap: 8px;
-    }
     .batch-resource-row {
       padding-inline: 34px 24px;
     }
-    .video-resource-actions {
-      justify-content: end;
-      gap: 3px;
+  }
+  @media (max-width: 720px) {
+    .wide-only {
+      display: none;
     }
-    .video-vocal-tags {
-      flex-basis: 100%;
-      text-align: end;
+    .video-row {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
+      padding: 9px 6px;
+    }
+    .video-row + .video-row {
+      border-block-start: 1px solid var(--line);
+      border-radius: 0;
+    }
+    .batch-resource-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      column-gap: 10px;
+      row-gap: 4px;
+      padding-inline: 24px 14px;
+    }
+    .batch-resource-row .video-title-block {
+      grid-column: 1;
+      grid-row: 1;
+    }
+    .batch-resource-row .video-foot {
+      grid-column: 1;
+      grid-row: 2;
+    }
+    .batch-resource-row > :deep(.batch-pick) {
+      grid-column: 2;
+      grid-row: 1 / 3;
+    }
+    .video-foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 10px;
+      min-inline-size: 0;
+    }
+    .video-meta {
+      flex: 1 1 130px;
+      min-inline-size: 0;
+    }
+    .video-resource-actions,
+    .video-foot > :deep(.video-edit-actions) {
+      margin-inline-start: auto;
+      gap: 1px;
+    }
+    :is(.video-copy, .resource-preference) {
+      min-inline-size: 30px;
+      min-block-size: 30px;
+      padding-inline: 4px;
     }
   }
 }
