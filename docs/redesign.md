@@ -461,7 +461,7 @@ create table api_keys (
   - 术曲：四个模型给合成人声 On 的分数都只有真人歌的一半左右（Off 不受影响），换模型解决不了；MobileNetV2 在 101 首术曲上自动判定 68%、错 1 首。决定不单独处理，留在灰区给人。
   - 2026-12-16 另有 Kim 本地模式：`VOCAL_MODEL=kim` 换成 Kim Vocal 2（UVR 的 MDX-Net 人声分离模型）。在歌曲中间 60% 均匀取 3 段（约 18 秒），只算 120 Hz–6 kHz 的人声频段，按「人声能量 / 混音能量」开根号打分：≤ 0.30 标 Off、≥ 0.55 标 On，中间留给人；用另一个 Key 跑，和常驻的 PANNs 互不影响，模型第一次运行时下载到本地缓存、不进仓库。打分方式与评估脚本 `gem_eval.py` 一致。
 - **Key 的存储**（`modules/keys/storage.ts`，表 `key_storage`）：每个 Key 可以在本站存几份 JSON，给外挂程序放自己的状态，`GET / PUT / DELETE /api/workers/storage/:name`，只有 Key 本身能读写（管理员登录也不行）。每个 Key 最多 20 份、每份 8 MB（2026-12-16 从 1 MB 放宽，好把人声分数都留着；接近上限时工作程序按 gzip 压缩后上传，否则会先撞上 8 MB 的请求体上限）；`PUT {value, expected?}` 带上读到的 `updatedAt` 时不一致返回 409，防两个进程互相覆盖。吊销 Key 时一并删除。
-  - B 站音频 CDN 拒绝境外 IP，工作程序要放在国内机器上或走回国代理。
+  - 境外机器连 B 站海外音频 CDN，只接受带 `Range` 的请求，下载时带 `Range: bytes=0-`。
 
 ### 2026-12-04 商定的几批（都已完成）
 

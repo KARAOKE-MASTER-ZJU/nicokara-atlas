@@ -35,7 +35,7 @@ ATLAS_URL=https://… ATLAS_API_KEY=atk_… .venv/bin/python worker.py
 
 常驻运行用独立发布包与 systemd 服务，安装步骤见 [人声检测部署说明](../../ops/workers/README.md#人声检测)。
 
-**要放在国内的机器上（或者走回国代理）。** B 站音频 CDN 拒绝境外 IP（HTTP 567）。
+境外机器连的是 B 站海外音频 CDN，只接受带 `Range` 的请求，下载时已经带上（2026-12-17 在香港机器上实测可用）。
 
 ## 升级与运行
 

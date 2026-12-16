@@ -24,6 +24,10 @@ class Rejected(Exception):
 
 def request(url):
     headers = {"Referer": REFERER, "User-Agent": USER_AGENT}
+    # 境外机器连的是 B 站海外音频 CDN，它只接受分段请求：不带 Range 的整段下载回 567 / 403。
+    # bytes=0- 拿到的仍是整个文件（206），和播放器的请求一样；国内 CDN 也照常返回
+    if not url.startswith(PLAYURL + "?"):
+        headers["Range"] = "bytes=0-"
     return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=TIMEOUT)
 
 
