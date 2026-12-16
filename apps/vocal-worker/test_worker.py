@@ -408,7 +408,7 @@ class Download(unittest.TestCase):
         for playurl, files in [
             (http_error(503), {}),
             ({"code": -400, "message": "请求错误"}, {}),
-            # 境外 IP 读音频 CDN 是 567：换备用地址，都不行就是普通的下载失败
+            # 音频 CDN 回 567：换备用地址，都不行就是普通的下载失败
             (tracks(main), {"https://cdn/main": http_error(567), "https://cdn/backup": http_error(567)}),
         ]:
             open_url, _ = upstream(playurl, files)
@@ -416,6 +416,21 @@ class Download(unittest.TestCase):
                 self.download(open_url)
             self.assertNotIsInstance(caught.exception, Rejected)
 
+
+    def test_下载音频按分段请求整个文件_读播放地址不带(self):
+        sent = {}
+
+        def fake_urlopen(request, timeout=None):
+            sent[request.full_url] = request.get_header("Range")
+            if request.full_url.startswith(PLAYURL + "?"):
+                return Reply(tracks({"bandwidth": 1, "baseUrl": "https://cdn/main"}))
+            return Reply(b"audio")
+
+        with patch("urllib.request.urlopen", fake_urlopen):
+            self.assertEqual(Path(download_audio("BV1a", 100, self.directory.name)).read_bytes(), b"audio")
+        playurl = next(url for url in sent if url.startswith(PLAYURL + "?"))
+        self.assertIsNone(sent[playurl])
+        self.assertEqual(sent["https://cdn/main"], "bytes=0-")
 
 class Run(unittest.TestCase):
     def test_上报批次开始_定时心跳_每十条和批次结束(self):

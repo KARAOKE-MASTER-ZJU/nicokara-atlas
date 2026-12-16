@@ -2,10 +2,10 @@
 
 推送 `v*` 标签后，GitHub Releases 会与站点包一起附带两个独立的工作程序发布包和包含三份校验值的 `SHA256SUMS`：
 
-| 服务                            | 发布包                                | 安装目录                     | 放在哪                         |
-| ------------------------------- | ------------------------------------- | ---------------------------- | ------------------------------ |
-| `nicokara-importer.service`     | `nicokara-importer-<版本>.tar.gz`     | `/opt/nicokara-importer`     | 任意能连本站的机器             |
-| `nicokara-vocal-worker.service` | `nicokara-vocal-worker-<版本>.tar.gz` | `/opt/nicokara-vocal-worker` | 国内机器（或走回国代理的机器） |
+| 服务                            | 发布包                                | 安装目录                     | 放在哪             |
+| ------------------------------- | ------------------------------------- | ---------------------------- | ------------------ |
+| `nicokara-importer.service`     | `nicokara-importer-<版本>.tar.gz`     | `/opt/nicokara-importer`     | 任意能连本站的机器 |
+| `nicokara-vocal-worker.service` | `nicokara-vocal-worker-<版本>.tar.gz` | `/opt/nicokara-vocal-worker` | 能访问 B 站的机器  |
 
 也可以在仓库根目录分别运行 `ops/workers/build.sh importer [版本]`、`ops/workers/build.sh vocal-worker [版本]` 本地构建，产物在 `outputs/worker-package/<版本>/`。
 
@@ -102,7 +102,7 @@ systemctl restart nicokara-importer
 
 ## 人声检测
 
-[人声检测](../../apps/vocal-worker/README.md)需要 Python 3.11+ 和 FFmpeg，须放在国内机器（或走回国代理的机器）。系统的 `python3` 低于 3.11 时，下面建虚拟环境一步改用对应版本的命令（如 `python3.11`）。
+[人声检测](../../apps/vocal-worker/README.md)需要 Python 3.11+ 和 FFmpeg。系统的 `python3` 低于 3.11 时，下面建虚拟环境一步改用对应版本的命令（如 `python3.11`）。
 
 主机上的目录布局：
 
