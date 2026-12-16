@@ -5090,6 +5090,225 @@ try {
   assert.deepEqual(dragMoveErrors, []);
   await dragMovePage.close();
 
+  // 审核页单条多 P 资源：长总标题下分 P 标题独立成行且可见（桌面与 390px）、信息行不重复 P 号、单 P 与同名分 P 不多出一行、页面无横向滚动
+  const reviewPartLinePage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const reviewPartLineErrors = [];
+  reviewPartLinePage.on("pageerror", (error) =>
+    reviewPartLineErrors.push(error.message),
+  );
+  await reviewPartLinePage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "StarFX",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/review/queue")
+      return route.fulfill({
+        json: {
+          version: "1",
+          reports: [],
+          excludedCounts: { songs: 0, videos: 0 },
+          songs: [
+            {
+              id: "s_guren",
+              title: "紅蓮の弓矢",
+              artists: ["Linked Horizon"],
+              aliases: [],
+              keywords: [],
+              note: "",
+              categoryIds: [],
+              groupId: null,
+              status: "active",
+              updatedAt: stamp,
+            },
+          ],
+          uploaders: [{ mid: 80001, name: "K-時計君" }],
+          videos: [
+            {
+              id: "v_rev_p3",
+              songId: "s_guren",
+              bvid: "BV1g3yKBLECo",
+              cid: 303,
+              page: 3,
+              title:
+                "【ニコカラ】紅蓮の弓矢『进击的巨人第一季OP1 | HiRes·4K60帧 | 罗马音·假名·中日双语字幕 | 纯K投屏自制版』",
+              partTitle: "off 和声版",
+              uploaderMid: 80001,
+              durationSec: 316,
+              vocal: "unknown",
+              available: true,
+              priority: 0,
+              status: "unreviewed",
+              keywords: [],
+              sourceTags: [],
+              updatedAt: stamp,
+            },
+            {
+              id: "v_rev_single",
+              songId: "s_guren",
+              bvid: "BV1SINGLE01a",
+              cid: 304,
+              page: 1,
+              title: "【ニコカラ】紅蓮の弓矢 (Off Vocal)",
+              partTitle: "",
+              uploaderMid: 80001,
+              durationSec: 312,
+              vocal: "off",
+              available: true,
+              priority: 0,
+              status: "unreviewed",
+              keywords: [],
+              sourceTags: [],
+              updatedAt: stamp,
+            },
+            {
+              id: "v_rev_same_p2",
+              songId: "s_guren",
+              bvid: "BV1SAME0002b",
+              cid: 305,
+              page: 2,
+              title: "SUPER NOVA",
+              partTitle: "SUPER NOVA",
+              uploaderMid: 80001,
+              durationSec: 225,
+              vocal: "off",
+              available: true,
+              priority: 0,
+              status: "unreviewed",
+              keywords: [],
+              sourceTags: [],
+              updatedAt: stamp,
+            },
+            {
+              id: "v_rev_grp_1",
+              songId: null,
+              bvid: "BV1GROUP001c",
+              cid: 306,
+              page: 1,
+              title: "纯K投屏合集测试",
+              partTitle: "only my railgun",
+              uploaderMid: 80001,
+              durationSec: 256,
+              vocal: "on",
+              available: true,
+              priority: 0,
+              status: "unreviewed",
+              keywords: [],
+              sourceTags: [],
+              updatedAt: stamp,
+            },
+            {
+              id: "v_rev_grp_2",
+              songId: null,
+              bvid: "BV1GROUP001c",
+              cid: 307,
+              page: 2,
+              title: "纯K投屏合集测试",
+              partTitle: "God knows...",
+              uploaderMid: 80001,
+              durationSec: 279,
+              vocal: "off",
+              available: true,
+              priority: 0,
+              status: "unreviewed",
+              keywords: [],
+              sourceTags: [],
+              updatedAt: stamp,
+            },
+          ],
+        },
+      });
+    return route.continue();
+  });
+
+  await reviewPartLinePage.goto(origin + "/review/unreviewed");
+  const p3Item = reviewPartLinePage.locator("[data-review-item=v_rev_p3]");
+  const singleItem = reviewPartLinePage.locator(
+    "[data-review-item=v_rev_single]",
+  );
+  const sameP2Item = reviewPartLinePage.locator(
+    "[data-review-item=v_rev_same_p2]",
+  );
+  await p3Item.waitFor();
+  await singleItem.waitFor();
+  await sameP2Item.waitFor();
+
+  // 单 P 与同名分 P 不多出一行；同名分 P 的信息行保留 P2，独立分 P 行的信息行不重复 P3
+  assert.equal(await singleItem.locator(".item-part-line").count(), 0);
+  assert.equal(await sameP2Item.locator(".item-part-line").count(), 0);
+  const sameP2Bvid = await sameP2Item.locator(".bvid").textContent();
+  assert(sameP2Bvid?.includes("P2"), sameP2Bvid);
+  const p3Bvid = await p3Item.locator(".bvid").textContent();
+  assert.equal(p3Bvid?.trim(), "BV1g3yKBLECo");
+  await p3Item
+    .locator(".item-part-page")
+    .getByText("P3", { exact: true })
+    .waitFor();
+  await p3Item
+    .locator(".item-part")
+    .getByText("off 和声版", { exact: true })
+    .waitFor();
+
+  // 按 P 分组展开后仍用原有分 P 样式，不额外出现 .item-part-line
+  await reviewPartLinePage
+    .locator('[data-toggle-group="BV1GROUP001c"]')
+    .click();
+  const grpPart1 = reviewPartLinePage.locator("[data-review-item=v_rev_grp_1]");
+  await grpPart1.waitFor();
+  assert.equal(await grpPart1.locator(".item-part-line").count(), 0);
+
+  // 桌面 1200px 与手机 390px：长总标题下分 P 标题在独立行可见且宽不为 0，页面无横向滚动
+  for (const width of [1200, 390]) {
+    await reviewPartLinePage.setViewportSize({ width, height: 844 });
+    const geom = await p3Item.evaluate((el) => {
+      const title = el.querySelector(".item-title").getBoundingClientRect();
+      const part = el.querySelector(".item-part").getBoundingClientRect();
+      return {
+        titleBottom: title.bottom,
+        partTop: part.top,
+        partWidth: part.width,
+      };
+    });
+    assert(
+      geom.partTop >= geom.titleBottom - 1 && geom.partWidth > 0,
+      "review single part line not visible below title at " +
+        width +
+        ": " +
+        JSON.stringify(geom),
+    );
+    const overflow = await reviewPartLinePage.evaluate(() => ({
+      sw: document.documentElement.scrollWidth,
+      cw: document.documentElement.clientWidth,
+    }));
+    assert(
+      overflow.sw <= overflow.cw + 2,
+      "review page overflowed at " + width + ": " + JSON.stringify(overflow),
+    );
+  }
+
+  assert.deepEqual(reviewPartLineErrors, []);
+  await reviewPartLinePage.close();
+
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
   );
