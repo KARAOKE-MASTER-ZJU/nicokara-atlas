@@ -4596,7 +4596,8 @@ try {
     categories: [],
     uploaders: [
       { mid: 70001, name: "星野奏" },
-      { mid: 70002, name: "草菇烧笋" },
+      { mid: 70002, name: "K-時計君" },
+      { mid: 70003, name: "丸山彩也是加把劲骑士" },
     ],
     songs: [
       {
@@ -4654,16 +4655,34 @@ try {
         songId: "s_sn",
         bvid: "BV1SUPER02bb",
         cid: 13,
-        page: 3,
+        page: 31,
         title:
-          "【日K投屏/罗马音假名双语字幕】SUPER NOVA / 偶像大师百万现场 纯K练歌自制版",
-        partTitle: "Off Vocal (无导唱)",
-        uploaderMid: 70001,
+          "【日K投屏/罗马音假名双语字幕】偶像大师灰姑娘女孩多P全收录纯K练歌自制合集（持续更新中）",
+        partTitle: "SUPER NOVA (M@STER VERSION) Off Vocal 无导唱完整版",
+        uploaderMid: 70003,
         durationSec: 226,
         vocal: "off",
         available: true,
-        priority: 1,
+        priority: 2,
         status: "unreviewed",
+        keywords: [],
+        sourceTags: [],
+        updatedAt: stamp,
+      },
+      {
+        id: "v_sn_single",
+        songId: "s_sn",
+        bvid: "BV1SUPER03cc",
+        cid: 14,
+        page: 1,
+        title: "【ニコカラ】SUPER NOVA (Off Vocal)",
+        partTitle: "",
+        uploaderMid: 70002,
+        durationSec: 230,
+        vocal: "off",
+        available: true,
+        priority: 1,
+        status: "reviewed",
         keywords: [],
         sourceTags: [],
         updatedAt: stamp,
@@ -4778,10 +4797,60 @@ try {
   assert(p30Meta?.includes("P30"), p30Meta);
   assert(p30Meta?.includes("ミツボシ☆☆★"), p30Meta);
 
-  // 手机 390px 宽度不溢出
+  // 桌面与手机统一：有独立分 P 标题时分 P 标题独立占一行；单 P 和同名分 P 不多出一行
+  const singleRow = partTitlePage.locator("[data-resource-id=v_sn_single]");
+  const longRow = partTitlePage.locator("[data-resource-id=v_sn_long]");
+  assert.equal(await singleRow.locator(".resource-part-line").count(), 0);
+  assert.equal(await p2Row.locator(".resource-part-line").count(), 0);
+  const desktopLines = await longRow.evaluate((el) => {
+    const main = el.querySelector(".resource-main").getBoundingClientRect();
+    const part = el.querySelector(".resource-part").getBoundingClientRect();
+    return {
+      mainBottom: main.bottom,
+      partTop: part.top,
+      partWidth: part.width,
+    };
+  });
+  assert(
+    desktopLines.partTop >= desktopLines.mainBottom - 1 &&
+      desktopLines.partWidth > 0,
+    "desktop part title should sit on its own visible line: " +
+      JSON.stringify(desktopLines),
+  );
+
+  // 手机 390px：长总标题 + 长分 P 标题时分 P 标题可见且宽不为 0、UP 主单行不拆行、单 P 不多出一行、页面无横向滚动
   await partTitlePage.setViewportSize({ width: 390, height: 844 });
   await partTitlePage.locator("[data-toggle-resources=v_cg_p29]").click();
-  await partTitlePage.locator("[data-resource-id=v_cg_p29]").waitFor();
+  const cgRow = partTitlePage.locator("[data-resource-id=v_cg_p29]");
+  await cgRow.waitFor();
+  const mobileLong = await longRow.evaluate((el) => {
+    const main = el.querySelector(".resource-main").getBoundingClientRect();
+    const part = el.querySelector(".resource-part").getBoundingClientRect();
+    const up = el.querySelector(".meta-uploader");
+    const upRect = up.getBoundingClientRect();
+    const wide = el.querySelector(".wide-only");
+    return {
+      mainBottom: main.bottom,
+      partTop: part.top,
+      partWidth: part.width,
+      upLines: up.getClientRects().length,
+      upHeight: upRect.height,
+      wideDisplay: wide ? getComputedStyle(wide).display : null,
+    };
+  });
+  assert(
+    mobileLong.partTop >= mobileLong.mainBottom - 1 && mobileLong.partWidth > 0,
+    "mobile long part title must remain visible on its own line: " +
+      JSON.stringify(mobileLong),
+  );
+  assert.equal(mobileLong.upLines, 1, JSON.stringify(mobileLong));
+  assert.equal(mobileLong.wideDisplay, "none", JSON.stringify(mobileLong));
+  const cgUploader = await cgRow.locator(".meta-uploader").evaluate((el) => ({
+    lines: el.getClientRects().length,
+    text: el.textContent,
+  }));
+  assert.equal(cgUploader.lines, 1, JSON.stringify(cgUploader));
+  assert.equal(await singleRow.locator(".resource-part-line").count(), 0);
   const mobileOverflow = await partTitlePage.evaluate(() => ({
     sw: document.documentElement.scrollWidth,
     cw: document.documentElement.clientWidth,
