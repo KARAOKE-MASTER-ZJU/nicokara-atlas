@@ -71,6 +71,14 @@ export function runAnchor(run: TaskRun) {
   return "";
 }
 
+/** 新收录包括新获取中进入待审核和直接通过的资源。旧记录没有单独统计。 */
+export function acquiredCounts(created: number, reviewing?: number, unit = "") {
+  return [
+    "新获取 " + created + unit,
+    reviewing === undefined ? "" : "新收录 " + reviewing + unit,
+  ];
+}
+
 /** 一条记录的结果数字；为 0 的次要项不写 */
 export function runSummary(run: TaskRun) {
   const p = (key: string) => run.progress[key] ?? 0;
@@ -78,22 +86,19 @@ export function runSummary(run: TaskRun) {
     p(key) ? label + " " + p(key) : "";
   if (run.kind === "job")
     return p("total") ? "已处理 " + p("done") + " / " + p("total") : "";
+  const acquired = acquiredCounts(p("created"), run.progress.reviewing);
   const parts =
     run.kind === "availability"
       ? [
           "已查 " + p("processed") + " / " + p("due") + " 个视频",
           optional("状态变化", "changed"),
           optional("查不清", "unknown"),
-          optional("新收分 P", "created"),
+          ...(run.progress.created !== undefined ? acquired : []),
         ]
       : run.kind === "subscription"
-        ? [
-            "新收录 " + p("created"),
-            "已在库 " + p("known"),
-            optional("失败", "failed"),
-          ]
+        ? [...acquired, "已在库 " + p("known"), optional("失败", "failed")]
         : [
-            "新收录 " + p("created"),
+            ...acquired,
             optional("已在库", "known"),
             optional("已排除", "excluded"),
             optional("失败", "failed"),

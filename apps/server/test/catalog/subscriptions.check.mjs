@@ -289,6 +289,7 @@ test("UP 主订阅增量扫描只收新投稿，已在库里的分 P 和被排�
     assert.deepEqual(first, {
       found: 2,
       created: 3,
+      reviewing: 3,
       known: 0,
       failed: 0,
     });
@@ -362,6 +363,7 @@ test("已收录的视频后来加了分 P：下次扫描只补缺的，收全后
   assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
     found: 2,
     created: 1,
+    reviewing: 0,
     known: 3,
     failed: 0,
   });
@@ -387,6 +389,7 @@ test("已收录的视频后来加了分 P：下次扫描只补缺的，收全后
   assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
     found: 2,
     created: 0,
+    reviewing: 0,
     known: 4,
     failed: 0,
   });
@@ -489,6 +492,7 @@ test("收藏夹缺少时长时按分 P 数补收新增和被忽略的分 P", asy
   assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
     found: 2,
     created: 1,
+    reviewing: 0,
     known: 3,
     failed: 0,
   });
@@ -502,6 +506,7 @@ test("收藏夹缺少时长时按分 P 数补收新增和被忽略的分 P", asy
   assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
     found: 2,
     created: 0,
+    reviewing: 0,
     known: 4,
     failed: 0,
   });
@@ -540,6 +545,7 @@ test("收藏夹缺少时长、分 P 数比库里少时不读详情", async (t) =
   assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
     found: 1,
     created: 0,
+    reviewing: 0,
     known: 2,
     failed: 0,
   });
@@ -619,6 +625,7 @@ test("合集订阅一次读全分 P：读不到合集面板时退回逐页读列
   assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
     found: 2,
     created: 3,
+    reviewing: 0,
     known: 0,
     failed: 0,
   });
@@ -639,6 +646,7 @@ test("合集订阅一次读全分 P：读不到合集面板时退回逐页读列
   assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
     found: 2,
     created: 1,
+    reviewing: 0,
     known: 3,
     failed: 0,
   });
@@ -658,6 +666,7 @@ test("合集订阅一次读全分 P：读不到合集面板时退回逐页读列
   assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
     found: 2,
     created: 0,
+    reviewing: 0,
     known: 4,
     failed: 0,
   });
@@ -672,6 +681,7 @@ test("合集订阅一次读全分 P：读不到合集面板时退回逐页读列
   assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
     found: 2,
     created: 0,
+    reviewing: 0,
     known: 4,
     failed: 0,
   });
@@ -869,6 +879,7 @@ test("订阅一个视频的分 P：默认用视频标题命名；之后只收新
     assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
       found: 2,
       created: 2,
+      reviewing: 2,
       known: 0,
       failed: 0,
     });
@@ -887,6 +898,7 @@ test("订阅一个视频的分 P：默认用视频标题命名；之后只收新
     assert.deepEqual(await runDueSubscription(db, bilibili.readers), {
       found: 3,
       created: 1,
+      reviewing: 1,
       known: 2,
       failed: 0,
     });
@@ -1230,7 +1242,9 @@ test("失效检查读到库里缺的分 P 就顺手收录，齐全时不读详�
       );
     await ageAll(db);
     const reads = bilibili.videoCalls.length;
-    await check(db, bilibili.readers);
+    const { status } = await check(db, bilibili.readers);
+    assert.equal(status.created, 1);
+    assert.equal(status.reviewing, 1);
     assert.deepEqual(await state(), {
       1001: [1, "submission"],
       1002: [2, "submission"],
