@@ -474,8 +474,7 @@ function claimNext(pool: Pool) {
 }
 
 /**
- * 列表里的视频中，库里还没收全分 P 的那些：缺分 P 的交给收录流水线补齐，
- * 收全了的跳过。列表里带分 P 编号时逐个比 cid，只给分 P 数时比条数。
+ * 挑出需要读详情的视频。优先逐个比 cid，其次比分 P 数，都没有时比总时长。
  * 已排除的资源仍在表里，算已收录；被忽略（已删除）的算缺。
  */
 async function uncollectedParts(
@@ -487,15 +486,21 @@ async function uncollectedParts(
     bvid: string;
     parts: number;
     cids: string[];
+    duration: number;
   }>(
-    `SELECT bvid,count(*)::int AS parts,array_agg(cid::text) AS cids
+    `SELECT bvid,count(*)::int AS parts,array_agg(cid::text) AS cids,
+            coalesce(sum(duration_sec) FILTER (WHERE available),0)::int AS duration
        FROM videos WHERE bvid=ANY($1) GROUP BY bvid`,
     [items.map((item) => item.bvid!)],
   );
   const existing = new Map(
     rows.map((row) => [
       row.bvid,
-      { parts: row.parts, cids: new Set(row.cids.map(Number)) },
+      {
+        parts: row.parts,
+        cids: new Set(row.cids.map(Number)),
+        duration: row.duration,
+      },
     ]),
   );
   for (const row of rows) counts.known += row.parts;
@@ -507,7 +512,8 @@ async function uncollectedParts(
     // 收藏夹列表只有分 P 数。作者删掉分 P 时库里还留着（只标不可用），条数会比列表多，
     // 这时不必再读详情；删一个又加一个、条数正好相等的情况留给失效检查兜底。
     if (typeof item.partCount === "number") return known.parts < item.partCount;
-    return false;
+    // 加 P、删 P 或换成更短的版本都需要核对；已失效的分 P 不计入总时长。
+    return item.duration !== undefined && item.duration !== known.duration;
   });
 }
 

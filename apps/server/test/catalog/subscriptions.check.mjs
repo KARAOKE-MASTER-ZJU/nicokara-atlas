@@ -62,6 +62,11 @@ function fakeBilibili() {
           .slice((page - 1) * size, page * size)
           .map((item) => {
             const parts = videos.get(item.bvid)?.parts ?? [];
+            if (kind === "series" || kind === "season")
+              return {
+                ...item,
+                duration: parts.reduce((sum, part) => sum + part.duration, 0),
+              };
             // 投稿列表自带每个分 P 的编号；收藏夹列表只有分 P 数（和真接口一致）
             return kind === "favorite"
               ? { ...item, partCount: parts.length }
@@ -535,6 +540,59 @@ test("收藏夹里分 P 数比库里少时，不再读详情", async (t) => {
     reads,
     "库里的条数不比列表少，不读详情",
   );
+});
+
+test("系列按可用分 P 的总时长发现增删、换版，校正后不重复读详情", async (t) => {
+  const { db, call, library, bilibili } = await setup();
+  t.after(() => db.end());
+  const id = "BV1aa411c7mA";
+  bilibili.upload(id, "群青");
+  await call("POST", "/subscriptions", {
+    link: "https://space.bilibili.com/101/lists/456?type=series",
+  });
+  const scan = async (reads) => {
+    await db.query(
+      "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+    );
+    const start = bilibili.videoCalls.length;
+    const result = await runDueSubscription(db, bilibili.readers);
+    assert.equal(result.failed, 0);
+    assert.deepEqual(bilibili.videoCalls.slice(start), reads);
+    return (await library()).videos
+      .sort((a, b) => a.cid - b.cid)
+      .map((v) => [v.cid, v.durationSec, v.available]);
+  };
+  await scan([id]);
+  await scan([]);
+
+  const parts = bilibili.videos.get(id).parts;
+  parts.push({ page: 2, cid: 2002, part: "伴奏", duration: 190 });
+  assert.deepEqual(await scan([id]), [
+    [1001, 200, true],
+    [2002, 190, true],
+  ]);
+  await scan([]);
+
+  parts[1] = { ...parts[1], cid: 3003, duration: 120 };
+  assert.deepEqual(await scan([id]), [
+    [1001, 200, true],
+    [2002, 190, false],
+    [3003, 120, true],
+  ]);
+  await scan([]);
+
+  parts.pop();
+  assert.deepEqual(await scan([id]), [
+    [1001, 200, true],
+    [2002, 190, false],
+    [3003, 120, false],
+  ]);
+  await scan([]);
+
+  // 同一 cid 的时长变了也应当一次校正。
+  parts[0].duration = 170;
+  assert.deepEqual((await scan([id]))[0], [1001, 170, true]);
+  await scan([]);
 });
 
 test("合集订阅一次读全分 P：读不到合集面板时退回逐页读列表", async (t) => {

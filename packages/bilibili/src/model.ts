@@ -133,6 +133,8 @@ export interface SourceItem {
   cids?: number[];
   /** 列表只给分 P 数时的条数（收藏夹的 page），和库里这个 BV 的记录数比 */
   partCount?: number;
+  /** 系列或合集翻页只提供视频总时长，单位为秒。 */
+  duration?: number;
 }
 export interface SourcePage {
   /** 来源自身的标题，与列表中每个视频的标题分开。 */

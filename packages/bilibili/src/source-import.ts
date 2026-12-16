@@ -25,6 +25,7 @@ interface SourceArchive {
   bv_id?: string;
   id?: number | string;
   title?: string;
+  duration?: number | string;
   page?: number;
   // UP 主投稿列表自带每个分 P 的编号和标题
   pages?: { id?: number | string; title?: string }[] | null;
@@ -375,10 +376,16 @@ export async function readSourcePage(
       items: rows.map((row) => {
         // 收藏夹列表只给分 P 数（page），没有分 P 编号，扫描时拿它比库里的条数
         const partCount = Number(row.page);
+        const duration = Number(row.duration);
         return {
           bvid: row.bvid,
           title: row.title || "",
           ...(row.cids?.length ? { cids: row.cids } : {}),
+          ...((kind === "series" || kind === "season") &&
+          Number.isSafeInteger(duration) &&
+          duration > 0
+            ? { duration }
+            : {}),
           ...(kind === "favorite" &&
           Number.isSafeInteger(partCount) &&
           partCount > 0

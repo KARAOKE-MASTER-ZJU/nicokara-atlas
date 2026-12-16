@@ -87,6 +87,28 @@ test("source input accepts UID and current/legacy collection and favorite links,
   assert.throws(() => parseImportSource("season", "456"));
 });
 
+test("系列和合集翻页保留视频总秒数，缺时长时不把它当成零秒", async () => {
+  for (const kind of ["series", "season"]) {
+    const { body } = await readSourcePage(
+      { kind, input: "https://space.bilibili.com/123/lists/456?type=" + kind },
+      {
+        fetcher: async () =>
+          Response.json({
+            code: 0,
+            data: {
+              archives: [{ bvid, duration: 586 }, { bvid: "BV1aa411c7mA" }],
+              page: { total: 2 },
+            },
+          }),
+      },
+    );
+    assert.deepEqual(
+      body.items.map((item) => item.duration),
+      [586, undefined],
+    );
+  }
+});
+
 test("rejected and malformed source pages are errors, never successful empty imports", async () => {
   for (const data of [
     { code: -352, message: "blocked" },

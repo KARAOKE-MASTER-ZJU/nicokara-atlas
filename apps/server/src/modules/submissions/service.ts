@@ -152,6 +152,7 @@ type ExistingPart = {
   page: number;
   id: string;
   available: boolean;
+  duration_sec: number | null;
   song_id: string | null;
   status: string;
   updated_at: string;
@@ -236,7 +237,7 @@ export async function collectVideos(
       continue;
     }
     const { rows } = await pool.query<ExistingPart>(
-      "SELECT cid,page,id,available,song_id,status,to_json(updated_at)#>>'{}' AS updated_at FROM videos WHERE bvid=$1",
+      "SELECT cid,page,id,available,duration_sec,song_id,status,to_json(updated_at)#>>'{}' AS updated_at FROM videos WHERE bvid=$1",
       [video.bvid],
     );
     if (syncParts && rows.length) await syncParts(rows, video.parts);
@@ -262,6 +263,7 @@ export async function collectVideos(
         page,
         ...(manual ? { title: displayTitle, multipart } : { title: text }),
       };
+      const durationSec = Number(part.duration) || null;
       const known = existing.get(cid);
       const approve = manual && known?.status === "pending";
       if (known && !approve) {
@@ -271,8 +273,18 @@ export async function collectVideos(
           id: known.id,
           songId: known.song_id,
         };
-        if (!syncParts && known.page !== page) {
-          changes.push({ type: "video.update", id: known.id, data: { page } });
+        // 订阅扫描已按 cid 校正位置；同一 cid 的时长若变动，也要更新下次比对的依据。
+        const moved = !syncParts && known.page !== page;
+        const durationChanged =
+          syncParts &&
+          durationSec !== null &&
+          durationSec !== known.duration_sec;
+        if (moved || durationChanged) {
+          changes.push({
+            type: "video.update",
+            id: known.id,
+            data: moved ? { page } : { durationSec },
+          });
           written.push(result);
         } else results.push(result);
         continue;
@@ -306,7 +318,6 @@ export async function collectVideos(
       }
       const id = newId("v");
       const sourceTags = (video.tags ?? []).slice(0, 50);
-      const durationSec = Number(part.duration) || null;
       changes.push({
         type: "video.create",
         id,
