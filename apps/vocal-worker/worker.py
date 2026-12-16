@@ -1,10 +1,12 @@
 """人声检测工作程序：外挂在本站之外，自己读曲库、挑人声还没判断（vocal = unknown）的资源、下载音频打分、判定，
-把有把握的 On / Off 通过本站统一的写入接口设好；拿不准和失败的记在本站给这个 Key 的存储里（换机器不丢）。
+把有把握的 On / Off 通过本站统一的写入接口设好；每个检测过的资源把结果和分数（拿不准、失败也记）存在本站
+给这个 Key 的存储里（换机器不丢），以后调判定阈值可以直接按存下来的分数重新归类。
 
   ATLAS_URL=https://… ATLAS_API_KEY=atk_… python worker.py
 
 API Key 要在本站「导入」页添加工作程序时勾上「人声检测」。只主动连本站，不开端口。环境变量见 README.md。
 """
+import gzip
 import json
 import os
 import signal
@@ -19,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from download import Rejected
 from scoring import POLICY, classify
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 HEARTBEAT_SECONDS = 60
 RETRY_SECONDS = 30
 STATE = "checks"
@@ -36,17 +38,22 @@ class Atlas:
         self.url = url.rstrip("/")
         self.key = key
 
-    def call(self, method, path, body=None, timeout=60):
+    def call(self, method, path, body=None, timeout=60, compress=False):
         data = None if body is None else json.dumps(body).encode()
+        headers = {
+            "Authorization": "Bearer " + self.key,
+            "User-Agent": "atlas-vocal-worker/" + VERSION,
+        }
+        if data:
+            headers["Content-Type"] = "application/json"
+            if compress:  # 一份存储可以有 8 MB，压缩后再传，免得撞上请求体上限
+                data = gzip.compress(data)
+                headers["Content-Encoding"] = "gzip"
         request = urllib.request.Request(
             self.url + path,
             data=data,
             method=method,
-            headers={
-                "Authorization": "Bearer " + self.key,
-                "User-Agent": "atlas-vocal-worker/" + VERSION,
-                **({"Content-Type": "application/json"} if data else {}),
-            },
+            headers=headers,
         )
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -71,7 +78,7 @@ def now():
 
 
 def load_state(atlas):
-    """{资源 id: {result: undecided | failed, model, attempts, at}}；第一次运行时为空"""
+    """{资源 id: {result: on | off | undecided | failed, model, at, mean, attempts}}；第一次运行时为空"""
     status, body = atlas.call("GET", "/api/workers/storage/" + STATE)
     if status == 404:
         return {}
@@ -79,28 +86,30 @@ def load_state(atlas):
 
 
 def save_state(atlas, state):
-    check(*atlas.call("PUT", "/api/workers/storage/" + STATE, {"value": state}), "存状态")
+    check(*atlas.call("PUT", "/api/workers/storage/" + STATE, {"value": state}, compress=True), "存状态")
 
 
 def pick(videos, state, at=None):
-    """挑要检测的资源，并清掉状态里已经不需要的记录（资源已不在、或人声已经判断过）。"""
+    """挑要检测的资源，并清掉资源已经不在曲库的记录（分 P 没了、被排除了这些，不会再读到）；
+    人声已经判断过的记录不删，分数留着以后按分数重新定阈值。"""
     at = at or now()
-    unmarked = {}
+    listed = {video["id"] for video in videos}
+    for key in [key for key in state if key not in listed]:
+        del state[key]
+    todo = []
     for video in videos:
         if video.get("vocal") != "unknown" or not video.get("available", True):
             continue
         duration = video.get("durationSec")
         if duration is not None and not POLICY["minDuration"] <= duration <= POLICY["maxDuration"]:
             continue
-        unmarked[video["id"]] = video
-    for key in [key for key in state if key not in unmarked]:
-        del state[key]
-    todo = []
-    for key, video in unmarked.items():
+        key = video["id"]
         seen = state.get(key)
         if seen and seen.get("model") == POLICY["model"]:
-            if seen["result"] == "undecided":
-                continue  # 拿不准的留给人，不再重查
+            # 判定过的不重查：拿不准的留给人，已经交上去的（on / off）也不用再看。
+            # 人把它改回未标注也一样装没看见，要重查就删掉这份存储或者换模型。
+            if seen.get("result") != "failed":
+                continue
             if seen.get("attempts", 0) >= MAX_ATTEMPTS:
                 continue
             if at - datetime.fromisoformat(seen["at"]) < RETRY_AFTER:
@@ -156,7 +165,7 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=
                 label = classify(result.get("mean"), result.get("durationSec"))
                 if label:
                     check(*atlas.call("PATCH", "/api/videos/" + item["id"], {"vocal": label}), "改人声")
-                    state.pop(item["id"], None)
+                    state[item["id"]] = {"result": label, "model": POLICY["model"], "at": now().isoformat(), "mean": result.get("mean")}
                     progress[label] += 1
                     note = label
                 else:

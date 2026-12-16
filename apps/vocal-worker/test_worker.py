@@ -1,4 +1,5 @@
 """离线测试：分数汇总、挑资源、检测流程（不需要模型、不连网）。运行：python -m unittest test_worker.py"""
+import gzip
 import io
 import json
 import tempfile
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from download import PLAYURL, Rejected, download_audio
 from scoring import POLICY, summarize
-from worker import MAX_ATTEMPTS, RETRY_AFTER, now, pick, process, run
+from worker import MAX_ATTEMPTS, RETRY_AFTER, Atlas, now, pick, process, run, save_state
 
 # 分数从阈值推出来，不在测试里写死
 OFF = POLICY["offThreshold"] / 2
@@ -78,14 +79,55 @@ class Pick(unittest.TestCase):
         todo = pick([video("fresh"), video("due"), video("spent")], state)
         self.assertEqual([item["id"] for item in todo], ["due"])
 
-    def test_人已经标了或资源没了的记录会清掉_存储不会越攒越多(self):
+    def test_分过类的和拿不准的都不再查_资源没了才清掉(self):
         state = {
             "marked": {"result": "undecided", "model": POLICY["model"], "at": ago(timedelta(0))},
             "gone": {"result": "failed", "model": POLICY["model"], "at": ago(timedelta(0)), "attempts": 1},
             "kept": {"result": "undecided", "model": POLICY["model"], "at": ago(timedelta(0))},
+            "off": {"result": "off", "model": POLICY["model"], "at": ago(timedelta(0)), "mean": OFF},
+            "on": {"result": "on", "model": "旧模型", "at": ago(timedelta(0)), "mean": ON},
         }
-        pick([video("marked", "on"), video("kept")], state)
-        self.assertEqual(list(state), ["kept"])
+        # 人把它改回未标注（marked 是 on）、换了模型的都照样不再查；分数留着，方便以后按分数重新定阈值
+        todo = pick([video("marked", "on"), video("kept"), video("off"), video("on")], state)
+        self.assertEqual([item["id"] for item in todo], ["on"], "换了模型的才重查")
+        self.assertEqual(set(state), {"marked", "kept", "off", "on"}, "只有不在曲库里的记录清掉")
+        self.assertEqual(state["off"]["result"], "off", "分过类的分数留着")
+        self.assertEqual(state["off"]["mean"], OFF)
+
+    def test_判出结果以后分数留在状态里(self):
+        state = {}
+        process(FakeAtlas(), [item("a")], state, lambda it: (None, Path("a.mp3")), lambda *a: {"mean": ON, "durationSec": OK_DURATION},
+                threading.Event())
+        self.assertEqual(state["a"]["result"], "on")
+        self.assertEqual(state["a"]["mean"], ON)
+        self.assertEqual(state["a"]["model"], POLICY["model"])
+
+
+class Storage(unittest.TestCase):
+    def test_存状态时按gzip压缩(self):
+        sent = {}
+
+        class Response:
+            status = 200
+
+            def read(self):
+                return b"{}"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def fake_urlopen(request, timeout=None):
+            sent["encoded"] = request.get_header("Content-encoding")
+            sent["body"] = request.data
+            return Response()
+
+        with patch("urllib.request.urlopen", fake_urlopen):
+            save_state(Atlas("https://atlas.example", "atk_test"), {"a": {"result": "on", "mean": ON}})
+        self.assertEqual(sent["encoded"], "gzip")
+        self.assertEqual(json.loads(gzip.decompress(sent["body"])), {"value": {"a": {"result": "on", "mean": ON}}})
 
 
 class FakeAtlas:
@@ -93,8 +135,8 @@ class FakeAtlas:
         self.videos, self.calls = list(videos), []
         self.stored = state
 
-    def call(self, method, path, body=None, timeout=60):
-        self.calls.append((method, path, body))
+    def call(self, method, path, body=None, timeout=60, compress=False):
+        self.calls.append((method, path, body, compress))
         if path == "/api/library":
             return 200, {"videos": self.videos}
         if path == "/api/workers/storage/checks":
@@ -139,7 +181,8 @@ class Process(unittest.TestCase):
         process(atlas, items, state, fetch, lambda path, policy: {"mean": means[path], "durationSec": OK_DURATION}, threading.Event())
         self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": "on"})])
         self.assertEqual(set(cleaned), {"a", "b"}, "下载的音频用完就删")
-        self.assertNotIn("a", atlas.stored, "交上去的不用再记")
+        self.assertEqual(atlas.stored["a"]["result"], "on", "交上去的也记着，以后按分数重新定阈值")
+        self.assertEqual(atlas.stored["a"]["mean"], ON)
         self.assertEqual(atlas.stored["b"]["result"], "undecided")
         self.assertEqual((atlas.stored["c"]["result"], atlas.stored["c"]["attempts"]), ("failed", 2))
         self.assertEqual(atlas.stored["d"]["attempts"], 1)
@@ -168,7 +211,10 @@ class Process(unittest.TestCase):
             items = [item("a"), item("b"), item("c"), item("d")]
             process(atlas, items, state, fetch, lambda path, policy: {"mean": ON, "durationSec": OK_DURATION}, threading.Event())
             self.assertEqual(requested[-1], rejected_at, "被拒之后一个请求都不再发")
-            self.assertEqual(atlas.stored, {rejected_at: earlier}, "被拒的不记失败，其余没做的也不记")
+            done = {path.rsplit("/", 1)[-1] for path, _ in labelled}
+            self.assertEqual(set(atlas.stored), done | {rejected_at}, "被拒的不记失败，其余没做的也不记")
+            self.assertEqual(atlas.stored[rejected_at], earlier)
+            self.assertEqual([atlas.stored[key]["result"] for key in done], ["on"] * len(done), "交上去的记着分数")
             self.assertEqual(atlas.labels(), labelled)
 
 
@@ -293,7 +339,7 @@ class Run(unittest.TestCase):
             clock.time.return_value = 0
             clock.monotonic.return_value = 100
             run(atlas, fetched, score, stop)
-        beats = [body["vocal"] for _, path, body in atlas.calls if path == "/api/workers/heartbeat"]
+        beats = [body["vocal"] for _, path, body, _ in atlas.calls if path == "/api/workers/heartbeat"]
         self.assertEqual([(p["state"], p["done"]) for p in beats], [
             ("idle", 0), ("running", 0), ("running", 2), ("running", 10), ("idle", 11),
         ])
@@ -316,7 +362,7 @@ class Run(unittest.TestCase):
 
         with patch.object(stop, "wait", side_effect=lambda seconds: stop.set()):
             run(atlas, fetch, score, stop)
-        beats = [body["vocal"] for _, path, body in atlas.calls if path == "/api/workers/heartbeat"]
+        beats = [body["vocal"] for _, path, body, _ in atlas.calls if path == "/api/workers/heartbeat"]
         last = beats[-1]
         self.assertEqual((last["state"], last["done"], last["total"], last["failed"]), ("paused", 1, 2, 0))
 

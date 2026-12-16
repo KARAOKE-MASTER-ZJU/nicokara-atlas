@@ -16,8 +16,10 @@ const tooLarge = () =>
 export function bodyError<T>(cause: T) {
   const fields = cause as
     { status?: number; code?: unknown } | null | undefined;
-  if (fields?.status === 413 || fields?.code === "FST_ERR_CTP_BODY_TOO_LARGE")
-    return tooLarge();
+  // 换成统一说法的只有两种情况：请求体超过上限、网关只回了 413 没给代码。
+  // 自己报的 413 带着自己的代码（比如单份存储超过 8 MB），要原样给前端看。
+  if (fields?.code === "FST_ERR_CTP_BODY_TOO_LARGE") return tooLarge();
+  if (fields?.status === 413 && !fields.code) return tooLarge();
   if (typeof fields?.code === "string" && fields.code.startsWith("Z_"))
     return Object.assign(Error("压缩请求损坏，请刷新后重试"), { status: 400 });
   return cause;

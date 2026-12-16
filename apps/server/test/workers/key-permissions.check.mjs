@@ -3,7 +3,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { tokenHash } from "../../dist/modules/accounts/credentials.js";
+import { STORAGE_LIMITS } from "../../dist/modules/keys/storage.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import { openTestDatabase } from "../../../../tests/helpers/database.mjs";
 
@@ -37,11 +39,26 @@ async function setup(readers = {}) {
   const issue = async (scopes) => {
     const created = await call("POST", "/keys", { name: "w", scopes });
     assert.equal(created.status, 201, JSON.stringify(created.body));
-    return {
-      id: created.body.id,
-      request: (method, url, body) =>
-        call(method, url, body, created.body.token),
+    const request = (method, url, body) =>
+      call(method, url, body, created.body.token);
+    // 压缩后再传，和 worker 存状态一样：接近上限的存储压完很小，不会先撞上请求体上限
+    request.gzip = async (method, url, body) => {
+      const response = await api.inject({
+        method,
+        url: "https://test.local/api" + url,
+        headers: {
+          Authorization: "Bearer " + created.body.token,
+          "Content-Type": "application/json",
+          "Content-Encoding": "gzip",
+        },
+        payload: gzipSync(JSON.stringify(body)),
+      });
+      return {
+        status: response.statusCode,
+        body: response.body ? response.json() : null,
+      };
     };
+    return { id: created.body.id, request };
   };
   /** 添加一个工作程序并发心跳 */
   const worker = async (scopes, capabilities) => {
@@ -196,10 +213,14 @@ test("每个 Key 一块自己的存储：能读写删，别的 Key 看不到；�
       409,
       "基于旧副本的写入不覆盖",
     );
+    const tooBig = await a.gzip("PUT", "/workers/storage/big", {
+      value: "x".repeat(STORAGE_LIMITS.bytes),
+    });
+    assert.equal(tooBig.status, 413, "超过单份上限拒收");
     assert.equal(
-      (await a("PUT", "/workers/storage/big", { value: "x".repeat(1100000) }))
-        .status,
-      413,
+      tooBig.body.code,
+      "STORAGE_TOO_LARGE",
+      "是存储上限，不是请求体上限（解压后按文本长度算）",
     );
     const [key] = (await call("GET", "/workers")).body.filter((w) =>
       w.scopes.includes("vocal"),
