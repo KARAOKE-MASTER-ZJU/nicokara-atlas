@@ -13,7 +13,7 @@ from pathlib import Path
 from download import PLAYURL, Rejected, download_audio
 from kim import ensure_model
 from scoring import KIM_POLICY, POLICY, classify, summarize
-from worker import MAX_ATTEMPTS, RETRY_AFTER, Atlas, now, pick, process, restate, run, save_state
+from worker import MAX_ATTEMPTS, RETRY_AFTER, Atlas, migrate_scores, now, pick, process, restate, run, save_state
 
 # 分数从阈值推出来，不在测试里写死
 OFF = POLICY["offThreshold"] / 2
@@ -63,12 +63,15 @@ class Pick(unittest.TestCase):
         self.assertEqual([item["id"] for item in todo], ["a", "f", "g"])
         self.assertEqual(todo[2], {"id": "g", "bvid": "BV1g", "cid": 300, "page": 3})
 
-    def test_拿不准的不再查_换了模型才重查(self):
-        state = {
-            "a": {"result": "undecided", "model": POLICY["model"], "at": ago(timedelta(days=99))},
-            "b": {"result": "undecided", "model": "旧模型", "at": ago(timedelta(0))},
-        }
-        self.assertEqual([item["id"] for item in pick([video("a"), video("b")], state)], ["b"])
+    def test_两个模型按资源分数接力_同一模型不重复下载(self):
+        panns = {POLICY["model"]: {"mean": None, "at": now().isoformat()}}
+        both = {**panns, KIM_POLICY["model"]: {"mean": 0.4, "at": now().isoformat()}}
+        videos = [
+            video("new"), video("partial", vocalScores=panns), video("both", vocalScores=both),
+            video("other", vocalScores={"older": {"mean": ON}}), video("manual", "off", vocalScores=panns),
+        ]
+        self.assertEqual([entry["id"] for entry in pick(videos, {})], ["new", "other"])
+        self.assertEqual([entry["id"] for entry in pick(videos, {}, policy=KIM_POLICY)], ["partial"])
 
     def test_失败的隔一段时间再试_试够次数就不试了(self):
         later = RETRY_AFTER + timedelta(minutes=1)
@@ -80,76 +83,69 @@ class Pick(unittest.TestCase):
         todo = pick([video("fresh"), video("due"), video("spent")], state)
         self.assertEqual([item["id"] for item in todo], ["due"])
 
-    def test_分过类的和拿不准的都不再查_资源没了才清掉(self):
-        state = {
-            "marked": {"result": "undecided", "model": POLICY["model"], "at": ago(timedelta(0))},
-            "gone": {"result": "failed", "model": POLICY["model"], "at": ago(timedelta(0)), "attempts": 1},
-            "kept": {"result": "undecided", "model": POLICY["model"], "at": ago(timedelta(0))},
-            "off": {"result": "off", "model": POLICY["model"], "at": ago(timedelta(0)), "mean": OFF},
-            "on": {"result": "on", "model": "旧模型", "at": ago(timedelta(0)), "mean": ON},
-        }
-        # 人把它改回未标注（marked 是 on）、换了模型的都照样不再查；分数留着，方便以后按分数重新定阈值
-        todo = pick([video("marked", "on"), video("kept"), video("off"), video("on")], state)
-        self.assertEqual([item["id"] for item in todo], ["on"], "换了模型的才重查")
-        self.assertEqual(set(state), {"marked", "kept", "off", "on"}, "只有不在曲库里的记录清掉")
-        self.assertEqual(state["off"]["result"], "off", "分过类的分数留着")
-        self.assertEqual(state["off"]["mean"], OFF)
+    def test_清理已删除和已有分数的失败记录(self):
+        failure = {"result": "failed", "model": POLICY["model"], "at": now().isoformat(), "attempts": 1}
+        state = {"gone": failure, "scored": failure, "fresh": failure}
+        pick([video("scored", vocalScores={POLICY["model"]: {"mean": GRAY}}), video("fresh")], state)
+        self.assertEqual(state, {"fresh": failure})
 
-    def test_判出结果以后分数留在状态里(self):
-        state = {}
-        process(FakeAtlas(), [item("a")], state, lambda it: (None, Path("a.mp3")), lambda *a: {"mean": ON, "durationSec": OK_DURATION},
-                threading.Event())
-        self.assertEqual(state["a"]["result"], "on")
-        self.assertEqual(state["a"]["mean"], ON)
-        self.assertEqual(state["a"]["model"], POLICY["model"])
+class Migration(unittest.TestCase):
+    def test_先迁分数再清理_不覆盖新分数_留下失败记录(self):
+        at = now().isoformat()
+        model = POLICY["model"]
+        previous = {"result": "undecided", "model": model, "at": at, "mean": GRAY, "coverage": None}
+        failure = {"result": "failed", "model": model, "at": at, "attempts": 1}
+        kim = {KIM_POLICY["model"]: {"mean": 0.42, "at": at}}
+        atlas = FakeAtlas([
+            video("a", "off", vocalScores=kim), video("b", vocalScores={model: {"mean": None, "at": at}}),
+            video("failed"), video("reset"),
+        ], {"a": previous, "b": previous, "failed": failure,
+            "reset": {**previous, "result": "on", "mean": ON, "coverage": 0.5}})
+        run(atlas, fetched, None, threading.Event(), once=True)
+        self.assertEqual(atlas.videos[0]["vocalScores"], {**kim, model: {"mean": GRAY, "at": at}})
+        self.assertEqual(atlas.videos[1]["vocalScores"][model]["mean"], None)
+        self.assertEqual(atlas.videos[3]["vocalScores"][model]["coverage"], 0.5)
+        self.assertEqual(atlas.stored, {"failed": failure})
+        self.assertEqual(atlas.labels(), [])
 
+    def test_迁移失败时原存储仍可重试(self):
+        entry = {"result": "undecided", "model": POLICY["model"], "at": now().isoformat(), "mean": GRAY}
+        atlas = FakeAtlas([video("a")], {"a": entry})
+        with patch.object(atlas, "call", return_value=(503, {"message": "维护中"})):
+            with self.assertRaises(RuntimeError):
+                migrate_scores(atlas, atlas.videos, atlas.stored, threading.Event(), lambda: None)
+        self.assertEqual(atlas.stored, {"a": entry})
 
 class Restate(unittest.TestCase):
-    def run_once(self, state, videos):
-        atlas = FakeAtlas(videos, state=state)
-        stop, fetched_ids = threading.Event(), []
+    def run_once(self, entry):
+        atlas = FakeAtlas([video("a", vocalScores={POLICY["model"]: entry})])
+        fetched_ids = []
 
-        def fetch(entry):
-            fetched_ids.append(entry["id"])
-            return fetched(entry)
+        def fetch(item):
+            fetched_ids.append(item["id"])
+            return fetched(item)
 
-        def score(*args):
-            raise AssertionError("按分数重判不该再下载或打分")
+        run(atlas, fetch, None, threading.Event(), once=True)
+        self.assertEqual(fetched_ids, [])
+        return atlas
 
-        with patch.object(stop, "wait", side_effect=lambda seconds: stop.set()):
-            run(atlas, fetch, score, stop)
-        return atlas, fetched_ids
-
-    def test_拿不准的记录过了阈值就直接标上进行_没有下载(self):
-        state = {"a": {"result": "undecided", "model": POLICY["model"], "at": ago(timedelta(0)), "mean": ON}}
-        atlas, fetched_ids = self.run_once(state, [video("a")])
+    def test_分数能判定时写回人声_不重新下载(self):
+        entry = {"at": now().isoformat(), "mean": ON, "coverage": 0.75}
+        atlas = self.run_once(entry)
         self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": "on"})])
-        self.assertEqual(fetched_ids, [], "按分数重判不下载")
-        self.assertEqual(atlas.stored["a"]["result"], "on")
-        self.assertEqual(atlas.stored["a"]["mean"], ON, "分数留着")
+        self.assertEqual(atlas.scores("a"), {**entry, "result": "on"})
         beats = [body["vocal"] for _, path, body, _ in atlas.calls if path == "/api/workers/heartbeat"]
         last = beats[-1]
-        self.assertEqual((last["state"], last["total"], last["done"], last["on"]), ("idle", 1, 1, 1), "重判的算进这一轮进度")
+        self.assertEqual((last["state"], last["total"], last["done"], last["on"]), ("idle", 1, 1, 1))
 
     def test_分数还在中间的保持不动(self):
-        state = {"a": {"result": "undecided", "model": POLICY["model"], "at": ago(timedelta(0)), "mean": GRAY}}
-        atlas, fetched_ids = self.run_once(state, [video("a")])
-        self.assertEqual(atlas.labels(), [])
-        self.assertEqual(fetched_ids, [], "拿不准的也不重新下载")
-        self.assertEqual(atlas.stored["a"]["result"], "undecided")
-        self.assertEqual(atlas.stored["a"]["mean"], GRAY)
+        self.assertEqual(self.run_once({"at": now().isoformat(), "mean": GRAY}).labels(), [])
 
     def test_人把已判定的改回未标注_不按分数重写(self):
-        # 记录是 on，但分数按现在的阈值会判 off：不碰，保持「人改回去就不再查」
-        state = {"a": {"result": "on", "model": POLICY["model"], "at": ago(timedelta(0)), "mean": OFF}}
-        atlas, fetched_ids = self.run_once(state, [video("a")])
-        self.assertEqual(atlas.labels(), [])
-        self.assertEqual(fetched_ids, [])
-        self.assertEqual(atlas.stored["a"]["result"], "on")
+        self.assertEqual(self.run_once({"at": now().isoformat(), "mean": OFF, "result": "on"}).labels(), [])
 
     def test_换了模型的拿不准不按旧分数重判(self):
-        state = {"a": {"result": "undecided", "model": "旧模型", "at": ago(timedelta(0)), "mean": ON}}
-        self.assertEqual([item["id"] for item in restate([video("a")], state)], [], "旧模型的分数不能用")
+        self.assertEqual(restate([video("a", vocalScores={"older": {"mean": ON}})]), [])
 
 
 class Kim(unittest.TestCase):
@@ -171,40 +167,20 @@ class Kim(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 ensure_model(path)
 
-    def test_Kim模式在阈值内标Off(self):
-        atlas = FakeAtlas()
-        score = lambda path, policy: {"mean": KIM_POLICY["offThreshold"] / 2, "durationSec": OK_DURATION, "coverage": 0.2}
-        process(atlas, ITEMS[:1], {}, fetched, score, threading.Event(), policy=KIM_POLICY)
-        self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": "off"})])
-        self.assertEqual(atlas.stored["a"]["result"], "off")
-
-    def test_Kim模式过On阈值标On(self):
-        atlas = FakeAtlas()
-        score = lambda path, policy: {"mean": KIM_POLICY["onThreshold"], "durationSec": OK_DURATION, "coverage": 0.9}
-        process(atlas, ITEMS[:1], {}, fetched, score, threading.Event(), policy=KIM_POLICY)
-        self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": "on"})])
-        self.assertEqual(atlas.stored["a"]["result"], "on")
-
-    def test_分数在中间记拿不准(self):
-        atlas = FakeAtlas()
-        middle = (KIM_POLICY["offThreshold"] + KIM_POLICY["onThreshold"]) / 2
-        score = lambda path, policy: {"mean": middle, "durationSec": OK_DURATION, "coverage": 0.5}
-        process(atlas, ITEMS[:1], {}, fetched, score, threading.Event(), policy=KIM_POLICY)
-        self.assertEqual(atlas.labels(), [])
-        self.assertEqual(atlas.stored["a"]["result"], "undecided")
-
-    def test_状态里存下mean和coverage(self):
-        atlas = FakeAtlas()
-        score = lambda path, policy: {"mean": 0.42, "durationSec": OK_DURATION, "coverage": 0.75}
-        process(atlas, ITEMS[:1], {}, fetched, score, threading.Event(), policy=KIM_POLICY)
-        self.assertEqual(atlas.stored["a"]["mean"], 0.42)
-        self.assertEqual(atlas.stored["a"]["coverage"], 0.75)
-
-    def test_Kim模式按自己的模型名记状态(self):
-        atlas = FakeAtlas()
-        score = lambda path, policy: {"mean": KIM_POLICY["offThreshold"] / 2, "durationSec": OK_DURATION, "coverage": 0.2}
-        process(atlas, ITEMS[:1], {}, fetched, score, threading.Event(), policy=KIM_POLICY)
-        self.assertEqual(atlas.stored["a"]["model"], KIM_POLICY["model"])
+    def test_Kim写入自己的分数和判定_不改PANNs(self):
+        low, high = KIM_POLICY["offThreshold"], KIM_POLICY["onThreshold"]
+        for mean, expected in [(low, "off"), ((low + high) / 2, None), (high, "on")]:
+            with self.subTest(mean=mean):
+                panns = {"mean": GRAY, "at": now().isoformat()}
+                atlas = FakeAtlas([video("a", vocalScores={POLICY["model"]: panns})])
+                score = lambda path, policy: {"mean": mean, "durationSec": OK_DURATION, "coverage": 0.75}
+                run(atlas, fetched, score, threading.Event(), policy=KIM_POLICY, once=True)
+                self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": expected})] if expected else [])
+                scores = atlas.videos[0]["vocalScores"]
+                self.assertEqual(scores[POLICY["model"]], panns)
+                result = scores[KIM_POLICY["model"]]
+                self.assertEqual((result["mean"], result["coverage"], result.get("result")), (mean, 0.75, expected))
+                self.assertEqual(atlas.stored, {})
 
 
 class Storage(unittest.TestCase):
@@ -229,9 +205,9 @@ class Storage(unittest.TestCase):
             return Response()
 
         with patch("urllib.request.urlopen", fake_urlopen):
-            save_state(Atlas("https://atlas.example", "atk_test"), {"a": {"result": "on", "mean": ON}})
+            save_state(Atlas("https://atlas.example", "atk_test"), {"a": {"result": "failed", "attempts": 1}})
         self.assertEqual(sent["encoded"], "gzip")
-        self.assertEqual(json.loads(gzip.decompress(sent["body"])), {"value": {"a": {"result": "on", "mean": ON}}})
+        self.assertEqual(json.loads(gzip.decompress(sent["body"])), {"value": {"a": {"result": "failed", "attempts": 1}}})
 
 
 class FakeAtlas:
@@ -248,12 +224,32 @@ class FakeAtlas:
                 self.stored = body["value"]
                 return 200, {}
             return (404, {}) if self.stored is None else (200, {"value": self.stored})
+        if path == "/api/changes":
+            records = []
+            for change in body["changes"]:
+                record = self.apply(change["id"], change["data"])
+                records.append(record)
+            return 200, {"records": records}
         if method == "PATCH" and path.startswith("/api/videos/"):
-            return 200, {}
+            return 200, {"records": [self.apply(path.rsplit("/", 1)[1], body)]}
         return 200, {}
 
+    def apply(self, key, body):
+        record = next((v for v in self.videos if v["id"] == key), None)
+        if record is None:
+            record = video(key)
+            self.videos.append(record)
+        record.setdefault("vocalScores", {}).update(body["vocalScores"])
+        if "vocal" in body:
+            record["vocal"] = body["vocal"]
+        return record
+
+    def scores(self, key):
+        return next(v for v in self.videos if v["id"] == key)["vocalScores"][POLICY["model"]]
+
     def labels(self):
-        return [(c[1], c[2]) for c in self.calls if c[0] == "PATCH" and c[1].startswith("/api/videos/")]
+        return [(path, {"vocal": body["vocal"]}) for method, path, body, _ in self.calls
+                if method == "PATCH" and "vocal" in body]
 
 
 def item(id):
@@ -285,9 +281,9 @@ class Process(unittest.TestCase):
         process(atlas, items, state, fetch, lambda path, policy: {"mean": means[path], "durationSec": OK_DURATION}, threading.Event())
         self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": "on"})])
         self.assertEqual(set(cleaned), {"a", "b"}, "下载的音频用完就删")
-        self.assertEqual(atlas.stored["a"]["result"], "on", "交上去的也记着，以后按分数重新定阈值")
-        self.assertEqual(atlas.stored["a"]["mean"], ON)
-        self.assertEqual(atlas.stored["b"]["result"], "undecided")
+        self.assertEqual(atlas.scores("a")["mean"], ON)
+        self.assertEqual(atlas.scores("b")["mean"], GRAY)
+        self.assertEqual(set(atlas.stored), {"c", "d"})
         self.assertEqual((atlas.stored["c"]["result"], atlas.stored["c"]["attempts"]), ("failed", 2))
         self.assertEqual(atlas.stored["d"]["attempts"], 1)
 
@@ -296,7 +292,7 @@ class Process(unittest.TestCase):
         score = lambda path, policy: {"mean": OFF, "durationSec": POLICY["maxDuration"] + 60}
         process(atlas, ITEMS[:1], {}, fetched, score, threading.Event())
         self.assertEqual(atlas.labels(), [])
-        self.assertEqual(atlas.stored["a"]["result"], "undecided")
+        self.assertEqual(atlas.scores("a")["mean"], OFF)
 
     def test_被B站拒绝就停下这一轮_被拒的不记失败_剩下的不再请求(self):
         earlier = {"result": "failed", "model": POLICY["model"], "at": ago(RETRY_AFTER * 2), "attempts": 1}
@@ -315,10 +311,7 @@ class Process(unittest.TestCase):
             items = [item("a"), item("b"), item("c"), item("d")]
             process(atlas, items, state, fetch, lambda path, policy: {"mean": ON, "durationSec": OK_DURATION}, threading.Event())
             self.assertEqual(requested[-1], rejected_at, "被拒之后一个请求都不再发")
-            done = {path.rsplit("/", 1)[-1] for path, _ in labelled}
-            self.assertEqual(set(atlas.stored), done | {rejected_at}, "被拒的不记失败，其余没做的也不记")
-            self.assertEqual(atlas.stored[rejected_at], earlier)
-            self.assertEqual([atlas.stored[key]["result"] for key in done], ["on"] * len(done), "交上去的记着分数")
+            self.assertEqual(atlas.stored, {rejected_at: earlier})
             self.assertEqual(atlas.labels(), labelled)
 
 
@@ -481,7 +474,8 @@ class Run(unittest.TestCase):
         run(atlas, fetched, score, stop)
         self.assertEqual(atlas.calls[0][1], "/api/workers/heartbeat")
         self.assertEqual(atlas.calls[0][2]["capabilities"], [], "人声检测自己挑资源，心跳不声明领任务能力")
-        self.assertEqual(list(atlas.stored), ["a"], "第二个没做，下次重新挑")
+        self.assertEqual(atlas.scores("a")["mean"], GRAY)
+        self.assertNotIn("vocalScores", atlas.videos[1])
 
     def test_once跑完一轮就退出(self):
         atlas = FakeAtlas([])
