@@ -1,6 +1,6 @@
 """人声检测工作程序：外挂在本站之外，自己读曲库、挑人声还没判断（vocal = unknown）的资源、下载音频打分、判定，
-把有把握的 On / Off 通过本站统一的写入接口设好；每个检测过的资源把结果和分数（拿不准、失败也记）存在本站
-给这个 Key 的存储里（换机器不丢）。拿不准的每轮会按当前阈值用存下来的分数再判一次，判得出就直接改，不下载。
+每条分数按模型写回资源。有把握时同时写回 On / Off，拿不准的每轮用现有分数按当前阈值重判。
+Key 存储保留失败记录，供隔天重试。
 
   ATLAS_URL=https://… ATLAS_API_KEY=atk_… python worker.py
 
@@ -19,7 +19,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from download import Rejected
-from scoring import POLICY, POLICIES, classify
+from scoring import KIM_POLICY, POLICY, POLICIES, classify
 
 VERSION = "0.6.0"
 HEARTBEAT_SECONDS = 60
@@ -78,7 +78,7 @@ def now():
 
 
 def load_state(atlas):
-    """{资源 id: {result: on | off | undecided | failed, model, at, mean, attempts}}；第一次运行时为空"""
+    """首次读取可能含旧分数，迁移后只保留失败重试记录。"""
     status, body = atlas.call("GET", "/api/workers/storage/" + STATE)
     if status == 404:
         return {}
@@ -89,55 +89,118 @@ def save_state(atlas, state):
     check(*atlas.call("PUT", "/api/workers/storage/" + STATE, {"value": state}, compress=True), "存状态")
 
 
+def score_entry(values, at, label=None):
+    entry = {"mean": values.get("mean"), "at": at}
+    if values.get("coverage") is not None:
+        entry["coverage"] = values["coverage"]
+    if label in ("on", "off"):
+        entry["result"] = label
+    return entry
+
+def migrate_scores(atlas, videos, state, stop, beat):
+    """分批迁移旧分数。全部成功后才清理原存储，重试优先保留资源上已有的分数。"""
+    if all(entry["result"] == "failed" for entry in state.values()):
+        return state
+    by_id = {video["id"]: video for video in videos}
+    changes = []
+    failures = {}
+    for key, old in state.items():
+        if old["result"] == "failed":
+            failures[key] = old
+            continue
+        model = old["model"]
+        video = by_id.get(key, {})
+        if model in video.get("vocalScores", {}):
+            continue
+        entry = score_entry(old, old["at"], old["result"])
+        change = {"type": "video.update", "id": key, "data": {"vocalScores": {model: entry}}}
+        if "updatedAt" in video:
+            change["expected"] = video["updatedAt"]
+        changes.append(change)
+
+    for start in range(0, len(changes), 100):
+        batch = changes[start:start + 100]
+        while batch:
+            if stop.is_set():
+                return state
+            beat()
+            status, body = atlas.call("POST", "/api/changes", {"changes": batch})
+            # 已删除的资源无法再写入。整批已回滚，去掉这一条再提交其余的。
+            if status == 404 and body.get("code") == "NOT_FOUND" and "index" in body:
+                batch.pop(body["index"])
+                continue
+            saved = check(status, body, "迁移人声分数")["records"]
+            for record in saved:
+                if record["id"] in by_id:
+                    by_id[record["id"]].update(record)
+            break
+    save_state(atlas, failures)
+    return failures
+
+def eligible(video, policy):
+    if video.get("vocal") != "unknown" or not video.get("available", True):
+        return False
+    duration = video.get("durationSec")
+    if duration is not None and not policy["minDuration"] <= duration <= policy["maxDuration"]:
+        return False
+    return policy["model"] != KIM_POLICY["model"] or POLICY["model"] in video.get("vocalScores", {})
+
 def pick(videos, state, at=None, policy=POLICY):
-    """挑要检测的资源，并清掉资源已经不在曲库的记录（分 P 没了、被排除了这些，不会再读到）；
-    人声已经判断过的记录不删，分数留着以后按分数重新定阈值。"""
+    """PANNs 先检测，Kim 只补查已有 PANNs 分数、仍未标注的资源。"""
     at = at or now()
-    listed = {video["id"] for video in videos}
-    for key in [key for key in state if key not in listed]:
-        del state[key]
+    model = policy["model"]
+    listed = {video["id"]: video for video in videos}
+    for key, failure in list(state.items()):
+        if key not in listed or failure["model"] in listed[key].get("vocalScores", {}):
+            del state[key]
     todo = []
     for video in videos:
-        if video.get("vocal") != "unknown" or not video.get("available", True):
+        if not eligible(video, policy) or model in video.get("vocalScores", {}):
             continue
-        duration = video.get("durationSec")
-        if duration is not None and not policy["minDuration"] <= duration <= policy["maxDuration"]:
-            continue
-        key = video["id"]
-        seen = state.get(key)
-        if seen and seen.get("model") == policy["model"]:
-            # 判定过的不重查：拿不准的留给人，已经交上去的（on / off）也不用再看。
-            # 人把它改回未标注也一样装没看见，要重查就删掉这份存储或者换模型。
-            if seen.get("result") != "failed":
-                continue
+        seen = state.get(video["id"])
+        if seen and seen["model"] == model:
             if seen.get("attempts", 0) >= MAX_ATTEMPTS:
                 continue
             if at - datetime.fromisoformat(seen["at"]) < RETRY_AFTER:
                 continue
-        todo.append({"id": key, "bvid": video["bvid"], "cid": video["cid"], "page": video.get("page", 1)})
+        target = {"id": video["id"], "bvid": video["bvid"], "cid": video["cid"], "page": video.get("page", 1)}
+        if "updatedAt" in video:
+            target["updatedAt"] = video["updatedAt"]
+        todo.append(target)
     return todo
 
-
-def restate(videos, state, policy=POLICY):
-    """拿不准、但按现在的阈值能判出来的记录：只用存下来的分数和资源时长重判，不重新下载。
-
-    只处理同一模型下 result 为 undecided 的记录。已经交上去的 on / off 不碰，人把它改回
-    未标注也一样（换阈值前就有的约定：人改回去就不再查）。"""
+def restate(videos, policy=POLICY):
+    """仅重判还没给出过结论的分数，保留人工改回的未标注状态。"""
     candidates = []
     for video in videos:
-        if video.get("vocal") != "unknown" or not video.get("available", True):
+        if not eligible(video, policy):
             continue
-        seen = state.get(video["id"])
-        if not seen or seen.get("model") != policy["model"] or seen.get("result") != "undecided":
+        entry = video.get("vocalScores", {}).get(policy["model"])
+        if not entry or entry.get("result"):
             continue
-        mean = seen.get("mean")
-        if classify(mean, video.get("durationSec"), policy):
-            candidates.append({
-                "id": video["id"], "bvid": video["bvid"], "cid": video["cid"],
-                "page": video.get("page", 1), "mean": mean,
-                "durationSec": video.get("durationSec"),
-            })
+        label = classify(entry["mean"], video.get("durationSec"), policy)
+        if label:
+            candidates.append((video, entry, label))
     return candidates
+
+def write_score(atlas, item, model, entry):
+    label = entry.get("result")
+    path = "/api/videos/" + item["id"]
+    body = {"vocalScores": {model: entry}}
+    if label:
+        body["vocal"] = label
+        if "updatedAt" in item:
+            body["expected"] = item["updatedAt"]
+    status, response = atlas.call("PATCH", path, body)
+    if status == 409 and response.get("code") == "STALE":
+        # 重判已有分数时等下轮重读。首次打分只补分数，避免覆盖人工标注。
+        if model in item.get("vocalScores", {}):
+            return None
+        score = score_entry(entry, entry["at"])
+        check(*atlas.call("PATCH", path, {"vocalScores": {model: score}}), "保存人声分数")
+        return None
+    check(status, response, "保存人声分数")
+    return label
 
 
 class Halted(Exception):
@@ -174,24 +237,19 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=
     progress = batch_progress(len(todo) + len(relabel))
     tick(progress, force=True)
     # 拿不准的记录先按当前阈值重新判一遍：判得出就直接改人声，不下载
-    for candidate in relabel:
+    for candidate, entry, label in relabel:
         if stop.is_set():
             break
-        label = classify(candidate.get("mean"), candidate.get("durationSec"), policy)
-        if not label:
-            continue
         try:
-            check(*atlas.call("PATCH", "/api/videos/" + candidate["id"], {"vocal": label}), "改人声")
-        except Exception as error:  # 写不进去就留着，下一轮再判
+            saved = write_score(atlas, candidate, policy["model"], {**entry, "result": label})
+        except (OSError, RuntimeError) as error:
             print(f"按分数重判 {candidate['bvid']} 失败：{error}", flush=True)
             break
-        seen = state.get(candidate["id"]) or {}
-        state[candidate["id"]] = {**seen, "result": label}
-        progress[label] += 1
+        progress[saved or "undecided"] += 1
         progress["done"] += 1
-        print(f"[{progress['done']}/{progress['total']}] {candidate['bvid']} P{candidate['page']} 按分数重判为 {label}", flush=True)
+        if saved:
+            print(f"[{progress['done']}/{progress['total']}] {candidate['bvid']} P{candidate['page']} 按分数重判为 {saved}", flush=True)
         if progress["done"] % SAVE_EVERY == 0:
-            save_state(atlas, state)
             tick(progress, force=True)
     with ThreadPoolExecutor(1) as downloads:
         pending = downloads.submit(guarded, todo[0]) if todo else None
@@ -207,27 +265,17 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=
                 cleanup, audio = current.result()
                 result = score(audio, policy)
                 label = classify(result.get("mean"), result.get("durationSec"), policy)
-                if label:
-                    check(*atlas.call("PATCH", "/api/videos/" + item["id"], {"vocal": label}), "改人声")
-                    state[item["id"]] = {
-                        "result": label, "model": policy["model"], "at": now().isoformat(),
-                        "mean": result.get("mean"), "coverage": result.get("coverage"),
-                    }
-                    progress[label] += 1
-                    note = label
-                else:
-                    state[item["id"]] = {
-                        "result": "undecided", "model": policy["model"], "at": now().isoformat(),
-                        "mean": result.get("mean"), "coverage": result.get("coverage"),
-                    }
-                    progress["undecided"] += 1
-                    note = "拿不准，留给人"
+                entry = score_entry(result, now().isoformat(), label)
+                saved = write_score(atlas, item, policy["model"], entry)
+                state.pop(item["id"], None)
+                progress[saved or "undecided"] += 1
+                note = saved or ("资源已更新，只保存分数" if label else "拿不准，留给人")
             except Rejected as error:  # 被 B 站拒绝：不算在这条资源头上
                 progress["state"] = "paused"
                 note = f"被 B 站拒绝（{error}），这一轮停下，下一轮再读"
             except Exception as error:  # 下载或推理失败：记下来，隔天再试
                 seen = state.get(item["id"]) or {}
-                attempts = seen.get("attempts", 0) + 1 if seen.get("result") == "failed" else 1
+                attempts = seen.get("attempts", 0) + 1 if seen.get("model") == policy["model"] else 1
                 state[item["id"]] = {"result": "failed", "model": policy["model"], "at": now().isoformat(), "attempts": attempts, "error": str(error)[:200]}
                 progress["failed"] += 1
                 note = "失败：" + (str(error)[:120] or type(error).__name__)
@@ -238,7 +286,7 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=
             if progress["state"] == "paused":
                 break
             progress["done"] += 1
-            if progress["done"] % SAVE_EVERY == 0 and progress["done"] < len(todo):
+            if progress["done"] % SAVE_EVERY == 0 and progress["done"] < progress["total"]:
                 save_state(atlas, state)
                 tick(progress, force=True)
         if pending:  # 停下时预取的那个不用了
@@ -274,8 +322,11 @@ def run(atlas, fetch, score, stop, poll_seconds=900, policy=POLICY, once=False):
             library = check(*atlas.call("GET", "/api/library", timeout=120), "读曲库")
             state = load_state(atlas)
             videos = library.get("videos", [])
+            state = migrate_scores(atlas, videos, state, stop, beat)
+            if stop.is_set():
+                break
             todo = pick(videos, state, policy=policy)
-            relabel = restate(videos, state, policy=policy)
+            relabel = restate(videos, policy=policy)
             if todo or relabel:
                 print(f"要检测 {len(todo)} 个资源，按分数重判 {len(relabel)} 个", flush=True)
                 process(atlas, todo, state, fetch, score, stop, beat, relabel, policy)

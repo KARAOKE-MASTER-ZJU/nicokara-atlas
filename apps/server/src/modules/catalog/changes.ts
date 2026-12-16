@@ -260,6 +260,12 @@ async function update(
       )
     )
       throw collectorDenied();
+    // 当前记录已由 lockExpected 锁定，只替换这次上报的模型。
+    if (columns.vocalScores !== undefined)
+      columns.vocalScores = {
+        ...(current as CatalogVideo).vocalScores,
+        ...(columns.vocalScores as CatalogVideo["vocalScores"]),
+      };
     if (columns.songId !== undefined) {
       const newSongId = columns.songId as string | null;
       const oldSongId = (current as CatalogVideo).songId;
@@ -438,6 +444,13 @@ async function applyOne(context: Context, change: unknown, collected: boolean) {
   const [entity, verb] = change.type.split(".") as [Entity, string];
   if (!Object.hasOwn(parsers, entity))
     throw fail(400, "不支持的修改：" + change.type);
+  if (
+    entity === "video" &&
+    isRecord(change.data) &&
+    "vocalScores" in change.data &&
+    (verb !== "update" || !context.keyActor)
+  )
+    throw fail(403, "只有人声检测 Key 可以写入人声分数", "KEY_REQUIRED");
   if (verb === "create") {
     const id =
       change.id === undefined ? newId(prefixes[entity]) : checkId(change.id);

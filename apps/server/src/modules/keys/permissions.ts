@@ -25,7 +25,7 @@ export const KEY_PERMISSIONS = {
   vocal: {
     label: "人声检测",
     reportVocal: true,
-    fields: { "video.update": ["vocal"] },
+    fields: { "video.update": ["vocal", "vocalScores"] },
   },
   collect: {
     label: "收录",
