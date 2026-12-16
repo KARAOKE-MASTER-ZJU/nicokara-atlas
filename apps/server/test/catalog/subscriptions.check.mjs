@@ -28,7 +28,7 @@ const video = (bvid, title, pages = 1) => ({
 });
 
 /** 假的 B 站：UP 主投稿按页返回（最新在前），可以往最前面加新投稿 */
-function fakeBilibili() {
+function fakeBilibili({ favoriteDuration = true } = {}) {
   const videos = new Map();
   let uploads = [];
   const gone = new Set();
@@ -62,10 +62,19 @@ function fakeBilibili() {
           .slice((page - 1) * size, page * size)
           .map((item) => {
             const parts = videos.get(item.bvid)?.parts ?? [];
-            // 投稿列表自带每个分 P 的编号；收藏夹列表只有分 P 数（和真接口一致）
-            return kind === "favorite"
-              ? { ...item, partCount: parts.length }
-              : { ...item, cids: parts.map((part) => part.cid) };
+            if (kind === "uploader")
+              return { ...item, cids: parts.map((part) => part.cid) };
+            const duration = parts.reduce(
+              (sum, part) => sum + part.duration,
+              0,
+            );
+            if (kind === "favorite")
+              return {
+                ...item,
+                partCount: parts.length,
+                ...(favoriteDuration ? { duration } : {}),
+              };
+            return { ...item, duration };
           });
         return { page, items, finished: page * size >= uploads.length };
       },
@@ -106,7 +115,7 @@ const ageAll = (db, hours = 200) =>
 /** 立即跑一次失效检查（不等运行间隔） */
 const check = (db, readers) => runAvailability(db, readers, { force: true });
 
-async function setup() {
+async function setup(options) {
   const db = await openTestDatabase();
   for (const [name, role, token] of [
     ["admin", "admin", "admin-token"],
@@ -124,7 +133,7 @@ async function setup() {
     );
   }
   await bindTestAccount(db, "member");
-  const bilibili = fakeBilibili();
+  const bilibili = fakeBilibili(options);
   const api = createTestApp(db, { readers: bilibili.readers });
   const call = async (method, url, body, token = "admin-token") => {
     const response = await api.inject({
@@ -411,8 +420,52 @@ test("已收录的视频后来加了分 P：下次扫描只补缺的，收全后
   );
 });
 
-test("收藏夹订阅按分 P 数比对：作者加了分 P 才读详情，忽略的会收回来", async (t) => {
+test("列表补收新分 P 时按完整详情校正同一视频的旧分 P，不影响同批的其他视频", async (t) => {
   const { db, call, library, bilibili } = await setup();
+  t.after(() => db.end());
+  const first = "BV1aa411c7mA";
+  const second = "BV1bb411c7mB";
+  bilibili.upload(first, "群青", 2);
+  bilibili.upload(second, "夜に駆ける");
+  await call("POST", "/subscriptions", { link: "101" });
+  await runDueSubscription(db, bilibili.readers);
+
+  const a = bilibili.videos.get(first);
+  a.parts = [
+    { ...a.parts[1], page: 1 },
+    { page: 2, cid: 2002, part: "新伴奏", duration: 180 },
+  ];
+  bilibili.videos.get(second).parts.push({
+    page: 2,
+    cid: 3002,
+    part: "新伴奏",
+    duration: 150,
+  });
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  assert.equal((await runDueSubscription(db, bilibili.readers)).created, 2);
+  const { videos } = await library();
+  const parts = (id) =>
+    videos
+      .filter((v) => v.bvid === id)
+      .sort((a, b) => a.cid - b.cid)
+      .map((v) => [v.cid, v.page, v.available]);
+  assert.deepEqual(parts(first), [
+    [1001, 1, false],
+    [1002, 1, true],
+    [2002, 2, true],
+  ]);
+  assert.deepEqual(parts(second), [
+    [1001, 1, true],
+    [3002, 2, true],
+  ]);
+});
+
+test("收藏夹缺少时长时按分 P 数补收新增和被忽略的分 P", async (t) => {
+  const { db, call, library, bilibili } = await setup({
+    favoriteDuration: false,
+  });
   t.after(() => db.end());
   bilibili.upload("BV1aa411c7mA", "群青");
   bilibili.upload("BV1bb411c7mB", "夜に駆ける", 2);
@@ -466,8 +519,10 @@ test("收藏夹订阅按分 P 数比对：作者加了分 P 才读详情，忽�
   assert.equal((await runDueSubscription(db, bilibili.readers)).created, 1);
 });
 
-test("收藏夹里分 P 数比库里少时，不再读详情", async (t) => {
-  const { db, call, library, bilibili } = await setup();
+test("收藏夹缺少时长、分 P 数比库里少时不读详情", async (t) => {
+  const { db, call, library, bilibili } = await setup({
+    favoriteDuration: false,
+  });
   t.after(() => db.end());
   bilibili.upload("BV1bb411c7mB", "夜に駆ける", 2);
   await call("POST", "/subscriptions", {
@@ -494,6 +549,62 @@ test("收藏夹里分 P 数比库里少时，不再读详情", async (t) => {
     "库里的条数不比列表少，不读详情",
   );
 });
+
+for (const [kind, link] of [
+  ["系列", "https://space.bilibili.com/101/lists/456?type=series"],
+  ["收藏夹", "https://www.bilibili.com/medialist/detail/ml456"],
+]) {
+  test(`${kind}按可用分 P 的总时长发现增删、换版，校正后不重复读详情`, async (t) => {
+    const { db, call, library, bilibili } = await setup();
+    t.after(() => db.end());
+    const id = "BV1aa411c7mA";
+    bilibili.upload(id, "群青");
+    await call("POST", "/subscriptions", { link });
+    const scan = async (reads) => {
+      await db.query(
+        "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+      );
+      const start = bilibili.videoCalls.length;
+      const result = await runDueSubscription(db, bilibili.readers);
+      assert.equal(result.failed, 0);
+      assert.deepEqual(bilibili.videoCalls.slice(start), reads);
+      return (await library()).videos
+        .sort((a, b) => a.cid - b.cid)
+        .map((v) => [v.cid, v.durationSec, v.available]);
+    };
+    await scan([id]);
+    await scan([]);
+
+    const parts = bilibili.videos.get(id).parts;
+    parts.push({ page: 2, cid: 2002, part: "伴奏", duration: 190 });
+    assert.deepEqual(await scan([id]), [
+      [1001, 200, true],
+      [2002, 190, true],
+    ]);
+    await scan([]);
+
+    parts[1] = { ...parts[1], cid: 3003, duration: 120 };
+    assert.deepEqual(await scan([id]), [
+      [1001, 200, true],
+      [2002, 190, false],
+      [3003, 120, true],
+    ]);
+    await scan([]);
+
+    parts.pop();
+    assert.deepEqual(await scan([id]), [
+      [1001, 200, true],
+      [2002, 190, false],
+      [3003, 120, false],
+    ]);
+    await scan([]);
+
+    // 同一 cid 的时长变了也应当一次校正。
+    parts[0].duration = 170;
+    assert.deepEqual((await scan([id]))[0], [1001, 170, true]);
+    await scan([]);
+  });
+}
 
 test("合集订阅一次读全分 P：读不到合集面板时退回逐页读列表", async (t) => {
   const { db, call, library, bilibili } = await setup();

@@ -128,11 +128,12 @@ export interface SourceInput {
 export interface SourceItem {
   bvid?: string;
   title?: string;
-  sourceSignature?: string;
   unavailable?: boolean;
   /** 列表自带的分 P 编号（cid）：拿来和库里比，判断这个视频收全了没有 */
   cids?: number[];
-  /** 列表只给分 P 数时的条数（收藏夹的 page），和库里这个 BV 的记录数比 */
+  /** 收藏夹、系列和合集翻页提供的视频总时长，单位为秒。 */
+  duration?: number;
+  /** 收藏夹的分 P 数（page），缺少时长时用于判断是否需要补收。 */
   partCount?: number;
 }
 export interface SourcePage {

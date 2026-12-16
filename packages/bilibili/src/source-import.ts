@@ -26,12 +26,7 @@ interface SourceArchive {
   id?: number | string;
   title?: string;
   duration?: number | string;
-  pubtime?: number;
-  length?: string;
-  created?: number;
   page?: number;
-  cid?: number | string;
-  pubdate?: number;
   // UP 主投稿列表自带每个分 P 的编号和标题
   pages?: { id?: number | string; title?: string }[] | null;
   cids?: number[];
@@ -51,10 +46,6 @@ const favoriteListPath = "/x/v3/fav/resource/list";
 const favoriteInfoPath = "/x/v3/fav/folder/info";
 const titleText = (value: unknown) =>
   typeof value === "string" ? value.trim() || undefined : undefined;
-function uploaderLength(seconds: unknown) {
-  const n = Math.max(0, Math.floor(Number(seconds) || 0));
-  return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
-}
 
 export function detectImportSource(input: string): SourceInput {
   const text = String(input || "").trim();
@@ -321,8 +312,6 @@ export async function readSourcePage(
         return {
           bvid: row.bv_id,
           title: row.title,
-          length: uploaderLength(row.duration),
-          created: row.pubtime,
           ...(cids.length && cids.every(Number.isSafeInteger) ? { cids } : {}),
         };
       });
@@ -385,19 +374,18 @@ export async function readSourcePage(
       ...(title ? { title } : {}),
       ...(nextSourceCursor ? { nextSourceCursor } : {}),
       items: rows.map((row) => {
-        // 收藏夹列表只给分 P 数（page），没有分 P 编号，扫描时拿它比库里的条数
+        // 收藏夹同时提供总时长和分 P 数（page），缺少时长时仍可按条数补收。
         const partCount = Number(row.page);
+        const duration = Number(row.duration);
         return {
           bvid: row.bvid,
           title: row.title || "",
-          sourceSignature: JSON.stringify([
-            row.title || "",
-            row.duration ?? (kind === "uploader" ? row.length : null) ?? null,
-            row.page ?? null,
-            row.cid ?? null,
-            row.pubdate ?? (kind === "uploader" ? row.created : null) ?? null,
-          ]),
           ...(row.cids?.length ? { cids: row.cids } : {}),
+          ...((kind === "favorite" || kind === "series" || kind === "season") &&
+          Number.isSafeInteger(duration) &&
+          duration > 0
+            ? { duration }
+            : {}),
           ...(kind === "favorite" &&
           Number.isSafeInteger(partCount) &&
           partCount > 0

@@ -147,6 +147,17 @@ export async function submitLinks(
   return { results };
 }
 
+type ExistingPart = {
+  cid: string;
+  page: number;
+  id: string;
+  available: boolean;
+  duration_sec: number | null;
+  song_id: string | null;
+  status: string;
+  updated_at: string;
+};
+
 /**
  * 收录流水线本体：读详情 → 逐个分 P 去重、匹配、标注 → 写入
  * 网页提交和订阅扫描共用。机器收录（status 为 unreviewed）时，
@@ -161,6 +172,7 @@ export async function collectVideos(
     readers,
     status = "unreviewed",
     stopOnRejection = false,
+    syncParts,
     songId = null,
     source,
     signal,
@@ -169,6 +181,11 @@ export async function collectVideos(
     readers: SubmissionReaders;
     status?: "reviewed" | "unreviewed";
     stopOnRejection?: boolean;
+    /** 订阅扫描拿到完整目录时，按 cid 校正已有分 P 的序号和可用性。 */
+    syncParts?: (
+      rows: readonly ExistingPart[],
+      parts: DetailedVideo["parts"],
+    ) => Promise<void>;
     songId?: string | null;
     source: string;
     signal?: AbortSignal;
@@ -219,17 +236,11 @@ export async function collectVideos(
       });
       continue;
     }
-    const { rows } = await pool.query<{
-      cid: string;
-      page: number;
-      id: string;
-      song_id: string | null;
-      status: string;
-      updated_at: string;
-    }>(
-      "SELECT cid,page,id,song_id,status,to_json(updated_at)#>>'{}' AS updated_at FROM videos WHERE bvid=$1",
+    const { rows } = await pool.query<ExistingPart>(
+      "SELECT cid,page,id,available,duration_sec,song_id,status,to_json(updated_at)#>>'{}' AS updated_at FROM videos WHERE bvid=$1",
       [video.bvid],
     );
+    if (syncParts && rows.length) await syncParts(rows, video.parts);
     const existing = new Map(rows.map((row) => [Number(row.cid), row]));
     const changes: CatalogChange[] = [];
     // 需要写库的结果在整批提交成功后才返回。
@@ -252,6 +263,7 @@ export async function collectVideos(
         page,
         ...(manual ? { title: displayTitle, multipart } : { title: text }),
       };
+      const durationSec = Number(part.duration) || null;
       const known = existing.get(cid);
       const approve = manual && known?.status === "pending";
       if (known && !approve) {
@@ -261,8 +273,18 @@ export async function collectVideos(
           id: known.id,
           songId: known.song_id,
         };
-        if (known.page !== page) {
-          changes.push({ type: "video.update", id: known.id, data: { page } });
+        // 订阅扫描已按 cid 校正位置；同一 cid 的时长若变动，也要更新下次比对的依据。
+        const moved = !syncParts && known.page !== page;
+        const durationChanged =
+          syncParts &&
+          durationSec !== null &&
+          durationSec !== known.duration_sec;
+        if (moved || durationChanged) {
+          changes.push({
+            type: "video.update",
+            id: known.id,
+            data: moved ? { page } : { durationSec },
+          });
           written.push(result);
         } else results.push(result);
         continue;
@@ -296,7 +318,6 @@ export async function collectVideos(
       }
       const id = newId("v");
       const sourceTags = (video.tags ?? []).slice(0, 50);
-      const durationSec = Number(part.duration) || null;
       changes.push({
         type: "video.create",
         id,

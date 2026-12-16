@@ -22,7 +22,6 @@ import {
   confirmListed,
   runAvailability,
 } from "./availability.js";
-import type { VideoState } from "./availability.js";
 import { readSettings } from "./settings.js";
 import {
   deleteRun,
@@ -475,8 +474,7 @@ function claimNext(pool: Pool) {
 }
 
 /**
- * 列表里的视频中，库里还没收全分 P 的那些：缺分 P 的交给收录流水线补齐，
- * 收全了的跳过。列表里带分 P 编号时逐个比 cid，只给分 P 数时比条数。
+ * 挑出需要读详情的视频。优先逐个比 cid，其次比可用分 P 的总时长，最后比分 P 数。
  * 已排除的资源仍在表里，算已收录；被忽略（已删除）的算缺。
  */
 async function uncollectedParts(
@@ -488,15 +486,21 @@ async function uncollectedParts(
     bvid: string;
     parts: number;
     cids: string[];
+    duration: number;
   }>(
-    `SELECT bvid,count(*)::int AS parts,array_agg(cid::text) AS cids
+    `SELECT bvid,count(*)::int AS parts,array_agg(cid::text) AS cids,
+            coalesce(sum(duration_sec) FILTER (WHERE available),0)::int AS duration
        FROM videos WHERE bvid=ANY($1) GROUP BY bvid`,
     [items.map((item) => item.bvid!)],
   );
   const existing = new Map(
     rows.map((row) => [
       row.bvid,
-      { parts: row.parts, cids: new Set(row.cids.map(Number)) },
+      {
+        parts: row.parts,
+        cids: new Set(row.cids.map(Number)),
+        duration: row.duration,
+      },
     ]),
   );
   for (const row of rows) counts.known += row.parts;
@@ -505,11 +509,37 @@ async function uncollectedParts(
     if (!known) return true;
     if (item.cids?.length)
       return !item.cids.every((cid) => known.cids.has(cid));
-    // 收藏夹列表只有分 P 数。作者删掉分 P 时库里还留着（只标不可用），条数会比列表多，
-    // 这时不必再读详情；删一个又加一个、条数正好相等的情况留给失效检查兜底。
-    if (typeof item.partCount === "number") return known.parts < item.partCount;
-    return false;
+    if (item.duration !== undefined) return item.duration !== known.duration;
+    // 缺少时长时，只有分 P 数增加才补收。库里保留了失效的分 P，条数可能比列表多。
+    return item.partCount !== undefined && known.parts < item.partCount;
   });
+}
+
+function collectSubscriptionVideos(
+  pool: Pool,
+  subscription: ClaimedScan,
+  readers: SubmissionReaders,
+  signal: AbortSignal,
+  ids: string[],
+) {
+  return collectVideos(
+    pool,
+    ids.map((id) => ({ line: id, id, page: null })),
+    {
+      stopOnRejection: true,
+      actor: scanner,
+      readers,
+      source: "subscription:" + subscription.id,
+      signal,
+      async syncParts(rows, parts) {
+        const pages = parts.map((part) => ({
+          cid: Number(part.cid),
+          page: Number(part.page),
+        }));
+        await applyAvailability(pool, rows, { status: "ok", pages }, scanner);
+      },
+    },
+  );
 }
 
 /**
@@ -562,20 +592,12 @@ async function scan(
       counts.found += listed.length;
       const fresh = await uncollectedParts(pool, listed, counts);
       for (let i = 0; i < fresh.length; i += 5) {
-        const { results, rejection } = await collectVideos(
+        const { results, rejection } = await collectSubscriptionVideos(
           pool,
-          fresh.slice(i, i + 5).map((item) => ({
-            line: item.bvid!,
-            id: item.bvid!,
-            page: null,
-          })),
-          {
-            stopOnRejection: true,
-            actor: scanner,
-            readers,
-            source: "subscription:" + subscription.id,
-            signal,
-          },
+          subscription,
+          readers,
+          signal,
+          fresh.slice(i, i + 5).map((item) => item.bvid!),
         );
         counts.created += results.filter((r) => r.status === "created").length;
         counts.failed += results.filter((r) => r.status === "failed").length;
@@ -676,16 +698,12 @@ async function scanVideo(
   let created: string[] = [];
   let cursor: Row["cursor"] = { complete: true };
   try {
-    const { results, rejection } = await collectVideos(
+    const { results, rejection } = await collectSubscriptionVideos(
       pool,
-      [{ line: subscription.target, id: subscription.target, page: null }],
-      {
-        stopOnRejection: true,
-        actor: scanner,
-        readers,
-        source: "subscription:" + subscription.id,
-        signal,
-      },
+      subscription,
+      readers,
+      signal,
+      [subscription.target],
     );
     counts.found = results.filter((r) => r.status !== "failed").length;
     counts.created = results.filter((r) => r.status === "created").length;
@@ -697,26 +715,6 @@ async function scanVideo(
     if (rejection) throw rejection;
     const failure = results.find((r) => r.status === "failed");
     if (failure?.status === "failed") error = failure.message;
-    else {
-      // 读到了完整分 P 列表：库里这个视频的每个分 P 都按它更新可用性
-      const pages = results.flatMap((r) =>
-        r.status === "failed" ? [] : [{ cid: r.cid, page: r.page }],
-      );
-      // 订阅目标可能是 av 号，库里按 BV 号存，取结果里的 BV 号
-      const bvid = results.find((r) => r.status !== "failed")?.bvid;
-      if (bvid) {
-        const rows = await pool.query<VideoState>(
-          "SELECT id,cid,page,available FROM videos WHERE bvid=$1",
-          [bvid],
-        );
-        await applyAvailability(
-          pool,
-          rows.rows,
-          { status: "ok", pages },
-          scanner,
-        );
-      }
-    }
   } catch (cause) {
     if (!signal.aborted && isBilibiliRejection(cause))
       cursor = { resume: { page: 1 } };
