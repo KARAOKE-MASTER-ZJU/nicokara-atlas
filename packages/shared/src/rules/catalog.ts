@@ -18,6 +18,15 @@ export type SongStatus = (typeof songStatuses)[number];
 export const vocals = ["on", "off", "unknown"] as const;
 export type Vocal = (typeof vocals)[number];
 
+export interface VocalScore {
+  readonly mean: number | null;
+  readonly coverage?: number;
+  readonly at: string;
+  // 已据此分数写回的判断。人工改回未标注后，同一模型不再重判。
+  readonly result?: "on" | "off";
+}
+export type VocalScores = Readonly<Record<string, VocalScore>>;
+
 // 分类：给歌曲用的挑歌维度（企划等），可以有上下级（一棵树）。资源没有标签：
 // 人声是资源的 vocal 字段，UP 主在 uploaders 里，LIVE 之类写进资源的 keywords
 export interface CatalogCategory {
@@ -71,6 +80,7 @@ export interface CatalogVideo {
   readonly priority: number;
   readonly status: VideoStatus;
   readonly vocal: Vocal;
+  readonly vocalScores?: VocalScores;
   readonly available: boolean;
   readonly source: string;
   // 收录时读到的 B 站视频标签（原样，不是站内标签），参与搜索
@@ -156,7 +166,7 @@ export type CatalogChange =
       readonly type: "video.update";
       readonly id: string;
       readonly expected?: string;
-      readonly data: VideoFields;
+      readonly data: VideoFields & { readonly vocalScores?: VocalScores };
     }
   | {
       readonly type: "video.delete";

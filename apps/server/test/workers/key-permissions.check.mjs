@@ -123,6 +123,71 @@ test("人声检测 Key 用统一的写入接口改人声：别的字段不动，
   }
 });
 
+test("两个人声程序写入各自的分数，人工改人声保留分数，未检测的资源省略分数", async (t) => {
+  const { db, call, worker } = await setup();
+  t.after(() => db.end());
+  const panns = await worker(["vocal"], []);
+  const kim = await worker(["vocal"], []);
+  const url = "/videos/v_a1";
+  const at = "2026-12-16T09:46:57.123456+00:00";
+  const first = { "panns-mobilenetv2": { mean: null, at } };
+  const second = {
+    "kim-vocal-2": { mean: 0.71, coverage: 0.82, at: "2026-12-16T17:40:00Z" },
+  };
+  assert.equal((await panns("PATCH", url, { vocalScores: first })).status, 200);
+  assert.equal(
+    (await kim("PATCH", url, { vocalScores: second, vocal: "on" })).status,
+    200,
+  );
+  assert.equal((await call("PATCH", url, { vocal: "off" })).status, 200);
+  const { videos } = (await call("GET", "/library", undefined, null)).body;
+  const saved = videos.find((v) => v.id === "v_a1");
+  assert.equal(saved.vocal, "off");
+  assert.deepEqual(saved.vocalScores, { ...first, ...second });
+  assert.equal("vocalScores" in videos.find((v) => v.id === "v_a2"), false);
+  const replacement = { "panns-mobilenetv2": { mean: 0.061, at } };
+  await panns("PATCH", url, { vocalScores: replacement });
+  const after = (await call("GET", "/library")).body.videos.find(
+    (v) => v.id === "v_a1",
+  );
+  assert.deepEqual(after.vocalScores, { ...replacement, ...second });
+  assert.equal(after.vocal, "off");
+});
+
+test("拒绝人工和无权限的 Key 改分数，格式错误时人声与分数都不写入", async (t) => {
+  const { db, call, worker, read } = await setup();
+  t.after(() => db.end());
+  const review = await worker(["review"], []);
+  const vocal = await worker(["vocal"], []);
+  const score = { mean: 0.15, at: "2026-12-16T09:46:57Z" };
+  const url = "/videos/v_a1";
+  for (const request of [call, review]) {
+    assert.equal(
+      (await request("PATCH", url, { vocalScores: { panns: score } })).status,
+      403,
+    );
+  }
+  for (const vocalScores of [
+    null,
+    [],
+    {},
+    { "bad.model": score },
+    { panns: { at: score.at } },
+    { panns: { ...score, mean: "0.2" } },
+    { panns: { ...score, coverage: null } },
+    { panns: { ...score, at: "yesterday" } },
+    { panns: { ...score, at: "2026-02-30T09:46:57Z" } },
+  ]) {
+    assert.equal(
+      (await vocal("PATCH", url, { vocal: "on", vocalScores })).status,
+      400,
+    );
+  }
+  const video = await read("v_a1");
+  assert.equal(video.vocal, "unknown");
+  assert.equal(video.vocalScores, undefined);
+});
+
 test("Key 只能改被授予的字段：别的字段、新建、删除、撤回都拒绝，整批不生效", async () => {
   const { db, call, worker, read } = await setup();
   try {

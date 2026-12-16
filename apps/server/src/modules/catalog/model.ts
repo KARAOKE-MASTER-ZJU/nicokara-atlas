@@ -9,6 +9,8 @@ import type {
   SongStatus,
   VideoStatus,
   Vocal,
+  VocalScore,
+  VocalScores,
   SongFields,
   CategoryFields,
   VideoFields,
@@ -187,9 +189,47 @@ export const parseSongFields = (value: unknown) =>
     },
   });
 
+const scoreTime =
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
+
+function parseVocalScores(value: unknown): VocalScores {
+  if (!record(value) || !Object.keys(value).length)
+    throw fail(400, "请提供至少一个模型的人声分数");
+  const scores: Record<string, VocalScore> = {};
+  for (const [model, score] of Object.entries(value)) {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(model) || !record(score))
+      throw fail(400, "人声模型名称或分数格式不正确");
+    const { mean, coverage, at, result } = score;
+    if (mean !== null && (typeof mean !== "number" || !Number.isFinite(mean)))
+      throw fail(400, "人声分数 mean 必须是数字或 null");
+    if (
+      coverage !== undefined &&
+      (typeof coverage !== "number" || !Number.isFinite(coverage))
+    )
+      throw fail(400, "人声分数 coverage 必须是数字");
+    if (
+      typeof at !== "string" ||
+      !scoreTime.test(at) ||
+      !Number.isFinite(Date.parse(at)) ||
+      new Date(at.slice(0, 10)).toISOString().slice(0, 10) !== at.slice(0, 10)
+    )
+      throw fail(400, "人声分数 at 必须是带时区的 ISO 时间");
+    if (result !== undefined && result !== "on" && result !== "off")
+      throw fail(400, "人声分数 result 只能是 on 或 off");
+    scores[model] = {
+      mean,
+      at,
+      ...(coverage !== undefined && { coverage }),
+      ...(result && { result }),
+    };
+  }
+  return scores;
+}
+
 export const parseVideoFields = (value: unknown) =>
   pick<
     VideoFields & {
+      vocalScores?: VocalScores;
       bvid?: string;
       cid?: number | null;
       source?: string;
@@ -215,6 +255,7 @@ export const parseVideoFields = (value: unknown) =>
       return v;
     },
     status: videoStatus,
+    vocalScores: parseVocalScores,
     vocal: (v) => {
       if (!vocals.includes(v as Vocal))
         throw fail(400, "人声只能是 on、off 或 unknown");
