@@ -1,6 +1,6 @@
 """人声检测工作程序：外挂在本站之外，自己读曲库、挑人声还没判断（vocal = unknown）的资源、下载音频打分、判定，
 把有把握的 On / Off 通过本站统一的写入接口设好；每个检测过的资源把结果和分数（拿不准、失败也记）存在本站
-给这个 Key 的存储里（换机器不丢），以后调判定阈值可以直接按存下来的分数重新归类。
+给这个 Key 的存储里（换机器不丢）。拿不准的每轮会按当前阈值用存下来的分数再判一次，判得出就直接改，不下载。
 
   ATLAS_URL=https://… ATLAS_API_KEY=atk_… python worker.py
 
@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from download import Rejected
 from scoring import POLICY, classify
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 HEARTBEAT_SECONDS = 60
 RETRY_SECONDS = 30
 STATE = "checks"
@@ -118,6 +118,28 @@ def pick(videos, state, at=None):
     return todo
 
 
+def restate(videos, state):
+    """拿不准、但按现在的阈值能判出来的记录：只用存下来的分数和资源时长重判，不重新下载。
+
+    只处理同一模型下 result 为 undecided 的记录。已经交上去的 on / off 不碰，人把它改回
+    未标注也一样（换阈值前就有的约定：人改回去就不再查）。"""
+    candidates = []
+    for video in videos:
+        if video.get("vocal") != "unknown" or not video.get("available", True):
+            continue
+        seen = state.get(video["id"])
+        if not seen or seen.get("model") != POLICY["model"] or seen.get("result") != "undecided":
+            continue
+        mean = seen.get("mean")
+        if classify(mean, video.get("durationSec")):
+            candidates.append({
+                "id": video["id"], "bvid": video["bvid"], "cid": video["cid"],
+                "page": video.get("page", 1), "mean": mean,
+                "durationSec": video.get("durationSec"),
+            })
+    return candidates
+
+
 class Halted(Exception):
     """这一轮已被 B 站拒绝，预取的下一个不再请求。"""
 
@@ -130,9 +152,10 @@ def batch_progress(total=0):
         "on": 0, "off": 0, "undecided": 0, "failed": 0,
     }
 
-def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=False: None):
-    """逐个下载、打分、判定；推理这一个时已在下载下一个（下载只用一个线程）。
-    B 站拒绝时这一轮停下：剩下的不再请求，被拒的这条不记失败，下一轮再读。"""
+def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=False: None, relabel=()):
+    """先按存下来的分数把拿不准的记录重新归类（不下载），再逐个下载、打分、判定；推理这一个时
+    已在下载下一个（下载只用一个线程）。B 站拒绝时这一轮停下：剩下的不再请求，被拒的这条不记
+    失败，下一轮再读。"""
     from concurrent.futures import ThreadPoolExecutor
 
     halted = threading.Event()
@@ -147,8 +170,29 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=
             halted.set()
             raise
 
-    progress = batch_progress(len(todo))
+    relabel = list(relabel)
+    progress = batch_progress(len(todo) + len(relabel))
     tick(progress, force=True)
+    # 拿不准的记录先按当前阈值重新判一遍：判得出就直接改人声，不下载
+    for candidate in relabel:
+        if stop.is_set():
+            break
+        label = classify(candidate.get("mean"), candidate.get("durationSec"))
+        if not label:
+            continue
+        try:
+            check(*atlas.call("PATCH", "/api/videos/" + candidate["id"], {"vocal": label}), "改人声")
+        except Exception as error:  # 写不进去就留着，下一轮再判
+            print(f"按分数重判 {candidate['bvid']} 失败：{error}", flush=True)
+            break
+        seen = state.get(candidate["id"]) or {}
+        state[candidate["id"]] = {**seen, "result": label}
+        progress[label] += 1
+        progress["done"] += 1
+        print(f"[{progress['done']}/{progress['total']}] {candidate['bvid']} P{candidate['page']} 按分数重判为 {label}", flush=True)
+        if progress["done"] % SAVE_EVERY == 0:
+            save_state(atlas, state)
+            tick(progress, force=True)
     with ThreadPoolExecutor(1) as downloads:
         pending = downloads.submit(guarded, todo[0]) if todo else None
         for index, item in enumerate(todo):
@@ -184,7 +228,7 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=
             finally:
                 if cleanup:
                     cleanup()
-            print(f"[{index + 1}/{len(todo)}] {item['bvid']} P{item['page']} {note} ({time.time() - started:.1f}s)", flush=True)
+            print(f"[{progress['done'] + 1}/{progress['total']}] {item['bvid']} P{item['page']} {note} ({time.time() - started:.1f}s)", flush=True)
             if progress["state"] == "paused":
                 break
             progress["done"] += 1
@@ -223,10 +267,12 @@ def run(atlas, fetch, score, stop, poll_seconds=900):
             beat()
             library = check(*atlas.call("GET", "/api/library", timeout=120), "读曲库")
             state = load_state(atlas)
-            todo = pick(library.get("videos", []), state)
-            if todo:
-                print(f"要检测 {len(todo)} 个资源", flush=True)
-                process(atlas, todo, state, fetch, score, stop, beat)
+            videos = library.get("videos", [])
+            todo = pick(videos, state)
+            relabel = restate(videos, state)
+            if todo or relabel:
+                print(f"要检测 {len(todo)} 个资源，按分数重判 {len(relabel)} 个", flush=True)
+                process(atlas, todo, state, fetch, score, stop, beat, relabel)
             else:
                 save_state(atlas, state)
                 if progress["total"]:

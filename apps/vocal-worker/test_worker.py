@@ -12,7 +12,7 @@ from pathlib import Path
 
 from download import PLAYURL, Rejected, download_audio
 from scoring import POLICY, summarize
-from worker import MAX_ATTEMPTS, RETRY_AFTER, Atlas, now, pick, process, run, save_state
+from worker import MAX_ATTEMPTS, RETRY_AFTER, Atlas, now, pick, process, restate, run, save_state
 
 # 分数从阈值推出来，不在测试里写死
 OFF = POLICY["offThreshold"] / 2
@@ -101,6 +101,54 @@ class Pick(unittest.TestCase):
         self.assertEqual(state["a"]["result"], "on")
         self.assertEqual(state["a"]["mean"], ON)
         self.assertEqual(state["a"]["model"], POLICY["model"])
+
+
+class Restate(unittest.TestCase):
+    def run_once(self, state, videos):
+        atlas = FakeAtlas(videos, state=state)
+        stop, fetched_ids = threading.Event(), []
+
+        def fetch(entry):
+            fetched_ids.append(entry["id"])
+            return fetched(entry)
+
+        def score(*args):
+            raise AssertionError("按分数重判不该再下载或打分")
+
+        with patch.object(stop, "wait", side_effect=lambda seconds: stop.set()):
+            run(atlas, fetch, score, stop)
+        return atlas, fetched_ids
+
+    def test_拿不准的记录过了阈值就直接标上进行_没有下载(self):
+        state = {"a": {"result": "undecided", "model": POLICY["model"], "at": ago(timedelta(0)), "mean": ON}}
+        atlas, fetched_ids = self.run_once(state, [video("a")])
+        self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": "on"})])
+        self.assertEqual(fetched_ids, [], "按分数重判不下载")
+        self.assertEqual(atlas.stored["a"]["result"], "on")
+        self.assertEqual(atlas.stored["a"]["mean"], ON, "分数留着")
+        beats = [body["vocal"] for _, path, body, _ in atlas.calls if path == "/api/workers/heartbeat"]
+        last = beats[-1]
+        self.assertEqual((last["state"], last["total"], last["done"], last["on"]), ("idle", 1, 1, 1), "重判的算进这一轮进度")
+
+    def test_分数还在中间的保持不动(self):
+        state = {"a": {"result": "undecided", "model": POLICY["model"], "at": ago(timedelta(0)), "mean": GRAY}}
+        atlas, fetched_ids = self.run_once(state, [video("a")])
+        self.assertEqual(atlas.labels(), [])
+        self.assertEqual(fetched_ids, [], "拿不准的也不重新下载")
+        self.assertEqual(atlas.stored["a"]["result"], "undecided")
+        self.assertEqual(atlas.stored["a"]["mean"], GRAY)
+
+    def test_人把已判定的改回未标注_不按分数重写(self):
+        # 记录是 on，但分数按现在的阈值会判 off：不碰，保持「人改回去就不再查」
+        state = {"a": {"result": "on", "model": POLICY["model"], "at": ago(timedelta(0)), "mean": OFF}}
+        atlas, fetched_ids = self.run_once(state, [video("a")])
+        self.assertEqual(atlas.labels(), [])
+        self.assertEqual(fetched_ids, [])
+        self.assertEqual(atlas.stored["a"]["result"], "on")
+
+    def test_换了模型的拿不准不按旧分数重判(self):
+        state = {"a": {"result": "undecided", "model": "旧模型", "at": ago(timedelta(0)), "mean": ON}}
+        self.assertEqual([item["id"] for item in restate([video("a")], state)], [], "旧模型的分数不能用")
 
 
 class Storage(unittest.TestCase):
