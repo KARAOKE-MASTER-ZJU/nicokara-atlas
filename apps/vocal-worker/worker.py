@@ -19,9 +19,9 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from download import Rejected
-from scoring import POLICY, classify
+from scoring import POLICY, POLICIES, classify
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 HEARTBEAT_SECONDS = 60
 RETRY_SECONDS = 30
 STATE = "checks"
@@ -89,7 +89,7 @@ def save_state(atlas, state):
     check(*atlas.call("PUT", "/api/workers/storage/" + STATE, {"value": state}, compress=True), "存状态")
 
 
-def pick(videos, state, at=None):
+def pick(videos, state, at=None, policy=POLICY):
     """挑要检测的资源，并清掉资源已经不在曲库的记录（分 P 没了、被排除了这些，不会再读到）；
     人声已经判断过的记录不删，分数留着以后按分数重新定阈值。"""
     at = at or now()
@@ -101,11 +101,11 @@ def pick(videos, state, at=None):
         if video.get("vocal") != "unknown" or not video.get("available", True):
             continue
         duration = video.get("durationSec")
-        if duration is not None and not POLICY["minDuration"] <= duration <= POLICY["maxDuration"]:
+        if duration is not None and not policy["minDuration"] <= duration <= policy["maxDuration"]:
             continue
         key = video["id"]
         seen = state.get(key)
-        if seen and seen.get("model") == POLICY["model"]:
+        if seen and seen.get("model") == policy["model"]:
             # 判定过的不重查：拿不准的留给人，已经交上去的（on / off）也不用再看。
             # 人把它改回未标注也一样装没看见，要重查就删掉这份存储或者换模型。
             if seen.get("result") != "failed":
@@ -118,7 +118,7 @@ def pick(videos, state, at=None):
     return todo
 
 
-def restate(videos, state):
+def restate(videos, state, policy=POLICY):
     """拿不准、但按现在的阈值能判出来的记录：只用存下来的分数和资源时长重判，不重新下载。
 
     只处理同一模型下 result 为 undecided 的记录。已经交上去的 on / off 不碰，人把它改回
@@ -128,10 +128,10 @@ def restate(videos, state):
         if video.get("vocal") != "unknown" or not video.get("available", True):
             continue
         seen = state.get(video["id"])
-        if not seen or seen.get("model") != POLICY["model"] or seen.get("result") != "undecided":
+        if not seen or seen.get("model") != policy["model"] or seen.get("result") != "undecided":
             continue
         mean = seen.get("mean")
-        if classify(mean, video.get("durationSec")):
+        if classify(mean, video.get("durationSec"), policy):
             candidates.append({
                 "id": video["id"], "bvid": video["bvid"], "cid": video["cid"],
                 "page": video.get("page", 1), "mean": mean,
@@ -152,7 +152,7 @@ def batch_progress(total=0):
         "on": 0, "off": 0, "undecided": 0, "failed": 0,
     }
 
-def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=False: None, relabel=()):
+def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=False: None, relabel=(), policy=POLICY):
     """先按存下来的分数把拿不准的记录重新归类（不下载），再逐个下载、打分、判定；推理这一个时
     已在下载下一个（下载只用一个线程）。B 站拒绝时这一轮停下：剩下的不再请求，被拒的这条不记
     失败，下一轮再读。"""
@@ -177,7 +177,7 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=
     for candidate in relabel:
         if stop.is_set():
             break
-        label = classify(candidate.get("mean"), candidate.get("durationSec"))
+        label = classify(candidate.get("mean"), candidate.get("durationSec"), policy)
         if not label:
             continue
         try:
@@ -205,15 +205,21 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=
             cleanup = None
             try:
                 cleanup, audio = current.result()
-                result = score(audio, POLICY)
-                label = classify(result.get("mean"), result.get("durationSec"))
+                result = score(audio, policy)
+                label = classify(result.get("mean"), result.get("durationSec"), policy)
                 if label:
                     check(*atlas.call("PATCH", "/api/videos/" + item["id"], {"vocal": label}), "改人声")
-                    state[item["id"]] = {"result": label, "model": POLICY["model"], "at": now().isoformat(), "mean": result.get("mean")}
+                    state[item["id"]] = {
+                        "result": label, "model": policy["model"], "at": now().isoformat(),
+                        "mean": result.get("mean"), "coverage": result.get("coverage"),
+                    }
                     progress[label] += 1
                     note = label
                 else:
-                    state[item["id"]] = {"result": "undecided", "model": POLICY["model"], "at": now().isoformat(), "mean": result.get("mean")}
+                    state[item["id"]] = {
+                        "result": "undecided", "model": policy["model"], "at": now().isoformat(),
+                        "mean": result.get("mean"), "coverage": result.get("coverage"),
+                    }
                     progress["undecided"] += 1
                     note = "拿不准，留给人"
             except Rejected as error:  # 被 B 站拒绝：不算在这条资源头上
@@ -222,7 +228,7 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=
             except Exception as error:  # 下载或推理失败：记下来，隔天再试
                 seen = state.get(item["id"]) or {}
                 attempts = seen.get("attempts", 0) + 1 if seen.get("result") == "failed" else 1
-                state[item["id"]] = {"result": "failed", "model": POLICY["model"], "at": now().isoformat(), "attempts": attempts, "error": str(error)[:200]}
+                state[item["id"]] = {"result": "failed", "model": policy["model"], "at": now().isoformat(), "attempts": attempts, "error": str(error)[:200]}
                 progress["failed"] += 1
                 note = "失败：" + (str(error)[:120] or type(error).__name__)
             finally:
@@ -248,7 +254,7 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=
     return progress["done"]
 
 
-def run(atlas, fetch, score, stop, poll_seconds=900):
+def run(atlas, fetch, score, stop, poll_seconds=900, policy=POLICY, once=False):
     """常驻：心跳；每隔一段时间读一次曲库，有要检测的就做；连不上本站就过一会儿再试。"""
     last_beat = None
     progress = batch_progress()
@@ -268,15 +274,17 @@ def run(atlas, fetch, score, stop, poll_seconds=900):
             library = check(*atlas.call("GET", "/api/library", timeout=120), "读曲库")
             state = load_state(atlas)
             videos = library.get("videos", [])
-            todo = pick(videos, state)
-            relabel = restate(videos, state)
+            todo = pick(videos, state, policy=policy)
+            relabel = restate(videos, state, policy=policy)
             if todo or relabel:
                 print(f"要检测 {len(todo)} 个资源，按分数重判 {len(relabel)} 个", flush=True)
-                process(atlas, todo, state, fetch, score, stop, beat, relabel)
+                process(atlas, todo, state, fetch, score, stop, beat, relabel, policy)
             else:
                 save_state(atlas, state)
                 if progress["total"]:
                     beat(batch_progress(), force=True)
+            if once:
+                break
         except (OSError, RuntimeError) as error:
             progress = batch_progress()
             last_beat = None
@@ -297,10 +305,23 @@ def main():
     url, key = os.environ.get("ATLAS_URL"), os.environ.get("ATLAS_API_KEY")
     if not url or not key:
         sys.exit("请设置 ATLAS_URL 和 ATLAS_API_KEY")
-    from analyze import Analyzer
+    arguments = sys.argv[1:]
+    unknown = [argument for argument in arguments if argument != "--once"]
+    if unknown:
+        sys.exit("用法：python worker.py [--once]")
+    once = "--once" in arguments
+    name = os.environ.get("VOCAL_MODEL", "panns")
+    if name not in POLICIES:
+        sys.exit(f"未知的 VOCAL_MODEL：{name}（可选 {'、'.join(POLICIES)}）")
+    policy = POLICIES[name]
+    if name == "kim":
+        from kim import Analyzer
+    else:
+        from analyze import Analyzer
     from download import download_audio
 
-    analyzer = Analyzer(threads=int(os.environ.get("VOCAL_THREADS", "2")))
+    configured_threads = os.environ.get("VOCAL_THREADS")
+    analyzer = Analyzer(threads=int(configured_threads)) if configured_threads else Analyzer()
     # 两次下载开始之间至少隔几秒，别给 B 站太大压力
     interval = float(os.environ.get("VOCAL_INTERVAL_SECONDS", "2"))
     last = [0.0]
@@ -320,8 +341,16 @@ def main():
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
-    print(f"人声检测工作程序 {VERSION} 已启动，连接 {url}", flush=True)
-    run(Atlas(url, key), fetch, analyzer.analyze, stop, float(os.environ.get("VOCAL_POLL_SECONDS", "900")))
+    print(
+        f"人声检测工作程序 {VERSION}（{policy['model']}）已启动，连接 {url}"
+        + ("，跑一轮就退出" if once else ""),
+        flush=True,
+    )
+    run(
+        Atlas(url, key), fetch, analyzer.analyze, stop,
+        float(os.environ.get("VOCAL_POLL_SECONDS", "900")),
+        policy=policy, once=once,
+    )
 
 
 if __name__ == "__main__":

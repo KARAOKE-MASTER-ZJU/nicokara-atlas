@@ -11,7 +11,8 @@ from datetime import timedelta
 from pathlib import Path
 
 from download import PLAYURL, Rejected, download_audio
-from scoring import POLICY, summarize
+from kim import ensure_model
+from scoring import KIM_POLICY, POLICY, classify, summarize
 from worker import MAX_ATTEMPTS, RETRY_AFTER, Atlas, now, pick, process, restate, run, save_state
 
 # 分数从阈值推出来，不在测试里写死
@@ -149,6 +150,61 @@ class Restate(unittest.TestCase):
     def test_换了模型的拿不准不按旧分数重判(self):
         state = {"a": {"result": "undecided", "model": "旧模型", "at": ago(timedelta(0)), "mean": ON}}
         self.assertEqual([item["id"] for item in restate([video("a")], state)], [], "旧模型的分数不能用")
+
+
+class Kim(unittest.TestCase):
+    def test_按KIM_POLICY判On和Off(self):
+        middle = (KIM_POLICY["offThreshold"] + KIM_POLICY["onThreshold"]) / 2
+        self.assertEqual(classify(KIM_POLICY["offThreshold"], OK_DURATION, KIM_POLICY), "off")
+        self.assertIsNone(classify(KIM_POLICY["offThreshold"] + 0.01, OK_DURATION, KIM_POLICY))
+        self.assertIsNone(classify(middle, OK_DURATION, KIM_POLICY))
+        self.assertEqual(classify(KIM_POLICY["onThreshold"], OK_DURATION, KIM_POLICY), "on")
+        self.assertEqual(classify(0.99, OK_DURATION, KIM_POLICY), "on")
+
+    def test_时长超出范围的不判(self):
+        self.assertIsNone(classify(0.0, KIM_POLICY["maxDuration"] + 1, KIM_POLICY))
+
+    def test_模型文件校验不过就拒绝运行(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Kim_Vocal_2.onnx"
+            path.write_bytes(b"not the model")
+            with self.assertRaises(RuntimeError):
+                ensure_model(path)
+
+    def test_Kim模式在阈值内标Off(self):
+        atlas = FakeAtlas()
+        score = lambda path, policy: {"mean": KIM_POLICY["offThreshold"] / 2, "durationSec": OK_DURATION, "coverage": 0.2}
+        process(atlas, ITEMS[:1], {}, fetched, score, threading.Event(), policy=KIM_POLICY)
+        self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": "off"})])
+        self.assertEqual(atlas.stored["a"]["result"], "off")
+
+    def test_Kim模式过On阈值标On(self):
+        atlas = FakeAtlas()
+        score = lambda path, policy: {"mean": KIM_POLICY["onThreshold"], "durationSec": OK_DURATION, "coverage": 0.9}
+        process(atlas, ITEMS[:1], {}, fetched, score, threading.Event(), policy=KIM_POLICY)
+        self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": "on"})])
+        self.assertEqual(atlas.stored["a"]["result"], "on")
+
+    def test_分数在中间记拿不准(self):
+        atlas = FakeAtlas()
+        middle = (KIM_POLICY["offThreshold"] + KIM_POLICY["onThreshold"]) / 2
+        score = lambda path, policy: {"mean": middle, "durationSec": OK_DURATION, "coverage": 0.5}
+        process(atlas, ITEMS[:1], {}, fetched, score, threading.Event(), policy=KIM_POLICY)
+        self.assertEqual(atlas.labels(), [])
+        self.assertEqual(atlas.stored["a"]["result"], "undecided")
+
+    def test_状态里存下mean和coverage(self):
+        atlas = FakeAtlas()
+        score = lambda path, policy: {"mean": 0.42, "durationSec": OK_DURATION, "coverage": 0.75}
+        process(atlas, ITEMS[:1], {}, fetched, score, threading.Event(), policy=KIM_POLICY)
+        self.assertEqual(atlas.stored["a"]["mean"], 0.42)
+        self.assertEqual(atlas.stored["a"]["coverage"], 0.75)
+
+    def test_Kim模式按自己的模型名记状态(self):
+        atlas = FakeAtlas()
+        score = lambda path, policy: {"mean": KIM_POLICY["offThreshold"] / 2, "durationSec": OK_DURATION, "coverage": 0.2}
+        process(atlas, ITEMS[:1], {}, fetched, score, threading.Event(), policy=KIM_POLICY)
+        self.assertEqual(atlas.stored["a"]["model"], KIM_POLICY["model"])
 
 
 class Storage(unittest.TestCase):
@@ -426,6 +482,17 @@ class Run(unittest.TestCase):
         self.assertEqual(atlas.calls[0][1], "/api/workers/heartbeat")
         self.assertEqual(atlas.calls[0][2]["capabilities"], [], "人声检测自己挑资源，心跳不声明领任务能力")
         self.assertEqual(list(atlas.stored), ["a"], "第二个没做，下次重新挑")
+
+    def test_once跑完一轮就退出(self):
+        atlas = FakeAtlas([])
+        stop = threading.Event()
+        thread = threading.Thread(
+            target=run, args=(atlas, fetched, lambda *args: None, stop), kwargs={"once": True}, daemon=True,
+        )
+        thread.start()
+        thread.join(5)
+        self.assertFalse(thread.is_alive(), "--once 应该跑完一轮就退出")
+        self.assertEqual([path for _, path, _, _ in atlas.calls if path == "/api/library"], ["/api/library"], "只读一次曲库")
 
 
 if __name__ == "__main__":
