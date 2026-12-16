@@ -74,17 +74,6 @@ export interface BilibiliPart {
   part?: string;
   duration?: number | string;
 }
-export interface VideoWeightMetadata {
-  version: string;
-  favorites: number;
-  publishedDate: number | null;
-  songCount: number;
-  calculatedAt: string;
-}
-export interface Weighted {
-  videoWeight: number;
-  weightMetadata: VideoWeightMetadata;
-}
 export interface VideoWeightInput {
   play?: number;
   favorites?: number;
@@ -105,7 +94,6 @@ export interface BilibiliVideo extends VideoWeightInput {
   metadataComplete?: boolean;
   metadataError?: string;
   videoWeight?: number;
-  weightMetadata?: VideoWeightMetadata;
 }
 export type DetailedVideo = BilibiliVideo & { parts: BilibiliPart[] };
 export interface SearchResult {

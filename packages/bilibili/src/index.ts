@@ -27,7 +27,6 @@ export {
   applyVideoWeight,
   calculateVideoWeight,
   countCollectionSongs,
-  WEIGHT_VERSION,
 } from "./video-weight.js";
 export type * from "./model.js";
 export const searchPreflightHeaders = {

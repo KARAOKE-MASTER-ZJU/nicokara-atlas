@@ -4,7 +4,6 @@ import {
   calculateVideoWeight,
   countCollectionSongs,
   applyVideoWeight,
-  WEIGHT_VERSION,
 } from "@atlas/bilibili";
 const now = 1800000000;
 test("favorite-only formula ignores views and follows agreed time decay", () => {
@@ -72,7 +71,7 @@ test("collection penalty starts at five distinct songs and vocal variants are me
     3,
   );
 });
-test("weight metadata records formula version and collection size", () => {
+test("applying the weight counts the distinct songs in a video's parts", () => {
   const item = applyVideoWeight(
     {
       favorites: 100,
@@ -84,6 +83,4 @@ test("weight metadata records formula version and collection size", () => {
     now,
   );
   assert.equal(item.videoWeight, 84.59);
-  assert.equal(item.weightMetadata.songCount, 5);
-  assert.equal(item.weightMetadata.version, WEIGHT_VERSION);
 });
