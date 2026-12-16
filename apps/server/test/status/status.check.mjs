@@ -325,41 +325,47 @@ async function waitForIdle(call) {
   }
 }
 
-test("停用或删除订阅时停止正在读取的单视频扫描", async (t) => {
+test("停用不打断扫描，停用后仍可手动扫描，删除才中止本次读取", async (t) => {
   const { db, call, status, bilibili } = await setup();
   t.after(() => db.end());
-  for (const [method, link] of [
-    ["PATCH", "BV1aa411c7mA"],
-    ["DELETE", "BV1bb411c7mB"],
-  ]) {
-    const { body: sub } = await call("POST", "/subscriptions", {
-      link,
-      name: link,
-    });
-    const url = "/subscriptions/" + sub.id;
+  const link = "BV1aa411c7mA";
+  bilibili.upload(link, "春日影 卡拉OK");
+  const { body: sub } = await call("POST", "/subscriptions", { link });
+  const url = "/subscriptions/" + sub.id;
+  const read = bilibili.readers.video;
+  const start = async () => {
     const reading = Promise.withResolvers();
+    const release = Promise.withResolvers();
     bilibili.readers.video = async (id, signal) => {
       reading.resolve();
-      await new Promise((_, reject) =>
-        signal.addEventListener("abort", () => reject(signal.reason), {
-          once: true,
-        }),
-      );
+      signal.addEventListener("abort", release.resolve, { once: true });
+      await release.promise;
+      return read(id);
     };
     await call("POST", url + "/run", {});
     await reading.promise;
-    const result = await call(
-      method,
-      url,
-      method === "PATCH" ? { enabled: false } : {},
-    );
-    assert.equal(result.status, 200);
-    if (method === "PATCH") assert.equal(result.body.lastStopped, true);
-    assert.equal((await status()).running.length, 0);
-  }
+    return release.resolve;
+  };
+
+  const finish = await start();
+  const disabled = await call("PATCH", url, { enabled: false });
+  assert.equal(disabled.body.enabled, false);
+  assert.equal(disabled.body.running, true);
+  finish();
+  const [finished] = await waitForIdle(call);
+  assert.equal(finished.lastResult.created, 1);
+  assert.equal(finished.lastStopped, false);
+
+  await start();
+  const [manual] = (await call("GET", "/subscriptions")).body;
+  assert.equal(manual.enabled, false);
+  assert.equal(manual.running, true);
+  assert.equal((await call("DELETE", url, {})).status, 200);
+  const current = await status();
+  assert.equal(current.running.length, 0);
   assert.deepEqual(
-    (await status()).recent.map((run) => run.status),
-    ["stopped", "stopped"],
+    current.recent.map((run) => run.status),
+    ["stopped", "done"],
   );
 });
 
@@ -412,7 +418,7 @@ test("扫描逐个执行，停止后按未扫优先、上次扫描时间和编�
   assert.deepEqual((await status()).queuedSubscriptions, []);
 });
 
-test("重启后继续排队，取消、停用和删除的订阅退出队列", async (t) => {
+test("重启后继续排队，停用保留队列位置，取消和删除退出队列", async (t) => {
   const { db, call, status, bilibili } = await setup();
   t.after(() => db.end());
   await db.query(`INSERT INTO subscriptions(id,kind,target,name,queued)
@@ -437,11 +443,11 @@ test("重启后继续排队，取消、停用和删除的订阅退出队列", as
   assert.equal(result.body.lastRunAt, null);
   await call("PATCH", "/subscriptions/u_103", { enabled: false });
   await call("DELETE", "/subscriptions/u_104", {});
-  assert.deepEqual((await status()).queuedSubscriptions, ["105"]);
+  assert.deepEqual((await status()).queuedSubscriptions, ["103", "105"]);
   release.resolve();
   await waitForIdle(call);
-  assert.deepEqual(requests, ["101", "105"]);
-  assert.equal((await status()).recent.length, 2);
+  assert.deepEqual(requests, ["101", "103", "105"]);
+  assert.equal((await status()).recent.length, 3);
 });
 
 test("失效检查是一条进行中的记录，暂停后接着累计进度，查完后列出状态变了的资源", async () => {

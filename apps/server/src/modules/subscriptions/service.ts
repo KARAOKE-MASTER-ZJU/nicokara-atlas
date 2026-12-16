@@ -283,8 +283,7 @@ export async function updateSubscription(
   const result = await pool.query(
     `UPDATE subscriptions SET
       name=coalesce($2,name),enabled=coalesce($3,enabled),
-      interval_hours=coalesce($4,interval_hours),
-      queued=queued AND coalesce($3,true)
+      interval_hours=coalesce($4,interval_hours)
       WHERE id=$1`,
     [
       key,
@@ -294,7 +293,6 @@ export async function updateSubscription(
     ],
   );
   if (!result.rowCount) throw fail(404, "订阅不存在", "NOT_FOUND");
-  if (fields.enabled === false) await queueFor(pool).stop(key);
   return readSubscription(pool, key);
 }
 

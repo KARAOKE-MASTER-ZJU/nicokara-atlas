@@ -700,15 +700,20 @@ test("合集订阅一次读全分 P：读不到合集面板时退回逐页读列
   assert.equal((await runDueSubscription(db, bilibili.readers)).created, 1);
 });
 
-test("订阅扫描将仅标签命中的「白線」收为未审核，无关键词的投稿列入待入库", async (t) => {
+test("添加后立即停用仍完成首次扫描，按关键词分流后不再定时扫描", async (t) => {
   const { db, call, library, bilibili } = await setup();
   t.after(() => db.end());
   bilibili.upload("BV1aa411c7mA", "『カラマス』「白線」");
   bilibili.videos.get("BV1aa411c7mA").tags = ["ktv字幕"];
   bilibili.upload("BV1bb411c7mB", "今天的 vlog");
-  await call("POST", "/subscriptions", {
+  const { body: sub } = await call("POST", "/subscriptions", {
     link: "https://space.bilibili.com/101",
   });
+  const { body: disabled } = await call("PATCH", "/subscriptions/" + sub.id, {
+    enabled: false,
+  });
+  assert.equal(disabled.enabled, false);
+  assert.equal(disabled.queuePosition, 1);
   await runDueSubscription(db, bilibili.readers);
 
   const all = (await library()).videos;
@@ -716,6 +721,13 @@ test("订阅扫描将仅标签命中的「白線」收为未审核，无关键�
     ["BV1aa411c7mA", "unreviewed"],
     ["BV1bb411c7mB", "pending"],
   ]);
+
+  await db.query(
+    "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+  );
+  const reads = bilibili.sourceCalls.length;
+  assert.equal(await runDueSubscription(db, bilibili.readers), null);
+  assert.equal(bilibili.sourceCalls.length, reads);
 });
 
 // 设计要求：UP 主投稿最新在前，第一次完整扫过之后，再扫只读到没有新视频的那一页，
@@ -794,13 +806,19 @@ test("订阅列表或视频详情受限时保留已经收录的资源，下轮�
   assert.equal(await scan(), null);
 });
 
-test("停用的订阅不会被扫描；来源读取失败时记下错误", async () => {
+test("停用后可以取消排队，重新启用后来源读取失败时记下错误", async () => {
   const { db, call, bilibili } = await setup();
   try {
     const { body: sub } = await call("POST", "/subscriptions", {
       link: "https://space.bilibili.com/101",
     });
     await call("PATCH", "/subscriptions/" + sub.id, { enabled: false });
+    const cancelled = await call(
+      "POST",
+      "/subscriptions/" + sub.id + "/stop",
+      {},
+    );
+    assert.equal(cancelled.body.queuePosition, null);
     assert.equal(await runDueSubscription(db, bilibili.readers), null);
     await call("PATCH", "/subscriptions/" + sub.id, { enabled: true });
     bilibili.readers.source = async () => ({ message: "来源已失效" });
