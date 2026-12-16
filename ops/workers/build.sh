@@ -21,7 +21,7 @@ case "$worker" in
     ;;
   vocal-worker)
     set -- apps/vocal-worker/worker.py apps/vocal-worker/analyze.py apps/vocal-worker/download.py \
-      apps/vocal-worker/scoring.py apps/vocal-worker/requirements.txt \
+      apps/vocal-worker/kim.py apps/vocal-worker/scoring.py apps/vocal-worker/requirements.txt \
       apps/vocal-worker/models/README.md apps/vocal-worker/models/singing-mobilenetv2.onnx
     ;;
   *) usage ;;
