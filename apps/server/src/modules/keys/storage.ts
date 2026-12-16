@@ -8,7 +8,7 @@ import { fail, isRecord } from "@/modules/catalog/model.js";
  */
 
 // 每个 Key 最多几份、每份多大（JSON 文本长度）
-export const STORAGE_LIMITS = { names: 20, bytes: 1024 * 1024 };
+export const STORAGE_LIMITS = { names: 20, bytes: 8 * 1024 * 1024 };
 const namePattern = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
 interface Stored {
@@ -57,7 +57,7 @@ export async function writeStorage(
   if (!isRecord(input) || !("value" in input)) throw fail(400, "请给出 value");
   const text = JSON.stringify(input.value);
   if (Buffer.byteLength(text) > STORAGE_LIMITS.bytes)
-    throw fail(413, "单份存储不能超过 1 MB", "STORAGE_TOO_LARGE");
+    throw fail(413, "单份存储不能超过 8 MB", "STORAGE_TOO_LARGE");
   const expected =
     typeof input.expected === "string" ? input.expected : undefined;
   if (expected !== undefined) {
