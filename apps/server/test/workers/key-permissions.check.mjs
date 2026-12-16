@@ -196,10 +196,14 @@ test("每个 Key 一块自己的存储：能读写删，别的 Key 看不到；�
       409,
       "基于旧副本的写入不覆盖",
     );
+    const tooBig = await a("PUT", "/workers/storage/big", {
+      value: "x".repeat(1100000),
+    });
+    assert.equal(tooBig.status, 413);
     assert.equal(
-      (await a("PUT", "/workers/storage/big", { value: "x".repeat(1100000) }))
-        .status,
-      413,
+      tooBig.body.code,
+      "STORAGE_TOO_LARGE",
+      "报存储上限自己的原因，不改写成请求体超限",
     );
     const [key] = (await call("GET", "/workers")).body.filter((w) =>
       w.scopes.includes("vocal"),
