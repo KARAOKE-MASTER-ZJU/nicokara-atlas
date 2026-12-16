@@ -6,6 +6,7 @@ export type SubscriptionKind =
 export interface ScanResult {
   readonly found: number;
   readonly created: number;
+  readonly reviewing?: number;
   readonly known: number;
   readonly failed: number;
 }
@@ -84,6 +85,7 @@ export interface AvailabilityStatus {
   readonly changed: number;
   readonly unknown: number;
   readonly created: number;
+  readonly reviewing?: number;
 }
 
 export const readMaintenance = async () =>

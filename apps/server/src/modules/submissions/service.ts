@@ -134,7 +134,7 @@ export async function submitLinks(
     return { line, ...target };
   });
 
-  const { results } = await collectVideos(pool, targets, {
+  const { results, reviewing } = await collectVideos(pool, targets, {
     actor,
     readers,
     status: reviewed ? "reviewed" : "unreviewed",
@@ -143,7 +143,7 @@ export async function submitLinks(
     signal,
   });
   signal?.throwIfAborted();
-  await recordSubmission(pool, actor, results);
+  await recordSubmission(pool, actor, results, reviewing);
   return { results };
 }
 
@@ -190,7 +190,7 @@ export async function collectVideos(
     source: string;
     signal?: AbortSignal;
   },
-): Promise<{ results: PartResult[]; rejection?: Error }> {
+): Promise<{ results: PartResult[]; reviewing: number; rejection?: Error }> {
   const songs = (
     await pool.query<SongIdentity>(
       "SELECT id,title,artists,aliases FROM songs WHERE status<>'excluded' ORDER BY created_at,id",
@@ -201,6 +201,7 @@ export async function collectVideos(
   if (songId && !targetSong) throw fail(400, "歌曲不存在", "SONG_MISSING");
 
   const results: PartResult[] = [];
+  let reviewing = 0;
   for (const target of targets) {
     // 中止时仍返回前面已经提交的分 P，供扫描记录统计。
     if (signal?.aborted) break;
@@ -210,7 +211,7 @@ export async function collectVideos(
     } catch (error) {
       if (signal?.aborted) break;
       if (stopOnRejection && isBilibiliRejection(error))
-        return { results, rejection: error };
+        return { results, reviewing, rejection: error };
       results.push({
         link: target.line,
         status: "failed",
@@ -379,6 +380,12 @@ export async function collectVideos(
         signal?.throwIfAborted();
         return result;
       });
+      // 新获取中只有待入库的分 P 不算新收录。手动直接通过的也计入，后续审核不改变历史计数。
+      const pending = changes.filter(
+        (change) =>
+          change.type === "video.create" && change.data.status === "pending",
+      ).length;
+      reviewing += createdIds.length - pending;
       const stamps = new Map(
         saved.records.map((row) => [row.id, row.updatedAt]),
       );
@@ -396,7 +403,7 @@ export async function collectVideos(
       });
     }
   }
-  return { results };
+  return { results, reviewing };
 }
 
 /**

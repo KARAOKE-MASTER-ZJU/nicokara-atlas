@@ -83,11 +83,13 @@ export async function recordSubmission(
   db: DatabaseQuery,
   actor: Actor,
   results: readonly { status: string; id?: string }[],
+  reviewing: number,
 ) {
   const count = (status: string) =>
     results.filter((r) => r.status === status).length;
   const progress = {
     created: count("created"),
+    reviewing,
     known: count("exists"),
     excluded: count("rejected"),
     failed: count("failed"),
@@ -99,13 +101,14 @@ export async function recordSubmission(
     `UPDATE task_runs SET
         progress=jsonb_build_object(
           'created',(progress->>'created')::int+$2,
+          'reviewing',(progress->>'reviewing')::int+$7,
           'known',(progress->>'known')::int+$3,
           'excluded',(progress->>'excluded')::int+$4,
           'failed',(progress->>'failed')::int+$5),
         video_ids=(video_ids || $6::text[])[1:${MAX_VIDEO_IDS}],
         updated_at=now(),finished_at=now()
       WHERE id=(SELECT id FROM task_runs WHERE kind='submission' AND subject=$1
-        AND finished_at > now()-interval '${MERGE_SUBMISSIONS}'
+        AND progress ? 'reviewing' AND finished_at > now()-interval '${MERGE_SUBMISSIONS}'
         ORDER BY finished_at DESC LIMIT 1)`,
     [
       actor.id,
@@ -114,6 +117,7 @@ export async function recordSubmission(
       progress.excluded,
       progress.failed,
       created,
+      progress.reviewing,
     ],
   );
   if (merged.rowCount) return;

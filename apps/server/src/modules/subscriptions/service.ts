@@ -43,8 +43,9 @@ export type SubscriptionKind =
 export interface ScanResult {
   // 列表里读到的视频数
   found: number;
-  // 新收录的分 P 数
+  // 新获取的全部分 P 数，其中未进入待入库的记入 reviewing
   created: number;
+  reviewing: number;
   // 已在库里的分 P 数（含被排除的）
   known: number;
   // 读取详情或写入失败的视频数
@@ -555,6 +556,7 @@ async function scan(
   const counts: ScanResult = {
     found: 0,
     created: 0,
+    reviewing: 0,
     known: 0,
     failed: 0,
   };
@@ -592,14 +594,16 @@ async function scan(
       counts.found += listed.length;
       const fresh = await uncollectedParts(pool, listed, counts);
       for (let i = 0; i < fresh.length; i += 5) {
-        const { results, rejection } = await collectSubscriptionVideos(
-          pool,
-          subscription,
-          readers,
-          signal,
-          fresh.slice(i, i + 5).map((item) => item.bvid!),
-        );
+        const { results, reviewing, rejection } =
+          await collectSubscriptionVideos(
+            pool,
+            subscription,
+            readers,
+            signal,
+            fresh.slice(i, i + 5).map((item) => item.bvid!),
+          );
         counts.created += results.filter((r) => r.status === "created").length;
+        counts.reviewing += reviewing;
         counts.failed += results.filter((r) => r.status === "failed").length;
         await updateRun(pool, run, { pages, ...counts }, createdIds(results));
         signal.throwIfAborted();
@@ -691,6 +695,7 @@ async function scanVideo(
   const counts: ScanResult = {
     found: 0,
     created: 0,
+    reviewing: 0,
     known: 0,
     failed: 0,
   };
@@ -698,7 +703,7 @@ async function scanVideo(
   let created: string[] = [];
   let cursor: Row["cursor"] = { complete: true };
   try {
-    const { results, rejection } = await collectSubscriptionVideos(
+    const { results, reviewing, rejection } = await collectSubscriptionVideos(
       pool,
       subscription,
       readers,
@@ -707,6 +712,7 @@ async function scanVideo(
     );
     counts.found = results.filter((r) => r.status !== "failed").length;
     counts.created = results.filter((r) => r.status === "created").length;
+    counts.reviewing = reviewing;
     created = createdIds(results);
     counts.known = results.filter(
       (r) => r.status === "exists" || r.status === "rejected",

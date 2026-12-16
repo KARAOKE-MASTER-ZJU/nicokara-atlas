@@ -30,6 +30,7 @@ import type {
   SubscriptionKind,
 } from "@/services/api/subscriptions-client.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
+import { acquiredCounts } from "@/domain/status/format.ts";
 
 const catalog = useCatalogStore(),
   notify = useNotice();
@@ -381,9 +382,10 @@ const statusText = computed(() => {
 function resultText(item: Subscription) {
   const result = item.lastResult;
   if (!result) return "";
+  const unit = item.kind === "video" ? " 个分 P" : "";
   return [
-    "新收录 " + result.created + (item.kind === "video" ? " 个分 P" : ""),
-    "已在库 " + result.known + (item.kind === "video" ? " 个分 P" : ""),
+    ...acquiredCounts(result.created, result.reviewing, unit),
+    "已在库 " + result.known + unit,
     result.failed ? "失败 " + result.failed : "",
   ]
     .filter(Boolean)

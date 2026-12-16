@@ -165,12 +165,28 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
   }
 });
 
+test("手动添加直接通过时，每个新获取的分 P 都计入新收录", async (t) => {
+  const { db, call, status, bilibili } = await setup();
+  t.after(() => db.end());
+  bilibili.upload("BV1aa411c7mA", "春日影", 2);
+  await call("POST", "/submissions", {
+    links: ["BV1aa411c7mA"],
+    reviewed: true,
+  });
+  const [run] = (await status(null)).recent;
+  assert.equal(run.progress.created, 2);
+  assert.equal(run.progress.reviewing, run.progress.created);
+});
+
 test("同一个人连续手动添加合并成一条动态；访客看不到是谁添加的，明细里能看到收了哪些", async () => {
   const { db, call, status, bilibili } = await setup();
   try {
     bilibili.upload("BV1aa411c7mA", "春日影 卡拉OK");
     bilibili.upload("BV1bb411c7mB", "迷星叫 卡拉OK", 2);
-    await call("POST", "/submissions", { links: ["BV1aa411c7mA"] });
+    await call("POST", "/submissions", {
+      links: ["BV1aa411c7mA"],
+      reviewed: true,
+    });
     await call("POST", "/submissions", {
       links: ["BV1bb411c7mB", "BV1aa411c7mA", "BV1zz411c7mZ"],
     });
@@ -181,6 +197,7 @@ test("同一个人连续手动添加合并成一条动态；访客看不到是�
     assert.equal(run.label, "admin");
     assert.deepEqual(run.progress, {
       created: 3,
+      reviewing: 3,
       known: 1,
       excluded: 0,
       failed: 1,
@@ -216,6 +233,8 @@ test("订阅扫描留下记录：成功的带进度与收录的资源，失败�
     bilibili.upload("BV1aa411c7mA", "春日影 卡拉OK");
     bilibili.upload("BV1bb411c7mB", "今天的 vlog");
     bilibili.upload("BV1cc411c7mC", "迷星叫 ニコカラ");
+    bilibili.upload("BV1dd411c7mD", "已有资源 卡拉OK");
+    await call("POST", "/submissions", { links: ["BV1dd411c7mD"] });
     await call("POST", "/subscriptions", {
       link: "https://space.bilibili.com/101",
       name: "字幕组甲",
@@ -227,9 +246,10 @@ test("订阅扫描留下记录：成功的带进度与收录的资源，失败�
     assert.equal(run.status, "done");
     assert.deepEqual(run.progress, {
       pages: 2,
-      found: 3,
+      found: 4,
       created: 3,
-      known: 0,
+      reviewing: 2,
+      known: 1,
       failed: 0,
     });
     assert.equal(run.videoCount, 3);
@@ -453,6 +473,7 @@ test("失效检查是一条进行中的记录，暂停后接着累计进度，�
       checked: 0,
       changed: 0,
       created: 0,
+      reviewing: 0,
       unknown: 5,
     });
     assert.ok(current.availability.pausedUntil);
@@ -474,6 +495,7 @@ test("失效检查是一条进行中的记录，暂停后接着累计进度，�
       checked: 1,
       changed: 1,
       created: 0,
+      reviewing: 0,
       unknown: 5,
     });
     const detail = (await call("GET", "/status/runs/" + finished.id)).body;

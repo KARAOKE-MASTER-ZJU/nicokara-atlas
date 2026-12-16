@@ -44,7 +44,15 @@ test("最近动态的标题与结果：为 0 的次要数字不写；进行中�
         { status: "running" },
       ),
     ),
-    "新收录 1 · 已在库 4",
+    "新获取 1 · 已在库 4",
+  );
+  assert.equal(
+    runSummary(run("subscription", { created: 161, reviewing: 40, known: 28 })),
+    "新获取 161 · 新收录 40 · 已在库 28",
+  );
+  assert.equal(
+    runSummary(run("subscription", { created: 2, reviewing: 0, known: 1 })),
+    "新获取 2 · 新收录 0 · 已在库 1",
   );
   assert.equal(
     runSummary(
@@ -54,15 +62,27 @@ test("最近动态的标题与结果：为 0 的次要数字不写；进行中�
   );
   assert.equal(
     runSummary(
-      run("availability", { due: 3, processed: 3, changed: 0, created: 2 }),
+      run("availability", {
+        due: 3,
+        processed: 3,
+        changed: 0,
+        created: 2,
+        reviewing: 1,
+      }),
     ),
-    "已查 3 / 3 个视频 · 新收分 P 2",
+    "已查 3 / 3 个视频 · 新获取 2 · 新收录 1",
   );
   assert.equal(
     runSummary(
-      run("submission", { created: 3, known: 0, excluded: 1, failed: 0 }),
+      run("submission", {
+        created: 3,
+        reviewing: 2,
+        known: 0,
+        excluded: 1,
+        failed: 0,
+      }),
     ),
-    "新收录 3 · 已排除 1",
+    "新获取 3 · 新收录 2 · 已排除 1",
   );
   assert.equal(runTitle(run("subscription", {})), "订阅「字幕组甲」");
   assert.equal(runTitle(run("submission", {}, { label: null })), "手动添加");

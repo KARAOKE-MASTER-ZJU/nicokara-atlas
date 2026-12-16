@@ -33,6 +33,8 @@ export interface AvailabilityStatus {
   changed: number;
   unknown: number;
   created: number;
+  // 旧版开始的检查没有这项计数
+  reviewing?: number;
   // 本次检查开始时到期的视频数与已处理的视频数（状态页的进度条）
   due: number;
   processed: number;

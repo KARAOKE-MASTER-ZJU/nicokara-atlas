@@ -85,7 +85,7 @@ export async function applyAvailability(
 /**
  * 库里缺的分 P 交给收录流水线补齐。失效检查读到的是完整分 P 列表，缺哪个一清二楚；
  * 分 P 标题、时长这些收录要用的信息没有，所以照常读一次视频详情。
- * @returns 新收录的资源 id；被限流时返回 null，这一轮停下、什么都不改
+ * @returns 新获取的资源 id 和新收录的数量；被限流时返回 null，这一轮停下、什么都不改
  */
 async function collectAdded(
   pool: Pool,
@@ -94,11 +94,12 @@ async function collectAdded(
   rows: readonly VideoState[],
   state: Availability,
   signal?: AbortSignal,
-): Promise<string[] | null> {
-  if (state.status !== "ok") return [];
+) {
+  const empty = { ids: [], reviewing: 0 };
+  if (state.status !== "ok") return empty;
   const known = new Set(rows.map((row) => Number(row.cid)));
-  if (state.pages.every((part) => known.has(Number(part.cid)))) return [];
-  const { results, rejection } = await collectVideos(
+  if (state.pages.every((part) => known.has(Number(part.cid)))) return empty;
+  const { results, reviewing, rejection } = await collectVideos(
     pool,
     [{ line: bvid, id: bvid, page: null }],
     {
@@ -110,9 +111,10 @@ async function collectAdded(
     },
   );
   if (rejection) return null;
-  return results.flatMap((part) =>
-    part.status === "created" && "id" in part ? [part.id] : [],
+  const ids = results.flatMap((part) =>
+    part.status === "created" ? [part.id] : [],
   );
+  return { ids, reviewing };
 }
 
 /**
@@ -185,6 +187,7 @@ async function sweep(
     );
     status = {
       ...emptyStatus,
+      reviewing: 0,
       lastFinishedAt: status.lastFinishedAt,
       runningSince: new Date(started).toISOString(),
       due: dueVideos.rows[0]!.count,
@@ -200,6 +203,7 @@ async function sweep(
     changed: status.changed,
     unknown: status.unknown,
     created: status.created,
+    ...(status.reviewing !== undefined ? { reviewing: status.reviewing } : {}),
   });
 
   let unknownInRow = 0;
@@ -271,10 +275,13 @@ async function sweep(
       ...status,
       checked: status.checked + rows.length,
       changed: status.changed + changed.length,
-      created: status.created + added.length,
+      created: status.created + added.ids.length,
+      ...(status.reviewing !== undefined
+        ? { reviewing: status.reviewing + added.reviewing }
+        : {}),
       processed: status.processed + 1,
     };
-    await updateRun(pool, runId, progress(), [...changed, ...added]);
+    await updateRun(pool, runId, progress(), [...changed, ...added.ids]);
   }
   await writeStatus(pool, status);
   return { ran: true, status };
