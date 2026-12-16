@@ -29,6 +29,7 @@ function compare(a: Candidate<Song>, b: Candidate<Song>) {
     (a.quality === "complete" ? Number(b.fromPart) - Number(a.fromPart) : 0) ||
     Number(b.artist) - Number(a.artist) ||
     b.length - a.length ||
+    b.originalLength - a.originalLength ||
     Number(a.name !== a.song.title) - Number(b.name !== b.song.title) ||
     a.order - b.order
   );
