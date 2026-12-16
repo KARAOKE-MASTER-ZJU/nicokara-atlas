@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { matchesSongTitle } from "@atlas/shared/rules/search-rules";
+import { candidateLookup } from "@atlas/shared/rules/song-candidates";
 import { inferVocal } from "@atlas/shared/rules/vocal-rules";
 
 test("short names occupy a complete song-name segment without performer matching", () => {
@@ -238,5 +239,132 @@ test("long vowel mark is one kana substitution, keeping full parenthetical name"
       true,
     ),
     false,
+  );
+});
+
+test("long vowel marks and wave dashes compare the same on both sides", () => {
+  for (const [title, song] of [
+    [
+      "【ニコカラ】デコレーション・ドリーミンッ♪",
+      "デコレーション・ドリ～ミンッ♪",
+    ],
+    [
+      "【ニコカラ】デコレーション・ドリ～ミンッ♪",
+      "デコレーション・ドリーミンッ♪",
+    ],
+    [
+      "【ニコカラ】デコレーション・ドリ〜ミンッ♪",
+      "デコレーション・ドリーミンッ♪",
+    ],
+  ])
+    assert.equal(matchesSongTitle(title, song), true, `${song}: ${title}`);
+
+  // 括号式的波浪号照旧：标题只写中间部分、或用 ー 代替，也能匹配
+  assert.equal(
+    matchesSongTitle(
+      "【ニコカラ】secret base 君がくれたもの",
+      "secret base ～君がくれたもの～",
+    ),
+    true,
+  );
+  assert.equal(
+    matchesSongTitle(
+      "【ニコカラ】secret base ー君がくれたものー",
+      "secret base ～君がくれたもの～",
+    ),
+    true,
+  );
+  assert.equal(
+    matchesSongTitle("【ニコカラ】Swear Night & Day", "Swear 〜Night & Day〜"),
+    true,
+  );
+  assert.equal(
+    matchesSongTitle(
+      "【ニコカラ】夢幻ノ救憐唱 堕チル星ノ調ベ",
+      "夢幻ノ救憐唱 ～堕チル星ノ調ベ～",
+    ),
+    true,
+  );
+  assert.equal(
+    matchesSongTitle(
+      "【ニコカラ】夢幻ノ救憐唱 ～堕チル星ノ調ベ～",
+      "夢幻ノ救憐唱 ～堕チル星ノ調ベ～",
+    ),
+    true,
+  );
+});
+
+test("candidate lookup finds songs written with a long vowel or wave dash", () => {
+  const songs = [
+    {
+      id: "s1",
+      title: "デコレーション・ドリ～ミンッ♪",
+      aliases: [],
+      artists: [],
+      status: "active",
+    },
+    {
+      id: "s2",
+      title: "secret base ～君がくれたもの～",
+      aliases: [],
+      artists: [],
+      status: "active",
+    },
+  ];
+  const lookup = candidateLookup(songs);
+  assert.deepEqual(
+    lookup("【ニコカラ】デコレーション・ドリーミンッ♪").map((song) => song.id),
+    ["s1"],
+  );
+  assert.deepEqual(
+    lookup("【ニコカラ】secret base 君がくれたもの").map((song) => song.id),
+    ["s2"],
+  );
+});
+
+test("equal compact lengths order by the original name length", () => {
+  const songs = [
+    {
+      id: "mix",
+      title: "ミックスナッツ",
+      aliases: [],
+      artists: [],
+      status: "active",
+    },
+    {
+      id: "dream",
+      title: "ドリームトラベラー",
+      aliases: [],
+      artists: [],
+      status: "active",
+    },
+    {
+      id: "alstro",
+      title: "アルストロメリア",
+      aliases: [],
+      artists: [],
+      status: "active",
+    },
+    {
+      id: "love",
+      title: "ラブ・ボナペティート",
+      aliases: [],
+      artists: [],
+      status: "active",
+    },
+  ];
+  const lookup = candidateLookup(songs);
+  assert.deepEqual(
+    lookup(
+      "【カラマス】ミックスナッツ - ドリームトラベラー（10th Act-1 Ver.）【自用】",
+    ).map((song) => song.id),
+    ["dream", "mix"],
+  );
+  assert.deepEqual(
+    lookup(
+      "[纯K投屏]卡拉OK字幕（个人向）",
+      "ラブ・ボナペティート - アルストロメリア",
+    ).map((song) => song.id),
+    ["love", "alstro"],
   );
 });

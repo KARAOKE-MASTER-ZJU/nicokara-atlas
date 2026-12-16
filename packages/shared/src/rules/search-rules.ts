@@ -10,9 +10,28 @@ const KARAOKE_KEYWORDS = [
 const normalize = (value: unknown) =>
   String(value || "")
     .normalize("NFKC")
-    .toLowerCase();
+    .toLowerCase()
+    // 比较时把长音和波浪号看成同一种分隔：～ 经 NFKC 已经是 ~，ｰ 经 NFKC 已经是 ー。
+    // compact 会把它们一起去掉，boundaryText 里都按 ~ 处理，歌名和标题两边一致。
+    .replace(/[〜ー]/gu, "~");
+
 export const compact = (value: unknown) =>
   normalize(value).replace(/[\p{P}\p{S}\s_]+/gu, "");
+// 保留长音的歌名长度，只用于去掉长音后长度并列时的先后。
+const originalLength = (value: unknown) =>
+  [
+    ...String(value || "")
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[\p{P}\p{S}\s_]+/gu, ""),
+  ].length;
+// 假名笔误比较要保留长音：ー 与 ウ/オ 之间算一个假名的差别。
+const compactLong = (value: unknown) =>
+  String(value || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[〜～~]/gu, "ー")
+    .replace(/[\p{P}\p{S}\s_]+/gu, "");
 
 const boundaryText = (value: unknown) =>
   normalize(value)
@@ -57,7 +76,7 @@ function prepareBoundary(songName: unknown, allowKanaTypo = false) {
     )
       pattern += "[\\s]*";
     if (allowKanaTypo && /[ぁ-ゖァ-ヺー]/u.test(ch))
-      pattern += "[ぁ-ゖァ-ヺー]";
+      pattern += "[ぁ-ゖァ-ヺー~]";
     else if (/[\s_]/u.test(ch)) pattern += "[\\s_]*";
     else if (ch === '"' || ch === "'") pattern += `["']?`;
     else if (ch === "×") pattern += "[×x]";
@@ -73,6 +92,7 @@ function prepareBoundary(songName: unknown, allowKanaTypo = false) {
   return {
     song,
     expected: [...compact(song)],
+    typoExpected: [...compactLong(song)],
     pattern: new RegExp(pattern, "gu"),
     allowKanaTypo,
   };
@@ -83,13 +103,13 @@ function completeNameBoundary(
   rule: ReturnType<typeof prepareBoundary>,
 ) {
   if (!rule) return false;
-  const { song, expected, pattern, allowKanaTypo } = rule;
+  const { song, expected, typoExpected, pattern, allowKanaTypo } = rule;
   // Locate the complete name first: punctuation belonging to it is never split.
   for (const occurrence of text.matchAll(pattern)) {
     if (allowKanaTypo) {
-      const actual = [...compact(occurrence[0])];
-      if (actual.length !== expected.length) continue;
-      const wrong = expected
+      const actual = [...compactLong(occurrence[0])];
+      if (actual.length !== typoExpected.length) continue;
+      const wrong = typoExpected
         .map((ch, index) => [ch, actual[index]])
         .filter(([a, b]) => a !== b);
       if (
@@ -163,6 +183,7 @@ function permitsKanaTypo(song: string) {
 export interface SongNameMatch {
   readonly name: string;
   readonly length: number;
+  readonly originalLength: number;
   readonly quality: "complete" | "partial" | "kanaTypo";
 }
 
@@ -174,6 +195,7 @@ export function prepareSongName(name: string) {
     name,
     key,
     length: [...key].length,
+    originalLength: originalLength(name),
     get boundary() {
       if (boundary === undefined) boundary = prepareBoundary(name);
       return boundary;
@@ -187,15 +209,16 @@ export function songTitleMatcher(title: string) {
   const key = compact(title);
   const text = boundaryText(title);
   return (rule: ReturnType<typeof prepareSongName>): SongNameMatch | null => {
-    const { name, length } = rule;
+    const { name, length, originalLength } = rule;
     if (!length) return null;
     if (length <= 2 || key.includes(rule.key)) {
       if (completeNameBoundary(text, rule.boundary))
-        return { name, length, quality: "complete" };
-      if (length > 2) return { name, length, quality: "partial" };
+        return { name, length, originalLength, quality: "complete" };
+      if (length > 2)
+        return { name, length, originalLength, quality: "partial" };
     }
     return completeNameBoundary(text, rule.typo)
-      ? { name, length, quality: "kanaTypo" }
+      ? { name, length, originalLength, quality: "kanaTypo" }
       : null;
   };
 }
