@@ -21,16 +21,29 @@ POLICY = {
     "maxDuration": 720,
 }
 
+# Kim Vocal 2：中段取样、只看人声频段的分数，阈值 2026-12-16 在 347 条样本上定
+KIM_POLICY = {
+    "model": "kim-vocal-2",
+    "offThreshold": 0.30,
+    "onThreshold": 0.55,
+    "minDuration": 10,
+    "maxDuration": 720,
+}
+
+POLICIES = {"panns": POLICY, "kim": KIM_POLICY}
+
 
 def classify(mean, duration_sec=None, policy=POLICY):
-    """on / off，拿不准（中间段、时长异常、没有有声窗口）返回 None。"""
+    """on / off，拿不准（中间段、时长异常、没有有声窗口）返回 None；
+    policy 的 onThreshold 为空时永不判 On。"""
     if duration_sec is not None and not policy["minDuration"] <= duration_sec <= policy["maxDuration"]:
         return None
     if mean is None:
         return None
     if mean <= policy["offThreshold"]:
         return "off"
-    if mean >= policy["onThreshold"]:
+    on_threshold = policy.get("onThreshold")
+    if on_threshold is not None and mean >= on_threshold:
         return "on"
     return None
 
