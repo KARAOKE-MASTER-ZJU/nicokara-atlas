@@ -54,6 +54,9 @@ test("voucher is failure, successful pages persist and resume, only complete res
   });
   const request = () =>
     new Request("http://localhost/api/bilibili-search?keyword=Resume");
+  // 缓存键名属于内部命名：这里只关心"翻到第几页记下来了，半截结果没被缓存"
+  const storedWithPrefix = (prefix) =>
+    [...storage.keys()].filter((key) => key.startsWith(prefix));
   const io = {
     cache,
     waitUntil(p) {
@@ -65,8 +68,10 @@ test("voucher is failure, successful pages persist and resume, only complete res
     const body = await failed.json();
     assert.equal(failed.status, 502);
     assert.equal(body.searchRejected, true);
-    assert.equal(storage.get("pages-v7-attribution:Resume").page, 2);
-    assert.equal(storage.has("result-v7-attribution:Resume"), false);
+    const pages = storedWithPrefix("pages-");
+    assert.equal(pages.length, 1);
+    assert.equal(storage.get(pages[0]).page, 2);
+    assert.deepEqual(storedWithPrefix("result-"), []);
     reject = false;
     const before = calls.length;
     const paused = await client.fetch(request(), io);
