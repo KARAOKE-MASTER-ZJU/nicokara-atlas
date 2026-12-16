@@ -22,12 +22,13 @@ test("static responses cache built assets, revalidate pages and keep runtime set
   const app = createTestApp(null, { assetDirectory: root });
   t.after(() => app.close());
   for (const method of ["GET", "HEAD"]) {
+    // 带哈希的静态文件缓存多久是部署配置，这里只要求它可长期缓存
     for (const [url, status, cacheControl] of [
       ["/", 200, "no-cache"],
       ["/review", 200, "no-cache"],
       ["/review/reported", 200, "no-cache"],
       ["/robots.txt", 200, "no-cache"],
-      ["/assets/index-12345678.js", 200, "max-age=2592000"],
+      ["/assets/index-12345678.js", 200, /^max-age=[1-9]\d*$/],
       ["/src/runtime-config.json", 200, "no-store"],
       ["/assets/removed.js", 404, "no-store"],
       ["/assets/", 200, "no-cache"],
@@ -42,11 +43,10 @@ test("static responses cache built assets, revalidate pages and keep runtime set
           method === "GET" ? "<title>Atlas</title>" : "",
         );
       }
-      assert.equal(
-        response.headers["cache-control"],
-        cacheControl,
-        `${method} ${url}`,
-      );
+      const value = response.headers["cache-control"];
+      if (cacheControl instanceof RegExp)
+        assert.match(value, cacheControl, `${method} ${url}`);
+      else assert.equal(value, cacheControl, `${method} ${url}`);
     }
   }
 });

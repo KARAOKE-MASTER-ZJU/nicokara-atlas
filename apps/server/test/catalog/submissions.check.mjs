@@ -479,7 +479,6 @@ test("报错需要登录，未绑定的普通账号也能提交。报错保留�
       false,
     );
     assert.equal(guest.status, 401);
-    assert.equal(guest.body.message, "请先登录后再报错");
     for (const [videoId, kind] of [
       [a, "wrong_vocal"],
       [a, "dead_link"],

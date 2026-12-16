@@ -518,7 +518,7 @@ test("LoveLive! 合唱可用一位成员挂歌，组合名和同歌的不同原�
   }
 });
 
-test("零首新歌自动完成，预览分开显示自动处理、人工核对和失败；没有分区的核对项不列出", async (t) => {
+test("零首新歌自动完成，预览分开显示自动处理、人工核对和失败；没有分区的核对项不列出但留在目录记录里", async (t) => {
   const { db, call, importer } = await setup();
   t.after(() => db.end());
   const draft = {
@@ -566,6 +566,18 @@ test("零首新歌自动完成，预览分开显示自动处理、人工核对�
     "duplicate_entry",
     "type_conflict",
   ]);
+  // 没认出来的旧原因不属于任何分区：不列进可操作列表，但也留在目录记录里，不会被当成已处理丢掉
+  const stored = (
+    await db.query("SELECT reviews FROM import_catalogs WHERE id=$1::bigint", [
+      received.body.id,
+    ])
+  ).rows[0].reviews;
+  assert.ok(
+    stored.some(
+      (item) => item.kind === "legacy_reason" && item.title === "旧条目",
+    ),
+    "未识别的旧原因留在目录记录里",
+  );
   assert.equal(body.failures[0].reason, "HTTP 503");
   assert.equal((await call("POST", url + "/apply", {})).status, 409);
   assert.equal((await call("POST", url + "/discard", {})).status, 409);

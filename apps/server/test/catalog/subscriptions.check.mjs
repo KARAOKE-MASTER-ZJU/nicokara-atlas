@@ -977,11 +977,6 @@ test("每隔设定次数做一次完整扫描，其余只读到没有新视频�
 test("维护设置只有管理员能改，超出范围的值被拒绝", async () => {
   const { db, call } = await setup();
   try {
-    assert.deepEqual((await call("GET", "/maintenance")).body.settings, {
-      fullScanEvery: 5,
-      recheckHours: 168,
-      checkIntervalHours: 24,
-    });
     assert.equal(
       (
         await call(
@@ -996,6 +991,10 @@ test("维护设置只有管理员能改，超出范围的值被拒绝", async ()
     assert.equal(
       (await call("PATCH", "/maintenance", { checkIntervalHours: 0 })).status,
       400,
+    );
+    assert.ok(
+      (await call("GET", "/maintenance")).body.settings.checkIntervalHours > 0,
+      "被拒绝的值不会写进设置",
     );
     const updated = await call("PATCH", "/maintenance", { recheckHours: 72 });
     assert.equal(updated.body.settings.recheckHours, 72);

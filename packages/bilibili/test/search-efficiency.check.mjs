@@ -37,6 +37,10 @@ test("stalled upstream requests time out and caller cancellation is preserved", 
 
 const collection = { bvid: "BVshared", title: "精选合集", tag: "ニコカラ" };
 
+// 缓存键名属于内部命名：测试只关心"这条视频的元数据在不在缓存里"
+const metadataKeys = (storage) =>
+  [...storage.keys()].filter((key) => key.startsWith("video-metadata-"));
+
 function searchClient(view, candidates = () => [collection]) {
   const storage = new Map(),
     cache = createSearchCache(),
@@ -132,7 +136,8 @@ test("same video in different song searches reuses metadata without replacing se
   assert.equal(first.title, "精选合集（上）");
   assert.equal(second.title, "精选合集（下）");
   assert.deepEqual(second.parts, first.parts);
-  storage.get("video-metadata-v1:BVshared").expires = 0;
+  const [cached] = metadataKeys(storage);
+  storage.get(cached).expires = 0;
   await search("Second", { refresh: true });
   assert.equal(details.length, 2);
 });
@@ -147,7 +152,7 @@ test("failed video metadata is not cached and cancellation is not swallowed", as
   assert.deepEqual(failed.parts, []);
   await search("Failed", { refresh: true });
   assert.equal(details.length, 2);
-  assert.equal(storage.has("video-metadata-v1:BVshared"), false);
+  assert.deepEqual(metadataKeys(storage), []);
   const controller = new AbortController();
   respond = () => {
     controller.abort();
@@ -172,7 +177,7 @@ test("empty, truncated or duplicate page directories are incomplete and not cach
     const [result] = (await search("Partial", { refresh: true })).items;
     assert.equal(result.metadataComplete, false);
     assert.deepEqual(result.parts, []);
-    assert.equal(storage.has("video-metadata-v1:BVshared"), false);
+    assert.deepEqual(metadataKeys(storage), []);
   }
 });
 

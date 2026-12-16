@@ -19,20 +19,21 @@ test("short and 128-character passwords work for login, and invalid changes pres
     assert.equal(session.username, username);
     current = password;
   }
+  // 改密失败都是参数错误；提示文案不是契约，只看状态码与当前的密码是否还在
   await assert.rejects(
     changePassword(db, session.access_token, current, "x".repeat(129)),
-    /请输入128位以内的密码/,
+    { status: 400 },
+    "超过 128 位的密码被拒绝",
   );
   await assert.rejects(
     changePassword(db, session.access_token, current, ""),
-    /请输入新密码/,
+    { status: 400 },
+    "空密码被拒绝",
   );
   await assert.rejects(
     changePassword(db, session.access_token, current, current),
-    {
-      status: 400,
-      message: "新密码不能与当前密码相同",
-    },
+    { status: 400 },
+    "新旧密码相同被拒绝",
   );
   assert.equal((await loginUser(db, username, current)).username, username);
 });

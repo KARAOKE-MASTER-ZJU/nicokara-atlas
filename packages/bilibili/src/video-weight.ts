@@ -1,7 +1,5 @@
 import type { BilibiliPart, VideoWeightInput } from "./model.js";
 
-// Shared by search, collection imports and the production refresh.
-export const WEIGHT_VERSION = "favorites-time365-collection5-v1";
 export function collectionSongKey(value: unknown) {
   return String(value || "")
     .normalize("NFKC")
@@ -52,13 +50,6 @@ export function applyVideoWeight<T extends VideoWeightInput>(
   now = Date.now() / 1000,
   songCount = countCollectionSongs(item.parts),
 ) {
-  const weightMetadata = {
-    version: WEIGHT_VERSION,
-    favorites: Math.max(0, Number(item.favorites) || 0),
-    publishedDate: Number(item.publishedDate) || null,
-    songCount,
-    calculatedAt: new Date(now * 1000).toISOString(),
-  };
   return {
     ...item,
     videoWeight: calculateVideoWeight(
@@ -68,6 +59,5 @@ export function applyVideoWeight<T extends VideoWeightInput>(
       now,
       songCount,
     ),
-    weightMetadata,
   };
 }

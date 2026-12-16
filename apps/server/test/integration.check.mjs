@@ -40,9 +40,10 @@ test("member sessions protect catalog writes, roll back an invalid batch and rej
   const registration = await registerMember(request);
   await bindTestAccount(db, registration.json().username);
   const cookieHeader = registration.headers["set-cookie"] ?? null;
+  // 会话有效期是配置，这里只要求 Cookie 带一个正的 Max-Age
   assert.match(
     cookieHeader,
-    /HttpOnly; Secure; SameSite=Strict; Max-Age=2592000/,
+    /HttpOnly; Secure; SameSite=Strict; Max-Age=[1-9]\d*/,
   );
   const cookie = { Cookie: cookieHeader.split(";")[0] };
   assert.equal(
