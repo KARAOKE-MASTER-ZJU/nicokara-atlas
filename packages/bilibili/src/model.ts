@@ -128,7 +128,6 @@ export interface SourceInput {
 export interface SourceItem {
   bvid?: string;
   title?: string;
-  sourceSignature?: string;
   unavailable?: boolean;
   /** 列表自带的分 P 编号（cid）：拿来和库里比，判断这个视频收全了没有 */
   cids?: number[];

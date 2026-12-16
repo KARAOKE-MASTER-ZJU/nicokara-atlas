@@ -450,7 +450,7 @@ test("rules prefer part titles, use aliases, leave ambiguous matches unclassifie
   );
 });
 
-test("UP listing uses public playback pagination by cursor; fingerprints include duration and publication time", async () => {
+test("UP listing uses public playback pagination by cursor", async () => {
   const calls = [];
   const fetcher = async (url, options) => {
     calls.push({ url, headers: options.headers });
@@ -470,8 +470,6 @@ test("UP listing uses public playback pagination by cursor; fingerprints include
           title: "video " + i,
           id: next ? 31 : i + 1,
           upper: { mid: 123, name: "UP" },
-          duration: 120,
-          pubtime: 100,
         })),
         total_count: 31,
         has_more: true,
@@ -497,13 +495,6 @@ test("UP listing uses public playback pagination by cursor; fingerprints include
   assert.equal(second.finished, false);
   assert.equal(second.total, null);
   assert.equal(second.items.length, 1);
-  assert.deepEqual(JSON.parse(second.items[0].sourceSignature), [
-    "video 0",
-    "02:00",
-    null,
-    null,
-    100,
-  ]);
   const final = await read(3, "31");
   assert.equal(final.finished, true);
   assert.equal(final.items.length, 0);
