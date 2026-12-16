@@ -474,7 +474,7 @@ function claimNext(pool: Pool) {
 }
 
 /**
- * 挑出需要读详情的视频。优先逐个比 cid，其次比分 P 数，都没有时比总时长。
+ * 挑出需要读详情的视频。优先逐个比 cid，其次比可用分 P 的总时长，最后比分 P 数。
  * 已排除的资源仍在表里，算已收录；被忽略（已删除）的算缺。
  */
 async function uncollectedParts(
@@ -509,11 +509,9 @@ async function uncollectedParts(
     if (!known) return true;
     if (item.cids?.length)
       return !item.cids.every((cid) => known.cids.has(cid));
-    // 收藏夹列表只有分 P 数。作者删掉分 P 时库里还留着（只标不可用），条数会比列表多，
-    // 这时不必再读详情；删一个又加一个、条数正好相等的情况留给失效检查兜底。
-    if (typeof item.partCount === "number") return known.parts < item.partCount;
-    // 加 P、删 P 或换成更短的版本都需要核对；已失效的分 P 不计入总时长。
-    return item.duration !== undefined && item.duration !== known.duration;
+    if (item.duration !== undefined) return item.duration !== known.duration;
+    // 缺少时长时，只有分 P 数增加才补收。库里保留了失效的分 P，条数可能比列表多。
+    return item.partCount !== undefined && known.parts < item.partCount;
   });
 }
 

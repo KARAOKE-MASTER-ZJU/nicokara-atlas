@@ -306,13 +306,13 @@ test("public favorite folders can have an empty first page or a populated page",
   assert.equal(populated.body.finished, false);
 });
 
-test("收藏夹只给分 P 数时把它带出来，供扫描和库里的条数比对", async () => {
+test("收藏夹返回视频总时长，缺时长时仍提供分 P 数", async () => {
   const populated = await favoritePage({
     code: 0,
     data: {
       info: { media_count: 2 },
       medias: [
-        { bvid, title: "two parts", page: 2 },
+        { bvid, title: "two parts", page: 2, duration: 386 },
         { bvid: "BV1fpv6BaEHE", title: "one part", page: 1 },
       ],
       has_more: false,
@@ -320,8 +320,11 @@ test("收藏夹只给分 P 数时把它带出来，供扫描和库里的条数�
   });
   assert.equal(populated.status, 200);
   assert.deepEqual(
-    populated.body.items.map((item) => item.partCount),
-    [2, 1],
+    populated.body.items.map((item) => [item.duration, item.partCount]),
+    [
+      [386, 2],
+      [undefined, 1],
+    ],
   );
 });
 

@@ -374,14 +374,14 @@ export async function readSourcePage(
       ...(title ? { title } : {}),
       ...(nextSourceCursor ? { nextSourceCursor } : {}),
       items: rows.map((row) => {
-        // 收藏夹列表只给分 P 数（page），没有分 P 编号，扫描时拿它比库里的条数
+        // 收藏夹同时提供总时长和分 P 数（page），缺少时长时仍可按条数补收。
         const partCount = Number(row.page);
         const duration = Number(row.duration);
         return {
           bvid: row.bvid,
           title: row.title || "",
           ...(row.cids?.length ? { cids: row.cids } : {}),
-          ...((kind === "series" || kind === "season") &&
+          ...((kind === "favorite" || kind === "series" || kind === "season") &&
           Number.isSafeInteger(duration) &&
           duration > 0
             ? { duration }
