@@ -17,6 +17,7 @@ import type {
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import { useNotice } from "@/composables/notice.ts";
 import { emptyCatalog } from "@/domain/catalog/model.ts";
+import { distinctPartTitle } from "@/domain/catalog/resources.ts";
 import {
   uploaderName,
   uploaderNames,
@@ -1071,15 +1072,15 @@ const emptyText = {
                   :href="videoLink(item)"
                   target="_blank"
                   rel="noreferrer"
-                  :title="item.video.title"
+                  :title="
+                    entry.kind !== 'group' && distinctPartTitle(item.video)
+                      ? item.video.title + ' · ' + distinctPartTitle(item.video)
+                      : item.video.title
+                  "
                   ><span v-if="entry.kind === 'group'">{{
                     item.video.partTitle || item.video.title
                   }}</span
-                  ><span v-else
-                    >{{ item.video.title
-                    }}<template v-if="item.video.partTitle">
-                      · {{ item.video.partTitle }}</template
-                    ></span
+                  ><span v-else>{{ item.video.title }}</span
                   ><AtlasIcon name="external"
                 /></a>
                 <span
@@ -1090,6 +1091,19 @@ const emptyText = {
                   ><AtlasIcon name="alert" />{{
                     reasonText(item, reason)
                   }}</span
+                >
+              </div>
+              <div
+                v-if="entry.kind !== 'group' && distinctPartTitle(item.video)"
+                class="item-part-line"
+              >
+                <span v-if="item.video.page > 1" class="item-part-page"
+                  >P{{ item.video.page }}</span
+                >
+                <span
+                  class="item-part"
+                  :title="distinctPartTitle(item.video)"
+                  >{{ distinctPartTitle(item.video) }}</span
                 >
               </div>
               <div class="item-meta">
@@ -1108,7 +1122,11 @@ const emptyText = {
                     >
                     <span class="bvid"
                       >{{ item.video.bvid
-                      }}<template v-if="item.video.page > 1">
+                      }}<template
+                        v-if="
+                          item.video.page > 1 && !distinctPartTitle(item.video)
+                        "
+                      >
                         P{{ item.video.page }}</template
                       ></span
                     >
@@ -1819,6 +1837,29 @@ const emptyText = {
   .item-title:hover,
   .item-title:hover :deep(svg) {
     color: var(--accent);
+  }
+  .item-part-line {
+    display: flex;
+    align-items: baseline;
+    min-inline-size: 0;
+    margin-block-start: -5px;
+    color: var(--secondary);
+    font-size: var(--text-small);
+    font-weight: 400;
+  }
+  .item-part-page {
+    flex: none;
+    color: var(--muted);
+  }
+  .item-part-page::after {
+    content: "·";
+    margin-inline: 5px;
+  }
+  .item-part {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .item-meta {
     display: flex;
