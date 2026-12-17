@@ -6,6 +6,7 @@ interface Failure {
   status?: number;
   statusCode?: number;
   message?: string;
+  stack?: string;
   code?: string;
   conflicts?: unknown;
   // 批量提交里出错的那一项（从 0 开始）
@@ -24,14 +25,9 @@ export const badRequest = (message: string) =>
  * 将未知异常转换为统一的 JSON 错误响应，并对 5xx 或未归类异常触发故障上报
  * @param reply Fastify 响应对象
  * @param cause 捕获到的原始异常
- * @param report 服务端故障日志上报回调
  * @returns Fastify 响应结果；若底层连接已销毁则直接返回
  */
-export function sendError(
-  reply: FastifyReply,
-  cause: unknown,
-  report: (error: unknown) => void,
-) {
+export function sendError(reply: FastifyReply, cause: unknown) {
   if (reply.raw.destroyed) return;
   // 先标准化请求体解析与体积超限错误
   const error = (bodyError(cause) ?? {}) as Failure;
@@ -54,9 +50,28 @@ export function sendError(
   }
   // 未显式指定状态码或属于 5xx 的异常视为服务端故障，隐藏内部细节并上报
   if (!status || status >= 500) {
-    if (!status) message = "服务器暂时无法处理请求";
-    if (!status) code = undefined;
-    report(cause);
+    // 只取路由模板和故障字段，异常对象可能还挂着请求头、请求体或数据库行。
+    reply.log.error(
+      {
+        method: reply.request.method,
+        route: reply.request.routeOptions.url,
+        statusCode: status || 500,
+        error: {
+          message:
+            typeof error.message === "string" ? error.message : undefined,
+          code:
+            typeof error.code === "string" || typeof error.code === "number"
+              ? error.code
+              : undefined,
+          stack: typeof error.stack === "string" ? error.stack : undefined,
+        },
+      },
+      "HTTP request failed",
+    );
+    if (!status || status === 500) {
+      message = "服务器暂时无法处理请求";
+      code = undefined;
+    }
   }
   return reply
     .header("Cache-Control", "no-store")

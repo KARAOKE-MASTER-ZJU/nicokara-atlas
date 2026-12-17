@@ -212,6 +212,39 @@ test("an HTML gateway size rejection is exposed as a size error, not a retryable
       /编辑内容已保留/.test(error.message),
   );
 });
+test("意外错误记录路由和故障信息，日志不含请求数据，客户端只收到通用提示", async (t) => {
+  const app = createTestApp(null);
+  t.after(() => app.close());
+  const errors = [];
+  t.mock.method(app.log, "error", (...args) => errors.push(args));
+  app.post("/test/:id", async (request) => {
+    throw Object.assign(new Error("database connection timed out"), {
+      code: "ETIMEDOUT",
+      headers: request.headers,
+      body: request.body,
+    });
+  });
+  const response = await app.inject({
+    method: "POST",
+    url: "/test/private-id?q=private-query",
+    headers: {
+      cookie: "session=private-cookie",
+      authorization: "Bearer private-key",
+    },
+    payload: { value: "private-body" },
+  });
+  assert.equal(response.statusCode, 500);
+  assert.deepEqual(response.json(), { message: "服务器暂时无法处理请求" });
+  assert.equal(errors.length, 1);
+  assert.doesNotMatch(JSON.stringify(errors), /private-/);
+  const [[entry]] = errors;
+  assert.equal(entry.method, "POST");
+  assert.equal(entry.route, "/test/:id");
+  assert.equal(entry.error.message, "database connection timed out");
+  assert.equal(entry.error.code, "ETIMEDOUT");
+  assert.match(entry.error.stack, /\n\s+at /);
+});
+
 test("an unknown API path answers with a readable 404 instead of looking for a file", async (t) => {
   const app = createTestApp({ query: async () => ({ rows: [] }) });
   t.after(() => app.close());

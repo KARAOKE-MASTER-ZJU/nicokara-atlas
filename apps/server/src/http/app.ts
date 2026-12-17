@@ -11,7 +11,6 @@ import { resolveRuntimePaths } from "@/runtime-paths.js";
 import { registerApi } from "./api.js";
 import { sendAsset } from "./assets.js";
 import { corsPreflight, setApiCors } from "./cors.js";
-import { logFault } from "./logging.js";
 import { sendError } from "./response.js";
 import { bilibiliReaders } from "@/modules/submissions/readers.js";
 import type { SubmissionReaders } from "@/modules/submissions/service.js";
@@ -83,11 +82,7 @@ export function createHttpApp(
     return decoded;
   });
   // 注册全局错误处理器，统一格式化错误响应并记录故障日志
-  app.setErrorHandler((error, _request, reply) =>
-    sendError(reply, error, (cause) =>
-      logFault(app.log, "HTTP request failed", cause),
-    ),
-  );
+  app.setErrorHandler((error, _request, reply) => sendError(reply, error));
 
   // 注册业务 API，并记录每个路径支持的方法
   const methods = registerApi(
