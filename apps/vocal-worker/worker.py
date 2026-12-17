@@ -6,6 +6,7 @@ Key 存储保留失败记录，供隔天重试。
 
 API Key 要在本站「导入」页添加工作程序时勾上「人声检测」。只主动连本站，不开端口。环境变量见 README.md。
 """
+import gc
 import gzip
 import json
 import os
@@ -302,7 +303,22 @@ def process(atlas, todo, state, fetch, score, stop, tick=lambda progress, force=
     return progress["done"]
 
 
-def run(atlas, fetch, score, stop, poll_seconds=900, policy=POLICY, once=False):
+def release_memory():
+    gc.collect()
+    if sys.platform == "linux":
+        import ctypes
+
+        # glibc 能归还空闲堆页，其他 libc 不一定提供这个接口。
+        trim = getattr(ctypes.CDLL(None), "malloc_trim", None)
+        if trim is not None:
+            trim(ctypes.c_size_t(0))
+
+
+class ModelLoadError(Exception):
+    """模型加载失败应退出，不能按站点连接失败反复重试。"""
+
+
+def run(atlas, fetch, load_score, stop, poll_seconds=900, policy=POLICY, once=False):
     """常驻：心跳；每隔一段时间读一次曲库，有要检测的就做；连不上本站就过一会儿再试。"""
     last_beat = None
     progress = batch_progress()
@@ -317,6 +333,8 @@ def run(atlas, fetch, score, stop, poll_seconds=900, policy=POLICY, once=False):
             last_beat = time.monotonic()
 
     while not stop.is_set():
+        score = None
+        retry = False
         try:
             beat()
             library = check(*atlas.call("GET", "/api/library", timeout=120), "读曲库")
@@ -329,6 +347,11 @@ def run(atlas, fetch, score, stop, poll_seconds=900, policy=POLICY, once=False):
             relabel = restate(videos, policy=policy)
             if todo or relabel:
                 print(f"要检测 {len(todo)} 个资源，按分数重判 {len(relabel)} 个", flush=True)
+                if todo:
+                    try:
+                        score = load_score()
+                    except (OSError, RuntimeError) as error:
+                        raise ModelLoadError(f"加载 {policy['model']} 失败：{error}") from error
                 process(atlas, todo, state, fetch, score, stop, beat, relabel, policy)
             else:
                 save_state(atlas, state)
@@ -340,6 +363,13 @@ def run(atlas, fetch, score, stop, poll_seconds=900, policy=POLICY, once=False):
             progress = batch_progress()
             last_beat = None
             print(f"连接本站失败：{error}；{RETRY_SECONDS} 秒后重试", flush=True)
+            retry = True
+        finally:
+            if score is not None:
+                # 绑定方法持有 Analyzer 和 ONNX 会话，在休眠或重试前释放。
+                del score
+                release_memory()
+        if retry:
             stop.wait(RETRY_SECONDS)
             continue
         # 等下一轮，期间照常心跳
@@ -372,7 +402,11 @@ def main():
     from download import download_audio
 
     configured_threads = os.environ.get("VOCAL_THREADS")
-    analyzer = Analyzer(threads=int(configured_threads)) if configured_threads else Analyzer()
+    options = {"threads": int(configured_threads)} if configured_threads else {}
+
+    def load_score():
+        return Analyzer(**options).analyze
+
     # 两次下载开始之间至少隔几秒，别给 B 站太大压力
     interval = float(os.environ.get("VOCAL_INTERVAL_SECONDS", "2"))
     last = [0.0]
@@ -398,7 +432,7 @@ def main():
         flush=True,
     )
     run(
-        Atlas(url, key), fetch, analyzer.analyze, stop,
+        Atlas(url, key), fetch, load_score, stop,
         float(os.environ.get("VOCAL_POLL_SECONDS", "900")),
         policy=policy, once=once,
     )

@@ -3,7 +3,7 @@
 算法和评估脚本 gem_eval.py 一致（2026-12-16 在 PANNs 判不出的 347 条样本上定阈值）：
 44.1 kHz 立体声、7680 点汉宁窗、1024 跳步的 STFT；在 20%–80% 区间均匀取 3 段，每段 256 帧，
 只算 120 Hz–6 kHz，只取每段中间 232 帧。mean 是人声能量 / 混音能量再开根号；coverage 是
-逐帧比值 ≥ 0.40 的占比，只记录。模型不随仓库分发，第一次运行时下载到本地缓存并核对 SHA-256。
+逐帧比值 ≥ 0.40 的占比，只记录。模型不随仓库分发，首次需要推理时下载到本地缓存并核对 SHA-256。
 """
 import hashlib
 import os
@@ -124,7 +124,7 @@ def cut_segments(audio, np):
 
 
 class Analyzer:
-    """常驻一个 Kim Vocal 2（ONNX，约 64 MB），整首打分一次。"""
+    """在一批资源内复用同一个 Kim Vocal 2 模型，逐首打分。"""
 
     def __init__(self, threads=None, model=None):
         import onnxruntime
