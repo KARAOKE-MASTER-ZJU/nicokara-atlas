@@ -22,7 +22,7 @@ import {
   confirmListed,
   runAvailability,
 } from "./availability.js";
-import { readSettings } from "./settings.js";
+import { queuedFullSql } from "./settings.js";
 import {
   deleteRun,
   finishRun,
@@ -63,6 +63,7 @@ export interface Subscription {
   readonly intervalHours: number;
   readonly running: boolean;
   readonly queuePosition: number | null;
+  readonly queuedFull: boolean;
   readonly lastStopped: boolean;
   readonly lastRunAt: string | null;
   readonly lastResult: ScanResult | null;
@@ -72,8 +73,6 @@ export interface Subscription {
 // 后台任务写入时的操作者；不能审核，收录的都是未审核
 const scanner: Actor = { id: "subscription", username: "订阅", kind: "system" };
 
-// 最新在前的来源：第一次完整扫描后，只读到没有新视频的那一页为止
-const newestFirst = new Set<SubscriptionKind>(["uploader", "favorite"]);
 // 完整扫描最多读的页数（每页 20–30 个视频）；平时的增量扫描最多读的页数
 const FULL_SCAN_PAGES = 200;
 const LATER_SCAN_PAGES = 10;
@@ -82,7 +81,7 @@ const STALE_RUN = "1 hour";
 
 export const scanOrder = "last_run_at NULLS FIRST, id";
 const canEnqueue = `(running_since IS NULL OR (running_since < now()-interval '${STALE_RUN}' AND id IS DISTINCT FROM $1))`;
-const columns = `id,kind,target,name,enabled,interval_hours,
+const columns = `id,kind,target,name,enabled,interval_hours,queued_full,
   running_since IS NOT NULL AS running,
   to_json(last_run_at)#>>'{}' AS last_run_at,last_result,last_error,last_stopped,cursor`;
 
@@ -125,6 +124,7 @@ type Row = {
   interval_hours: number;
   running: boolean;
   queue_position: number | null;
+  queued_full: boolean;
   last_stopped: boolean;
   last_run_at: string | null;
   last_result: ScanResult | null;
@@ -154,6 +154,7 @@ const toSubscription = (row: Row): Subscription => {
     intervalHours: row.interval_hours,
     running: row.running,
     queuePosition: row.queue_position,
+    queuedFull: row.queue_position !== null && row.queued_full,
     lastStopped: row.last_stopped,
     lastRunAt: row.last_run_at,
     lastResult: row.last_result,
@@ -217,8 +218,8 @@ export async function createSubscription(
   const id = newId("u");
   try {
     await pool.query(
-      `INSERT INTO subscriptions(id,kind,target,name,interval_hours,queued)
-        VALUES($1,$2,$3,$4,$5,true)`,
+      `INSERT INTO subscriptions(id,kind,target,name,interval_hours,queued,queued_full)
+        VALUES($1,$2,$3,$4,$5,true,true)`,
       [
         id,
         target.kind,
@@ -320,7 +321,10 @@ async function readSubscription(pool: Pool, id: string) {
   return toSubscription(result.rows[0]);
 }
 
-type ScanTarget = Pick<Row, "id" | "name" | "kind" | "target" | "cursor">;
+type ScanTarget = Pick<
+  Row,
+  "id" | "name" | "kind" | "target" | "cursor" | "queued_full"
+>;
 type ClaimedScan = ScanTarget & { run: string };
 
 // B 站的限速队列可能到请求排到队首才检查信号。停止时只中断等待读取，写库仍等提交或回滚。
@@ -448,7 +452,7 @@ export async function startScan(
   requireAdmin(actor);
   const key = checkId(id);
   await pool.query(
-    `UPDATE subscriptions SET queued=true,running_since=NULL
+    `UPDATE subscriptions SET queued=true,queued_full=${queuedFullSql},running_since=NULL
        WHERE id=$2 AND NOT queued AND ${canEnqueue}`,
     [queueFor(pool).runningId, key],
   );
@@ -463,7 +467,7 @@ function claimNext(pool: Pool) {
       `UPDATE subscriptions SET running_since=now(),queued=false
         WHERE id=(SELECT id FROM subscriptions WHERE queued
           ORDER BY ${scanOrder} LIMIT 1 FOR UPDATE)
-        RETURNING id,name,kind,target,cursor`,
+        RETURNING id,name,kind,target,cursor,queued_full`,
     );
     const row = rows[0];
     if (!row) return null;
@@ -575,11 +579,7 @@ async function scan(
   let errorMessage: string | null = null;
   let cursor: Row["cursor"];
   try {
-    const { fullScanEvery } = await readSettings(pool);
-    const incremental =
-      newestFirst.has(subscription.kind) &&
-      complete &&
-      sinceFull + 1 < fullScanEvery;
+    const incremental = !subscription.queued_full;
     const limit = incremental ? LATER_SCAN_PAGES : FULL_SCAN_PAGES;
     // 列表里出现的视频还公开可见，算作刚确认过；缺分 P 的交给收录流水线补齐
     const collectListing = async (items: readonly SourceItem[]) => {
@@ -785,7 +785,7 @@ export async function runDueSubscription(
 ) {
   const queue = queueFor(pool);
   await pool.query(
-    `UPDATE subscriptions SET queued=true,running_since=NULL
+    `UPDATE subscriptions SET queued=true,queued_full=${queuedFullSql},running_since=NULL
        WHERE enabled AND NOT queued AND ${canEnqueue}
          AND (cursor ? 'resume' OR last_run_at IS NULL OR last_run_at + interval_hours*interval '1 hour' <= now())`,
     [queue.runningId],

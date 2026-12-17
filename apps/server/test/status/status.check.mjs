@@ -418,6 +418,79 @@ test("扫描逐个执行，停止后按未扫优先、上次扫描时间和编�
   assert.deepEqual((await status()).queuedSubscriptions, []);
 });
 
+for (const [every, full] of [
+  [5, false],
+  [1, true],
+]) {
+  const mode = full ? "完整扫描" : "日常扫描";
+  test(`手动、定时和重启入队都确定为${mode}，排队期间改频率不影响本轮`, async (t) => {
+    const { db, call, bilibili } = await setup();
+    t.after(() => db.end());
+    const readers = bilibili.readers;
+    const bvid = "BV1aa411c7mA";
+    bilibili.upload(bvid, "春日影 卡拉OK");
+    await call("POST", "/submissions", { links: [bvid] });
+    await call("PATCH", "/maintenance", { fullScanEvery: every });
+    await db.query(`INSERT INTO subscriptions(id,kind,target,name,cursor,last_run_at,running_since) VALUES
+      ('u_101','uploader','101','队首','{}',NULL,NULL),
+      ('u_102','favorite','102','定时','{"complete":true}',now()-interval '2 days',NULL),
+      ('u_103','uploader','103','手动','{"complete":true}',now(),NULL),
+      ('u_104','uploader','104','重启','{"complete":true}',now(),now())`);
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const pages = { 102: [], 103: [], 104: [] };
+    readers.source = async ({ input, page }) => {
+      if (input === "101") {
+        started.resolve();
+        await release.promise;
+        return { items: [], finished: true };
+      }
+      pages[input].push(page);
+      return { items: [{ bvid }], finished: page === 2 };
+    };
+    await closeInterruptedRuns(db);
+    await call("POST", "/subscriptions/u_101/run", {});
+    // 队首必须先被领取，才有时间在另外三项开始前修改设置。
+    await started.promise;
+    const scheduled = runDueSubscription(db, readers);
+    await call("POST", "/subscriptions/u_103/run", {});
+    await call("PATCH", "/maintenance", { fullScanEvery: full ? 5 : 1 });
+    const queued = (await call("GET", "/subscriptions")).body.filter(
+      (s) => s.queuePosition !== null,
+    );
+    assert.equal(queued.length, 3);
+    for (const sub of queued) assert.equal(sub.queuedFull, full, sub.name);
+    release.resolve();
+    await scheduled;
+    for (const read of Object.values(pages))
+      assert.deepEqual(read, full ? [1, 2] : [1]);
+  });
+
+  test(`${mode}受限后续扫沿用原模式`, async (t) => {
+    const { db, call, bilibili } = await setup();
+    t.after(() => db.end());
+    const bvid = "BV1aa411c7mA";
+    bilibili.upload(bvid, "春日影 卡拉OK");
+    await call("POST", "/submissions", { links: [bvid] });
+    await db.query(`INSERT INTO subscriptions(id,kind,target,cursor) VALUES
+      ('u_101','uploader','101','{"complete":true}')`);
+    const pages = [];
+    bilibili.readers.source = async ({ page }) => {
+      pages.push(page);
+      if (pages.length === 1)
+        throw Object.assign(new Error("暂时受限"), {
+          code: "BILIBILI_REQUEST_REJECTED",
+        });
+      return { items: [{ bvid }], finished: page === 3 };
+    };
+    await call("PATCH", "/maintenance", { fullScanEvery: every });
+    await runDueSubscription(db, bilibili.readers);
+    await call("PATCH", "/maintenance", { fullScanEvery: full ? 5 : 1 });
+    await runDueSubscription(db, bilibili.readers);
+    assert.deepEqual(pages, full ? [1, 1, 2, 3] : [1, 1, 2]);
+  });
+}
+
 test("重启后继续排队，停用保留队列位置，取消和删除退出队列", async (t) => {
   const { db, call, status, bilibili } = await setup();
   t.after(() => db.end());

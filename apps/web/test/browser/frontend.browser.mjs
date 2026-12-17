@@ -3219,6 +3219,7 @@ try {
       intervalHours: 24,
       running: false,
       queuePosition: 1,
+      queuedFull: false,
       lastStopped: false,
       lastRunAt: stamp,
       lastResult: { found: 8, created: 1, known: 7, failed: 0 },
@@ -3235,6 +3236,7 @@ try {
       intervalHours: 24,
       running: false,
       queuePosition: 2,
+      queuedFull: true,
       lastStopped: false,
       lastRunAt: stamp,
       lastResult: { found: 6, created: 0, known: 6, failed: 0 },
@@ -3352,6 +3354,10 @@ try {
   await queuePage.goto(origin + "/subscriptions");
   const queuedRow = queuePage.locator("[data-subscription=sub_q_2]");
   await queuedRow.getByText("排队中", { exact: true }).waitFor();
+  await queuePage
+    .locator("[data-subscription=sub_q_3]")
+    .getByText("排队中 · 完整扫描", { exact: true })
+    .waitFor();
   await queuedRow.locator("[data-cancel-queue=sub_q_2]").click();
   await queuedRow.locator("[data-run=sub_q_2]").waitFor();
   assert.deepEqual(cancelCalls, ["sub_q_2"]);
