@@ -148,10 +148,17 @@ test("只有在线的人声检测程序出现在公开状态里，每个程序�
     done: 10,
     lastSeenAt: running.lastSeenAt,
   });
+  const model = "kim-vocal-2";
+  assert.equal((await beat({ ...progress, model })).status, 200);
+  for (const invalid of [null, 7, "", "Kim", "kim_vocal", "a".repeat(41)]) {
+    assert.equal((await beat({ ...progress, model: invalid })).status, 400);
+  }
+  assert.equal((await status()).vocalWorkers[0].model, model);
   await beat({ ...progress, state: "paused", on: 5 });
   const paused = (await status()).vocalWorkers;
   assert.equal(paused.length, 1);
   assert.equal(paused[0].state, "paused");
+  assert.equal("model" in paused[0], false);
   assert.equal(paused[0].done, 11);
   await db.query(
     "UPDATE api_keys SET last_seen_at=now()-interval '4 minutes' WHERE id=$1",

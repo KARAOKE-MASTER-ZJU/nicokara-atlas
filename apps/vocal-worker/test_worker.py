@@ -176,6 +176,8 @@ class Kim(unittest.TestCase):
                 atlas = FakeAtlas([video("a", vocalScores={POLICY["model"]: panns})])
                 score = lambda path, policy: {"mean": mean, "durationSec": OK_DURATION, "coverage": 0.75}
                 run(atlas, fetched, lambda: score, threading.Event(), policy=KIM_POLICY, once=True)
+                models = {body["vocal"]["model"] for _, path, body, _ in atlas.calls if path == "/api/workers/heartbeat"}
+                self.assertEqual(models, {KIM_POLICY["model"]})
                 self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": expected})] if expected else [])
                 scores = atlas.videos[0]["vocalScores"]
                 self.assertEqual(scores[POLICY["model"]], panns)
@@ -525,6 +527,7 @@ class Run(unittest.TestCase):
         self.assertEqual([(p["state"], p["done"]) for p in beats], [
             ("idle", 0), ("running", 0), ("running", 2), ("running", 10), ("idle", 11),
         ])
+        self.assertEqual({p["model"] for p in beats}, {POLICY["model"]})
         self.assertTrue(beats[1]["startedAt"])
         self.assertEqual(beats[1]["startedAt"], beats[-1]["startedAt"])
         self.assertEqual(beats[-1]["total"], 11)
