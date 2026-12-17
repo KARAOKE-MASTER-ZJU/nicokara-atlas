@@ -1,4 +1,4 @@
-"""人声检测工作程序：外挂在本站之外，自己读曲库、挑人声还没判断（vocal = unknown）的资源、下载音频打分、判定，
+"""人声检测工作程序：外挂在本站之外，自己读待检测候选（公开、可用、人声还没判断的资源）、下载音频打分、判定，
 每条分数按模型写回资源。有把握时同时写回 On / Off，拿不准的每轮用现有分数按当前阈值重判。
 Key 存储保留失败记录，供隔天重试。
 
@@ -332,7 +332,7 @@ class ModelLoadError(Exception):
 
 
 def run(atlas, fetch, load_score, stop, poll_seconds=900, policy=POLICY, once=False):
-    """常驻：心跳；每隔一段时间读一次曲库，有要检测的就做；连不上本站就过一会儿再试。"""
+    """常驻：心跳；每隔一段时间读一次待检测候选，有要检测的就做；连不上本站就过一会儿再试。"""
     last_beat = None
     progress = batch_progress()
 
@@ -350,9 +350,9 @@ def run(atlas, fetch, load_score, stop, poll_seconds=900, policy=POLICY, once=Fa
         retry = False
         try:
             beat()
-            library = check(*atlas.call("GET", "/api/library", timeout=120), "读曲库")
+            candidates = check(*atlas.call("GET", "/api/workers/vocal/candidates", timeout=120), "读人声候选")
             state = load_state(atlas)
-            videos = library.get("videos", [])
+            videos = candidates.get("videos", [])
             state = migrate_scores(atlas, videos, state, stop, beat)
             if stop.is_set():
                 break

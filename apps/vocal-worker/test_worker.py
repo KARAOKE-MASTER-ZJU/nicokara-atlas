@@ -109,6 +109,18 @@ class Migration(unittest.TestCase):
         self.assertEqual(atlas.stored, {"failed": failure})
         self.assertEqual(atlas.labels(), [])
 
+    def test_候选里没有的旧分数照常迁移(self):
+        at = now().isoformat()
+        model = POLICY["model"]
+        previous = {"result": "on", "model": model, "at": at, "mean": ON, "coverage": 0.5}
+        atlas = FakeAtlas([video("a", "off")], {"a": previous})
+        migrate_scores(atlas, [], atlas.stored, threading.Event(), lambda: None)
+        self.assertEqual(
+            atlas.videos[0]["vocalScores"],
+            {model: {"mean": ON, "at": at, "coverage": 0.5, "result": "on"}},
+        )
+        self.assertEqual(atlas.stored, {})
+
     def test_迁移失败时原存储仍可重试(self):
         entry = {"result": "undecided", "model": POLICY["model"], "at": now().isoformat(), "mean": GRAY}
         atlas = FakeAtlas([video("a")], {"a": entry})
@@ -187,13 +199,13 @@ class Kim(unittest.TestCase):
 
 
 class AtlasRequests(unittest.TestCase):
-    def test_读曲库请求gzip_压缩和原文都能解析(self):
+    def test_读候选请求gzip_压缩和原文都能解析(self):
         atlas = Atlas("https://atlas.example", "atk_test")
-        library = {"videos": [{"id": "a", "title": "春日影"}]}
-        compressed = gzip.compress(json.dumps(library).encode())
-        for reply in (Reply(library), Reply(compressed, {"Content-Encoding": "gzip"})):
+        candidates = {"videos": [{"id": "a", "bvid": "BV1a", "cid": 100}]}
+        compressed = gzip.compress(json.dumps(candidates).encode())
+        for reply in (Reply(candidates), Reply(compressed, {"Content-Encoding": "gzip"})):
             with patch("urllib.request.urlopen", return_value=reply) as send:
-                self.assertEqual(atlas.call("GET", "/api/library"), (200, library))
+                self.assertEqual(atlas.call("GET", "/api/workers/vocal/candidates"), (200, candidates))
                 self.assertEqual(send.call_args.args[0].get_header("Accept-encoding"), "gzip")
 
     def test_压缩的错误响应保留状态码和错误信息(self):
@@ -201,7 +213,7 @@ class AtlasRequests(unittest.TestCase):
         error = urllib.error.HTTPError(atlas.url, 503, "maintenance", {"Content-Encoding": "gzip"},
                                        io.BytesIO(gzip.compress(b'{"message":"maintenance"}')))
         with patch("urllib.request.urlopen", side_effect=error):
-            self.assertEqual(atlas.call("GET", "/api/library"), (503, {"message": "maintenance"}))
+            self.assertEqual(atlas.call("GET", "/api/workers/vocal/candidates"), (503, {"message": "maintenance"}))
 
     def test_存状态时按gzip压缩(self):
         sent = {}
@@ -224,8 +236,10 @@ class FakeAtlas:
 
     def call(self, method, path, body=None, timeout=60, compress=False):
         self.calls.append((method, path, body, compress))
-        if path == "/api/library":
+        if path == "/api/workers/vocal/candidates":
             return 200, {"videos": self.videos}
+        if path == "/api/library":
+            raise AssertionError("人声检测应读候选接口，不再拉整份曲库")
         if path == "/api/workers/storage/checks":
             if method == "PUT":
                 self.stored = body["value"]
@@ -580,7 +594,12 @@ class Run(unittest.TestCase):
         thread.start()
         thread.join(5)
         self.assertFalse(thread.is_alive(), "--once 应该跑完一轮就退出")
-        self.assertEqual([path for _, path, _, _ in atlas.calls if path == "/api/library"], ["/api/library"], "只读一次曲库")
+        self.assertEqual(
+            [path for _, path, _, _ in atlas.calls if path == "/api/workers/vocal/candidates"],
+            ["/api/workers/vocal/candidates"],
+            "只读一次候选，不拉整库",
+        )
+        self.assertFalse(any(path == "/api/library" for _, path, _, _ in atlas.calls))
 
 
 if __name__ == "__main__":

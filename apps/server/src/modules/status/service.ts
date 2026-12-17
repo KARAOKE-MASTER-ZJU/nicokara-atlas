@@ -48,6 +48,8 @@ export interface SiteStatus {
     pending: number;
     unreviewed: number;
     reported: number;
+    // 审核入口角标：待入库、待审核与被报错资源去重后的总数
+    reviewTotal: number;
     unavailable: number;
     excluded: number;
     dueForCheck: number;
@@ -168,6 +170,10 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
       count(*) FILTER (WHERE status='unreviewed')::int AS unreviewed,
       (SELECT count(DISTINCT r.video_id)::int FROM reports r JOIN videos v ON v.id=r.video_id
         WHERE r.resolved_at IS NULL AND v.status<>'rejected') AS reported,
+      count(*) FILTER (WHERE status IN ('pending','unreviewed')
+        OR (status<>'rejected' AND EXISTS (
+          SELECT 1 FROM reports r WHERE r.video_id=videos.id AND r.resolved_at IS NULL
+        )))::int AS "reviewTotal",
       count(*) FILTER (WHERE status NOT IN ('rejected','pending') AND NOT available)::int AS unavailable,
       count(*) FILTER (WHERE status='rejected')::int AS excluded,
       count(DISTINCT bvid) FILTER (WHERE status<>'rejected'
