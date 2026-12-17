@@ -124,7 +124,6 @@ pnpm dev:backend
 | `pnpm typecheck`                     | 运行服务端、共享包、工具脚本、企划导入程序与前端 `vue-tsc` 类型检查        |
 | `pnpm test [目录或文件…]`            | 先编译服务端，再运行全部或指定范围的离线测试                               |
 | `pnpm test:local`                    | 验证本地隔离模式、显式代理与构建产物的运行配置                             |
-| `pnpm test:browser`                  | 运行 Chromium 根页与公共弹窗浏览器契约检查                                 |
 | `pnpm check:repository`              | 检查工作区与暂存区的仓库安全与隐私规范                                     |
 | `pnpm check:push`                    | 推送前检查 `origin/main..HEAD` 提交范围                                    |
 | `pnpm server:backup`                 | 编译并执行加密数据库备份命令                                               |

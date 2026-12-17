@@ -14,7 +14,6 @@
     "typecheck": "pnpm run build:shared && tsc -p tsconfig.tools.json && tsc -p apps/importer/tsconfig.json && pnpm -r run typecheck",
     "start": "pnpm run build && pnpm --filter=@atlas/web exec vite preview",
     "dev:backend": "pnpm run build:server && node --env-file=.env.server.local apps/server/dist/main.js",
-    "test:browser": "node apps/web/test/browser/frontend.browser.mjs",
     "check:repository": "node scripts/check-repository.mjs",
     "check:push": "node scripts/check-repository.mjs --range origin/main..HEAD",
     "test:local": "pnpm run build:shared && node tests/integration/local-start.check.mjs",
