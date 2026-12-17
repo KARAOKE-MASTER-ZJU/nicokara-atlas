@@ -4530,6 +4530,63 @@ try {
       "status vocal card overflowed at " + width + ": " + JSON.stringify(box),
     );
   }
+  assert.equal(await vocalCard.locator(".vocal-model-label").count(), 0);
+  await vocalStatusPage.setViewportSize({ width: 1200, height: 844 });
+
+  // PANNs 与 Kim 同时运行时分别标出模型名，1200px 与 390px 均无横向溢出
+  vocalWorkersMock = [
+    {
+      state: "running",
+      model: "panns-mobilenetv2",
+      startedAt: new Date(Date.now() - 12 * 60_000).toISOString(),
+      total: 204,
+      done: 138,
+      on: 92,
+      off: 31,
+      undecided: 15,
+      failed: 0,
+      lastSeenAt: stamp,
+    },
+    {
+      state: "running",
+      model: "kim-vocal-2",
+      startedAt: new Date(Date.now() - 6 * 60_000).toISOString(),
+      total: 41,
+      done: 19,
+      on: 16,
+      off: 2,
+      undecided: 1,
+      failed: 0,
+      lastSeenAt: stamp,
+    },
+  ];
+  await vocalStatusPage.reload();
+  await runningSection
+    .locator(".card-meta")
+    .getByText("2 个进行中", { exact: true })
+    .waitFor();
+  await runningSection
+    .locator('[data-vocal-model="panns-mobilenetv2"] .vocal-model-label')
+    .getByText("PANNs", { exact: true })
+    .waitFor();
+  await runningSection
+    .locator('[data-vocal-model="kim-vocal-2"] .vocal-model-label')
+    .getByText("Kim", { exact: true })
+    .waitFor();
+  for (const width of [1200, 390]) {
+    await vocalStatusPage.setViewportSize({ width, height: 844 });
+    const box = await runningSection.evaluate((el) => ({
+      sw: el.scrollWidth,
+      cw: el.clientWidth,
+    }));
+    assert(
+      box.sw <= box.cw + 2,
+      "dual vocal worker cards overflowed at " +
+        width +
+        ": " +
+        JSON.stringify(box),
+    );
+  }
   await vocalStatusPage.setViewportSize({ width: 1200, height: 844 });
 
   // 受限暂停：显示暂停提示，为 0 的拿不准/失败不显示

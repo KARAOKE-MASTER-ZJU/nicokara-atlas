@@ -18,6 +18,7 @@ import {
   runAnchor,
   runSummary,
   runTitle,
+  vocalModelLabel,
 } from "@/domain/status/format.ts";
 import { useAccountStore } from "@/features/account/account-store.ts";
 import { errorMessage } from "@/services/api/http.ts";
@@ -649,13 +650,25 @@ const songText = (video: RunVideo) =>
           </article>
           <article
             v-for="(worker, index) in activeVocalWorkers"
-            :key="(worker.startedAt ?? '') + ':' + index"
+            :key="
+              (worker.model ?? '') +
+              ':' +
+              (worker.startedAt ?? '') +
+              ':' +
+              index
+            "
             class="live-task"
             :data-vocal-run="worker.state"
+            :data-vocal-model="worker.model"
           >
             <div class="live-top">
               <span class="task-icon"><AtlasIcon name="music" /></span>
               <strong class="live-title">人声检测</strong>
+              <span
+                v-if="vocalModelLabel(worker.model)"
+                class="vocal-model-label"
+                >{{ vocalModelLabel(worker.model) }}</span
+              >
               <span
                 v-if="vocalAnchor(worker) || worker.startedAt"
                 class="live-right"
@@ -675,7 +688,11 @@ const songText = (video: RunVideo) =>
                 paused: worker.state === 'paused',
               }"
               role="progressbar"
-              aria-label="人声检测进度"
+              :aria-label="
+                vocalModelLabel(worker.model)
+                  ? '人声检测（' + vocalModelLabel(worker.model) + '）进度'
+                  : '人声检测进度'
+              "
               :aria-valuenow="
                 vocalProgressOf(worker) === null
                   ? undefined
@@ -1306,12 +1323,18 @@ const songText = (video: RunVideo) =>
     block-size: 13.5px;
     opacity: 0.8;
   }
-  .full-scan-label {
+  .full-scan-label,
+  .vocal-model-label {
     flex: none;
-    color: var(--accent);
     font-size: 0.75rem;
     font-weight: 500;
     white-space: nowrap;
+  }
+  .full-scan-label {
+    color: var(--accent);
+  }
+  .vocal-model-label {
+    color: var(--secondary);
   }
   .queue-names {
     display: flex;

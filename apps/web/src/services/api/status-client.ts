@@ -25,6 +25,7 @@ export interface QueuedSubscription {
 
 export interface VocalWorker {
   readonly state: "running" | "paused" | "idle";
+  readonly model?: string;
   readonly startedAt: string | null;
   readonly total: number;
   readonly done: number;
