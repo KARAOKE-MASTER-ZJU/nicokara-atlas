@@ -508,6 +508,66 @@ for (const [every, full] of [
   });
 }
 
+test("完整扫描中途失败，手动和到期重扫都从头读完，成功后重新计数", async (t) => {
+  const { db, call, bilibili } = await setup();
+  t.after(() => db.end());
+  const bvid = "BV1aa411c7mA";
+  bilibili.upload(bvid, "春日影 卡拉OK");
+  await call("POST", "/submissions", { links: [bvid] });
+  await db.query(`INSERT INTO subscriptions(id,kind,target,cursor) VALUES
+    ('u_101','favorite','101','{"complete":true,"sinceFull":1}')`);
+  const pages = [];
+  let failing = true;
+  bilibili.readers.source = async ({ page }) => {
+    pages.push(page);
+    if (page === 2 && failing) throw new Error("返回内容不是有效 JSON");
+    return { items: [{ bvid }], finished: page === 3 };
+  };
+  const scheduled = async () => {
+    await db.query(
+      "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+    );
+    await runDueSubscription(db, bilibili.readers);
+    return pages.splice(0);
+  };
+  await call("PATCH", "/maintenance", { fullScanEvery: 1 });
+  assert.deepEqual(await scheduled(), [1, 2]);
+  await call("PATCH", "/maintenance", { fullScanEvery: 5 });
+  assert.equal(
+    await runDueSubscription(db, bilibili.readers),
+    null,
+    "普通错误不立即重试",
+  );
+
+  await call("POST", "/subscriptions/u_101/run", {});
+  const [retry] = await waitForIdle(call);
+  assert.deepEqual(pages.splice(0), [1, 2]);
+  assert.equal(retry.lastError, "返回内容不是有效 JSON");
+
+  failing = false;
+  assert.deepEqual(await scheduled(), [1, 2, 3]);
+  for (let i = 1; i < 5; i++) assert.deepEqual(await scheduled(), [1]);
+  assert.deepEqual(await scheduled(), [1, 2, 3]);
+});
+
+test("日常扫描失败仍计入周期，按原频率完整扫描", async (t) => {
+  const { db, call, status, bilibili } = await setup();
+  t.after(() => db.end());
+  await db.query(`INSERT INTO subscriptions(id,kind,target,cursor) VALUES
+    ('u_101','uploader','101','{"complete":true}')`);
+  await call("PATCH", "/maintenance", { fullScanEvery: 3 });
+  bilibili.failSource("读取失败");
+  for (const full of [false, false, true]) {
+    await db.query(
+      "UPDATE subscriptions SET last_run_at=now()-interval '2 days'",
+    );
+    await runDueSubscription(db, bilibili.readers);
+    const [run] = (await status()).recent;
+    assert.equal(run.status, "failed");
+    assert.equal(run.progress.full, full);
+  }
+});
+
 test("重启后继续排队，停用保留队列位置，取消和删除退出队列", async (t) => {
   const { db, call, status, bilibili } = await setup();
   t.after(() => db.end());
@@ -614,11 +674,17 @@ test("重启后未到期的中断扫描重新排队，停用的订阅跳过", as
     ('u_101','uploader','101','刚扫过',true,false,now(),now()),
     ('u_102','uploader','102','已停用',false,false,now(),now()),
     ('u_103','uploader','103','未扫过',true,true,NULL,NULL)`);
+  // 刚扫过的订阅临时发起了完整扫描，即使当前频率只要求日常扫描，也要完整重跑。
+  await db.query(
+    `UPDATE subscriptions SET cursor='{"complete":true}',queued_full=true WHERE id='u_101'`,
+  );
   await closeInterruptedRuns(db);
+  const queued = (await status()).queuedSubscriptions;
   assert.deepEqual(
-    (await status()).queuedSubscriptions.map((item) => item.name),
+    queued.map((item) => item.name),
     ["未扫过", "刚扫过"],
   );
+  assert.equal(queued[1].full, true);
 
   const requests = [];
   bilibili.readers.source = async ({ input }) => {
