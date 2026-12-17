@@ -16,6 +16,9 @@ export const songColumns = `${songFields},
   coalesce((SELECT array_agg(category_id ORDER BY category_id) FROM song_categories WHERE song_id=songs.id),'{}') AS category_ids`;
 export const videoColumns = `id,bvid,page,cid,song_id,title,part_title,uploader_mid,duration_sec,
   priority,status,vocal,vocal_scores,available,source,source_tags,keywords,note,${stamp}`;
+// 公开曲库不带人声分数：人声检测从候选接口读，编辑者用 ?all=1 取全量
+export const publicVideoColumns = `id,bvid,page,cid,song_id,title,part_title,uploader_mid,duration_sec,
+  priority,status,vocal,available,source,source_tags,keywords,note,${stamp}`;
 export const categoryColumns = `id,name,aliases,parent_id,position,${stamp}`;
 export const uploaderColumns = `mid,name,${stamp}`;
 
@@ -108,8 +111,9 @@ export async function readAll(
          FROM song_categories GROUP BY song_id
        ) sc ON sc.song_id=songs.id${visibleSongs} ORDER BY created_at,id`,
   );
+  const videoSelect = includeRejected ? videoColumns : publicVideoColumns;
   const videos = await db.query(
-    `SELECT ${videoColumns} FROM videos${visibleVideos} ORDER BY created_at,id`,
+    `SELECT ${videoSelect} FROM videos${visibleVideos} ORDER BY created_at,id`,
   );
   const categories = await db.query(
     `SELECT ${categoryColumns} FROM categories ORDER BY id`,

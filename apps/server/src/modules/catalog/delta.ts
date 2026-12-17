@@ -5,8 +5,8 @@ import {
   catalogMeta,
   categoryColumns,
   songColumns,
+  publicVideoColumns,
   uploaderColumns,
-  videoColumns,
   toCategory,
   toSong,
   toUploader,
@@ -34,7 +34,7 @@ async function changedRows(
   const visible = song
     ? "status<>'excluded'"
     : "status NOT IN ('rejected','pending')";
-  const columns = song ? songColumns : videoColumns;
+  const columns = song ? songColumns : publicVideoColumns;
   const { rows } = await client.query(
     `SELECT ${columns} FROM ${table} WHERE id=ANY($1::text[]) AND ${visible} ORDER BY created_at,id`,
     [ids],

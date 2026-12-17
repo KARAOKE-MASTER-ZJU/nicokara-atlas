@@ -55,6 +55,7 @@ export interface SiteStatus {
     readonly pending: number;
     readonly unreviewed: number;
     readonly reported: number;
+    readonly reviewTotal: number;
     readonly unavailable: number;
     readonly excluded: number;
     readonly dueForCheck: number;

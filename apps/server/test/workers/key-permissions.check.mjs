@@ -86,7 +86,7 @@ async function setup(readers = {}) {
   });
   const read = async (id) =>
     (await call("GET", "/library?all=1")).body.videos.find((v) => v.id === id);
-  return { db, call, worker, issue, read };
+  return { db, call, worker, issue, read, video };
 }
 
 test("人声检测 Key 用统一的写入接口改人声：别的字段不动，操作日志记在这个 Key 名下", async () => {
@@ -129,6 +129,7 @@ test("两个人声程序写入各自的分数，人工改人声保留分数，�
   const panns = await worker(["vocal"], []);
   const kim = await worker(["vocal"], []);
   const url = "/videos/v_a1";
+  const before = (await call("GET", "/library")).body;
   const at = "2026-12-16T09:46:57.123456+00:00";
   const first = { "panns-mobilenetv2": { mean: null, at } };
   const second = {
@@ -140,18 +141,107 @@ test("两个人声程序写入各自的分数，人工改人声保留分数，�
     200,
   );
   assert.equal((await call("PATCH", url, { vocal: "off" })).status, 200);
-  const { videos } = (await call("GET", "/library", undefined, null)).body;
+  const { videos } = (await call("GET", "/library?all=1")).body;
   const saved = videos.find((v) => v.id === "v_a1");
   assert.equal(saved.vocal, "off");
   assert.deepEqual(saved.vocalScores, { ...first, ...second });
   assert.equal("vocalScores" in videos.find((v) => v.id === "v_a2"), false);
+  const publicCatalog = (await call("GET", "/library")).body;
+  assert.equal(
+    "vocalScores" in publicCatalog.videos.find((v) => v.id === "v_a1"),
+    false,
+    "公开曲库不返回人声分数",
+  );
+  const delta = await call(
+    "GET",
+    "/library/delta?" +
+      new URLSearchParams({ since: before.version, epoch: before.epoch }),
+  );
+  assert.equal(delta.status, 200);
+  assert.equal(delta.body.mode, "delta");
+  const changed = delta.body.upsertedVideos.find((v) => v.id === "v_a1");
+  assert.ok(changed, "改过人声的资源出现在增量里");
+  assert.equal("vocalScores" in changed, false, "增量同样不返回人声分数");
   const replacement = { "panns-mobilenetv2": { mean: 0.061, at } };
   await panns("PATCH", url, { vocalScores: replacement });
-  const after = (await call("GET", "/library")).body.videos.find(
+  const after = (await call("GET", "/library?all=1")).body.videos.find(
     (v) => v.id === "v_a1",
   );
   assert.deepEqual(after.vocalScores, { ...replacement, ...second });
   assert.equal(after.vocal, "off");
+});
+
+test("人声检测候选接口只返回公开可用且未判断人声的资源，只带检测需要的字段", async () => {
+  const { db, call, worker, video } = await setup();
+  try {
+    const vocal = await worker(["vocal"], []);
+    const at = "2026-12-16T09:46:57Z";
+    const scores = { "panns-mobilenetv2": { mean: 0.2, at } };
+    const created = await call("POST", "/changes", {
+      changes: [
+        video("v_b1", { status: "unreviewed" }),
+        video("v_b2", { note: "带分数" }),
+        video("v_b3", { vocal: "on" }),
+        video("v_b4", { vocal: "off" }),
+        video("v_b5", { available: false }),
+        video("v_b6", { status: "pending" }),
+        video("v_b7", { status: "rejected" }),
+      ],
+    });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    assert.equal(
+      (await vocal("PATCH", "/videos/v_b2", { vocalScores: scores })).status,
+      200,
+    );
+    const response = await vocal("GET", "/workers/vocal/candidates");
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    assert.deepEqual(
+      response.body.videos.map((item) => item.id),
+      ["v_a1", "v_a2", "v_b1", "v_b2"],
+    );
+    const plain = response.body.videos.find((item) => item.id === "v_a2");
+    assert.match(plain.updatedAt, /^\d{4}-\d\d-\d\dT/);
+    assert.deepEqual(plain, {
+      id: "v_a2",
+      bvid: "BV1a2411c7mA",
+      page: 1,
+      cid: 1001,
+      durationSec: 240,
+      vocal: "unknown",
+      available: true,
+      updatedAt: plain.updatedAt,
+    });
+    const scored = response.body.videos.find((item) => item.id === "v_b2");
+    assert.deepEqual(scored.vocalScores, scores);
+  } finally {
+    await db.end();
+  }
+});
+
+test("人声检测候选接口要有 reportVocal 权限的 Key 才能读", async () => {
+  const { db, call, worker, issue } = await setup();
+  try {
+    const vocal = await worker(["vocal"], []);
+    assert.equal((await vocal("GET", "/workers/vocal/candidates")).status, 200);
+    for (const scopes of [["review"], ["collect"], ["import"]]) {
+      const { request } = await issue(scopes);
+      const response = await request("GET", "/workers/vocal/candidates");
+      assert.equal(response.status, 403, scopes.join(","));
+      assert.equal(response.body.code, "KEY_FORBIDDEN");
+    }
+    assert.equal(
+      (await call("GET", "/workers/vocal/candidates", undefined, "atk_forged"))
+        .status,
+      401,
+    );
+    assert.equal(
+      (await call("GET", "/workers/vocal/candidates")).status,
+      200,
+      "登录账号可以读公开候选",
+    );
+  } finally {
+    await db.end();
+  }
 });
 
 test("拒绝人工和无权限的 Key 改分数，格式错误时人声与分数都不写入", async (t) => {

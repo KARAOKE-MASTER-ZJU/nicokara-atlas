@@ -151,6 +151,7 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
       pending: 1,
       unreviewed: 2,
       reported: 1,
+      reviewTotal: 4,
       unavailable: 1,
       excluded: 1,
       dueForCheck: 0,
@@ -160,6 +161,68 @@ test("状态页不登录也能看：曲库概况按审核、报错、可用性�
     });
     assert.equal(service.readOnly, false);
     assert.equal(access.state, "ok");
+  } finally {
+    await db.end();
+  }
+});
+
+test("审核角标数 reviewTotal 统计待入库、待审核与未处理报错涉及的非排除资源，重叠去重", async () => {
+  const { db, call, status } = await setup();
+  try {
+    const ids = {};
+    for (const [key, value, bvid] of [
+      ["pending", "pending", "BV1pa411c7mA"],
+      ["unreviewed", "unreviewed", "BV1ub411c7mB"],
+      ["reviewedReported", "reviewed", "BV1rc411c7mC"],
+      ["unreviewedReported", "unreviewed", "BV1ud411c7mD"],
+      ["pendingReported", "pending", "BV1pe411c7mE"],
+      ["rejectedReported", "rejected", "BV1rf411c7mF"],
+      ["reviewedResolved", "reviewed", "BV1rg411c7mG"],
+    ]) {
+      const created = await call("POST", "/changes", {
+        changes: [
+          {
+            type: "video.create",
+            id: "v_" + key,
+            data: {
+              bvid,
+              cid: 1001,
+              title: key + " 卡拉OK",
+              status: value,
+            },
+          },
+        ],
+      });
+      assert.equal(created.status, 200, JSON.stringify(created.body));
+      ids[key] = "v_" + key;
+    }
+    for (const key of [
+      "reviewedReported",
+      "unreviewedReported",
+      "pendingReported",
+      "rejectedReported",
+      "reviewedResolved",
+    ]) {
+      const reported = await call(
+        "POST",
+        "/reports",
+        { videoId: ids[key], kind: "other" },
+        "member-token",
+      );
+      assert.equal(reported.status, 200, JSON.stringify(reported.body));
+    }
+    const resolved = await call("POST", "/reports/resolve", {
+      videoIds: [ids.reviewedResolved],
+    });
+    assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
+
+    // 待入库 2（其中一个同时被报错）、待审核 2（其中一个同时被报错）、
+    // 已审核且被报错 1；已排除但被报错与已处理报错的都已审核资源不计
+    const { catalog } = await status();
+    assert.equal(catalog.pending, 2);
+    assert.equal(catalog.unreviewed, 2);
+    assert.equal(catalog.reported, 3);
+    assert.equal(catalog.reviewTotal, 5);
   } finally {
     await db.end();
   }
