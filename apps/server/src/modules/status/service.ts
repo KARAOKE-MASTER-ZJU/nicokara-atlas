@@ -171,8 +171,9 @@ async function collect(db: DatabaseQuery, readOnly: boolean) {
       (SELECT count(DISTINCT r.video_id)::int FROM reports r JOIN videos v ON v.id=r.video_id
         WHERE r.resolved_at IS NULL AND v.status<>'rejected') AS reported,
       count(*) FILTER (WHERE status IN ('pending','unreviewed')
-        OR (status<>'rejected' AND EXISTS (
-          SELECT 1 FROM reports r WHERE r.video_id=videos.id AND r.resolved_at IS NULL
+        -- 用 IN 而不是逐行 EXISTS：后者让规划器把整条统计估得很贵并启用 JIT，单次要多花半秒以上
+        OR (status<>'rejected' AND id IN (
+          SELECT video_id FROM reports WHERE resolved_at IS NULL
         )))::int AS "reviewTotal",
       count(*) FILTER (WHERE status NOT IN ('rejected','pending') AND NOT available)::int AS unavailable,
       count(*) FILTER (WHERE status='rejected')::int AS excluded,
