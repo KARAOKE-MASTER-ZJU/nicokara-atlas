@@ -22,6 +22,7 @@ export const defaultSettings: MaintenanceSettings = {
 // 和入队在同一条 SQL 中读取扫描频率。领取时保留 queued_full，受限后续扫沿用原模式。
 export const queuedFullSql = `CASE
   WHEN cursor ? 'resume' THEN queued_full
+  WHEN cursor ? 'retryFull' OR (running_since IS NOT NULL AND queued_full) THEN true
   WHEN kind IN ('uploader','favorite') AND cursor @> '{"complete":true}'
     THEN coalesce((cursor->>'sinceFull')::int,0)+1 >= coalesce(
       (SELECT (value->>'fullScanEvery')::int FROM app_settings WHERE key='maintenance'),

@@ -133,6 +133,8 @@ type Row = {
   cursor: {
     complete?: boolean;
     sinceFull?: number;
+    // 完整扫描失败后，下次入队从第一页重扫，不提前触发定时扫描。
+    retryFull?: true;
     // 受限时保存当前页的入口；页内已经写入的视频下轮会按 BV 号跳过。
     resume?: { page: number; after?: string };
     // 合集一次读全时用来读详情的成员；读不到它的合集面板就换一个
@@ -685,7 +687,10 @@ async function scan(
       cursor = { ...subscription.cursor, resume: { page, after } };
     } else {
       errorMessage = (error as Error).message || "扫描失败";
-      cursor = { complete, sinceFull: sinceFull + 1 };
+      cursor =
+        subscription.queued_full && !signal.aborted
+          ? { complete, sinceFull, retryFull: true }
+          : { complete, sinceFull: sinceFull + 1 };
     }
   }
   return finish(pool, subscription, {
