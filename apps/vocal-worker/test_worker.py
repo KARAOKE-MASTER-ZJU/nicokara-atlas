@@ -7,13 +7,14 @@ import threading
 import unittest
 from unittest.mock import patch
 import urllib.error
+import weakref
 from datetime import timedelta
 from pathlib import Path
 
 from download import PLAYURL, Rejected, download_audio
 from kim import ensure_model
 from scoring import KIM_POLICY, POLICY, classify, summarize
-from worker import MAX_ATTEMPTS, RETRY_AFTER, Atlas, migrate_scores, now, pick, process, restate, run, save_state
+from worker import MAX_ATTEMPTS, RETRY_AFTER, Atlas, ModelLoadError, migrate_scores, now, pick, process, restate, run, save_state
 
 # 分数从阈值推出来，不在测试里写死
 OFF = POLICY["offThreshold"] / 2
@@ -101,7 +102,7 @@ class Migration(unittest.TestCase):
             video("failed"), video("reset"),
         ], {"a": previous, "b": previous, "failed": failure,
             "reset": {**previous, "result": "on", "mean": ON, "coverage": 0.5}})
-        run(atlas, fetched, None, threading.Event(), once=True)
+        run(atlas, fetched, self.fail, threading.Event(), once=True)
         self.assertEqual(atlas.videos[0]["vocalScores"], {**kim, model: {"mean": GRAY, "at": at}})
         self.assertEqual(atlas.videos[1]["vocalScores"][model]["mean"], None)
         self.assertEqual(atlas.videos[3]["vocalScores"][model]["coverage"], 0.5)
@@ -125,7 +126,7 @@ class Restate(unittest.TestCase):
             fetched_ids.append(item["id"])
             return fetched(item)
 
-        run(atlas, fetch, None, threading.Event(), once=True)
+        run(atlas, fetch, self.fail, threading.Event(), once=True)
         self.assertEqual(fetched_ids, [])
         return atlas
 
@@ -174,7 +175,7 @@ class Kim(unittest.TestCase):
                 panns = {"mean": GRAY, "at": now().isoformat()}
                 atlas = FakeAtlas([video("a", vocalScores={POLICY["model"]: panns})])
                 score = lambda path, policy: {"mean": mean, "durationSec": OK_DURATION, "coverage": 0.75}
-                run(atlas, fetched, score, threading.Event(), policy=KIM_POLICY, once=True)
+                run(atlas, fetched, lambda: score, threading.Event(), policy=KIM_POLICY, once=True)
                 self.assertEqual(atlas.labels(), [("/api/videos/a", {"vocal": expected})] if expected else [])
                 scores = atlas.videos[0]["vocalScores"]
                 self.assertEqual(scores[POLICY["model"]], panns)
@@ -433,6 +434,75 @@ class Download(unittest.TestCase):
         self.assertEqual(sent["https://cdn/main"], "bytes=0-")
 
 class Run(unittest.TestCase):
+    def test_空闲不加载_一轮只加载一次_休眠前释放下轮重建(self):
+        atlas = FakeAtlas()
+        stop = threading.Event()
+        models = []
+        processed = []
+
+        class Analyzer:
+            def __init__(self):
+                models.append(weakref.ref(self))
+
+            def analyze(self, path, policy):
+                processed.append(path)
+                return {"mean": ON, "durationSec": OK_DURATION}
+
+        def idle(seconds):
+            clock.time.return_value += seconds
+            self.assertTrue(all(ref() is None for ref in models))
+            if not atlas.videos:
+                self.assertEqual(models, [])
+                atlas.videos.extend([video("a"), video("b")])
+            elif len(atlas.videos) == 2:
+                self.assertEqual(len(models), 1)
+                atlas.videos.append(video("c"))
+            else:
+                stop.set()
+
+        with patch("worker.time") as clock, patch.object(stop, "wait", idle):
+            clock.time.return_value = 0
+            clock.monotonic.return_value = 0
+            run(atlas, fetched, lambda: Analyzer().analyze, stop, poll_seconds=1)
+        self.assertEqual(processed, ["a", "b", "c"])
+        self.assertEqual(len(models), 2)
+
+    def test_批次中途写入失败_等待重试前释放模型(self):
+        class BrokenAtlas(FakeAtlas):
+            def call(self, method, path, *args, **kwargs):
+                if method == "PUT":
+                    return 503, {"message": "维护中"}
+                return super().call(method, path, *args, **kwargs)
+
+        atlas = BrokenAtlas([video("a")])
+        stop = threading.Event()
+        models = []
+
+        def load():
+            def score(path, policy):
+                return {"mean": ON, "durationSec": OK_DURATION}
+            models.append(weakref.ref(score))
+            return score
+
+        def retry(seconds):
+            self.assertEqual(len(models), 1)
+            self.assertIsNone(models[0]())
+            stop.set()
+
+        with patch.object(stop, "wait", retry):
+            run(atlas, fetched, load, stop, once=True)
+        self.assertEqual(len(models), 1)
+
+    def test_模型加载错误直接报错_不当作连接失败重试(self):
+        stop = threading.Event()
+
+        def load():
+            stop.set()
+            raise RuntimeError("模型文件校验失败")
+
+        with self.assertRaisesRegex(ModelLoadError, "模型文件校验失败"):
+            run(FakeAtlas([video("a")]), fetched, load, stop, once=True)
+
     def test_上报批次开始_定时心跳_每十条和批次结束(self):
         atlas = FakeAtlas([video(str(i)) for i in range(11)])
         stop = threading.Event()
@@ -450,7 +520,7 @@ class Run(unittest.TestCase):
         with patch("worker.time") as clock:
             clock.time.return_value = 0
             clock.monotonic.return_value = 100
-            run(atlas, fetched, score, stop)
+            run(atlas, fetched, lambda: score, stop)
         beats = [body["vocal"] for _, path, body, _ in atlas.calls if path == "/api/workers/heartbeat"]
         self.assertEqual([(p["state"], p["done"]) for p in beats], [
             ("idle", 0), ("running", 0), ("running", 2), ("running", 10), ("idle", 11),
@@ -473,7 +543,7 @@ class Run(unittest.TestCase):
             return {"mean": ON, "durationSec": OK_DURATION}
 
         with patch.object(stop, "wait", side_effect=lambda seconds: stop.set()):
-            run(atlas, fetch, score, stop)
+            run(atlas, fetch, lambda: score, stop)
         beats = [body["vocal"] for _, path, body, _ in atlas.calls if path == "/api/workers/heartbeat"]
         last = beats[-1]
         self.assertEqual((last["state"], last["done"], last["total"], last["failed"]), ("paused", 1, 2, 0))
@@ -486,7 +556,7 @@ class Run(unittest.TestCase):
             stop.set()  # 做完第一个就收到停止信号
             return {"mean": GRAY, "durationSec": OK_DURATION}
 
-        run(atlas, fetched, score, stop)
+        run(atlas, fetched, lambda: score, stop)
         self.assertEqual(atlas.calls[0][1], "/api/workers/heartbeat")
         self.assertEqual(atlas.calls[0][2]["capabilities"], [], "人声检测自己挑资源，心跳不声明领任务能力")
         self.assertEqual(atlas.scores("a")["mean"], GRAY)

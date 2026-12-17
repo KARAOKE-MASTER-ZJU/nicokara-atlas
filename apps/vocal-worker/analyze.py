@@ -35,7 +35,7 @@ def ffmpeg_path():
 
 
 class Analyzer:
-    """常驻一个模型，逐首打分（模型约 20 MB，进程常驻内存约 150 MB）。"""
+    """在一批资源内复用同一个 PANNs 模型，逐首打分。"""
 
     def __init__(self, threads=2, model=MODEL):
         import onnxruntime

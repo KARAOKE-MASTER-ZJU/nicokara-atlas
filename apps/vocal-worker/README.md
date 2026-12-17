@@ -6,7 +6,7 @@
 
 ## 模型
 
-PANNs MobileNetV2（AudioSet 标注）的 ONNX 版，只输出 Singing 概率，随仓库放在 [`models/`](models/)（20 MB，出处与许可见那里的 README）。用 ONNX Runtime 跑，不需要 PyTorch：进程常驻内存约 150 MB，一首 3–5 分钟的歌推理不到 1 秒（CPU 2 线程）。
+PANNs MobileNetV2（AudioSet 标注）的 ONNX 版，只输出 Singing 概率，随仓库放在 [`models/`](models/)（20 MB，出处与许可见那里的 README）。用 ONNX Runtime 跑，不需要 PyTorch。PANNs 和 Kim 都只在有音频需要检测时加载模型，每批结束后释放。空闲或只用已有分数重新判定时不会加载模型。
 
 为什么是它（2026-12-05，在国内机器上用旧曲库标题写明 On / Off 的资源比较）：同样 120 首，原来的 Cnn14 逐帧模型（312 MB，进程约 1 GB）零错判时能自动判定 90 首，MobileNetV2 是 108 首，Cnn10 109 首，MobileNetV1 93 首；MobileNetV2 与 Cnn10 区分能力相当，推理更快、文件更小。阈值 2026-12-16 按标题写明 On / Off 的 800 条资源重定：Off ≤ 0.01、On ≥ 0.10，见 [`scoring.py`](scoring.py) 的 `POLICY`。带和声的 Off 会被判成 On，当作可接受的干扰项。合成人声（术曲、东方电子曲）的 Singing 分数只有真人歌的一半左右，多半落在灰区留给人；四个模型都是这样。
 
@@ -67,7 +67,7 @@ ATLAS_URL=https://… ATLAS_API_KEY=atk_… .venv/bin/python worker.py
 ATLAS_URL=https://… ATLAS_API_KEY=atk_… VOCAL_MODEL=kim .venv/bin/python worker.py --once
 ```
 
-模型第一次运行时下载到 `~/.cache/atlas-vocal/Kim_Vocal_2.onnx`（约 64 MB），先核对 SHA-256 再使用；`KIM_MODEL` 指定已有文件，`KIM_MODEL_DIR` 换缓存目录。模型文件不进仓库。
+首次需要 Kim 推理时，程序将模型下载到 `~/.cache/atlas-vocal/Kim_Vocal_2.onnx`（约 64 MB），先核对 SHA-256 再使用；`KIM_MODEL` 指定已有文件，`KIM_MODEL_DIR` 换缓存目录。模型文件不进仓库。
 
 打分方式和评估脚本 `gem_eval.py` 一致：44.1 kHz 立体声、7680 点汉宁窗、1024 跳步的 STFT，按 256 帧切片、每段只取中间 232 帧，人声能量乘 1.009 的增益后开根号。
 
