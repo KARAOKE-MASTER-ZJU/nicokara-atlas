@@ -245,6 +245,7 @@ test("订阅扫描留下记录：成功的带进度与收录的资源，失败�
     assert.equal(run.label, "字幕组甲");
     assert.equal(run.status, "done");
     assert.deepEqual(run.progress, {
+      full: true,
       pages: 2,
       found: 4,
       created: 3,
@@ -377,6 +378,9 @@ test("扫描逐个执行，停止后按未扫优先、上次扫描时间和编�
     ('u_102','uploader','102','乙',now()-interval '3 days'),
     ('u_103','uploader','103','丙',now()-interval '2 days'),
     ('u_104','uploader','104','丁',now())`);
+  await db.query(
+    `UPDATE subscriptions SET cursor='{"complete":true}' WHERE id IN ('u_102','u_103')`,
+  );
   const started = Promise.withResolvers();
   const requests = [];
   bilibili.readers.source = async ({ input, signal }) => {
@@ -410,7 +414,12 @@ test("扫描逐个执行，停止后按未扫优先、上次扫描时间和编�
     queued.map((sub) => sub.name),
     expected,
   );
-  assert.deepEqual((await status()).queuedSubscriptions, expected);
+  assert.deepEqual((await status()).queuedSubscriptions, [
+    { name: "戊", full: true },
+    { name: "乙", full: false },
+    { name: "甲", full: true },
+    { name: "丙", full: false },
+  ]);
   assert.deepEqual(requests, ["104"]);
   await call("POST", "/subscriptions/u_104/stop", {});
   await scheduled;
@@ -424,7 +433,7 @@ for (const [every, full] of [
 ]) {
   const mode = full ? "完整扫描" : "日常扫描";
   test(`手动、定时和重启入队都确定为${mode}，排队期间改频率不影响本轮`, async (t) => {
-    const { db, call, bilibili } = await setup();
+    const { db, call, bilibili, status } = await setup();
     t.after(() => db.end());
     const readers = bilibili.readers;
     const bvid = "BV1aa411c7mA";
@@ -439,12 +448,15 @@ for (const [every, full] of [
     const started = Promise.withResolvers();
     const release = Promise.withResolvers();
     const pages = { 102: [], 103: [], 104: [] };
+    const running = [];
     readers.source = async ({ input, page }) => {
       if (input === "101") {
         started.resolve();
         await release.promise;
         return { items: [], finished: true };
       }
+      if (input === "103")
+        running.push((await status()).running[0]?.progress.full);
       pages[input].push(page);
       return { items: [{ bvid }], finished: page === 2 };
     };
@@ -462,6 +474,11 @@ for (const [every, full] of [
     for (const sub of queued) assert.equal(sub.queuedFull, full, sub.name);
     release.resolve();
     await scheduled;
+    assert.deepEqual(running, full ? [true, true] : [false]);
+    const finished = (await status()).recent.find(
+      (run) => run.label === "手动",
+    );
+    assert.equal(finished.progress.full, full);
     for (const read of Object.values(pages))
       assert.deepEqual(read, full ? [1, 2] : [1]);
   });
@@ -516,7 +533,10 @@ test("重启后继续排队，停用保留队列位置，取消和删除退出�
   assert.equal(result.body.lastRunAt, null);
   await call("PATCH", "/subscriptions/u_103", { enabled: false });
   await call("DELETE", "/subscriptions/u_104", {});
-  assert.deepEqual((await status()).queuedSubscriptions, ["103", "105"]);
+  assert.deepEqual(
+    (await status()).queuedSubscriptions.map((item) => item.name),
+    ["103", "105"],
+  );
   release.resolve();
   await waitForIdle(call);
   assert.deepEqual(requests, ["101", "103", "105"]);
@@ -595,7 +615,10 @@ test("重启后未到期的中断扫描重新排队，停用的订阅跳过", as
     ('u_102','uploader','102','已停用',false,false,now(),now()),
     ('u_103','uploader','103','未扫过',true,true,NULL,NULL)`);
   await closeInterruptedRuns(db);
-  assert.deepEqual((await status()).queuedSubscriptions, ["未扫过", "刚扫过"]);
+  assert.deepEqual(
+    (await status()).queuedSubscriptions.map((item) => item.name),
+    ["未扫过", "刚扫过"],
+  );
 
   const requests = [];
   bilibili.readers.source = async ({ input }) => {
@@ -627,6 +650,11 @@ test("服务重启后中断的订阅可立即从断点续扫，失效检查继�
     );
     assert.equal(current.recent[0].status, "failed");
     assert.equal(current.recent[0].error, "服务重启，扫描中断");
+    assert.equal(
+      "full" in current.recent[0].progress,
+      false,
+      "旧记录不补写扫描模式",
+    );
     const [subscription] = (await call("GET", "/subscriptions")).body;
     assert.equal(subscription.running, false);
 

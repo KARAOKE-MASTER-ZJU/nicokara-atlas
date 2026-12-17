@@ -471,7 +471,9 @@ function claimNext(pool: Pool) {
     );
     const row = rows[0];
     if (!row) return null;
-    const run = await startRun(client, "subscription", row.name, row.id);
+    const run = await startRun(client, "subscription", row.name, row.id, {
+      full: row.queued_full,
+    });
     return { ...row, run };
   });
 }
@@ -545,6 +547,17 @@ function collectSubscriptionVideos(
   );
 }
 
+// 进度每次写入都会替换整份数据，始终沿用领到的扫描模式。
+const scanProgress = (
+  subscription: ClaimedScan,
+  pages: number,
+  counts: ScanResult,
+) => ({
+  full: subscription.queued_full,
+  pages,
+  ...counts,
+});
+
 /**
  * 扫描一个订阅：按页读取来源，跳过库里已经收全分 P 的视频（含被排除的），
  * 缺分 P 的和新视频交给收录流水线，从详情判定为未审核或待入库。
@@ -603,7 +616,12 @@ async function scan(
         counts.created += results.filter((r) => r.status === "created").length;
         counts.reviewing += reviewing;
         counts.failed += results.filter((r) => r.status === "failed").length;
-        await updateRun(pool, run, { pages, ...counts }, createdIds(results));
+        await updateRun(
+          pool,
+          run,
+          scanProgress(subscription, pages, counts),
+          createdIds(results),
+        );
         signal.throwIfAborted();
         if (rejection) throw rejection;
       }
@@ -624,7 +642,7 @@ async function scan(
       anchor = whole.anchor ?? anchor;
       complete = true;
       fullPass = true;
-      await updateRun(pool, run, { pages, ...counts });
+      await updateRun(pool, run, scanProgress(subscription, pages, counts));
     } else {
       while (page <= limit) {
         signal.throwIfAborted();
@@ -645,7 +663,8 @@ async function scan(
         if (subscription.kind === "season" && pages === 0 && items.length)
           anchor = items[0]!.bvid!;
         const fresh = await collectListing(items);
-        await updateRun(pool, run, { pages: ++pages, ...counts });
+        pages++;
+        await updateRun(pool, run, scanProgress(subscription, pages, counts));
         if (result.finished) {
           complete = true;
           fullPass = !incremental;
@@ -669,7 +688,7 @@ async function scan(
       cursor = { complete, sinceFull: sinceFull + 1 };
     }
   }
-  return finish(pool, subscription.id, run, {
+  return finish(pool, subscription, {
     counts,
     pages,
     error: errorMessage,
@@ -725,7 +744,7 @@ async function scanVideo(
     else error = (cause as Error).message || "扫描失败";
   }
   const pages = cursor.resume || signal.aborted ? 0 : 1;
-  return finish(pool, subscription.id, subscription.run, {
+  return finish(pool, subscription, {
     counts,
     pages,
     error,
@@ -737,8 +756,7 @@ async function scanVideo(
 
 async function finish(
   pool: Pool,
-  id: string,
-  run: string,
+  subscription: ClaimedScan,
   {
     counts,
     pages,
@@ -755,6 +773,7 @@ async function finish(
     created?: readonly string[];
   },
 ) {
+  const { id, run } = subscription;
   if (stopped) error = null;
   await transaction(pool, async (client) => {
     await client.query(
@@ -768,7 +787,7 @@ async function finish(
       await finishRun(
         client,
         run,
-        { pages, ...counts },
+        scanProgress(subscription, pages, counts),
         error,
         created,
         stopped,

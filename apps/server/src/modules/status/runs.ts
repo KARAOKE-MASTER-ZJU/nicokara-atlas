@@ -3,7 +3,7 @@ import type { Actor } from "@/modules/accounts/model.js";
 import { queuedFullSql } from "@/modules/subscriptions/settings.js";
 
 export type RunKind = "subscription" | "availability" | "submission" | "job";
-export type RunProgress = Record<string, number>;
+export type RunProgress = Record<string, number | boolean>;
 
 // 一条记录最多挂这么多个资源；更多的只计数
 const MAX_VIDEO_IDS = 500;
