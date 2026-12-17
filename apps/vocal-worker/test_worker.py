@@ -186,26 +186,30 @@ class Kim(unittest.TestCase):
                 self.assertEqual(atlas.stored, {})
 
 
-class Storage(unittest.TestCase):
+class AtlasRequests(unittest.TestCase):
+    def test_读曲库请求gzip_压缩和原文都能解析(self):
+        atlas = Atlas("https://atlas.example", "atk_test")
+        library = {"videos": [{"id": "a", "title": "春日影"}]}
+        compressed = gzip.compress(json.dumps(library).encode())
+        for reply in (Reply(library), Reply(compressed, {"Content-Encoding": "gzip"})):
+            with patch("urllib.request.urlopen", return_value=reply) as send:
+                self.assertEqual(atlas.call("GET", "/api/library"), (200, library))
+                self.assertEqual(send.call_args.args[0].get_header("Accept-encoding"), "gzip")
+
+    def test_压缩的错误响应保留状态码和错误信息(self):
+        atlas = Atlas("https://atlas.example", "atk_test")
+        error = urllib.error.HTTPError(atlas.url, 503, "maintenance", {"Content-Encoding": "gzip"},
+                                       io.BytesIO(gzip.compress(b'{"message":"maintenance"}')))
+        with patch("urllib.request.urlopen", side_effect=error):
+            self.assertEqual(atlas.call("GET", "/api/library"), (503, {"message": "maintenance"}))
+
     def test_存状态时按gzip压缩(self):
         sent = {}
-
-        class Response:
-            status = 200
-
-            def read(self):
-                return b"{}"
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc):
-                return False
 
         def fake_urlopen(request, timeout=None):
             sent["encoded"] = request.get_header("Content-encoding")
             sent["body"] = request.data
-            return Response()
+            return Reply({})
 
         with patch("urllib.request.urlopen", fake_urlopen):
             save_state(Atlas("https://atlas.example", "atk_test"), {"a": {"result": "failed", "attempts": 1}})
@@ -319,6 +323,8 @@ class Process(unittest.TestCase):
 
 
 class Reply(io.BytesIO):
+    status = 200
+
     def __init__(self, body, headers=None):
         super().__init__(body if isinstance(body, bytes) else json.dumps(body).encode())
         self.headers = headers or {}
