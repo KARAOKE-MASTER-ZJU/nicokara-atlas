@@ -158,3 +158,62 @@ export function reviewBadgeTotal(
       (video.status !== "rejected" && reported.has(video.id)),
   ).length;
 }
+
+/**
+ * 审核数据 = 审核队列 + 本地公开曲库里的待审核资源。
+ *
+ * 队列接口只返回待入库和被报错的资源（未审核的在公开曲库里，不再重复下载）。两边各有版本：
+ * 同一条记录以较新的一边为准——队列里的行属于队列读取时的版本，本页保存过的行属于保存回执的版本
+ * （`written`），公开曲库的行属于曲库版本。本页刚删除（忽略）的资源不在队列里，`written` 比曲库新时
+ * 曲库里的旧行也不再列出。
+ *
+ * 列表顺序：队列里有的按队列顺序（最早收录在前），其余按公开曲库的顺序接在后面。
+ * @param queue 队列数据（含本页保存后的记录与已排除分页）
+ * @param queueVersion 队列读取时的版本
+ * @param written 本页保存过的记录 ID → 保存回执的版本
+ * @param library 本地公开曲库
+ */
+export function mergeReviewSnapshot(
+  queue: CatalogSnapshot,
+  queueVersion: string,
+  written: ReadonlyMap<string, string>,
+  library: CatalogSnapshot,
+): CatalogSnapshot {
+  const libraryVersion = BigInt(library.version);
+  const queueIsNewer = (id: string) =>
+    BigInt(written.get(id) ?? queueVersion) > libraryVersion;
+  const writtenAfterLibrary = (id: string) => {
+    const version = written.get(id);
+    return version !== undefined && BigInt(version) > libraryVersion;
+  };
+
+  const libraryVideos = new Map(library.videos.map((v) => [v.id, v]));
+  const queued = new Set(queue.videos.map((v) => v.id));
+  const videos = queue.videos.map((video) => {
+    const public_ = libraryVideos.get(video.id);
+    return public_ && !queueIsNewer(video.id) ? public_ : video;
+  });
+  for (const video of library.videos)
+    if (
+      video.status === "unreviewed" &&
+      !queued.has(video.id) &&
+      !writtenAfterLibrary(video.id)
+    )
+      videos.push(video);
+
+  const songs = new Map(library.songs.map((song) => [song.id, song]));
+  for (const song of queue.songs)
+    if (!songs.has(song.id) || queueIsNewer(song.id)) songs.set(song.id, song);
+
+  const uploaders = new Map(library.uploaders.map((u) => [u.mid, u]));
+  for (const uploader of queue.uploaders) uploaders.set(uploader.mid, uploader);
+
+  return {
+    ...queue,
+    version:
+      BigInt(queue.version) > libraryVersion ? queue.version : library.version,
+    songs: [...songs.values()],
+    videos,
+    uploaders: [...uploaders.values()],
+  };
+}

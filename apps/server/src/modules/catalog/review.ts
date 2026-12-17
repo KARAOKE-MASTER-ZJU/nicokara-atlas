@@ -41,13 +41,17 @@ async function related(client: PoolClient, videos: CatalogVideo[]) {
   return { songs, uploaders };
 }
 
+/**
+ * 审核队列：待入库和有未处理报错的资源，以及它们关联的歌曲、UP 主和报错。
+ * 未审核的资源都在公开曲库里，网页从本地曲库取，这里不再重复返回。
+ */
 export function readReviewQueue(pool: Pool) {
   return readSnapshot(pool, async (client) => {
     const reports = await openReports(client);
     const reported = [...new Set(reports.map((r) => r.videoId))];
     const videos = (
       await client.query(
-        `SELECT ${videoColumns} FROM videos WHERE status IN ('pending','unreviewed') OR id=ANY($1)
+        `SELECT ${videoColumns} FROM videos WHERE status='pending' OR id=ANY($1)
        ORDER BY created_at,id`,
         [reported],
       )
