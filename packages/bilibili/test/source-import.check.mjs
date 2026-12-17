@@ -172,6 +172,37 @@ function favoritePage(list, folder) {
   );
 }
 
+test("收藏夹条目按 attr 判断失效：1 和 9 都算，标题没被替换时也算", async () => {
+  const media = (id, attr, title = "正常标题") => ({
+    bvid: "BV1fpv6BaE" + id,
+    title,
+    attr,
+  });
+  const result = await favoritePage({
+    code: 0,
+    data: {
+      info: { media_count: 4 },
+      medias: [
+        media("H0", 0),
+        media("H1", 1, "已失效视频"),
+        media("H9", 9),
+        media("HX", 1),
+      ],
+      has_more: false,
+    },
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(
+    result.body.items.map((item) => [item.bvid.slice(-2), item.unavailable]),
+    [
+      ["H0", false],
+      ["H1", true],
+      ["H9", true],
+      ["HX", true],
+    ],
+  );
+});
+
 test("来源名称取 UP 主昵称、合集或收藏夹标题，以及指定系列的名称", async () => {
   const list = "https://space.bilibili.com/123/lists/456";
   const reader = client(async (url) => {

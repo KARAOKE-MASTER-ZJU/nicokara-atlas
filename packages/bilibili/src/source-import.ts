@@ -30,6 +30,8 @@ interface SourceArchive {
   // UP 主投稿列表自带每个分 P 的编号和标题
   pages?: { id?: number | string; title?: string }[] | null;
   cids?: number[];
+  // 收藏夹条目的失效标记：0 正常，1 其他原因删除，9 UP 主自己删除
+  attr?: number;
 }
 interface SourcePageWire {
   page?: { total?: number };
@@ -404,9 +406,11 @@ export async function readSourcePage(
           partCount > 0
             ? { partCount }
             : {}),
+          // 只有收藏夹带 attr；其他列表靠 BV 号和标题判断
           unavailable:
             !/^BV[0-9A-Za-z]{10}$/.test(row.bvid || "") ||
-            row.title === "已失效视频",
+            row.title === "已失效视频" ||
+            (kind === "favorite" && [1, 9].includes(Number(row.attr))),
         };
       }),
       page: pn,
