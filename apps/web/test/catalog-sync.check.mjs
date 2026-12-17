@@ -79,6 +79,34 @@ test("曲库合并恢复的条目、变更的分 P 和 UP 主时与完整读取�
   );
 });
 
+test("增量缺少位置或位置无效时放弃整批，保留当前快照供全量刷新", () => {
+  const delta = {
+    mode: "delta",
+    epoch: base.epoch,
+    version: "9007199254740993",
+    uploadersUpdatedAt: null,
+    upsertedSongs: [song("a", "改名")],
+    removedSongIds: [],
+    upsertedVideos: [video("v3")],
+    removedVideoIds: [],
+    categories: null,
+    uploaders: [],
+  };
+  for (const positions of [
+    { songPositions: [] },
+    { songPositions: [-1] },
+    { videoPositions: [3] },
+    { videoPositions: [1, 2] },
+  ]) {
+    assert.equal(mergeCatalogDelta(base, { ...delta, ...positions }), null);
+  }
+  assert.equal(base.songs[0].title, "a");
+  assert.deepEqual(
+    base.videos.map((v) => v.id),
+    ["v1", "v2"],
+  );
+});
+
 test("浏览器禁止本地数据库时，缓存读写都能降级", async () => {
   await cacheCatalog(base);
   assert.equal(await readCachedCatalog(), null);

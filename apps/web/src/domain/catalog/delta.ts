@@ -28,6 +28,11 @@ function mergeRows<T extends { id: string }>(
   removed: readonly string[],
   positions?: readonly number[],
 ) {
+  if (
+    positions !== undefined &&
+    (!Array.isArray(positions) || positions.length !== changes.length)
+  )
+    return null;
   if (!changes.length && !removed.length) return base;
   const deleted = new Set(removed);
   const updates = new Map(changes.map((item) => [item.id, item]));
@@ -42,12 +47,12 @@ function mergeRows<T extends { id: string }>(
     }
   }
   if (!positions) return result.concat([...updates.values()]);
-  if (positions.length !== changes.length)
-    throw new Error("增量记录位置不完整");
   // 服务器按最终位置升序返回，先移除旧行，再按原始创建顺序插入。
+  let previous = -1;
   for (const [i, pos] of positions.entries()) {
-    if (!Number.isInteger(pos) || pos < 0 || pos > result.length)
-      throw new Error("增量记录位置越界");
+    if (!Number.isInteger(pos) || pos <= previous || pos > result.length)
+      return null;
+    previous = pos;
     result.splice(pos, 0, changes[i]!);
   }
   return result;
@@ -87,22 +92,26 @@ export function mergeCatalogDelta(
     categories: delta.categories ?? [],
     uploaders: delta.uploaders,
   });
+  const songs = mergeRows(
+    base.songs,
+    edits.songs,
+    delta.removedSongIds,
+    delta.songPositions,
+  );
+  if (!songs) return null;
+  const videos = mergeRows(
+    base.videos,
+    edits.videos,
+    delta.removedVideoIds,
+    delta.videoPositions,
+  );
+  if (!videos) return null;
   return {
     epoch: delta.epoch,
     version: delta.version,
     uploadersUpdatedAt: delta.uploadersUpdatedAt,
-    songs: mergeRows(
-      base.songs,
-      edits.songs,
-      delta.removedSongIds,
-      delta.songPositions,
-    ),
-    videos: mergeRows(
-      base.videos,
-      edits.videos,
-      delta.removedVideoIds,
-      delta.videoPositions,
-    ),
+    songs,
+    videos,
     categories: delta.categories === null ? base.categories : edits.categories,
     uploaders: mergeUploaders(base.uploaders, edits.uploaders),
   };

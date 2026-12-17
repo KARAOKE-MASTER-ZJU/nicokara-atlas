@@ -78,12 +78,12 @@ export async function cacheCatalog(
         read.onsuccess = () => {
           const value: unknown = read.result;
           const current = isRecord(value) && hasCursor(value) ? value : null;
+          // 只拒绝更旧的写入，同一版本的全量响应仍可修复损坏的快照。
           if (current?.epoch === epoch) {
             if (
               BigInt(current.version) > BigInt(version) ||
               (current.version === version &&
-                (current.uploadersUpdatedAt ?? "") >=
-                  (uploadersUpdatedAt ?? ""))
+                (current.uploadersUpdatedAt ?? "") > (uploadersUpdatedAt ?? ""))
             )
               return;
           } else if (current && current.epoch !== previousEpoch) return;
