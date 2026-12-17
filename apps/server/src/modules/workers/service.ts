@@ -61,6 +61,7 @@ function requireWorker(actor: Actor) {
 }
 
 interface VocalProgress {
+  model?: string;
   state: "running" | "paused" | "idle";
   startedAt: string | null;
   total: number;
@@ -80,7 +81,12 @@ const vocalReports = new Map<string, VocalProgress>();
 
 function parseVocalProgress(input: unknown): VocalProgress {
   if (!isRecord(input)) throw fail(400, "人声检测进度格式不正确");
-  const { state, startedAt } = input;
+  const { state, startedAt, model } = input;
+  if (
+    model !== undefined &&
+    (typeof model !== "string" || !/^[a-z0-9-]{1,40}$/.test(model))
+  )
+    throw fail(400, "人声检测模型名须为 1–40 个小写字母、数字或连字符");
   if (state !== "running" && state !== "paused" && state !== "idle")
     throw fail(400, "人声检测状态不正确");
   const count = (value: unknown) => {
@@ -100,6 +106,7 @@ function parseVocalProgress(input: unknown): VocalProgress {
   if (state !== "idle" && (!total || !Number.isFinite(start)))
     throw fail(400, "请提供检测批次的开始时间和总数");
   return {
+    ...(model !== undefined && { model }),
     state,
     startedAt: Number.isFinite(start) ? new Date(start).toISOString() : null,
     total,

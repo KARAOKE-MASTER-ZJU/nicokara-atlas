@@ -328,7 +328,7 @@ def run(atlas, fetch, load_score, stop, poll_seconds=900, policy=POLICY, once=Fa
         if current is not None:
             progress = current
         if force or last_beat is None or time.monotonic() - last_beat >= HEARTBEAT_SECONDS:
-            body = {"version": VERSION, "capabilities": [], "vocal": progress.copy()}
+            body = {"version": VERSION, "capabilities": [], "vocal": {**progress, "model": policy["model"]}}
             check(*atlas.call("POST", "/api/workers/heartbeat", body), "心跳")
             last_beat = time.monotonic()
 

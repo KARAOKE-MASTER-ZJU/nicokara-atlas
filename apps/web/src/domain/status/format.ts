@@ -59,6 +59,17 @@ const progressCount = (run: TaskRun, key: string) => {
   return typeof value === "number" ? value : 0;
 };
 
+const vocalModelNames: Readonly<Record<string, string>> = {
+  "panns-mobilenetv2": "PANNs",
+  "kim-vocal-2": "Kim",
+};
+
+/** 人声检测模型显示名；旧版 worker 未传 model 时返回空字符串 */
+export function vocalModelLabel(model?: string) {
+  if (!model) return "";
+  return vocalModelNames[model] ?? model;
+}
+
 /** 仅订阅扫描且明确记了 full: true 时视为完整扫描；旧记录没有该字段时不显示 */
 export function isFullScan(run: TaskRun) {
   return run.kind === "subscription" && run.progress.full === true;
