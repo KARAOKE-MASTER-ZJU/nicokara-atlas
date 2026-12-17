@@ -72,6 +72,11 @@ export function parseCatalog(value: unknown): CatalogSnapshot {
     throw new Error("曲库数据格式不正确");
   return {
     version: value.version,
+    ...(typeof value.epoch === "string" && { epoch: value.epoch }),
+    ...((typeof value.uploadersUpdatedAt === "string" ||
+      value.uploadersUpdatedAt === null) && {
+      uploadersUpdatedAt: value.uploadersUpdatedAt,
+    }),
     categories: (categories as unknown as Record<string, unknown>[]).map(
       readCategory,
     ),

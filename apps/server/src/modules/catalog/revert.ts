@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import type { Actor } from "@/modules/accounts/model.js";
 import { transaction } from "@/infra/db/database.js";
+import { catalogTransaction } from "./repository.js";
 import { actorKey, fail, isRecord } from "./model.js";
 import { auditId, relevantHistory, requireAuditAdmin } from "./admin-audit.js";
 import {
@@ -145,7 +146,8 @@ export async function revertBatch(pool: Pool, input: unknown, actor: Actor) {
   const protectReferences = apply && (await changesReferences(pool, ids));
   for (let attempt = 0; ; attempt++) {
     try {
-      return await transaction(pool, (client) =>
+      const run = apply ? catalogTransaction : transaction;
+      return await run(pool, (client) =>
         evaluate(client, ids, apply, actorKey(actor), protectReferences),
       );
     } catch (error) {

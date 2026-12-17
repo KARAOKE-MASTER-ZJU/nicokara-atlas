@@ -32,6 +32,52 @@ export function readSnapshot<T>(
   });
 }
 
+type PublicSnapshot = { etag: string; json: string };
+function catalogTag(meta: Awaited<ReturnType<typeof repository.catalogMeta>>) {
+  return `W/"${meta.epoch}-${meta.version}-${meta.uploadersUpdatedAt ?? "0"}"`;
+}
+
+function matches(header: string | undefined, tag: string) {
+  return header?.split(",").some((part) => {
+    const value = part.trim();
+    return value === "*" || value.replace(/^W\//, "") === tag.slice(2);
+  });
+}
+
+// 每个站点只保留一份公开快照。先查版本，只有相同版本的请求才共用正在进行的读取。
+export function publicCatalogReader(pool: Pool) {
+  let cached: PublicSnapshot | undefined;
+  let inFlight: { etag: string; result: Promise<PublicSnapshot> } | undefined;
+
+  async function build() {
+    const snapshot = await readSnapshot(pool, async (client) => {
+      // 初次查版本后可能已有写入，响应的标识必须和正文来自同一份快照。
+      const meta = await repository.catalogMeta(client);
+      const data = await repository.readAll(client, false, meta.version);
+      return { etag: catalogTag(meta), data: { ...data, ...meta } };
+    });
+    return { etag: snapshot.etag, json: JSON.stringify(snapshot.data) };
+  }
+
+  return async (
+    ifNoneMatch?: string,
+  ): Promise<{ etag: string; json?: string }> => {
+    const etag = catalogTag(await repository.catalogMeta(pool));
+    if (matches(ifNoneMatch, etag)) return { etag };
+    if (cached?.etag === etag) return cached;
+    if (inFlight?.etag === etag) return inFlight.result;
+    const result = build();
+    inFlight = { etag, result };
+    try {
+      const snapshot = await result;
+      if (inFlight?.result === result) cached = snapshot;
+      return snapshot;
+    } finally {
+      if (inFlight?.result === result) inFlight = undefined;
+    }
+  };
+}
+
 const entities = new Set<Entity>(["song", "video", "category"]);
 
 /** 未处理的报错（编辑者查看） */

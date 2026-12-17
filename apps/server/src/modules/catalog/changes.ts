@@ -37,6 +37,7 @@ type Snapshot = CatalogSong | CatalogVideo | CatalogCategory;
 type Fields = Record<string, unknown>;
 
 interface Context {
+  audit: repository.AuditEntry[];
   client: PoolClient;
   actor: string;
   keyActor: Actor | undefined;
@@ -92,12 +93,6 @@ function initialStatus(
 const prefixes = { song: "s", video: "v", category: "c" } as const;
 const labels = { song: "歌曲", video: "资源", category: "分类" } as const;
 const MAX_CHANGES = 1000;
-
-/** 记录与快照中可比较的业务字段（不含 updatedAt） */
-function same(a: Snapshot, b: Snapshot) {
-  const strip = ({ updatedAt: _, ...rest }: Snapshot) => rest;
-  return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
-}
 
 async function checkCategories(
   { client }: Context,
@@ -208,7 +203,7 @@ async function create(
   if (entity === "song" && categoryIds?.length)
     await repository.replaceCategories(client, id, categoryIds);
   const after = (await repository.readOne(client, entity, id))!;
-  await repository.writeAudit(client, {
+  context.audit.push({
     actor,
     action: "create",
     entity,
@@ -291,6 +286,16 @@ async function update(
     if (entity === "video" && previous !== columns.status)
       extra.reviewed_by = actor;
   }
+  // 没有业务变化时不刷新时间戳，否则曲库内容会在同一版本下改变。
+  if (
+    isDeepStrictEqual(current, { ...current, ...columns }) &&
+    (!categoryIds ||
+      isDeepStrictEqual(
+        new Set(categoryIds),
+        new Set((current as CatalogSong).categoryIds),
+      ))
+  )
+    return current;
   try {
     await repository.updateOne(client, entity, current.id, columns, extra);
   } catch (error) {
@@ -302,8 +307,7 @@ async function update(
   if (entity === "video" && extra.reviewed_by && columns.status === "rejected")
     await repository.resolveReports(client, [current.id], actor);
   const after = (await repository.readOne(client, entity, current.id))!;
-  if (same(after, current)) return after;
-  await repository.writeAudit(client, {
+  context.audit.push({
     actor,
     action: "update",
     entity,
@@ -343,7 +347,7 @@ async function remove(context: Context, entity: Entity, current: Snapshot) {
     };
     await repository.deleteOne(client, entity, current.id);
   }
-  await repository.writeAudit(client, {
+  context.audit.push({
     actor,
     action: "delete",
     entity,
@@ -386,14 +390,15 @@ interface LevelOrder {
 }
 /** 写入一层的新位置并记一条日志；没有变化时什么也不做 */
 async function writeLevel(
-  { client, actor }: Context,
+  context: Context,
   parentId: string | null,
   before: repository.CategoryPosition[],
   after: repository.CategoryPosition[],
 ) {
   if (JSON.stringify(before) === JSON.stringify(after)) return;
+  const { client, actor } = context;
   await repository.setPositions(client, after);
-  await repository.writeAudit(client, {
+  context.audit.push({
     actor,
     action: "reorder",
     entity: "category",
@@ -539,7 +544,8 @@ export async function applyChanges(
     // 分类移动和删除也会先锁行，统一先拿表锁，避免和改名、导入互相等待。
     if (changes.some(isCategoryChange)) await lockCategoryNames(client);
     const categoryEdits = new Map<string, number>();
-    const context = {
+    const context: Context = {
+      audit: [],
       client,
       actor: key,
       keyActor: actor.kind === "key" ? actor : undefined,
@@ -578,9 +584,10 @@ export async function applyChanges(
       client,
       records.map((record) => record.id),
     );
+    await repository.writeAudits(client, context.audit);
     return { version: await repository.currentVersion(client), records };
   };
-  return "release" in db ? write(db) : transaction(db, write);
+  return "release" in db ? write(db) : repository.catalogTransaction(db, write);
 }
 
 /**

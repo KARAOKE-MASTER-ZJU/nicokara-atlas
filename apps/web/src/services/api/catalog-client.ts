@@ -1,10 +1,12 @@
 import type {
   CatalogChange,
+  CatalogCursor,
+  CatalogDelta,
   CatalogChangeResult,
 } from "@atlas/shared/rules/catalog";
 import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 import { parseCatalog } from "@/domain/catalog/snapshot.ts";
-import { apiRequest } from "./http.ts";
+import { apiRequest, ApiError } from "./http.ts";
 
 /**
  * 读取整个曲库
@@ -12,8 +14,29 @@ import { apiRequest } from "./http.ts";
  */
 export async function readCatalog(all = false): Promise<CatalogSnapshot> {
   return parseCatalog(
-    await apiRequest("/library" + (all ? "?all=1" : ""), { cache: "no-store" }),
+    await apiRequest("/library" + (all ? "?all=1" : ""), {
+      cache: all ? "no-store" : "no-cache",
+    }),
   );
+}
+
+export async function readCatalogDelta(
+  cursor: CatalogCursor,
+): Promise<CatalogDelta | null> {
+  const params = new URLSearchParams({
+    since: cursor.version,
+    epoch: cursor.epoch,
+  });
+  if (cursor.uploadersUpdatedAt)
+    params.set("uploadersSince", cursor.uploadersUpdatedAt);
+  try {
+    return (await apiRequest("/library/delta?" + params, {
+      cache: "no-store",
+    })) as CatalogDelta;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 /** 在一个事务中保存一批修改；任何一条失败则整批不生效 */

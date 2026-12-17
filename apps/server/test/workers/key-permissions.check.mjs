@@ -129,6 +129,7 @@ test("两个人声程序写入各自的分数，人工改人声保留分数，�
   const panns = await worker(["vocal"], []);
   const kim = await worker(["vocal"], []);
   const url = "/videos/v_a1";
+  const before = (await call("GET", "/library")).body;
   const at = "2026-12-16T09:46:57.123456+00:00";
   const first = { "panns-mobilenetv2": { mean: null, at } };
   const second = {
@@ -151,6 +152,16 @@ test("两个人声程序写入各自的分数，人工改人声保留分数，�
     false,
     "公开曲库不返回人声分数",
   );
+  const delta = await call(
+    "GET",
+    "/library/delta?" +
+      new URLSearchParams({ since: before.version, epoch: before.epoch }),
+  );
+  assert.equal(delta.status, 200);
+  assert.equal(delta.body.mode, "delta");
+  const changed = delta.body.upsertedVideos.find((v) => v.id === "v_a1");
+  assert.ok(changed, "改过人声的资源出现在增量里");
+  assert.equal("vocalScores" in changed, false, "增量同样不返回人声分数");
   const replacement = { "panns-mobilenetv2": { mean: 0.061, at } };
   await panns("PATCH", url, { vocalScores: replacement });
   const after = (await call("GET", "/library?all=1")).body.videos.find(

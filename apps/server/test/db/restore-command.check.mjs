@@ -63,7 +63,17 @@ test("正式恢复把最新备份写进空库，返回备份文件和实际库�
     { id: 2, title: "第二首" },
   ];
   const latest = await archive("2026-01-02", rows);
-  const result = await restore(options);
+  const result = await restore({
+    ...options,
+    execute: async (...args) => {
+      await options.execute(...args);
+      await db.exec(
+        "CREATE TABLE catalog_meta(epoch text); INSERT INTO catalog_meta VALUES('old')",
+      );
+    },
+  });
+  const meta = await db.query("SELECT epoch FROM catalog_meta");
+  assert.notEqual(meta.rows[0].epoch, "old", "恢复后不再沿用备份的增量游标");
   assert.equal(result.success, true);
   assert.equal(result.database, name);
   assert.equal(result.localBackup, latest);

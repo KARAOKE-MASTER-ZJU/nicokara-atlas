@@ -27,6 +27,8 @@ export interface Resource extends CatalogVideo {
 }
 
 export interface CatalogSnapshot {
+  readonly epoch?: string;
+  readonly uploadersUpdatedAt?: string | null;
   readonly version: string;
   readonly categories: readonly Category[];
   readonly songs: readonly Song[];

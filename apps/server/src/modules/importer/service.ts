@@ -10,7 +10,8 @@ import {
 } from "./reviews.js";
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { transaction, type DatabaseQuery } from "@/infra/db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import { catalogTransaction } from "@/modules/catalog/repository.js";
 import type { Actor } from "@/modules/accounts/model.js";
 import { applyChanges } from "@/modules/catalog/changes.js";
 import {
@@ -557,7 +558,7 @@ async function importCatalog(pool: Pool, id: string, actor: Actor) {
   for (let i = 0; i < claimed.songs.length; i += SONGS_PER_BATCH) {
     const batch = claimed.songs.slice(i, i + SONGS_PER_BATCH);
     try {
-      const added = await transaction(pool, (client) =>
+      const added = await catalogTransaction(pool, (client) =>
         importBatch(client, batch, actor),
       );
       created += added;
