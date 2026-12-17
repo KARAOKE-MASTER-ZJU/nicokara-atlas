@@ -1,4 +1,5 @@
-import type { PoolClient } from "pg";
+import type { Pool, PoolClient } from "pg";
+import { transaction } from "@/infra/db/database.js";
 import type {
   CatalogCategory,
   CatalogSong,
@@ -15,7 +16,7 @@ export const songColumns = `${songFields},
   coalesce((SELECT array_agg(category_id ORDER BY category_id) FROM song_categories WHERE song_id=songs.id),'{}') AS category_ids`;
 export const videoColumns = `id,bvid,page,cid,song_id,title,part_title,uploader_mid,duration_sec,
   priority,status,vocal,vocal_scores,available,source,source_tags,keywords,note,${stamp}`;
-const categoryColumns = `id,name,aliases,parent_id,position,${stamp}`;
+export const categoryColumns = `id,name,aliases,parent_id,position,${stamp}`;
 export const uploaderColumns = `mid,name,${stamp}`;
 
 type Row = Record<string, unknown>;
@@ -72,6 +73,13 @@ export const toUploader = (row: Row): CatalogUploader => ({
   name: row.name as string,
   updatedAt: row.updated_at as string,
 });
+
+// 在取行锁、分配日志编号之前串行化写入，让已提交的最大日志编号可用作同步游标。
+export async function lockCatalogWrite(client: PoolClient) {
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtextextended('nicokara-atlas:catalog-write', 0))",
+  );
+}
 
 export async function catalogMeta(db: DatabaseQuery) {
   const result = await db.query<{
@@ -458,17 +466,20 @@ export async function deleteOne(
  * 收录时登记 UP 主：没有就新建；已有且读到的名字非空、和现在不同时更新名字。
  * 名字只来自 B 站，不能手动修改，也不写操作日志
  */
-export async function rememberUploader(
-  db: DatabaseQuery,
-  mid: number,
-  name: string,
-) {
-  await db.query(
-    `INSERT INTO uploaders(mid,name) VALUES($1,$2)
-      ON CONFLICT (mid) DO UPDATE SET name=EXCLUDED.name,updated_at=clock_timestamp()
-      WHERE EXCLUDED.name<>'' AND uploaders.name<>EXCLUDED.name`,
-    [mid, name.trim()],
-  );
+export async function rememberUploader(pool: Pool, mid: number, name: string) {
+  // UP 主不写操作日志，时间戳必须随提交严格递增，避免同时改名时跳过后提交的记录。
+  await transaction(pool, async (client) => {
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('nicokara-atlas:uploaders-write', 0))",
+    );
+    await client.query(
+      `INSERT INTO uploaders(mid,name,updated_at)
+       VALUES($1,$2,greatest(clock_timestamp(),(SELECT max(updated_at) FROM uploaders)+interval '1 microsecond'))
+       ON CONFLICT (mid) DO UPDATE SET name=EXCLUDED.name,updated_at=EXCLUDED.updated_at
+       WHERE EXCLUDED.name<>'' AND uploaders.name<>EXCLUDED.name`,
+      [mid, name.trim()],
+    );
+  });
 }
 
 /** 记一条报错 */

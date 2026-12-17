@@ -539,6 +539,7 @@ export async function applyChanges(
   // 额度留给之后的挂歌和编辑
   if (!collected) useQuota(actor, changes.length);
   const write = async (client: PoolClient) => {
+    await repository.lockCatalogWrite(client);
     // 分类移动和删除也会先锁行，统一先拿表锁，避免和改名、导入互相等待。
     if (changes.some(isCategoryChange)) await lockCategoryNames(client);
     const categoryEdits = new Map<string, number>();

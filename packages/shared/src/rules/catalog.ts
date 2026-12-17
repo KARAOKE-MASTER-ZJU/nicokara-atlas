@@ -100,6 +100,27 @@ export interface CatalogDocument {
   readonly uploaders: readonly CatalogUploader[];
 }
 
+export interface CatalogCursor {
+  readonly epoch: string;
+  readonly version: string;
+  readonly uploadersUpdatedAt: string | null;
+}
+
+export type CatalogDelta =
+  | { readonly mode: "reset"; readonly epoch: string; readonly version: string }
+  | (CatalogCursor & {
+      readonly mode: "delta";
+      readonly upsertedSongs: readonly CatalogSong[];
+      readonly removedSongIds: readonly string[];
+      readonly upsertedVideos: readonly CatalogVideo[];
+      readonly removedVideoIds: readonly string[];
+      // 新出现的行在公开曲库中的位置。只更新原有行时不需要重新定位。
+      readonly songPositions?: readonly number[];
+      readonly videoPositions?: readonly number[];
+      readonly categories: readonly CatalogCategory[] | null;
+      readonly uploaders: readonly CatalogUploader[];
+    });
+
 export type SongFields = Partial<
   Pick<
     CatalogSong,

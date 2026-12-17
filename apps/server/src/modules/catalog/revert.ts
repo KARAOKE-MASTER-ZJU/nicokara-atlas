@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import type { Actor } from "@/modules/accounts/model.js";
 import { transaction } from "@/infra/db/database.js";
+import { lockCatalogWrite } from "./repository.js";
 import { actorKey, fail, isRecord } from "./model.js";
 import { auditId, relevantHistory, requireAuditAdmin } from "./admin-audit.js";
 import {
@@ -70,6 +71,7 @@ async function evaluate(
       ? "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
       : "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
   );
+  if (apply) await lockCatalogWrite(client);
   // 收藏和偏好可以在曲库行本身没有变化时写入。涉及关系的批次先等这些写入结束，再取快照，
   // 避免在旧快照里判定「没有引用」后删掉新收藏或留下错挂的偏好。只改曲名等字段用目标行锁即可。
   if (protectReferences)

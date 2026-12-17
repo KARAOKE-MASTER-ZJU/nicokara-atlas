@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "vite";
+import { checkCatalogSync } from "./catalog-sync.mjs";
 import { chromium } from "playwright";
 import { fileURLToPath } from "node:url";
 
@@ -387,6 +388,7 @@ try {
     ],
   };
 
+  await checkCatalogSync(browser, origin, sampleLibrary);
   await bindPage.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();

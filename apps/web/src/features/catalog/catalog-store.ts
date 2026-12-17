@@ -5,11 +5,19 @@ import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 import { indexCatalog } from "@/domain/catalog/index.ts";
 import { catalogForReading } from "@/domain/catalog/snapshot.ts";
 import { loadCatalogSeed } from "@/services/api/catalog-seed.ts";
-import { readCatalog } from "@/services/api/catalog-client.ts";
+import {
+  readCatalog,
+  readCatalogDelta,
+} from "@/services/api/catalog-client.ts";
+import { hasCursor, mergeCatalogDelta } from "@/domain/catalog/delta.ts";
+import {
+  readCachedCatalog,
+  cacheCatalog,
+} from "@/services/storage/catalog-cache.ts";
 
 type LoadState = "loading" | "ready" | "error";
 
-// 曲库以服务器为准：启动时读取一次，保存修改后重新读取
+// 联网时先显示本机的公开快照，再按服务器版本同步。隔离模式只读示例。
 export const useCatalogStore = defineStore("catalog", () => {
   const saved = shallowRef<CatalogSnapshot>(emptyCatalog);
   const snapshot = computed(() => catalogForReading(saved.value));
@@ -20,11 +28,26 @@ export const useCatalogStore = defineStore("catalog", () => {
   const online = ref(false);
   let loading: Promise<void> = Promise.resolve();
 
+  async function sync(base: CatalogSnapshot) {
+    if (hasCursor(base)) {
+      const delta = await readCatalogDelta(base);
+      if (delta) {
+        const next = mergeCatalogDelta(base, delta);
+        if (next) return next;
+      }
+    }
+    return readCatalog();
+  }
+
   async function load() {
     try {
-      saved.value = online.value
-        ? await readCatalog()
-        : await loadCatalogSeed();
+      const base = saved.value;
+      const next = online.value ? await sync(base) : await loadCatalogSeed();
+      if (next !== base) {
+        saved.value = next;
+        if (online.value && hasCursor(next))
+          void cacheCatalog(next, base.epoch);
+      }
       state.value = "ready";
       error.value = "";
     } catch (cause) {
@@ -35,7 +58,16 @@ export const useCatalogStore = defineStore("catalog", () => {
 
   function initialize(connected: boolean) {
     online.value = connected;
-    return (loading = load());
+    return (loading = (async () => {
+      if (connected) {
+        const cached = await readCachedCatalog();
+        if (cached) {
+          saved.value = cached;
+          state.value = "ready";
+        }
+      }
+      await load();
+    })());
   }
 
   /** 重新读取服务器上的曲库，例如保存修改之后 */

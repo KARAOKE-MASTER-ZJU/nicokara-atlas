@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
+import { readCatalogDelta } from "@/modules/catalog/delta.js";
 import { applyChanges } from "@/modules/catalog/changes.js";
 import { readReviewQueue, readExcluded } from "@/modules/catalog/review.js";
 import {
@@ -41,6 +42,15 @@ export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
     if (json === undefined) return reply.code(304).send();
     return reply.type("application/json; charset=utf-8").send(json);
   });
+
+  app.get<QueryRoute>("/api/library/delta", async (request) =>
+    readCatalogDelta(
+      pool,
+      queryValue(request.query, "since"),
+      queryValue(request.query, "epoch"),
+      queryValue(request.query, "uploadersSince"),
+    ),
+  );
 
   app.get("/api/review/queue", async (request) => {
     requireEditor(await account(pool, request));

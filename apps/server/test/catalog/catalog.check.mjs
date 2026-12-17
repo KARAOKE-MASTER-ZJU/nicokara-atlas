@@ -133,6 +133,130 @@ test("公开曲库并发读取共用快照，条件请求只在版本和 UP 主�
   );
 });
 
+test("增量按当前公开状态返回完整记录、删除编号和独立改名的 UP 主", async (t) => {
+  const { api, db, library, save } = await setup();
+  t.after(async () => {
+    await api.close();
+    await db.end();
+  });
+  const delta = async (snapshot) => {
+    const q = new URLSearchParams({
+      since: snapshot.version,
+      epoch: snapshot.epoch,
+    });
+    if (snapshot.uploadersUpdatedAt)
+      q.set("uploadersSince", snapshot.uploadersUpdatedAt);
+    const r = await api.inject({ url: "/api/library/delta?" + q });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.headers["cache-control"], "no-store");
+    return r.json();
+  };
+  const write = async (changes) => {
+    const r = await save(changes);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  };
+  const empty = await library();
+  await db.query("INSERT INTO uploaders(mid,name) VALUES(12,'字幕组')");
+  await write([
+    { type: "category.create", id: "c_a", data: { name: "企划" } },
+    {
+      type: "song.create",
+      id: "s_a",
+      data: { title: "歌", categoryIds: ["c_a"] },
+    },
+    {
+      type: "video.create",
+      id: "v_a",
+      data: {
+        bvid: "BV1xx411c7mD",
+        cid: 11,
+        page: 1,
+        title: "甲",
+        uploaderMid: 12,
+      },
+    },
+    {
+      type: "video.create",
+      id: "v_b",
+      data: { bvid: "BV1xx411c7mD", cid: 12, page: 2, title: "乙" },
+    },
+    {
+      type: "video.create",
+      id: "v_c",
+      data: { bvid: "BV1xx411c7mD", cid: 13, page: 3, title: "丙" },
+    },
+  ]);
+  const first = await library(),
+    added = await delta(empty);
+  assert.equal(added.mode, "delta");
+  assert.deepEqual(added.upsertedSongs, first.songs);
+  assert.deepEqual(added.upsertedVideos, first.videos);
+  assert.deepEqual(added.categories, first.categories);
+  assert.deepEqual(added.uploaders, first.uploaders);
+  await write([
+    { type: "song.update", id: "s_a", data: { status: "excluded" } },
+    { type: "video.update", id: "v_a", data: { status: "pending" } },
+    { type: "video.update", id: "v_b", data: { status: "rejected" } },
+    { type: "video.delete", id: "v_c" },
+  ]);
+  const hidden = await delta(first);
+  assert.deepEqual(hidden.removedVideoIds, ["v_a", "v_b", "v_c"]);
+  assert.deepEqual(hidden.removedSongIds, ["s_a"]);
+  assert.deepEqual(hidden.upsertedVideos, []);
+  assert.equal(hidden.categories, null);
+  await write([
+    { type: "video.update", id: "v_a", data: { status: "reviewed" } },
+    { type: "video.update", id: "v_a", data: { note: "最后一次" } },
+    {
+      type: "song.update",
+      id: "s_a",
+      data: { status: "active", categoryIds: [] },
+    },
+  ]);
+  const restored = await delta(hidden),
+    full = await library();
+  assert.deepEqual(restored.upsertedVideos, full.videos);
+  assert.deepEqual(restored.upsertedSongs, full.songs);
+  assert.deepEqual(restored.uploaders, full.uploaders);
+  await db.query(
+    "UPDATE uploaders SET name='新名字',updated_at=clock_timestamp() WHERE mid=12",
+  );
+  const renamed = await delta(restored);
+  assert.equal(renamed.version, restored.version);
+  assert.deepEqual(renamed.uploaders, (await library()).uploaders);
+  assert.deepEqual((await delta(renamed)).uploaders, []);
+  await write([{ type: "category.delete", id: "c_a" }]);
+  assert.equal((await delta(renamed)).mode, "reset");
+  const afterCategory = await library();
+  await write([{ type: "song.delete", id: "s_a" }]);
+  assert.equal((await delta(afterCategory)).mode, "reset");
+});
+
+test("增量游标无效或超过 500 条日志时要求重新读库", async (t) => {
+  const { db, api, library } = await setup();
+  t.after(async () => {
+    await api.close();
+    await db.end();
+  });
+  const { epoch } = await library();
+  const mode = async (since, e = epoch) => {
+    const response = await api.inject({
+      url: "/api/library/delta?" + new URLSearchParams({ since, epoch: e }),
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json().mode;
+  };
+  for (const since of ["", "-1", "1.2", "0x1", "1", "99999999999999999999"])
+    assert.equal(await mode(since), "reset");
+  assert.equal(await mode("0", "other"), "reset");
+  await db.query(`INSERT INTO audit_log(actor,action,entity,entity_id)
+    SELECT 'system','update','video','v_one' FROM generate_series(1,501)`);
+  assert.equal(await mode("1"), "delta");
+  assert.equal(await mode("0"), "reset");
+  await db.query("DELETE FROM audit_log WHERE id=500");
+  assert.equal(await mode("500"), "reset", "不存在的版本不用于合并");
+});
+
 test("anyone can read the library; only signed-in editors can change it", async () => {
   const { db, call, library } = await setup();
   try {

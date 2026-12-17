@@ -125,6 +125,19 @@ export async function restore({
     await pool.end();
   }
   const source = await restoreArchive({ env, pg, file, execute });
+  // 恢复后操作日志编号可能再次出现，强制旧浏览器重新读取曲库。旧备份在升级时初始化。
+  const restored = poolFactory(env.DATABASE_URL);
+  try {
+    const meta = await restored.query(
+      "SELECT to_regclass('public.catalog_meta') AS name",
+    );
+    if (meta.rows[0].name)
+      await restored.query(
+        "UPDATE catalog_meta SET epoch=gen_random_uuid()::text",
+      );
+  } finally {
+    await restored.end();
+  }
   return { success: true, database: pg.PGDATABASE, ...source };
 }
 
