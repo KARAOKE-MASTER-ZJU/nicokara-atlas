@@ -222,9 +222,12 @@ function lastJob(source: ImportSource) {
 }
 function jobProgress(job: WorkerJob) {
   const run = runs.value.find((item) => item.id === job.runId);
-  const total = run?.progress.total ?? 0;
+  const total =
+    typeof run?.progress.total === "number" ? run.progress.total : 0;
   if (!total) return null;
-  const done = Math.min(run!.progress.done ?? 0, total);
+  const rawDone =
+    typeof run?.progress.done === "number" ? run.progress.done : 0;
+  const done = Math.min(rawDone, total);
   return { done, total, percent: Math.floor((done / total) * 100) };
 }
 const canCollect = (source: ImportSource) =>
