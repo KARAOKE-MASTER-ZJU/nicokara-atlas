@@ -1058,6 +1058,90 @@ test("订阅列表里出现的视频算作刚确认过，失效检查不再查�
   }
 });
 
+test("订阅列表里显示失效的资源清掉检查时间，下一轮失效检查最先查它；不可用和已排除的不动", async () => {
+  for (const kind of ["uploader", "season"]) {
+    const { db, call, library, bilibili } = await setup();
+    try {
+      const ids = {
+        A: "BV1aa411c7mA",
+        B: "BV1bb411c7mB",
+        C: "BV1cc411c7mC",
+        D: "BV1dd411c7mD",
+      };
+      for (const [name, bvid] of Object.entries(ids))
+        bilibili.upload(bvid, name + " 卡拉OK");
+      await call("POST", "/submissions", { links: Object.values(ids) });
+      await db.query(
+        "UPDATE videos SET available=false,unavailable_reason='视频已失效' WHERE bvid=$1",
+        [ids.C],
+      );
+      await db.query("UPDATE videos SET status='rejected' WHERE bvid=$1", [
+        ids.D,
+      ]);
+      // 都刚检查过：不改的话一个都不到复查时间
+      await db.query("UPDATE videos SET checked_at=now()");
+      const before = (await library()).videos.length;
+      // 列表里只有 A 正常；B、C、D 和库里没有的 E 都显示失效
+      const items = [
+        { bvid: ids.A, title: "A 卡拉OK" },
+        ...[ids.B, ids.C, ids.D, "BV1ee411c7mE"].map((bvid) => ({
+          bvid,
+          title: "已失效视频",
+          unavailable: true,
+        })),
+      ];
+      if (kind === "uploader")
+        bilibili.readers.source = async ({ page }) => ({
+          page,
+          finished: true,
+          items,
+        });
+      else
+        bilibili.readers.collection = async () => ({
+          items,
+          page: 1,
+          total: items.length,
+          finished: true,
+        });
+      await call("POST", "/subscriptions", {
+        link:
+          kind === "uploader"
+            ? "https://space.bilibili.com/101"
+            : "https://space.bilibili.com/101/lists/456?type=season",
+      });
+      assert.deepEqual(
+        await runDueSubscription(db, bilibili.readers),
+        { found: 1, created: 0, reviewing: 0, known: 1, failed: 0 },
+        "失效条目不收录、不计数",
+      );
+      const { rows } = await db.query(
+        "SELECT bvid,checked_at IS NULL AS cleared FROM videos ORDER BY bvid",
+      );
+      assert.deepEqual(
+        rows.map((row) => [row.bvid, row.cleared]),
+        [
+          [ids.A, false],
+          [ids.B, true],
+          [ids.C, false],
+          [ids.D, false],
+        ],
+        kind,
+      );
+      assert.equal((await library()).videos.length, before);
+      // 扫描本身不改可用状态；失效检查读详情确认后才标为不可用
+      assert.equal(
+        (await library()).videos.find((v) => v.bvid === ids.B).available,
+        true,
+      );
+      bilibili.readers.availability = allGone;
+      await check(db, bilibili.readers);
+      assert.deepEqual(await unavailable(library), [ids.B, ids.C], kind);
+    } finally {
+      await db.end();
+    }
+  }
+});
+
 test("一次失效检查把到期的资源全部查完；没到运行间隔不会再跑，手动可以立即跑", async () => {
   const { db, call, library, bilibili } = await setup();
   try {

@@ -129,6 +129,19 @@ export async function confirmListed(pool: Pool, bvids: readonly string[]) {
   );
 }
 
+/**
+ * 来源列表里显示失效的资源：清掉检查时间，下一轮失效检查最先查它（按 checked_at NULLS FIRST）。
+ * 列表上的失效标记不如详情可靠，是否失效仍由失效检查读详情判定；已不可用和已排除的不动。
+ */
+export async function recheckSoon(pool: Pool, bvids: readonly string[]) {
+  if (!bvids.length) return;
+  await pool.query(
+    `UPDATE videos SET checked_at=NULL
+      WHERE bvid=ANY($1) AND available AND status<>'rejected' AND checked_at IS NOT NULL`,
+    [bvids],
+  );
+}
+
 // 本进程里同一时间只跑一次检查（后台循环与手动触发共用）
 let active = false;
 export const availabilityRunning = () => active;
