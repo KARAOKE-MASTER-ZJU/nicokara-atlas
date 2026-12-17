@@ -54,19 +54,30 @@ export function runTitle(run: TaskRun) {
   return "手动添加";
 }
 
+const progressCount = (run: TaskRun, key: string) => {
+  const value = run.progress[key];
+  return typeof value === "number" ? value : 0;
+};
+
+/** 仅订阅扫描且明确记了 full: true 时视为完整扫描；旧记录没有该字段时不显示 */
+export function isFullScan(run: TaskRun) {
+  return run.kind === "subscription" && run.progress.full === true;
+}
+
 /** 进行中任务右上角的进度：失效检查是百分比，订阅扫描不知道总页数，写已读几页 */
 export function runAnchor(run: TaskRun) {
   if (run.kind === "availability") {
-    const due = run.progress.due ?? 0;
-    const done = run.progress.processed ?? 0;
+    const due = progressCount(run, "due");
+    const done = progressCount(run, "processed");
     return (due ? Math.floor((Math.min(done, due) / due) * 100) : 0) + "%";
   }
   if (run.kind === "subscription")
-    return "已读 " + (run.progress.pages ?? 0) + " 页";
-  const total = run.progress.total ?? 0;
+    return "已读 " + progressCount(run, "pages") + " 页";
+  const total = progressCount(run, "total");
   if (run.kind === "job" && total)
     return (
-      Math.floor((Math.min(run.progress.done ?? 0, total) / total) * 100) + "%"
+      Math.floor((Math.min(progressCount(run, "done"), total) / total) * 100) +
+      "%"
     );
   return "";
 }
@@ -81,12 +92,16 @@ export function acquiredCounts(created: number, reviewing?: number, unit = "") {
 
 /** 一条记录的结果数字；为 0 的次要项不写 */
 export function runSummary(run: TaskRun) {
-  const p = (key: string) => run.progress[key] ?? 0;
+  const p = (key: string) => progressCount(run, key);
   const optional = (label: string, key: string) =>
     p(key) ? label + " " + p(key) : "";
   if (run.kind === "job")
     return p("total") ? "已处理 " + p("done") + " / " + p("total") : "";
-  const acquired = acquiredCounts(p("created"), run.progress.reviewing);
+  const reviewing =
+    typeof run.progress.reviewing === "number"
+      ? run.progress.reviewing
+      : undefined;
+  const acquired = acquiredCounts(p("created"), reviewing);
   const parts =
     run.kind === "availability"
       ? [

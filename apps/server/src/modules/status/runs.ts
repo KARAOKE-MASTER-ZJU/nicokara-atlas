@@ -1,8 +1,9 @@
 import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
+import { queuedFullSql } from "@/modules/subscriptions/settings.js";
 
 export type RunKind = "subscription" | "availability" | "submission" | "job";
-export type RunProgress = Record<string, number>;
+export type RunProgress = Record<string, number | boolean>;
 
 // 一条记录最多挂这么多个资源；更多的只计数
 const MAX_VIDEO_IDS = 500;
@@ -72,7 +73,8 @@ export async function closeInterruptedRuns(db: DatabaseQuery) {
   await db.query(
     `UPDATE task_runs SET status='failed',error='服务重启，扫描中断',finished_at=now()
       WHERE status='running' AND kind NOT IN ('availability','job');
-     UPDATE subscriptions SET running_since=NULL,queued=enabled WHERE running_since IS NOT NULL`,
+     UPDATE subscriptions SET running_since=NULL,queued=enabled,queued_full=${queuedFullSql}
+       WHERE running_since IS NOT NULL`,
   );
 }
 

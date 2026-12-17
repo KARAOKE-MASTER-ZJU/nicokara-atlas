@@ -9,13 +9,18 @@ export interface TaskRun {
   // 访客看不到手动添加的提交人（为 null）
   readonly label: string | null;
   readonly status: "running" | "done" | "failed" | "stopped";
-  readonly progress: Readonly<Record<string, number>>;
+  readonly progress: Readonly<Record<string, number | boolean>>;
   readonly videoCount: number;
   // 失败时访客拿到空字符串，管理员拿到原文
   readonly error: string | null;
   readonly startedAt: string;
   readonly updatedAt: string;
   readonly finishedAt: string | null;
+}
+
+export interface QueuedSubscription {
+  readonly name: string;
+  readonly full: boolean;
 }
 
 export interface VocalWorker {
@@ -57,7 +62,7 @@ export interface SiteStatus {
     readonly vocalUnknown: number;
   };
   readonly running: readonly TaskRun[];
-  readonly queuedSubscriptions: readonly string[];
+  readonly queuedSubscriptions: readonly QueuedSubscription[];
   readonly vocalWorkers: readonly VocalWorker[];
   readonly availability: {
     readonly pausedUntil: string | null;

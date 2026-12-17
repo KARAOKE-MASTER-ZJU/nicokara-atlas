@@ -22,6 +22,7 @@ export interface Subscription {
   readonly intervalHours: number;
   readonly running: boolean;
   readonly queuePosition: number | null;
+  readonly queuedFull: boolean;
   readonly lastStopped: boolean;
   readonly lastRunAt: string | null;
   readonly lastResult: ScanResult | null;

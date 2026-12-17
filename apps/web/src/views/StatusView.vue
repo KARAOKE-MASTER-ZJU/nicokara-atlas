@@ -13,6 +13,7 @@ import {
   ago,
   clock,
   duration,
+  isFullScan,
   remain,
   runAnchor,
   runSummary,
@@ -272,14 +273,19 @@ const kindIcon = {
   job: "server",
 } as const;
 
+const progressNumber = (value: number | boolean | undefined) =>
+  typeof value === "number" ? value : 0;
+
 function progressOf(run: TaskRun) {
   if (run.kind === "job") {
-    const total = run.progress.total ?? 0;
-    return total ? Math.min((run.progress.done ?? 0) / total, 1) : null;
+    const total = progressNumber(run.progress.total);
+    return total
+      ? Math.min(progressNumber(run.progress.done) / total, 1)
+      : null;
   }
   if (run.kind !== "availability") return null;
-  const due = run.progress.due ?? 0;
-  return due ? Math.min((run.progress.processed ?? 0) / due, 1) : 0;
+  const due = progressNumber(run.progress.due);
+  return due ? Math.min(progressNumber(run.progress.processed) / due, 1) : 0;
 }
 
 function vocalProgressOf(worker: VocalWorker) {
@@ -597,6 +603,9 @@ const songText = (video: RunVideo) =>
                 ><AtlasIcon :name="kindIcon[run.kind]"
               /></span>
               <strong class="live-title">{{ runTitle(run) }}</strong>
+              <span v-if="isFullScan(run)" class="full-scan-label"
+                >完整扫描</span
+              >
               <span class="live-right">
                 <span class="live-anchor">{{ runAnchor(run) }}</span>
                 <span class="live-time">{{ ago(run.startedAt, now) }}开始</span>
@@ -711,12 +720,17 @@ const songText = (video: RunVideo) =>
             <span class="queue-label"><AtlasIcon name="clock" />排队中</span>
             <ol class="queue-names">
               <li
-                v-for="(name, index) in queuedSubscriptions"
-                :key="index + ':' + name"
+                v-for="(item, index) in queuedSubscriptions"
+                :key="index + ':' + item.name"
                 class="queue-pill"
+                :class="{ 'is-full': item.full }"
+                :data-queue-full="item.full ? 'true' : undefined"
               >
                 <span class="queue-idx">{{ index + 1 }}</span
-                ><span>{{ name }}</span>
+                ><span class="queue-name" :title="item.name">{{
+                  item.name
+                }}</span
+                ><span v-if="item.full" class="queue-mode">完整</span>
               </li>
             </ol>
           </div>
@@ -779,6 +793,9 @@ const songText = (video: RunVideo) =>
                   v-if="run.kind === 'submission' && run.label"
                   class="actor-tag"
                   >{{ run.label }}</span
+                >
+                <span v-if="isFullScan(run)" class="full-scan-label"
+                  >完整扫描</span
                 >
                 <span v-if="run.status === 'failed'" class="fail-label"
                   ><AtlasIcon name="alert" />失败</span
@@ -1289,6 +1306,13 @@ const songText = (video: RunVideo) =>
     block-size: 13.5px;
     opacity: 0.8;
   }
+  .full-scan-label {
+    flex: none;
+    color: var(--accent);
+    font-size: 0.75rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
   .queue-names {
     display: flex;
     flex-wrap: wrap;
@@ -1298,12 +1322,14 @@ const songText = (video: RunVideo) =>
     padding: 0;
     list-style: none;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
   .queue-pill {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     max-inline-size: 100%;
+    min-inline-size: 0;
     padding: 2px 8px;
     border: 1px solid var(--line);
     border-radius: 6px;
@@ -1311,15 +1337,32 @@ const songText = (video: RunVideo) =>
     color: var(--ink);
     font-size: 0.78rem;
   }
-  .queue-pill > span {
+  .queue-pill.is-full {
+    border-color: var(--accent-border);
+  }
+  .queue-idx {
+    flex: none;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+  .queue-name {
+    flex: 0 1 auto;
+    min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .queue-idx {
-    color: var(--muted);
+  .queue-mode {
+    flex: none;
+    margin-inline-start: 2px;
+    padding-inline-start: 6px;
+    border-inline-start: 1px solid var(--accent-border);
+    color: var(--accent);
     font-size: 0.72rem;
     font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
   }
   .schedule-foot {
     display: grid;
@@ -1749,6 +1792,10 @@ const songText = (video: RunVideo) =>
   }
 
   @media (max-width: 760px) {
+    .live-top {
+      flex-wrap: wrap;
+      row-gap: 4px;
+    }
     .sk-jobs {
       grid-template-columns: minmax(0, 1fr);
       padding: 12px 14px;

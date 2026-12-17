@@ -3219,6 +3219,7 @@ try {
       intervalHours: 24,
       running: false,
       queuePosition: 1,
+      queuedFull: false,
       lastStopped: false,
       lastRunAt: stamp,
       lastResult: { found: 8, created: 1, known: 7, failed: 0 },
@@ -3235,6 +3236,7 @@ try {
       intervalHours: 24,
       running: false,
       queuePosition: 2,
+      queuedFull: true,
       lastStopped: false,
       lastRunAt: stamp,
       lastResult: { found: 6, created: 0, known: 6, failed: 0 },
@@ -3259,7 +3261,11 @@ try {
         finishedAt: null,
       },
     ],
-    queuedSubscriptions: ["右代宫初音", "丸山彩也是加把劲骑士", "凛夜delin"],
+    queuedSubscriptions: [
+      { name: "右代宫初音", full: false },
+      { name: "丸山彩也是加把劲骑士", full: false },
+      { name: "凛夜delin", full: false },
+    ],
   };
   await queuePage.route("**/*", (route) => {
     const url = new URL(route.request().url());
@@ -3352,6 +3358,10 @@ try {
   await queuePage.goto(origin + "/subscriptions");
   const queuedRow = queuePage.locator("[data-subscription=sub_q_2]");
   await queuedRow.getByText("排队中", { exact: true }).waitFor();
+  await queuePage
+    .locator("[data-subscription=sub_q_3]")
+    .getByText("排队中 · 完整扫描", { exact: true })
+    .waitFor();
   await queuedRow.locator("[data-cancel-queue=sub_q_2]").click();
   await queuedRow.locator("[data-run=sub_q_2]").waitFor();
   assert.deepEqual(cancelCalls, ["sub_q_2"]);
@@ -3401,7 +3411,9 @@ try {
       finishedAt: null,
     },
   ];
-  queueStatusPayload.queuedSubscriptions = [longStatusName];
+  queueStatusPayload.queuedSubscriptions = [
+    { name: longStatusName, full: false },
+  ];
   queueStatusPayload.recent = [
     {
       id: "run_long_recent",
@@ -5308,6 +5320,201 @@ try {
 
   assert.deepEqual(reviewPartLineErrors, []);
   await reviewPartLinePage.close();
+
+  // 状态页完整扫描标记（方案 A）：排队胶囊区分完整与日常、390px 长名字截短名字保留标记、后台任务与最近动态标出完整扫描且旧记录与日常不显示、无横向滚动
+  const statusFullScanPage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const statusFullScanErrors = [];
+  statusFullScanPage.on("pageerror", (error) =>
+    statusFullScanErrors.push(error.message),
+  );
+  await statusFullScanPage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library")
+      return route.fulfill({ json: sampleLibrary });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({ status: 401, json: { error: "未登录" } });
+    if (url.pathname === "/api/status")
+      return route.fulfill({
+        json: {
+          ...statusPayload,
+          running: [
+            {
+              id: "run_full_live",
+              kind: "subscription",
+              label: "グラスワンダ",
+              status: "running",
+              progress: {
+                pages: 12,
+                created: 6,
+                known: 284,
+                failed: 0,
+                full: true,
+              },
+              videoCount: 6,
+              error: null,
+              startedAt: stamp,
+              updatedAt: stamp,
+              finishedAt: null,
+            },
+            {
+              id: "run_daily_live",
+              kind: "subscription",
+              label: "星野奏",
+              status: "running",
+              progress: {
+                pages: 1,
+                created: 1,
+                known: 12,
+                failed: 0,
+                full: false,
+              },
+              videoCount: 1,
+              error: null,
+              startedAt: stamp,
+              updatedAt: stamp,
+              finishedAt: null,
+            },
+          ],
+          queuedSubscriptions: [
+            { name: "K·時計君", full: true },
+            { name: "星野奏", full: false },
+            {
+              name: "丸山彩也是加把劲骑士（ACG日语卡拉OK字幕搬运频道长期更新合集）",
+              full: true,
+            },
+          ],
+          recent: [
+            {
+              id: "run_recent_full",
+              kind: "subscription",
+              label: "グラスワンダ",
+              status: "done",
+              progress: { created: 14, known: 412, failed: 0, full: true },
+              videoCount: 14,
+              error: null,
+              startedAt: stamp,
+              updatedAt: stamp,
+              finishedAt: stamp,
+            },
+            {
+              id: "run_recent_daily",
+              kind: "subscription",
+              label: "星野奏",
+              status: "done",
+              progress: { created: 2, known: 18, failed: 0, full: false },
+              videoCount: 2,
+              error: null,
+              startedAt: stamp,
+              updatedAt: stamp,
+              finishedAt: stamp,
+            },
+            {
+              id: "run_recent_legacy",
+              kind: "subscription",
+              label: "右代宫初音",
+              status: "done",
+              progress: { created: 1, known: 9, failed: 0 },
+              videoCount: 1,
+              error: null,
+              startedAt: stamp,
+              updatedAt: stamp,
+              finishedAt: stamp,
+            },
+          ],
+        },
+      });
+    return route.continue();
+  });
+
+  await statusFullScanPage.goto(origin + "/status");
+  await statusFullScanPage
+    .locator("[data-run=run_full_live] .full-scan-label")
+    .getByText("完整扫描", { exact: true })
+    .waitFor();
+  assert.equal(
+    await statusFullScanPage
+      .locator("[data-run=run_daily_live] .full-scan-label")
+      .count(),
+    0,
+  );
+  await statusFullScanPage
+    .locator("[data-recent-run=run_recent_full] .full-scan-label")
+    .getByText("完整扫描", { exact: true })
+    .waitFor();
+  assert.equal(
+    await statusFullScanPage
+      .locator("[data-recent-run=run_recent_daily] .full-scan-label")
+      .count(),
+    0,
+  );
+  assert.equal(
+    await statusFullScanPage
+      .locator("[data-recent-run=run_recent_legacy] .full-scan-label")
+      .count(),
+    0,
+  );
+
+  const pills = statusFullScanPage.locator("[data-queued-subscriptions] li");
+  assert.equal(await pills.count(), 3);
+  await pills
+    .nth(0)
+    .locator(".queue-mode")
+    .getByText("完整", { exact: true })
+    .waitFor();
+  assert.equal(await pills.nth(1).locator(".queue-mode").count(), 0);
+  await pills
+    .nth(2)
+    .locator(".queue-mode")
+    .getByText("完整", { exact: true })
+    .waitFor();
+
+  // 390px 窄屏：长名字胶囊截短的是名字，右侧「完整」标记仍在胶囊内完整显示，页面无横向滚动
+  await statusFullScanPage.setViewportSize({ width: 390, height: 844 });
+  const longPillGeom = await pills.nth(2).evaluate((el) => {
+    const pill = el.getBoundingClientRect();
+    const nameEl = el.querySelector(".queue-name");
+    const modeEl = el.querySelector(".queue-mode");
+    const mode = modeEl.getBoundingClientRect();
+    return {
+      pillRight: pill.right,
+      nameTruncated: nameEl.scrollWidth > nameEl.clientWidth,
+      modeWidth: mode.width,
+      modeRight: mode.right,
+      modeClipped: modeEl.scrollWidth > modeEl.clientWidth + 1,
+    };
+  });
+  assert.equal(longPillGeom.nameTruncated, true, JSON.stringify(longPillGeom));
+  assert(longPillGeom.modeWidth > 0, JSON.stringify(longPillGeom));
+  assert.equal(longPillGeom.modeClipped, false, JSON.stringify(longPillGeom));
+  assert(
+    longPillGeom.modeRight <= longPillGeom.pillRight + 1,
+    JSON.stringify(longPillGeom),
+  );
+  const fullScanOverflow = await statusFullScanPage.evaluate(() => ({
+    sw: document.documentElement.scrollWidth,
+    cw: document.documentElement.clientWidth,
+  }));
+  assert(
+    fullScanOverflow.sw <= fullScanOverflow.cw + 2,
+    "status full-scan page overflowed at 390px: " +
+      JSON.stringify(fullScanOverflow),
+  );
+
+  assert.deepEqual(statusFullScanErrors, []);
+  await statusFullScanPage.close();
 
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",

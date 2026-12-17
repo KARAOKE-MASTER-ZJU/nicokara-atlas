@@ -945,7 +945,9 @@ const statusTone = computed(() => {
                   >
                   <template v-else-if="item.queuePosition !== null"
                     ><span class="scan-state is-queued"
-                      ><AtlasIcon name="clock" />排队中</span
+                      ><AtlasIcon name="clock" />{{
+                        item.queuedFull ? "排队中 · 完整扫描" : "排队中"
+                      }}</span
                     ></template
                   >
                   <template v-else>
