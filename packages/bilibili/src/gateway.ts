@@ -114,6 +114,64 @@ function signSourceQuery(
   );
 }
 
+// 临时排查用，之后撤掉。仅记录投稿列表的公开参数和响应头，不记录会话或 WBI 签名。
+function logSuspiciousPage(
+  address: string,
+  attempt: number,
+  response: Response,
+  text: string,
+  body: unknown,
+) {
+  const url = new URL(address);
+  const params = new Set([
+    "type",
+    "biz_id",
+    "otype",
+    "ps",
+    "direction",
+    "desc",
+    "sort_field",
+    "tid",
+    "with_current",
+    "oid",
+  ]);
+  const headers = new Set([
+    "content-type",
+    "date",
+    "cache-control",
+    "age",
+    "expires",
+    "last-modified",
+    "x-cache",
+    "x-cache-hits",
+    "via",
+  ]);
+  // 原文保留空格和换行。上游若回显了会话或签名信息，整段正文不落日志。
+  const sensitive =
+    /cookie|sessdata|buvid|b_3|b_4|b_nut|bili_jct|session|visitor|w_rid|wts|wbi_img/i.test(
+      JSON.stringify(body),
+    );
+  const buffer = Buffer.alloc(4096);
+  const length = sensitive ? 0 : buffer.write(text);
+  console.warn(
+    "BILIBILI_SUSPICIOUS_PAGE",
+    JSON.stringify({
+      time: new Date().toISOString(),
+      path: url.pathname,
+      query: Object.fromEntries(
+        [...url.searchParams].filter(([key]) => params.has(key)),
+      ),
+      attempt,
+      httpStatus: response.status,
+      headers: Object.fromEntries(
+        [...response.headers].filter(([key]) => headers.has(key)),
+      ),
+      body: sensitive ? "[redacted]" : buffer.toString("utf8", 0, length),
+      truncated: !sensitive && Buffer.byteLength(text) > length,
+    }),
+  );
+}
+
 function failure(
   stage: string,
   {
@@ -219,10 +277,12 @@ export function createBilibiliGateway({
     {
       allowedCodes = [],
       anonymousNav = false,
+      capture,
       ...request
     }: Parameters<typeof options>[0] & {
       allowedCodes?: readonly number[];
       anonymousNav?: boolean;
+      capture?: (response: Response, text: string) => void;
     },
   ): Promise<T> => {
     let upstream;
@@ -243,7 +303,11 @@ export function createBilibiliGateway({
       });
     let raw: unknown;
     try {
-      raw = await upstream.json();
+      if (capture) {
+        const text = await upstream.text();
+        raw = JSON.parse(text);
+        capture(upstream, text);
+      } else raw = await upstream.json();
     } catch {
       request.signal?.throwIfAborted();
       throw failure(label, {
@@ -368,14 +432,22 @@ export function createBilibiliGateway({
         ? url + "?" + signSourceQuery(sign, used.images, now())
         : url;
       try {
+        let logPage: ((body: T) => void) | undefined;
         const body = await send<T>(address, label, {
           cookie: used.cookie,
           referer,
           signal,
           timeoutMs,
           allowedCodes,
+          capture: suspicious
+            ? (response, text) => {
+                logPage = (body) =>
+                  logSuspiciousPage(address, retries + 1, response, text, body);
+              }
+            : undefined,
         });
         if (body.code === 0 && suspicious?.(body)) {
+          logPage?.(body);
           if (retries++ < 2) return null;
           throw failure(label, { suspicious: true });
         }
