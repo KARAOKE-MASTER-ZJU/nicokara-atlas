@@ -659,6 +659,59 @@ test("UP listing carries the part cids so scans can tell whether a video is comp
   );
 });
 
+test("UP 主的零投稿首页和有投稿的末尾确认页都只读一次", async () => {
+  for (const [page, after, total_count] of [
+    [1, undefined, 0],
+    [2, "8", 38],
+  ]) {
+    let requests = 0;
+    const response = await readSourcePage(
+      { kind: "uploader", input: "123", page, after },
+      {
+        fetcher: async () => {
+          requests++;
+          return Response.json({
+            code: 0,
+            data: { media_list: null, has_more: false, total_count },
+          });
+        },
+      },
+    );
+    assert.equal(requests, 1);
+    assert.equal(response.status, 200);
+    assert.equal(response.body.finished, true);
+    assert.deepEqual(response.body.items, []);
+  }
+});
+
+test("UP 主投稿遇到空数组或后续页总数归零，沿用游标重试并继续翻页", async () => {
+  const calls = [];
+  const pages = [
+    { media_list: [], has_more: false, total_count: 38 },
+    { media_list: null, has_more: false, total_count: 0 },
+    { media_list: [{ bv_id: bvid, id: 9 }], has_more: true, total_count: 38 },
+    { media_list: null, has_more: false, total_count: 38 },
+  ];
+  const reader = client(async (url) => {
+    calls.push(new URL(url).searchParams.get("oid"));
+    return Response.json({ code: 0, data: pages.shift() });
+  });
+  const query = { kind: "uploader", input: "123" };
+  const next = await reader.readSourcePage({ ...query, page: 2, after: "8" });
+  assert.equal(next.body.finished, false);
+  assert.deepEqual(
+    next.body.items.map((item) => item.bvid),
+    [bvid],
+  );
+  const end = await reader.readSourcePage({
+    ...query,
+    page: 3,
+    after: next.body.nextSourceCursor,
+  });
+  assert.equal(end.body.finished, true);
+  assert.deepEqual(calls, ["8", "8", "8", "9"]);
+});
+
 test("UP listing accepts an explicit empty end and rejects missing or incomplete pages", async () => {
   for (const data of [
     { has_more: false },

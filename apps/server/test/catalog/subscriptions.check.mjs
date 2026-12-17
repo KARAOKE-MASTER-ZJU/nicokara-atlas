@@ -2,6 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { BilibiliRequestPolicy, createBilibiliClient } from "@atlas/bilibili";
+import { withVisitor } from "../../../../tests/helpers/bilibili-visitor.mjs";
 import { tokenHash } from "../../dist/modules/accounts/credentials.js";
 import { bilibili as upstream } from "../../dist/infra/bilibili/runtime.js";
 import { bilibiliReaders } from "../../dist/modules/submissions/readers.js";
@@ -730,8 +732,71 @@ test("添加后立即停用仍完成首次扫描，按关键词分流后不再�
   assert.equal(bilibili.sourceCalls.length, reads);
 });
 
-// 设计要求：UP 主投稿最新在前，第一次完整扫过之后，再扫只读到没有新视频的那一页，
-// 不把整个投稿列表重读一遍（少打 B 站、扫得快）。这里断言读了哪几页，因为这本身就是要求。
+test("UP 主列表连续返回可疑空页时保留断点，下轮从原游标补收并读到真正的结尾", async (t) => {
+  const { db, call, library, bilibili } = await setup();
+  t.after(() => db.end());
+  const first = "BV1aa411c7mA",
+    second = "BV1bb411c7mB";
+  bilibili.upload(first, "春日影 KTV");
+  bilibili.upload(second, "白線 KTV");
+  await call("POST", "/subscriptions", { link: "101" });
+  let time = Date.now();
+  const policy = new BilibiliRequestPolicy({
+    now: () => time,
+    sleep: async (ms) => {
+      time += ms;
+    },
+  });
+  const calls = [];
+  const attempts = [];
+  let blocked = true;
+  const client = createBilibiliClient({
+    policy,
+    fetcher: withVisitor(async (url) => {
+      const cursor = new URL(url).searchParams.get("oid");
+      calls.push(cursor);
+      if (cursor === "10" && blocked) {
+        attempts.push(time);
+        return Response.json({
+          code: 0,
+          data: { media_list: [], has_more: false, total_count: 0 },
+        });
+      }
+      const media_list =
+        cursor === null
+          ? [{ bv_id: first, id: 10 }]
+          : cursor === "10"
+            ? [{ bv_id: second, id: 20 }]
+            : null;
+      return Response.json({
+        code: 0,
+        data: { media_list, has_more: media_list !== null, total_count: 2 },
+      });
+    }),
+  });
+  t.mock.method(upstream, "readSourcePage", client.readSourcePage);
+  const readers = { ...bilibili.readers, source: bilibiliReaders.source };
+  assert.equal((await runDueSubscription(db, readers)).created, 1);
+  assert.deepEqual(calls, [null, "10", "10", "10"]);
+  assert.ok(
+    attempts[0] < attempts[1] && attempts[1] < attempts[2],
+    "重试也要经过节流",
+  );
+  assert.equal((await call("GET", "/subscriptions")).body[0].lastError, null);
+
+  blocked = false;
+  assert.equal((await runDueSubscription(db, readers)).created, 0);
+  assert.equal(calls.length, 4, "退避期间不会再请求投稿列表");
+  time += 60_000;
+  assert.equal((await runDueSubscription(db, readers)).created, 1);
+  assert.deepEqual(calls.slice(4), ["10", "20"]);
+  assert.deepEqual((await library()).videos.map((v) => v.bvid).sort(), [
+    first,
+    second,
+  ]);
+  assert.equal(await runDueSubscription(db, readers), null);
+});
+
 test("订阅列表或视频详情受限时保留已经收录的资源，下轮从中断页接着扫", async (t) => {
   const { db, call, library, bilibili } = await setup();
   t.after(() => db.end());
