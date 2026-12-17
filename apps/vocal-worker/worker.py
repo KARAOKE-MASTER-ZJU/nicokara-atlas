@@ -17,6 +17,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zlib
 from datetime import datetime, timedelta, timezone
 
 from download import Rejected
@@ -32,6 +33,16 @@ MAX_ATTEMPTS = 3
 SAVE_EVERY = 10
 
 
+def response_bytes(response):
+    data = response.read()
+    if response.headers.get("Content-Encoding", "").strip().lower() == "gzip":
+        try:
+            return gzip.decompress(data)
+        except (EOFError, zlib.error) as error:
+            raise OSError("本站返回的 gzip 数据损坏") from error
+    return data
+
+
 class Atlas:
     """调本站接口（Authorization: Bearer atk_…）。"""
 
@@ -43,6 +54,7 @@ class Atlas:
         data = None if body is None else json.dumps(body).encode()
         headers = {
             "Authorization": "Bearer " + self.key,
+            "Accept-Encoding": "gzip",
             "User-Agent": "atlas-vocal-worker/" + VERSION,
         }
         if data:
@@ -58,10 +70,11 @@ class Atlas:
         )
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
-                text = response.read().decode()
+                text = response_bytes(response).decode()
                 return response.status, (json.loads(text) if text else None)
         except urllib.error.HTTPError as error:
-            text = error.read().decode("utf-8", "replace")
+            with error:
+                text = response_bytes(error).decode("utf-8", "replace")
             try:
                 return error.code, json.loads(text)
             except ValueError:
