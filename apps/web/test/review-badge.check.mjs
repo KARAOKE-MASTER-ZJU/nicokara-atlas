@@ -90,3 +90,16 @@ test("旧的状态刷新结果不会覆盖更新的审核队列计数；重置�
   await afterReset;
   assert.equal(badge.count.value, 0);
 });
+
+test("状态页同步最新角标数字，并作废旧的状态刷新请求", async () => {
+  const pending = [];
+  const badge = createReviewBadge(
+    () => new Promise((resolve) => pending.push(resolve)),
+  );
+  const stale = badge.refresh();
+  badge.set(6);
+  assert.equal(badge.count.value, 6);
+  pending.shift()({ catalog: { reviewTotal: 9 } });
+  await stale;
+  assert.equal(badge.count.value, 6);
+});

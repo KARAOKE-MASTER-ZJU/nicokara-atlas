@@ -65,10 +65,11 @@ const panelCacheKey = computed(
   () => account.epoch + ":" + (account.profile?.role ?? "guest"),
 );
 // 审核页角标：待入库、待审核与被报错的资源数（去重）；无编辑权限不显示审核入口，也不预拉
+// 曲库重新载入（收录、导入、订阅扫描）后，再从状态接口刷新一次
 const reviewBadge = useReviewBadge();
 watch(
-  () => catalog.online && account.canEdit,
-  (canRead) => {
+  [() => catalog.online && account.canEdit, () => catalog.saved.version],
+  ([canRead]) => {
     if (!canRead) {
       reviewBadge.reset();
       return;

@@ -31,12 +31,18 @@ export function createReviewBadge(
     count.value = reviewBadgeTotal(snapshot, reports);
   }
 
+  /** 状态页已经读到最新状态，直接采用其中的角标数字 */
+  function set(total: number) {
+    generation++;
+    count.value = total;
+  }
+
   function reset() {
     generation++;
     count.value = 0;
   }
 
-  return { count, refresh, sync, reset };
+  return { count, refresh, sync, set, reset };
 }
 
 const badge = createReviewBadge();
