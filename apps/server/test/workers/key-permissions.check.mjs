@@ -554,6 +554,61 @@ test("审核 Key 能从全量曲库取到待入库资源并通过或排除，只
   }
 });
 
+test("审核 Key 能把待入库的转为未审核，转过去后进公开曲库和人声检测候选；已通过、已排除的不能改回未审核", async () => {
+  const { db, call, issue, worker, read, video } = await setup();
+  try {
+    const review = await issue(["review"]);
+    const vocal = await worker(["vocal"], []);
+    const created = await call("POST", "/changes", {
+      changes: [
+        video("v_c1", { status: "pending" }),
+        video("v_c2", { status: "reviewed" }),
+        video("v_c3", { status: "rejected" }),
+      ],
+    });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const ids = async (request, url) =>
+      (await request("GET", url)).body.videos.map((item) => item.id);
+    assert.ok(!(await ids(review.request, "/library")).includes("v_c1"));
+
+    const moved = await review.request("PATCH", "/videos/v_c1", {
+      status: "unreviewed",
+    });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+    assert.equal((await read("v_c1")).status, "unreviewed");
+    assert.ok((await ids(review.request, "/library")).includes("v_c1"));
+    assert.ok((await ids(vocal, "/workers/vocal/candidates")).includes("v_c1"));
+    assert.equal(
+      (
+        await review.request("PATCH", "/videos/v_c1", {
+          status: "unreviewed",
+        })
+      ).status,
+      200,
+      "重发同一个决定可以重试",
+    );
+    // 未审核的仍可通过或排除，但已通过、已排除的不能改回未审核
+    for (const id of ["v_c2", "v_c3"]) {
+      assertKeyForbidden(
+        await review.request("PATCH", "/videos/" + id, {
+          status: "unreviewed",
+        }),
+      );
+      assert.notEqual((await read(id)).status, "unreviewed");
+    }
+    assertKeyForbidden(
+      await review.request("PATCH", "/videos/v_c1", { status: "pending" }),
+    );
+    assert.equal(
+      (await review.request("PATCH", "/videos/v_c1", { status: "reviewed" }))
+        .status,
+      200,
+    );
+  } finally {
+    await db.end();
+  }
+});
+
 test("同时拥有收录和审核权限时，只有显式传 reviewed: true 才直接收为已审核", async () => {
   const { db, issue, read } = await setup(submissionReaders);
   try {
