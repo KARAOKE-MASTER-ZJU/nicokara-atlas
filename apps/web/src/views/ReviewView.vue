@@ -28,6 +28,7 @@ import { splitWords } from "@/domain/library/edit-songs.ts";
 import { localId } from "@/domain/library/document.ts";
 import {
   candidateLookup,
+  mergeReviewSnapshot,
   reviewTabs,
   reasonNames,
   reviewCounts,
@@ -62,8 +63,21 @@ const tab = defineModel<ReviewTab>("tab", { required: true });
 const catalog = useCatalogStore(),
   reviewBadge = useReviewBadge(),
   notify = useNotice();
+// 队列接口返回的数据（待入库、被报错），以及本页保存后的记录和已排除分页
 const snapshot = shallowRef<CatalogSnapshot>(emptyCatalog);
-const uploaders = computed(() => uploaderNames(snapshot.value));
+const queueVersion = ref("0");
+// 本页保存过的记录 ID → 保存回执的版本；公开曲库同步到这个版本之前以本页的记录为准
+const written = shallowRef<ReadonlyMap<string, string>>(new Map());
+// 加上本地公开曲库里的待审核资源
+const combined = computed(() =>
+  mergeReviewSnapshot(
+    snapshot.value,
+    queueVersion.value,
+    written.value,
+    catalog.saved,
+  ),
+);
+const uploaders = computed(() => uploaderNames(combined.value));
 const reports = shallowRef<readonly OpenReport[]>([]);
 const loaded = ref(false),
   loading = ref(true),
@@ -85,7 +99,7 @@ const titleInput = ref<HTMLInputElement[]>([]);
 const account = useAccountStore();
 const excludedCounts = ref({ songs: 0, videos: 0 });
 const counts = computed(() => ({
-  ...reviewCounts(snapshot.value, reports.value),
+  ...reviewCounts(combined.value, reports.value),
   rejected: excludedCounts.value.songs + excludedCounts.value.videos,
 }));
 const archiveSearch = ref("");
@@ -112,18 +126,13 @@ const bySong = computed(
 const byVideo = computed(
   () => new Map(snapshot.value.videos.map((v) => [v.id, v])),
 );
-const queueSongs = computed(() => snapshot.value.songs);
-const allSongs = computed(() => {
-  const songs = new Map(catalog.saved.songs.map((song) => [song.id, song]));
-  for (const song of queueSongs.value) songs.set(song.id, song);
-  return [...songs.values()];
-});
+const allSongs = computed(() => combined.value.songs);
 const choices = computed(() =>
   allSongs.value.filter((song) => song.status !== "excluded"),
 );
 const candidatesFor = computed(() => candidateLookup(choices.value));
 const queueSnapshot = computed(() => {
-  const current = snapshot.value;
+  const current = combined.value;
   return {
     ...current,
     songs: allSongs.value,
@@ -279,15 +288,21 @@ async function load() {
       excludedCounts: total,
     } = await readReviewQueue();
     if (ticket !== request) return;
+    // 待审核的资源从公开曲库取：先同步到不早于队列的版本，同步失败就不显示不完整的队列
+    await catalog.reload();
+    if (ticket !== request) return;
+    if (catalog.error) throw new Error(catalog.error);
     snapshot.value = library;
+    queueVersion.value = library.version;
+    written.value = new Map();
     reports.value = open;
     sortGeneration.value++;
     excludedCounts.value = total;
-    reviewBadge.sync(library, open);
+    reviewBadge.sync(combined.value, open);
     resetArchive();
     loaded.value = true;
     error.value = "";
-    const ids = new Set(library.videos.map((video) => video.id));
+    const ids = new Set(combined.value.videos.map((video) => video.id));
     selected.value = new Set([...selected.value].filter((id) => ids.has(id)));
     if (choosing.value && !ids.has(choosing.value)) {
       choosing.value = "";
@@ -433,7 +448,9 @@ function applySaved(result: CatalogChangeResult) {
   let songsChanged = false;
   const videos = new Map(current.videos.map((video) => [video.id, video]));
   const closedReports = new Set<string>();
+  const saved = new Map(written.value);
   for (const record of result.records) {
+    saved.set(record.id, result.version);
     for (const changed of archiveWrites.values()) changed.add(record.id);
     if ("artists" in record) {
       songsChanged = true;
@@ -480,7 +497,8 @@ function applySaved(result: CatalogChangeResult) {
     songs: songsChanged ? [...songs.values()] : current.songs,
     videos: [...videos.values()],
   };
-  reviewBadge.sync(snapshot.value, reports.value);
+  written.value = saved;
+  reviewBadge.sync(combined.value, reports.value);
 }
 
 const save = (ids: readonly string[], changes: CatalogChange[], done: string) =>
@@ -548,7 +566,7 @@ function resolve(list: readonly ReviewItem[]) {
       reports.value = reports.value.filter(
         (report) => !closed.has(report.videoId),
       );
-      reviewBadge.sync(snapshot.value, reports.value);
+      reviewBadge.sync(combined.value, reports.value);
     },
     "已处理：" + list.length + " 个资源的报错",
   );

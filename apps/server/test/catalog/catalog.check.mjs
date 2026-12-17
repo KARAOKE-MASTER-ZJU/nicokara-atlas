@@ -1060,7 +1060,7 @@ test("排除歌曲：上面还挂着资源时不行，同一批里先把资源�
   }
 });
 
-test("审核队列只带待办及关联资料，归档另计数，两个读取都只接受有编辑权限的登录账号", async (t) => {
+test("审核队列只带待入库、被报错及关联资料，未审核的不重复返回，归档另计数，两个读取都只接受有编辑权限的登录账号", async (t) => {
   const { db, api, call } = await setup();
   t.after(() => db.end());
   await db.query("INSERT INTO uploaders(mid,name) VALUES(101,'甲'),(102,'乙')");
@@ -1070,7 +1070,7 @@ test("审核队列只带待办及关联资料，归档另计数，两个读取�
   await db.query(`INSERT INTO videos(id,bvid,cid,title,status,song_id,uploader_mid,source)
     SELECT 'v_'||id,'BV'||id,1,id,state,song,mid,'manual' FROM (VALUES
       ('a','pending','s_a',101),('b','unreviewed',null,101),('c','reviewed','s_a',101),
-      ('d','reviewed','s_b',102),('e','rejected','s_old',102)
+      ('d','reviewed','s_b',102),('e','rejected','s_old',102),('f','unreviewed','s_b',102)
     ) AS v(id,state,song,mid)`);
   await db.query(`INSERT INTO reports(video_id,kind,note,reporter,resolved_at)
     VALUES('v_c','other','未处理','local',null),('v_b','dead_link','未处理','local',null),
@@ -1078,6 +1078,7 @@ test("审核队列只带待办及关联资料，归档另计数，两个读取�
   const queue = await call("GET", "/review/queue", undefined, "member");
   assert.equal(queue.status, 200, JSON.stringify(queue.body));
   const ids = (rows) => rows.map((r) => r.id).sort();
+  // v_f 未审核且没有报错：在公开曲库里，不在队列里；v_b 未审核但被报错，仍在队列里
   assert.deepEqual(ids(queue.body.videos), ["v_a", "v_b", "v_c"]);
   assert.deepEqual(ids(queue.body.songs), ["s_a"]);
   assert.deepEqual(
