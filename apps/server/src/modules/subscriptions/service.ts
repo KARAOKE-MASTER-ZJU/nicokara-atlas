@@ -20,6 +20,7 @@ import {
   applyAvailability,
   availabilityRunning,
   confirmListed,
+  recheckSoon,
   runAvailability,
 } from "./availability.js";
 import { queuedFullSql } from "./settings.js";
@@ -596,8 +597,15 @@ async function scan(
   try {
     const incremental = !subscription.queued_full;
     const limit = incremental ? LATER_SCAN_PAGES : FULL_SCAN_PAGES;
-    // 列表里出现的视频还公开可见，算作刚确认过；缺分 P 的交给收录流水线补齐
+    // 列表里出现的视频还公开可见，算作刚确认过；缺分 P 的交给收录流水线补齐。
+    // 显示失效的不收录、不计数，只让失效检查尽快复查库里对应的资源
     const collectListing = async (items: readonly SourceItem[]) => {
+      await recheckSoon(
+        pool,
+        items.flatMap((item) =>
+          item.bvid && item.unavailable ? [item.bvid] : [],
+        ),
+      );
       const listed = items.filter((item) => item.bvid && !item.unavailable);
       if (!listed.length) return 0;
       await confirmListed(
@@ -658,13 +666,13 @@ async function scan(
         signal.throwIfAborted();
         if (!result.items)
           throw new Error(result.message || "来源列表读取失败");
-        const items = result.items.filter(
+        // 合集读不全退回逐页读时，用第一页的第一个有效成员当下次的入口
+        const first = result.items.find(
           (item) => item.bvid && !item.unavailable,
         );
-        // 合集读不全退回逐页读时，用第一页的第一个成员当下次的入口
-        if (subscription.kind === "season" && pages === 0 && items.length)
-          anchor = items[0]!.bvid!;
-        const fresh = await collectListing(items);
+        if (subscription.kind === "season" && pages === 0 && first)
+          anchor = first.bvid!;
+        const fresh = await collectListing(result.items);
         pages++;
         await updateRun(pool, run, scanProgress(subscription, pages, counts));
         if (result.finished) {
