@@ -8,6 +8,7 @@ import {
   reportJob,
   requestJob,
 } from "@/modules/workers/service.js";
+import { readVocalCandidates } from "@/modules/workers/vocal.js";
 import {
   deleteStorage,
   readStorage,
@@ -50,6 +51,11 @@ export const workerRoutes: FastifyPluginAsync<ApiOptions> = async (
       request.body,
       await accountOrKey(pool, request),
     ),
+  );
+
+  // 人声检测程序：只读待检测资源，不再每轮拉整份曲库
+  app.get("/api/workers/vocal/candidates", async (request) =>
+    readVocalCandidates(pool, await accountOrKey(pool, request)),
   );
 
   // 管理员：已登记的工作程序、任务与手动建任务
