@@ -1,6 +1,6 @@
 # 人声检测工作程序
 
-给曲库里人声还没判断（`vocal` 为 `unknown`）的资源判断是 On Vocal 还是 Off Vocal。这是挂在本站外面的模块：自己读曲库、挑资源、下载音频、打分、判定，只把有把握的设成 On / Off；它只挑还没判断的，人或标题已经定了的不动，拿不准的留给人。默认用 PANNs 判 On / Off；另有 Kim 本地模式（中段取样、只看人声频段，见下文）。设计见 [redesign.md「第四批」](../../docs/redesign.md)。
+给曲库里人声还没判断（`vocal` 为 `unknown`）的资源判断是 On Vocal 还是 Off Vocal。这是挂在本站外面的模块：自己从候选接口读待检测资源、挑资源、下载音频、打分、判定，只把有把握的设成 On / Off；它只挑还没判断的，人或标题已经定了的不动，拿不准的留给人。默认用 PANNs 判 On / Off；另有 Kim 本地模式（中段取样、只看人声频段，见下文）。设计见 [redesign.md「第四批」](../../docs/redesign.md)。
 
 程序主动连接本站，检测分数按模型保存在资源上。各个 Key 分别记录失败重试情况。
 
@@ -29,7 +29,7 @@ ATLAS_URL=https://… ATLAS_API_KEY=atk_… .venv/bin/python worker.py
 | ------------------------ | ------- | ------------------------------------------------------------- |
 | `VOCAL_THREADS`          | 见说明  | 推理线程数；PANNs 默认 2，Kim 默认交给 onnxruntime 按机器核数 |
 | `VOCAL_INTERVAL_SECONDS` | `2`     | 两次下载开始之间至少隔几秒                                    |
-| `VOCAL_POLL_SECONDS`     | `900`   | 做完一轮后隔多久再读曲库                                      |
+| `VOCAL_POLL_SECONDS`     | `900`   | 做完一轮后隔多久再读待检测资源                                |
 | `FFMPEG`                 | 自动找  | FFmpeg 路径                                                   |
 | `VOCAL_MODEL`            | `panns` | `panns` 或 `kim`，见「Kim 本地模式」                          |
 
@@ -41,7 +41,7 @@ ATLAS_URL=https://… ATLAS_API_KEY=atk_… .venv/bin/python worker.py
 
 先升级站点并确认迁移 `0009` 已执行，再用各程序原来的 Key 启动新版 worker。每个 Key 首次运行时会分批把 `checks` 里的旧分数写回对应资源。已有的同模型分数优先。全部写入成功后，Key 存储只保留失败重试记录。迁移中断时用同一个 Key 重试。
 
-1. 从 `GET /api/library` 读取公开曲库。两个模型都只处理可用、人声为 `unknown` 的资源。已知时长须在 10 秒到 12 分钟之间。
+1. 从 `GET /api/workers/vocal/candidates` 读取待检测资源（公开、可用、人声为 `unknown` 的资源，带已有分数）。公开的 `GET /api/library` 不再返回 `vocalScores`，分数只在这里和 `GET /api/library?all=1` 中提供。已知时长须在 10 秒到 12 分钟之间。
 2. PANNs 挑还没有 `panns-mobilenetv2` 分数的资源。Kim 挑已有 PANNs 分数、还没有 `kim-vocal-2` 分数的资源。PANNs 的 `mean` 为 `null` 也算检测过。
 3. 每次打分后，通过 `PATCH /api/videos/<资源 id>` 写入自己的 `vocalScores` 项，包含 `mean`、`at` 和可选的 `coverage`。有明确结论时同时写入 `vocal`，在该模型项的 `result` 中记录 `on` 或 `off`。改人声时保留各模型的分数。
 4. 调整阈值后再运行相应模型，程序会按保存的分数重新判断先前拿不准的资源，省去下载和推理。已有 `result` 的记录会跳过重判，避免覆盖人工改回的未标注状态。
