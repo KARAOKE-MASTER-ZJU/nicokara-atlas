@@ -21,6 +21,7 @@ import {
   vocalModelLabel,
 } from "@/domain/status/format.ts";
 import { useAccountStore } from "@/features/account/account-store.ts";
+import { useReviewBadge } from "@/features/review/review-badge.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import {
   readRunVideos,
@@ -36,7 +37,8 @@ import type {
 } from "@/services/api/status-client.ts";
 
 const emit = defineEmits<{ review: [tab: ReviewTab] }>();
-const account = useAccountStore();
+const account = useAccountStore(),
+  reviewBadge = useReviewBadge();
 
 const status = ref<SiteStatus | null>(null);
 const error = ref("");
@@ -69,6 +71,7 @@ async function load() {
     if (ticket !== request) return;
     status.value = nextStatus;
     error.value = "";
+    if (account.canEdit) reviewBadge.set(nextStatus.catalog.reviewTotal);
   } catch (cause) {
     if (ticket === request) error.value = errorMessage(cause);
   } finally {

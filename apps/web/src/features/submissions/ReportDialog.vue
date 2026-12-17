@@ -6,10 +6,13 @@ import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
 import { reportKinds, reportVideo } from "@/services/api/submissions-client.ts";
 import type { ReportKind } from "@/services/api/submissions-client.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
+import { useReviewBadge } from "@/features/review/review-badge.ts";
 import { useSubmissionStore } from "./submission-store.ts";
 
-const emit = defineEmits<{ reported: [videoId: string] }>();
-const submissions = useSubmissionStore(),
+const account = useAccountStore(),
+  reviewBadge = useReviewBadge(),
+  submissions = useSubmissionStore(),
   notify = useNotice();
 const resource = submissions.reporting!;
 const open = ref(true),
@@ -24,7 +27,7 @@ async function submit() {
   error.value = "";
   try {
     await reportVideo(resource.id, kind.value, note.value);
-    emit("reported", resource.id);
+    if (account.canEdit) void reviewBadge.refresh();
     open.value = false;
     submissions.close();
     notify("已收到报错，管理员会尽快处理");

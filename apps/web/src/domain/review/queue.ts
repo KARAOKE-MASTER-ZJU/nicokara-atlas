@@ -144,3 +144,17 @@ export function reviewCounts(
       excludedSongs(snapshot).length,
   };
 }
+
+/** 顶部导航栏「审核」角标：待入库、待审核与被报错资源去重后的总数，与服务端 reviewTotal 一致 */
+export function reviewBadgeTotal(
+  snapshot: CatalogSnapshot,
+  reports: readonly ReviewReport[],
+) {
+  const reported = new Set(reports.map((report) => report.videoId));
+  return snapshot.videos.filter(
+    (video) =>
+      video.status === "pending" ||
+      video.status === "unreviewed" ||
+      (video.status !== "rejected" && reported.has(video.id)),
+  ).length;
+}

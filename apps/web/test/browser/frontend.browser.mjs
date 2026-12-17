@@ -338,6 +338,7 @@ try {
     bilibili_name: null,
   };
   let reportsRequests = 0;
+  let reviewTotal = 0;
   let libraryRequests = 0;
   let sessionRequests = 0;
   let challengeMids = [];
@@ -411,6 +412,7 @@ try {
             unreviewed: 0,
             pending: 0,
             reported: 0,
+            reviewTotal,
             rejected: 0,
           },
           subscriptions: { total: 0, enabled: 0, failed: 0 },
@@ -418,8 +420,10 @@ try {
         },
       });
     if (url.pathname === "/api/reports") {
-      if (route.request().method() === "POST")
+      if (route.request().method() === "POST") {
+        reviewTotal++;
         return route.fulfill({ json: { success: true } });
+      }
       reportsRequests++;
       return route.fulfill({ json: [] });
     }
@@ -642,7 +646,7 @@ try {
   await addDialog.waitFor();
   await bindPage.locator("[data-page=review]").waitFor();
   await bindPage.locator("[data-find-resources=s_bind_01]").waitFor();
-  assert(reportsRequests >= 1);
+  assert.equal(reportsRequests, 0, "审核角标不再预拉报错列表");
 
   // 服务端返回 BILIBILI_BIND_REQUIRED（跨标签页解绑后状态过期）→ 刷新会话并弹出绑定窗
   forceBindRequired = true;
@@ -827,6 +831,7 @@ try {
       pending: 1,
       unreviewed: 1,
       reported: 0,
+      reviewTotal: 2,
       unavailable: 0,
       excluded: 0,
       dueForCheck: 0,
@@ -1284,6 +1289,24 @@ try {
   const refreshStatus = keepPage.locator("[data-status-page] .refresh-mini");
   await biliTile.getByText("访问正常", { exact: true }).waitFor();
   await biliTile.getByText("未触发限流", { exact: true }).waitFor();
+
+  // 状态页刷新时，导航栏审核角标与状态接口的最新数字保持同一份
+  await keepPage
+    .locator("[data-page=review]")
+    .getByText("2", { exact: true })
+    .waitFor();
+  statusPayload.catalog.reviewTotal = 5;
+  await refreshStatus.click();
+  await keepPage
+    .locator("[data-page=review]")
+    .getByText("5", { exact: true })
+    .waitFor();
+  statusPayload.catalog.reviewTotal = 2;
+  await refreshStatus.click();
+  await keepPage
+    .locator("[data-page=review]")
+    .getByText("2", { exact: true })
+    .waitFor();
 
   statusPayload.bilibili = {
     state: "limited",
@@ -5572,6 +5595,91 @@ try {
 
   assert.deepEqual(statusFullScanErrors, []);
   await statusFullScanPage.close();
+
+  // 6. 编辑者添加资源触发曲库重新载入后，顶部审核角标随状态接口刷新
+  const badgePage = await browser.newPage({
+    viewport: { width: 1200, height: 844 },
+    reducedMotion: "reduce",
+  });
+  let badgeReviewTotal = 3;
+  let badgeLibraryVersion = 1;
+  let badgeLibraryReads = 0;
+  await badgePage.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/src/runtime-config.json")
+      return route.fulfill({ json: { mode: "ecs", apiBase: "/api" } });
+    if (url.pathname === "/api/library") {
+      badgeLibraryReads++;
+      return route.fulfill({
+        json: { ...sampleLibrary, version: String(badgeLibraryVersion) },
+      });
+    }
+    if (url.pathname === "/api/status")
+      return route.fulfill({
+        json: {
+          ...statusPayload,
+          catalog: { ...statusPayload.catalog, reviewTotal: badgeReviewTotal },
+        },
+      });
+    if (url.pathname === "/api/users/session")
+      return route.fulfill({
+        json: {
+          username: "badgeAdmin",
+          role: "admin",
+          bilibili_mid: null,
+          bilibili_name: null,
+        },
+      });
+    if (url.pathname === "/api/favorites")
+      return route.fulfill({ json: { itemIds: [] } });
+    if (url.pathname === "/api/favorite-collections")
+      return route.fulfill({ json: { collections: [], favorites: [] } });
+    if (url.pathname === "/api/resource-preferences")
+      return route.fulfill({ json: {} });
+    if (url.pathname === "/api/reports") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/submissions")
+      return route.fulfill({
+        json: {
+          results: [
+            {
+              bvid: "BV1ab411c7m1",
+              cid: 101,
+              page: 1,
+              status: "created",
+              id: "v_badge_new",
+              title: "新增资源 KTV",
+              multipart: false,
+              updatedAt: stamp,
+              suggestedSongId: null,
+              candidates: [],
+            },
+          ],
+        },
+      });
+    return route.continue();
+  });
+  await badgePage.goto(origin + "/");
+  await badgePage
+    .locator("[data-page=review]")
+    .getByText("3", { exact: true })
+    .waitFor();
+  badgeReviewTotal = 4;
+  badgeLibraryVersion = 2;
+  await badgePage.locator("[data-add-resources]").click();
+  const badgeAddDialog = badgePage.getByRole("dialog", { name: "添加" });
+  await badgeAddDialog.waitFor();
+  await badgeAddDialog.getByRole("textbox").fill("BV1ab411c7m1");
+  await badgeAddDialog
+    .getByRole("button", { name: "收录", exact: true })
+    .click();
+  await badgePage.getByRole("dialog", { name: "关联歌曲" }).waitFor();
+  await badgePage
+    .locator("[data-page=review]")
+    .getByText("4", { exact: true })
+    .waitFor();
+  assert(badgeLibraryReads >= 2, "曲库重新载入后刷新审核角标");
+  await badgePage.close();
 
   console.log(
     "Root catalog, dialog and add-resources contracts passed: explicit and passive dismissal, draft and pending protection, focus and safe confirmation, songs linked only on request.",
