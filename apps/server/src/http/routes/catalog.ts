@@ -1,7 +1,11 @@
 import type { FastifyPluginAsync } from "fastify";
 import { applyChanges } from "@/modules/catalog/changes.js";
 import { readReviewQueue, readExcluded } from "@/modules/catalog/review.js";
-import { readCatalog, readHistory } from "@/modules/catalog/read.js";
+import {
+  publicCatalogReader,
+  readCatalog,
+  readHistory,
+} from "@/modules/catalog/read.js";
 import { requireEditor } from "@/modules/catalog/model.js";
 import { requireKeyAction } from "@/modules/keys/permissions.js";
 import { adminAudit } from "@/modules/catalog/admin-audit.js";
@@ -21,14 +25,21 @@ export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
   { pool },
 ) => {
   // 公开曲库可直接读取，编辑者可以取回含待审核和已排除项的全量曲库。
-  app.get<QueryRoute>("/api/library", async (request) => {
+  const publicCatalog = publicCatalogReader(pool);
+  app.get<QueryRoute>("/api/library", async (request, reply) => {
     const all = queryValue(request.query, "all") === "1";
     if (all) {
       const actor = await accountOrKey(pool, request);
       requireEditor(actor);
       requireKeyAction(actor, "readFullCatalog");
+      return readCatalog(pool, true);
     }
-    return readCatalog(pool, all);
+    const { etag, json } = await publicCatalog(
+      request.headers["if-none-match"],
+    );
+    reply.header("Cache-Control", "no-cache").header("ETag", etag);
+    if (json === undefined) return reply.code(304).send();
+    return reply.type("application/json; charset=utf-8").send(json);
   });
 
   app.get("/api/review/queue", async (request) => {

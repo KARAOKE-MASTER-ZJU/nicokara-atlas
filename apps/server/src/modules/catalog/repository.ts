@@ -10,7 +10,8 @@ import type { DatabaseQuery } from "@/infra/db/database.js";
 // updated_at 以完整精度的文字返回，作为乐观锁比较用的不透明标记
 const stamp = "to_json(updated_at)#>>'{}' AS updated_at";
 
-export const songColumns = `id,title,artists,aliases,keywords,group_id,note,status,${stamp},
+const songFields = `id,title,artists,aliases,keywords,group_id,note,status,${stamp}`;
+export const songColumns = `${songFields},
   coalesce((SELECT array_agg(category_id ORDER BY category_id) FROM song_categories WHERE song_id=songs.id),'{}') AS category_ids`;
 export const videoColumns = `id,bvid,page,cid,song_id,title,part_title,uploader_mid,duration_sec,
   priority,status,vocal,vocal_scores,available,source,source_tags,keywords,note,${stamp}`;
@@ -72,32 +73,51 @@ export const toUploader = (row: Row): CatalogUploader => ({
   updatedAt: row.updated_at as string,
 });
 
+export async function catalogMeta(db: DatabaseQuery) {
+  const result = await db.query<{
+    epoch: string;
+    version: string;
+    uploadersUpdatedAt: string | null;
+  }>(`
+    SELECT epoch, (SELECT coalesce(max(id),0)::text FROM audit_log) AS version,
+      (SELECT to_char(max(updated_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+       FROM uploaders) AS "uploadersUpdatedAt" FROM catalog_meta`);
+  return result.rows[0]!;
+}
+
 /**
  * 读取全部歌曲、资源、分类与 UP 主
  * @param db 数据库查询对象（应处于只读快照事务中，保证几张表一致）
  * @param includeRejected 是否包含已排除与待确认的记录（管理视图）
  */
-export async function readAll(db: DatabaseQuery, includeRejected: boolean) {
+export async function readAll(
+  db: DatabaseQuery,
+  includeRejected: boolean,
+  version?: string,
+) {
   // 待确认（pending）与已排除的不对外显示
   const visibleSongs = includeRejected ? "" : " WHERE status<>'excluded'";
   const visibleVideos = includeRejected
     ? ""
     : " WHERE status NOT IN ('rejected','pending')";
-  const [songs, videos, categories, uploaders, version] = await Promise.all([
-    db.query(
-      `SELECT ${songColumns} FROM songs${visibleSongs} ORDER BY created_at,id`,
-    ),
-    db.query(
-      `SELECT ${videoColumns} FROM videos${visibleVideos} ORDER BY created_at,id`,
-    ),
-    db.query(`SELECT ${categoryColumns} FROM categories ORDER BY id`),
-    db.query(`SELECT ${uploaderColumns} FROM uploaders ORDER BY mid`),
-    db.query<{ version: string }>(
-      "SELECT coalesce(max(id),0)::text AS version FROM audit_log",
-    ),
-  ]);
+  const songs = await db.query(
+    `SELECT ${songFields},coalesce(sc.category_ids,'{}') AS category_ids
+       FROM songs LEFT JOIN (
+         SELECT song_id,array_agg(category_id ORDER BY category_id) AS category_ids
+         FROM song_categories GROUP BY song_id
+       ) sc ON sc.song_id=songs.id${visibleSongs} ORDER BY created_at,id`,
+  );
+  const videos = await db.query(
+    `SELECT ${videoColumns} FROM videos${visibleVideos} ORDER BY created_at,id`,
+  );
+  const categories = await db.query(
+    `SELECT ${categoryColumns} FROM categories ORDER BY id`,
+  );
+  const uploaders = await db.query(
+    `SELECT ${uploaderColumns} FROM uploaders ORDER BY mid`,
+  );
   return {
-    version: version.rows[0]!.version,
+    version: version ?? (await currentVersion(db)),
     songs: songs.rows.map(toSong),
     videos: videos.rows.map(toVideo),
     categories: categories.rows.map(toCategory),

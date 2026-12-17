@@ -4,6 +4,7 @@ import { restoreArchive } from "./restore.js";
 
 const comparedTables = [
   "schema_migrations",
+  "catalog_meta",
   "songs",
   "videos",
   "categories",

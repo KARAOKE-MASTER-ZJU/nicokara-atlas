@@ -12,7 +12,9 @@ import { apiRequest } from "./http.ts";
  */
 export async function readCatalog(all = false): Promise<CatalogSnapshot> {
   return parseCatalog(
-    await apiRequest("/library" + (all ? "?all=1" : ""), { cache: "no-store" }),
+    await apiRequest("/library" + (all ? "?all=1" : ""), {
+      cache: all ? "no-store" : "no-cache",
+    }),
   );
 }
 

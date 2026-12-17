@@ -58,6 +58,81 @@ async function setup() {
 const songOf = (doc, id) => doc.songs.find((song) => song.id === id);
 const videoOf = (doc, id) => doc.videos.find((video) => video.id === id);
 
+test("公开曲库并发读取共用快照，条件请求只在版本和 UP 主都没变时返回 304", async (t) => {
+  const { db, api, save } = await setup();
+  t.after(async () => {
+    await api.close();
+    await db.end();
+  });
+  const get = (tag) =>
+    api.inject({
+      url: "/api/library",
+      headers: tag ? { "if-none-match": tag } : {},
+    });
+  const connections = t.mock.method(db, "connect");
+  const replies = await Promise.all(Array.from({ length: 5 }, () => get()));
+  assert.equal(connections.mock.callCount(), 1, "并发冷读只打开一份曲库快照");
+  const first = replies[0],
+    tag = first.headers.etag;
+  assert.ok(replies.every((r) => r.body === first.body));
+  assert.match(tag, /^W\/"[^"]+"$/);
+  assert.ok(first.json().epoch);
+  assert.equal(first.headers["cache-control"], "no-cache");
+  for (const value of [tag, '"old", ' + tag.slice(2), "*"]) {
+    const hit = await get(value);
+    assert.equal(hit.statusCode, 304);
+    assert.equal(hit.body, "");
+    assert.equal(hit.headers.etag, tag);
+  }
+  assert.equal((await get()).body, first.body);
+  assert.equal(connections.mock.callCount(), 1, "复验和命中都不重读全表");
+  const admin = await api.inject({
+    url: "/api/library?all=1",
+    headers: {
+      cookie: "__Host-atlas_session=editor-token",
+      "if-none-match": tag,
+    },
+  });
+  assert.equal(admin.statusCode, 200);
+  assert.equal(admin.headers["cache-control"], "no-store");
+  assert.equal(admin.headers.etag, undefined);
+  assert.equal(
+    (
+      await api.inject({
+        url: "/api/library?all=1",
+        headers: { "if-none-match": tag },
+      })
+    ).statusCode,
+    401,
+  );
+
+  await save([{ type: "song.create", id: "s_cache", data: { title: "群青" } }]);
+  const changed = await get(tag);
+  assert.equal(changed.json().songs[0].title, "群青");
+  const stamp = changed.json().songs[0].updatedAt;
+  const noop = await save([
+    {
+      type: "song.update",
+      id: "s_cache",
+      expected: stamp,
+      data: { title: "群青" },
+    },
+  ]);
+  assert.equal(noop.body.records[0].updatedAt, stamp);
+  assert.equal((await get(changed.headers.etag)).statusCode, 304);
+  await db.query("INSERT INTO uploaders(mid,name) VALUES(101,'字幕组')");
+  const renamed = await get(changed.headers.etag);
+  assert.equal(renamed.json().version, changed.json().version);
+  assert.equal(renamed.json().uploaders[0].name, "字幕组");
+  assert.ok(renamed.json().uploadersUpdatedAt);
+  assert.notEqual(renamed.headers.etag, changed.headers.etag);
+  await db.query("UPDATE catalog_meta SET epoch=gen_random_uuid()::text");
+  assert.notEqual(
+    (await get(renamed.headers.etag)).json().epoch,
+    first.json().epoch,
+  );
+});
+
 test("anyone can read the library; only signed-in editors can change it", async () => {
   const { db, call, library } = await setup();
   try {

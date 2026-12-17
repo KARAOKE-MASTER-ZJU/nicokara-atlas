@@ -93,12 +93,6 @@ const prefixes = { song: "s", video: "v", category: "c" } as const;
 const labels = { song: "歌曲", video: "资源", category: "分类" } as const;
 const MAX_CHANGES = 1000;
 
-/** 记录与快照中可比较的业务字段（不含 updatedAt） */
-function same(a: Snapshot, b: Snapshot) {
-  const strip = ({ updatedAt: _, ...rest }: Snapshot) => rest;
-  return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
-}
-
 async function checkCategories(
   { client }: Context,
   categoryIds: readonly string[],
@@ -291,6 +285,16 @@ async function update(
     if (entity === "video" && previous !== columns.status)
       extra.reviewed_by = actor;
   }
+  // 没有业务变化时不刷新时间戳，否则曲库内容会在同一版本下改变。
+  if (
+    isDeepStrictEqual(current, { ...current, ...columns }) &&
+    (!categoryIds ||
+      isDeepStrictEqual(
+        new Set(categoryIds),
+        new Set((current as CatalogSong).categoryIds),
+      ))
+  )
+    return current;
   try {
     await repository.updateOne(client, entity, current.id, columns, extra);
   } catch (error) {
@@ -302,7 +306,6 @@ async function update(
   if (entity === "video" && extra.reviewed_by && columns.status === "rejected")
     await repository.resolveReports(client, [current.id], actor);
   const after = (await repository.readOne(client, entity, current.id))!;
-  if (same(after, current)) return after;
   await repository.writeAudit(client, {
     actor,
     action: "update",
