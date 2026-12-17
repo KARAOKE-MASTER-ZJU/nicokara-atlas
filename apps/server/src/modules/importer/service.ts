@@ -10,10 +10,10 @@ import {
 } from "./reviews.js";
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { transaction, type DatabaseQuery } from "@/infra/db/database.js";
+import type { DatabaseQuery } from "@/infra/db/database.js";
+import { catalogTransaction } from "@/modules/catalog/repository.js";
 import type { Actor } from "@/modules/accounts/model.js";
 import { applyChanges } from "@/modules/catalog/changes.js";
-import { lockCatalogWrite } from "@/modules/catalog/repository.js";
 import {
   lockCategoryNames,
   lookupCategoryNames,
@@ -485,10 +485,7 @@ async function importBatch(
   const labels = new Set(
     batch.flatMap((song) => (song.categories ?? []).flat()),
   );
-  if (labels.size) {
-    await lockCatalogWrite(client);
-    await lockCategoryNames(client);
-  }
+  if (labels.size) await lockCategoryNames(client);
   const named = await lookupCategoryNames(client, [...labels]);
   const taken = new Set(
     (
@@ -561,7 +558,7 @@ async function importCatalog(pool: Pool, id: string, actor: Actor) {
   for (let i = 0; i < claimed.songs.length; i += SONGS_PER_BATCH) {
     const batch = claimed.songs.slice(i, i + SONGS_PER_BATCH);
     try {
-      const added = await transaction(pool, (client) =>
+      const added = await catalogTransaction(pool, (client) =>
         importBatch(client, batch, actor),
       );
       created += added;

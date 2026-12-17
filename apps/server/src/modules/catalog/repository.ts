@@ -74,13 +74,6 @@ export const toUploader = (row: Row): CatalogUploader => ({
   updatedAt: row.updated_at as string,
 });
 
-// 在取行锁、分配日志编号之前串行化写入，让已提交的最大日志编号可用作同步游标。
-export async function lockCatalogWrite(client: PoolClient) {
-  await client.query(
-    "SELECT pg_advisory_xact_lock(hashtextextended('nicokara-atlas:catalog-write', 0))",
-  );
-}
-
 export async function catalogMeta(db: DatabaseQuery) {
   const result = await db.query<{
     epoch: string;
@@ -462,13 +455,42 @@ export async function deleteOne(
   await client.query(`DELETE FROM ${tables[entity]} WHERE id=$1`, [id]);
 }
 
+// 当前连接池有 8 个连接。并发修改同一行也会等锁，让等待名额的写请求先在进程内排队。
+const writers = new WeakMap<
+  Pick<Pool, "connect">,
+  { active: number; waiting: (() => void)[] }
+>();
+export async function catalogTransaction<T>(
+  pool: Pick<Pool, "connect">,
+  write: (client: PoolClient) => Promise<T>,
+) {
+  let slots = writers.get(pool);
+  if (!slots) {
+    slots = { active: 0, waiting: [] };
+    writers.set(pool, slots);
+  }
+  if (slots.active < 4) slots.active++;
+  else {
+    const ready = Promise.withResolvers<void>();
+    slots.waiting.push(ready.resolve);
+    await ready.promise;
+  }
+  try {
+    return await transaction(pool, write);
+  } finally {
+    const next = slots.waiting.shift();
+    if (next) next();
+    else slots.active--;
+  }
+}
+
 /**
  * 收录时登记 UP 主：没有就新建；已有且读到的名字非空、和现在不同时更新名字。
  * 名字只来自 B 站，不能手动修改，也不写操作日志
  */
 export async function rememberUploader(pool: Pool, mid: number, name: string) {
   // UP 主不写操作日志，时间戳必须随提交严格递增，避免同时改名时跳过后提交的记录。
-  await transaction(pool, async (client) => {
+  await catalogTransaction(pool, async (client) => {
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtextextended('nicokara-atlas:uploaders-write', 0))",
     );
@@ -531,35 +553,37 @@ export async function openReports(db: DatabaseQuery) {
   }));
 }
 
-/** 写一条操作日志，返回日志编号 */
-export async function writeAudit(
+export interface AuditEntry {
+  actor: string;
+  action: AuditRow["action"];
+  entity: keyof typeof tables;
+  id: string;
+  before: unknown;
+  after: unknown;
+  reverts?: string | null;
+  batchId?: string;
+}
+
+/** 先完成业务写入和校验，再按变更顺序分配日志编号。取锁后不再申请曲库行锁。 */
+export async function writeAudits(
   client: PoolClient,
-  entry: {
-    actor: string;
-    action: "create" | "update" | "delete" | "revert" | "reorder";
-    entity: keyof typeof tables;
-    id: string;
-    before: unknown;
-    after: unknown;
-    reverts?: string | null;
-    batchId?: string;
-  },
+  entries: readonly AuditEntry[],
 ) {
-  const result = await client.query<{ id: string }>(
-    `INSERT INTO audit_log(actor,action,entity,entity_id,before,after,reverts,revert_batch_id)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id::text`,
-    [
-      entry.actor,
-      entry.action,
-      entry.entity,
-      entry.id,
-      entry.before === null ? null : JSON.stringify(entry.before),
-      entry.after === null ? null : JSON.stringify(entry.after),
-      entry.reverts ?? null,
-      entry.batchId ?? null,
-    ],
+  if (!entries.length) return [];
+  const data = JSON.stringify(entries);
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtextextended('nicokara-atlas:catalog-write', 0))",
   );
-  return result.rows[0]!.id;
+  const result = await client.query<{ id: string; entity_id: string }>(
+    `INSERT INTO audit_log(actor,action,entity,entity_id,before,after,reverts,revert_batch_id)
+     SELECT item->>'actor',item->>'action',item->>'entity',item->>'id',
+            nullif(item->'before','null'::jsonb),nullif(item->'after','null'::jsonb),
+            (item->>'reverts')::bigint,(item->>'batchId')::bigint
+       FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS a(item, pos)
+      ORDER BY pos RETURNING id::text,entity_id`,
+    [data],
+  );
+  return result.rows;
 }
 
 export interface AuditRow {

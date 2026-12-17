@@ -301,6 +301,7 @@ export async function writeCatalog(
   actor: string,
   batchId: string,
 ) {
+  const audit: repository.AuditEntry[] = [];
   const changed = [...records.values()].filter(
     (record) => record.accepted.size,
   );
@@ -369,7 +370,7 @@ export async function writeCatalog(
             ...(await repository.restorationData(db, entity, record.id)),
           }
         : null;
-      const reverseId = await repository.writeAudit(db, {
+      audit.push({
         actor,
         action: "revert",
         entity,
@@ -380,11 +381,13 @@ export async function writeCatalog(
           record.accepted.size === 1 ? [...record.accepted.keys()][0] : null,
         batchId,
       });
-      for (const fields of record.accepted.values())
-        for (const field of fields) {
-          field.outcome = "applied";
-          field.reverseId = reverseId;
-        }
     }
+  }
+  for (const { id, entity_id } of await repository.writeAudits(db, audit)) {
+    for (const fields of records.get(entity_id)!.accepted.values())
+      for (const field of fields) {
+        field.outcome = "applied";
+        field.reverseId = id;
+      }
   }
 }

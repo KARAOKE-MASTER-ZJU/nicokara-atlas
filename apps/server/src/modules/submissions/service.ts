@@ -1,4 +1,3 @@
-import { transaction } from "@/infra/db/database.js";
 import type { Pool } from "pg";
 import { isBilibiliRejection } from "@atlas/bilibili";
 import type {
@@ -9,7 +8,10 @@ import type {
 import type { CatalogChange } from "@atlas/shared/rules/catalog";
 import type { Actor } from "@/modules/accounts/model.js";
 import { applyChanges } from "@/modules/catalog/changes.js";
-import { rememberUploader } from "@/modules/catalog/repository.js";
+import {
+  catalogTransaction,
+  rememberUploader,
+} from "@/modules/catalog/repository.js";
 import { recordSubmission } from "@/modules/status/runs.js";
 import { requireKeyAction } from "@/modules/keys/permissions.js";
 import {
@@ -367,7 +369,7 @@ export async function collectVideos(
       const createdIds = written.flatMap((item) =>
         item.status === "created" ? [item.id] : [],
       );
-      const saved = await transaction(pool, async (client) => {
+      const saved = await catalogTransaction(pool, async (client) => {
         signal?.throwIfAborted();
         const result = await applyChanges(client, changes, actor, {
           collected: true,

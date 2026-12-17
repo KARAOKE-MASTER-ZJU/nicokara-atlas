@@ -37,6 +37,7 @@ type Snapshot = CatalogSong | CatalogVideo | CatalogCategory;
 type Fields = Record<string, unknown>;
 
 interface Context {
+  audit: repository.AuditEntry[];
   client: PoolClient;
   actor: string;
   keyActor: Actor | undefined;
@@ -202,7 +203,7 @@ async function create(
   if (entity === "song" && categoryIds?.length)
     await repository.replaceCategories(client, id, categoryIds);
   const after = (await repository.readOne(client, entity, id))!;
-  await repository.writeAudit(client, {
+  context.audit.push({
     actor,
     action: "create",
     entity,
@@ -306,7 +307,7 @@ async function update(
   if (entity === "video" && extra.reviewed_by && columns.status === "rejected")
     await repository.resolveReports(client, [current.id], actor);
   const after = (await repository.readOne(client, entity, current.id))!;
-  await repository.writeAudit(client, {
+  context.audit.push({
     actor,
     action: "update",
     entity,
@@ -346,7 +347,7 @@ async function remove(context: Context, entity: Entity, current: Snapshot) {
     };
     await repository.deleteOne(client, entity, current.id);
   }
-  await repository.writeAudit(client, {
+  context.audit.push({
     actor,
     action: "delete",
     entity,
@@ -389,14 +390,15 @@ interface LevelOrder {
 }
 /** 写入一层的新位置并记一条日志；没有变化时什么也不做 */
 async function writeLevel(
-  { client, actor }: Context,
+  context: Context,
   parentId: string | null,
   before: repository.CategoryPosition[],
   after: repository.CategoryPosition[],
 ) {
   if (JSON.stringify(before) === JSON.stringify(after)) return;
+  const { client, actor } = context;
   await repository.setPositions(client, after);
-  await repository.writeAudit(client, {
+  context.audit.push({
     actor,
     action: "reorder",
     entity: "category",
@@ -539,11 +541,11 @@ export async function applyChanges(
   // 额度留给之后的挂歌和编辑
   if (!collected) useQuota(actor, changes.length);
   const write = async (client: PoolClient) => {
-    await repository.lockCatalogWrite(client);
     // 分类移动和删除也会先锁行，统一先拿表锁，避免和改名、导入互相等待。
     if (changes.some(isCategoryChange)) await lockCategoryNames(client);
     const categoryEdits = new Map<string, number>();
-    const context = {
+    const context: Context = {
+      audit: [],
       client,
       actor: key,
       keyActor: actor.kind === "key" ? actor : undefined,
@@ -582,9 +584,10 @@ export async function applyChanges(
       client,
       records.map((record) => record.id),
     );
+    await repository.writeAudits(client, context.audit);
     return { version: await repository.currentVersion(client), records };
   };
-  return "release" in db ? write(db) : transaction(db, write);
+  return "release" in db ? write(db) : repository.catalogTransaction(db, write);
 }
 
 /**
