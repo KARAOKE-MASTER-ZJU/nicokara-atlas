@@ -21,7 +21,9 @@ interface VisitorSession {
   images: WbiImages;
   expiresAt: number;
 }
-export interface GatewayRequest {
+export interface GatewayRequest<T> {
+  /** 成功响应的数据可疑时，按原请求节奏重试两次，仍然可疑就按请求被拒处理。 */
+  suspicious?: (body: T) => boolean;
   /** 出错时报告的读取名称 */
   label: string;
   signal?: AbortSignal;
@@ -119,18 +121,21 @@ function failure(
     upstreamCode,
     message,
     hasVoucher = false,
+    suspicious = false,
   }: {
     httpStatus?: number;
     upstreamCode?: number;
     message?: string;
     hasVoucher?: boolean;
+    suspicious?: boolean;
   } = {},
 ): BilibiliError {
   // 全站只在这里判定「被拒」：按路径限速据此暂停，会话据此作废。
   const rejected =
     [412, 429].includes(httpStatus!) ||
     [-352, -412, -509].includes(upstreamCode!) ||
-    hasVoucher;
+    hasVoucher ||
+    suspicious;
   const detail = [
     httpStatus != null ? "HTTP " + httpStatus : "",
     upstreamCode != null ? "code " + upstreamCode : "",
@@ -141,7 +146,9 @@ function failure(
     .join(" / ");
   return Object.assign(
     Error(
-      `${stage}${rejected ? "被 B 站风控拦截" : "读取失败"}${detail ? "：" + detail : ""}`,
+      suspicious
+        ? `${stage}连续返回可疑数据，请稍后继续`
+        : `${stage}${rejected ? "被 B 站风控拦截" : "读取失败"}${detail ? "：" + detail : ""}`,
     ),
     {
       code: rejected ? "BILIBILI_REQUEST_REJECTED" : "BILIBILI_UPSTREAM_ERROR",
@@ -347,37 +354,47 @@ export function createBilibiliGateway({
       allowedCodes,
       limited = true,
       timeoutMs,
-    }: GatewayRequest,
+      suspicious,
+    }: GatewayRequest<T>,
   ): Promise<T> => {
     signal?.throwIfAborted();
     if (limited) policy.assertAvailable?.(url, label);
     // 先在排队之外拿到会话，建会话的失败不记到这个请求的路径上。
     const ready = await session(signal);
+    let retries = 0;
     const request = async () => {
       const used = current && current.expiresAt > now() ? current : ready;
       const address = sign
         ? url + "?" + signSourceQuery(sign, used.images, now())
         : url;
       try {
-        return await send<T>(address, label, {
+        const body = await send<T>(address, label, {
           cookie: used.cookie,
           referer,
           signal,
           timeoutMs,
           allowedCodes,
         });
+        if (body.code === 0 && suspicious?.(body)) {
+          if (retries++ < 2) return null;
+          throw failure(label, { suspicious: true });
+        }
+        return body;
       } catch (error) {
         if ((error as BilibiliError).searchRejected && current === used)
           current = null;
         throw error;
       }
     };
-    return limited
-      ? policy.run(request, signal, url, {
-          label,
-          isSuccess: (body) => body.code === 0,
-        })
-      : request();
+    for (;;) {
+      const body = limited
+        ? await policy.run(request, signal, url, {
+            label,
+            isSuccess: (body) => body?.code === 0,
+          })
+        : await request();
+      if (body !== null) return body;
+    }
   };
 
   return { get };

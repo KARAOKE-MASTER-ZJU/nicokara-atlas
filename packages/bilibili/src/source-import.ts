@@ -34,6 +34,7 @@ interface SourceArchive {
 interface SourcePageWire {
   page?: { total?: number };
   media_list?: SourceArchive[] | null;
+  total_count?: number;
   medias?: SourceArchive[] | null;
   archives?: SourceArchive[];
   has_more?: boolean | number;
@@ -41,6 +42,14 @@ interface SourcePageWire {
   meta?: { name?: string } | null;
 }
 import { jsonResult as json } from "./result.js";
+
+// 正常的投稿空页用 null。已有游标说明前面读到过投稿，总数归零时不能据此结束。
+function suspiciousUploaderEnd(data: SourcePageWire | null, page: number) {
+  if (data?.has_more !== false) return false;
+  if (data.media_list === null)
+    return page > 1 && !(Number(data.total_count) > 0);
+  return Array.isArray(data.media_list) && data.media_list.length === 0;
+}
 
 const favoriteListPath = "/x/v3/fav/resource/list";
 const favoriteInfoPath = "/x/v3/fav/folder/info";
@@ -255,6 +264,10 @@ export async function readSourcePage(
         signal,
         referer,
         allowedCodes: missingCodes(path),
+        suspicious:
+          kind === "uploader"
+            ? (body) => suspiciousUploaderEnd(body.data, pn)
+            : undefined,
       },
     );
     if (body.code !== 0) throw sourceNotFound(body.code);
