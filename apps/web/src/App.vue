@@ -30,8 +30,7 @@ import EditDialogs from "./features/editing/EditDialogs.vue";
 import AddResourcesDialog from "./features/submissions/AddResourcesDialog.vue";
 import ReportDialog from "./features/submissions/ReportDialog.vue";
 import { useSubmissionStore } from "./features/submissions/submission-store.ts";
-import { readReports } from "./services/api/submissions-client.ts";
-import { readSiteStatus } from "./services/api/status-client.ts";
+import { useReviewBadge } from "./features/review/review-badge.ts";
 import { onBindRequired } from "./services/api/http.ts";
 import { useAccountStore } from "./features/account/account-store.ts";
 import { useCatalogStore } from "./features/catalog/catalog-store.ts";
@@ -66,43 +65,20 @@ const panelCacheKey = computed(
   () => account.epoch + ":" + (account.profile?.role ?? "guest"),
 );
 // 审核页角标：待入库、待审核与被报错的资源数（去重）；无编辑权限不显示审核入口，也不预拉
-const reportedVideos = ref<readonly string[]>([]);
-// 待入库的资源不在公开曲库里，数量从状态页接口读
-const pendingCount = ref(0);
+const reviewBadge = useReviewBadge();
 watch(
-  [() => catalog.online && account.canEdit, () => catalog.saved],
-  ([canRead]) => {
+  () => catalog.online && account.canEdit,
+  (canRead) => {
     if (!canRead) {
-      reportedVideos.value = [];
-      pendingCount.value = 0;
+      reviewBadge.reset();
       return;
     }
-    readSiteStatus()
-      .then((status) => {
-        pendingCount.value = status.catalog.pending;
-      })
-      .catch(() => {});
-    readReports()
-      .then((list) => {
-        reportedVideos.value = list.map((report) => report.videoId);
-      })
-      .catch(() => {});
+    void reviewBadge.refresh();
   },
   { immediate: true },
 );
-function markReported(videoId: string) {
-  if (!account.canEdit || reportedVideos.value.includes(videoId)) return;
-  reportedVideos.value = [...reportedVideos.value, videoId];
-}
 const reviewCount = computed(() =>
-  account.canEdit && catalog.online
-    ? new Set([
-        ...catalog.saved.videos
-          .filter((video) => video.status === "unreviewed")
-          .map((video) => video.id),
-        ...reportedVideos.value,
-      ]).size + pendingCount.value
-    : null,
+  account.canEdit && catalog.online ? reviewBadge.count.value : null,
 );
 const skin = ref<"pink" | "blue">(
   document.documentElement.dataset.skin === "blue" ? "blue" : "pink",
@@ -372,7 +348,7 @@ onBeforeUnmount(() => {
   <KtvDialogs ref="ktvDialogs" />
   <EditDialogs />
   <AddResourcesDialog v-if="submissions.adding" />
-  <ReportDialog v-if="submissions.reporting" @reported="markReported" />
+  <ReportDialog v-if="submissions.reporting" />
   <ActionToast :notice="notice" @pause="pauseNotice" @resume="resumeNotice" />
 </template>
 

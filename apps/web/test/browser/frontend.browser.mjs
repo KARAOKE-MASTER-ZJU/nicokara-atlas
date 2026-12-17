@@ -338,6 +338,7 @@ try {
     bilibili_name: null,
   };
   let reportsRequests = 0;
+  let reviewTotal = 0;
   let libraryRequests = 0;
   let sessionRequests = 0;
   let challengeMids = [];
@@ -411,6 +412,7 @@ try {
             unreviewed: 0,
             pending: 0,
             reported: 0,
+            reviewTotal,
             rejected: 0,
           },
           subscriptions: { total: 0, enabled: 0, failed: 0 },
@@ -418,8 +420,10 @@ try {
         },
       });
     if (url.pathname === "/api/reports") {
-      if (route.request().method() === "POST")
+      if (route.request().method() === "POST") {
+        reviewTotal++;
         return route.fulfill({ json: { success: true } });
+      }
       reportsRequests++;
       return route.fulfill({ json: [] });
     }
@@ -642,7 +646,7 @@ try {
   await addDialog.waitFor();
   await bindPage.locator("[data-page=review]").waitFor();
   await bindPage.locator("[data-find-resources=s_bind_01]").waitFor();
-  assert(reportsRequests >= 1);
+  assert.equal(reportsRequests, 0, "审核角标不再预拉报错列表");
 
   // 服务端返回 BILIBILI_BIND_REQUIRED（跨标签页解绑后状态过期）→ 刷新会话并弹出绑定窗
   forceBindRequired = true;
@@ -827,6 +831,7 @@ try {
       pending: 1,
       unreviewed: 1,
       reported: 0,
+      reviewTotal: 2,
       unavailable: 0,
       excluded: 0,
       dueForCheck: 0,

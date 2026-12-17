@@ -56,9 +56,11 @@ import type {
 } from "@/services/api/submissions-client.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import { useAccountStore } from "@/features/account/account-store.ts";
+import { useReviewBadge } from "@/features/review/review-badge.ts";
 
 const tab = defineModel<ReviewTab>("tab", { required: true });
 const catalog = useCatalogStore(),
+  reviewBadge = useReviewBadge(),
   notify = useNotice();
 const snapshot = shallowRef<CatalogSnapshot>(emptyCatalog);
 const uploaders = computed(() => uploaderNames(snapshot.value));
@@ -281,6 +283,7 @@ async function load() {
     reports.value = open;
     sortGeneration.value++;
     excludedCounts.value = total;
+    reviewBadge.sync(library, open);
     resetArchive();
     loaded.value = true;
     error.value = "";
@@ -477,6 +480,7 @@ function applySaved(result: CatalogChangeResult) {
     songs: songsChanged ? [...songs.values()] : current.songs,
     videos: [...videos.values()],
   };
+  reviewBadge.sync(snapshot.value, reports.value);
 }
 
 const save = (ids: readonly string[], changes: CatalogChange[], done: string) =>
@@ -544,6 +548,7 @@ function resolve(list: readonly ReviewItem[]) {
       reports.value = reports.value.filter(
         (report) => !closed.has(report.videoId),
       );
+      reviewBadge.sync(snapshot.value, reports.value);
     },
     "已处理：" + list.length + " 个资源的报错",
   );

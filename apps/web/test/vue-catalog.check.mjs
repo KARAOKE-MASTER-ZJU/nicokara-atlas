@@ -17,6 +17,7 @@ import {
 import {
   candidateLookup,
   excludedSongs,
+  reviewBadgeTotal,
   reviewCounts,
   reviewQueue,
 } from "../src/domain/review/queue.ts";
@@ -853,6 +854,37 @@ test("审核页每条资源只在一个分类里，未关联歌曲的资源给�
     unreviewed: 1,
     reported: 1,
     rejected: 2,
+  });
+});
+
+test("审核角标总数：待入库、待审核与未处理报错去重，已排除与已处理报错不计", () => {
+  const snapshot = {
+    version: "1",
+    categories: [],
+    songs: [],
+    videos: [
+      { ...video("p", null, "待入库"), status: "pending" },
+      { ...video("u", null, "待审核"), status: "unreviewed" },
+      { ...video("r", null, "已审核"), status: "reviewed" },
+      { ...video("rr", null, "已审核被报错"), status: "reviewed" },
+      { ...video("ur", null, "待审核被报错"), status: "unreviewed" },
+      { ...video("pr", null, "待入库被报错"), status: "pending" },
+      { ...video("xr", null, "已排除被报错"), status: "rejected" },
+    ],
+  };
+  const reports = ["rr", "ur", "pr", "xr"].map((videoId, index) => ({
+    id: String(index),
+    videoId,
+    kind: "other",
+    note: "",
+  }));
+  assert.equal(reviewBadgeTotal(snapshot, reports), 5);
+  assert.equal(reviewBadgeTotal(snapshot, []), 4);
+  assert.deepEqual(reviewCounts(snapshot, reports), {
+    pending: 2,
+    unreviewed: 1,
+    reported: 4,
+    rejected: 1,
   });
 });
 
