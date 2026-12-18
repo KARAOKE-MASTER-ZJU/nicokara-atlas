@@ -15,6 +15,31 @@ export const reviewTabs = [
 ] as const;
 export type ReviewTab = (typeof reviewTabs)[number]["id"];
 
+export interface ReviewTabActions {
+  readonly approve: boolean;
+  readonly stage: boolean;
+  readonly reject: boolean;
+  readonly ignore: boolean;
+  readonly resolve: boolean;
+  readonly restore: boolean;
+}
+
+/** 各审核分类当前账号可用的操作：普通账号能通过与转待审核，其余需整理权限 */
+export function reviewTabActions(
+  tab: ReviewTab,
+  canCurate: boolean,
+): ReviewTabActions {
+  const incoming = tab === "pending" || tab === "unreviewed";
+  return {
+    approve: incoming,
+    stage: tab === "pending",
+    reject: incoming && canCurate,
+    ignore: incoming && canCurate,
+    resolve: tab === "reported" && canCurate,
+    restore: tab === "rejected" && canCurate,
+  };
+}
+
 /**
  * 需要人看的原因（规则预审）：
  * - 待入库：为什么不像卡拉 OK（没有关键词、时长异常）

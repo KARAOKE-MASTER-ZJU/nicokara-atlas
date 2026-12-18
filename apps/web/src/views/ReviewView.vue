@@ -29,6 +29,7 @@ import { localId } from "@/domain/library/document.ts";
 import {
   candidateLookup,
   mergeReviewSnapshot,
+  reviewTabActions,
   reviewTabs,
   reasonNames,
   reviewCounts,
@@ -95,8 +96,9 @@ const choosing = ref(""),
 const searchInput = ref<HTMLInputElement[]>([]);
 const titleInput = ref<HTMLInputElement[]>([]);
 
-// 排除、忽略、撤销排除、处理报错要受信任账号；普通账号在审核页只能通过和改关联、人声
+// 排除、忽略、撤销排除、处理报错要受信任账号；普通账号在审核页能通过、转待审核和改关联、人声
 const account = useAccountStore();
+const actions = computed(() => reviewTabActions(tab.value, account.canCurate));
 const excludedCounts = ref({ songs: 0, videos: 0 });
 const counts = computed(() => ({
   ...reviewCounts(combined.value, reports.value),
@@ -532,11 +534,14 @@ function review(
   value: "reviewed" | "rejected" | "unreviewed",
 ) {
   if (!list.length) return;
-  const label = {
-    reviewed: "已通过",
-    rejected: "已排除",
-    unreviewed: "已撤销排除",
-  }[value];
+  const label =
+    value === "reviewed"
+      ? "已通过"
+      : value === "rejected"
+        ? "已排除"
+        : tab.value === "pending"
+          ? "已转待审核"
+          : "已撤销排除";
   void save(
     list.map((item) => item.video.id),
     list.map((item) => update(item, { status: value })),
@@ -754,7 +759,7 @@ const emptyText = {
         <div v-if="visible.length" class="review-batch">
           <template v-if="selected.size">
             <span class="picked">已选 {{ selected.size }} 项</span>
-            <template v-if="tab === 'unreviewed' || tab === 'pending'">
+            <template v-if="actions.approve">
               <button
                 type="button"
                 class="good"
@@ -765,7 +770,17 @@ const emptyText = {
                 <AtlasIcon name="check" />批量通过
               </button>
               <button
-                v-if="account.canCurate"
+                v-if="actions.stage"
+                type="button"
+                class="to-unreviewed"
+                data-batch-unreviewed
+                :disabled="!picked().length"
+                @click="review(picked(), 'unreviewed')"
+              >
+                批量转待审核
+              </button>
+              <button
+                v-if="actions.reject"
                 type="button"
                 data-batch-reject
                 :disabled="!picked().length"
@@ -774,7 +789,7 @@ const emptyText = {
                 批量排除
               </button>
               <button
-                v-if="account.canCurate"
+                v-if="actions.ignore"
                 type="button"
                 class="quiet-ignore"
                 data-batch-ignore
@@ -785,7 +800,7 @@ const emptyText = {
               </button>
             </template>
             <button
-              v-else-if="tab === 'reported' && account.canCurate"
+              v-else-if="actions.resolve"
               type="button"
               class="good"
               data-batch-resolve
@@ -795,7 +810,7 @@ const emptyText = {
               <AtlasIcon name="check" />批量标为已处理
             </button>
             <button
-              v-else-if="tab === 'rejected' && account.canCurate"
+              v-else-if="actions.restore"
               type="button"
               data-batch-restore
               :disabled="!picked().length"
@@ -1401,8 +1416,14 @@ const emptyText = {
               </div>
             </div>
 
-            <div class="item-actions">
-              <!-- 窄屏：人声放到底部一行左侧，与通过 / 排除 / 忽略同排 -->
+            <div
+              class="item-actions"
+              :class="{
+                'has-stage': actions.stage,
+                'is-member': actions.stage && !actions.reject,
+              }"
+            >
+              <!-- 窄屏：人声放到底部一行左侧，与操作按钮同排 -->
               <select
                 class="vocal-select narrow-only"
                 aria-label="人声"
@@ -1417,7 +1438,7 @@ const emptyText = {
                   {{ name }}
                 </option>
               </select>
-              <template v-if="tab === 'unreviewed' || tab === 'pending'">
+              <template v-if="actions.approve">
                 <button
                   type="button"
                   class="good"
@@ -1428,7 +1449,17 @@ const emptyText = {
                   <AtlasIcon name="check" />通过
                 </button>
                 <button
-                  v-if="account.canCurate"
+                  v-if="actions.stage"
+                  type="button"
+                  class="to-unreviewed"
+                  :data-unreviewed-video="item.video.id"
+                  :disabled="processing.has(item.video.id)"
+                  @click="review([item], 'unreviewed')"
+                >
+                  转待审核
+                </button>
+                <button
+                  v-if="actions.reject"
                   type="button"
                   class="neutral-danger"
                   :data-reject-video="item.video.id"
@@ -1438,7 +1469,7 @@ const emptyText = {
                   排除
                 </button>
                 <button
-                  v-if="account.canCurate"
+                  v-if="actions.ignore"
                   type="button"
                   class="quiet-ignore"
                   :data-ignore-video="item.video.id"
@@ -1449,7 +1480,7 @@ const emptyText = {
                 </button>
               </template>
               <button
-                v-else-if="tab === 'reported' && account.canCurate"
+                v-else-if="actions.resolve"
                 type="button"
                 class="good"
                 :data-resolve-video="item.video.id"
@@ -1459,7 +1490,7 @@ const emptyText = {
                 <AtlasIcon name="check" />已处理
               </button>
               <button
-                v-else-if="tab === 'rejected' && account.canCurate"
+                v-else-if="actions.restore"
                 type="button"
                 :data-restore-video="item.video.id"
                 :disabled="processing.has(item.video.id)"
@@ -1706,6 +1737,12 @@ const emptyText = {
   }
   .good :deep(svg) {
     color: var(--success);
+  }
+  .to-unreviewed {
+    color: var(--accent);
+  }
+  .to-unreviewed:hover:not(:disabled) {
+    color: var(--accent-hover);
   }
   .neutral-danger:hover:not(:disabled) {
     color: var(--danger);
@@ -2255,9 +2292,24 @@ const emptyText = {
   }
   .item-actions button {
     min-inline-size: 64px;
+    white-space: nowrap;
   }
   .item-actions .quiet-ignore {
     min-inline-size: 44px;
+  }
+  /* 仅待入库栏：桌面端 2×2 分组（普通账号 1×2 竖排），给标题与关联槽留宽 */
+  .item-actions.has-stage {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(76px, 1fr));
+    gap: 6px 8px;
+    align-self: flex-start;
+  }
+  .item-actions.has-stage.is-member {
+    grid-template-columns: minmax(84px, auto);
+  }
+  .item-actions.has-stage button {
+    min-inline-size: 0;
+    padding-inline: 10px;
   }
   .more {
     display: flex;
@@ -2364,6 +2416,26 @@ const emptyText = {
     .item-actions .quiet-ignore {
       min-inline-size: 40px;
       padding-inline: 6px;
+    }
+    .item-actions.has-stage {
+      display: flex;
+      gap: 4px;
+    }
+    .item-check ~ .item-actions.has-stage {
+      padding-inline-start: 0;
+    }
+    .item-actions.has-stage > .vocal-select {
+      padding-inline: 6px 19px;
+      background-position: right 4px center;
+    }
+    .item-actions.has-stage button:not(.quiet-ignore) {
+      min-inline-size: 42px;
+      padding-inline: 6px;
+      gap: 3px;
+    }
+    .item-actions.has-stage .quiet-ignore {
+      min-inline-size: 34px;
+      padding-inline: 5px;
     }
     .create-fields {
       grid-template-columns: minmax(0, 1fr);
