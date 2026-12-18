@@ -47,6 +47,7 @@ curl -sS "$ATLAS_URL/api/library?all=1" -H "Authorization: Bearer $ATLAS_REVIEW_
 - 可以改已有歌曲的曲名、演唱者和原唱翻唱分组，可以把歌曲改为 `excluded` 或恢复为 `active`。
 - 不能删除歌曲或资源，不能做分类操作，不能改资源的标题、分 P 标题、时长、UP 主、优先级和可用状态，不能写入人声分数，不能处理报错；这些请求返回 `403 KEY_FORBIDDEN`。
 - 写入照常记入操作日志，操作者为这个 Key，管理员可以按批次撤回。
+- 新建歌曲、给资源换歌时按 [redesign.md](redesign.md) §3.1「什么时候单独建歌」的口径：演唱者不同才单独建歌，同一演唱者的不同编曲留在同一首歌下面。
 
 ```http
 PATCH /api/videos/v_xxx
