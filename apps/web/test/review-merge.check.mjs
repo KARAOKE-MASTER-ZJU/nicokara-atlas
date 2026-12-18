@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   mergeReviewSnapshot,
+  reviewSnapshot,
   reviewBadgeTotal,
   reviewCounts,
   reviewQueue,
@@ -167,4 +168,35 @@ test("歌曲和 UP 主合并两边：队列里的旧歌被曲库更新的版本�
   const titles = Object.fromEntries(merged.songs.map((s) => [s.id, s.title]));
   assert.deepEqual(titles, { s1: "新名", s2: "本页改名", s3: "曲库里的歌" });
   assert.deepEqual(merged.uploaders.map((u) => u.mid).sort(), [7, 8]);
+});
+
+test("队列首次载入之前不并入本地曲库：没有可见条目、计数为零；载入后条目和角标都按完整数据", () => {
+  const library = snapshot("10", [
+    video("u1", "unreviewed"),
+    video("u2", "unreviewed"),
+    video("r1", "reviewed"),
+  ]);
+  const empty = snapshot("0", []);
+  const before = reviewSnapshot(false, empty, "0", new Map(), library);
+  for (const { id: tab } of reviewTabs)
+    assert.deepEqual(reviewQueue(before, [], tab), [], tab);
+  assert.deepEqual(reviewCounts(before, []), {
+    pending: 0,
+    unreviewed: 0,
+    reported: 0,
+    rejected: 0,
+  });
+
+  const queue = snapshot("10", [
+    video("p1", "pending"),
+    video("u2", "unreviewed"),
+  ]);
+  const reports = [report("u2")];
+  const after = reviewSnapshot(true, queue, "10", new Map(), library);
+  const tabIds = (tab) =>
+    reviewQueue(after, reports, tab, () => [], false).map((i) => i.video.id);
+  assert.deepEqual(tabIds("pending"), ["p1"]);
+  assert.deepEqual(tabIds("unreviewed"), ["u1"]);
+  assert.deepEqual(tabIds("reported"), ["u2"]);
+  assert.equal(reviewBadgeTotal(after, reports), 3);
 });
