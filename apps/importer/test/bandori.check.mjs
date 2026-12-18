@@ -110,7 +110,57 @@ test("Moenotes：オリジナル 为原创、アニメ等算翻唱、其他分�
   );
 });
 
-test("Moenotes 有联合署名就保留原文，仅有乐队编号时每支乐队各占一项", () => {
+test("Bestdori 合唱乐队名按「×」拆成多项；同名歌去重和与 Moenotes 合并都按拆开后的演唱者比", () => {
+  const duet = { 30: { bandName: ["Afterglow×香澄"] } };
+  const reviews = [];
+  const entries = fromBestdori(
+    {
+      501: jp("ツナグ、ソラモヨウ", { tag: "anime", bandId: 30 }),
+      502: jp("ツナグ、ソラモヨウ", { tag: "anime", bandId: 30 }),
+    },
+    { ...bands, ...duet },
+    reviews,
+  );
+  assert.deepEqual(
+    entries.map((entry) => entry.song.artists),
+    [["Afterglow", "香澄"]],
+  );
+  assert.deepEqual(
+    reviews.map((r) => r.kind),
+    ["duplicate_entry"],
+  );
+  const merged = mergeBandori(
+    entries,
+    fromMoenotes(
+      {
+        ...moenotes,
+        music: [
+          {
+            id: 100070,
+            titleTextID: "duet",
+            bandIDs: [1],
+            bandNameTextID: "duetCredit",
+            musicCategories: [4],
+          },
+        ],
+        texts: [
+          ...moenotes.texts,
+          text("duet", "ツナグ、ソラモヨウ"),
+          text("duetCredit", "Afterglow × 香澄"),
+        ],
+      },
+      [],
+    ),
+    [],
+  );
+  assert.deepEqual(
+    merged.map((song) => [song.ref, song.artists]),
+    [["bestdori:music:501", ["Afterglow", "香澄"]]],
+    "Moenotes 的同一首并进 Bestdori 那首",
+  );
+});
+
+test("Moenotes 联合署名按「×」拆成多项，其他符号保留；仅有乐队编号时每支乐队各占一项", () => {
   const source = moenotes.music[0];
   const entries = fromMoenotes(
     {
@@ -119,13 +169,19 @@ test("Moenotes 有联合署名就保留原文，仅有乐队编号时每支乐�
         { ...source, bandIDs: [1, 2], bandNameTextID: "credit" },
         { ...source, id: 100002, bandIDs: [1, 2, 1] },
       ],
-      texts: [...moenotes.texts, text("credit", "甲・乙/丙×丁")],
+      texts: [
+        ...moenotes.texts,
+        text("credit", "甲・乙/丙 × 丁×ハロー、ハッピーワールド！"),
+      ],
     },
     [],
   );
   assert.deepEqual(
     entries.map((entry) => entry.song.artists),
-    [["甲・乙/丙×丁"], ["MyGO!!!!!", "Ave Mujica"]],
+    [
+      ["甲・乙/丙", "丁", "ハロー、ハッピーワールド！"],
+      ["MyGO!!!!!", "Ave Mujica"],
+    ],
   );
   const versions = mergeBandori(
     fromBestdori({ 460: bestdori[460] }, bands, []),

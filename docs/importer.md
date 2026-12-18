@@ -84,9 +84,9 @@ interface ImportSong {
   - 分类：LL-Fans 的每个系列一条路径「LoveLive! › 系列名」（如「LoveLive! › ラブライブ！」）；没有系列的只挂「LoveLive!」。
   - 不收：249（人工排除）、625（广播体操），沿用旧约定。
 - **BanG Dream!**（已完成）：
-  - Bestdori（ガルパ）：`/api/songs/all.7.json` 与 `/api/bands/all.1.json`，只取日服已上线的。`normal` 为原创，`anime`（翻唱）与 `tie_up`（联动）算进翻唱区；演唱者数组存入 `bandId` 对应的完整乐队名，`bandId` 24「コラボレーション」只是分类，不当演唱者（交给人看）。「[FULL] …」「[超高難易度 SPECIAL] …」是同一首歌的另一张谱面，同一乐队已有这首就不另收；同一乐队的同名歌重复录入时只收第一首，记入「已自动处理」。
-  - Moenotes（BanG Dream! Our Notes 日服，`metadata.bdon.moe/jp/master/`）：读 `MasterLiveMusic`、`MasterBand`、`MasterLiveMusicCategory`、`MasterText`（缓存 1 天）。优先取 `bandNameTextID` 的完整署名。只有乐队编号时，按来源顺序存入各支乐队的名字，每支一项。来源给出的署名原文保留为一项，包括名字里的「×」「・」和「/」。分类「オリジナル」为原创，バーチャル / J-POP / アニメ / ゲーム 算进翻唱区，其他分类（如「その他」）交给人看。目前没有角色独唱版（`anotherVocalIDs`）；按 LoveLive! 只收原唱的口径，以后出现也不收。
-  - 合并：先放 Bestdori，再放 Moenotes；标题或别名完全一致（NFC、去首尾空格）且演唱者相同才算同一首，别名并入、编号沿用 Bestdori 的。命中多首时把候选编号放进 `matches`，留给管理员决定是否收录。只命中一首但原创、翻唱判断不一致时，沿用 Bestdori 的分类并记入「已自动处理」。不同乐队唱的同一首翻唱各算一首，不建同曲组。
+  - Bestdori（ガルパ）：`/api/songs/all.7.json` 与 `/api/bands/all.1.json`，只取日服已上线的。`normal` 为原创，`anime`（翻唱）与 `tie_up`（联动）算进翻唱区；演唱者数组存入 `bandId` 对应的完整乐队名，合唱乐队名里的「×」拆成多项（每方一项，按原顺序），`bandId` 24「コラボレーション」只是分类，不当演唱者（交给人看）。「[FULL] …」「[超高難易度 SPECIAL] …」是同一首歌的另一张谱面，同一乐队已有这首就不另收；同一乐队的同名歌重复录入时只收第一首，记入「已自动处理」。
+  - Moenotes（BanG Dream! Our Notes 日服，`metadata.bdon.moe/jp/master/`）：读 `MasterLiveMusic`、`MasterBand`、`MasterLiveMusicCategory`、`MasterText`（缓存 1 天）。优先取 `bandNameTextID` 的完整署名。只有乐队编号时，按来源顺序存入各支乐队的名字，每支一项。署名里的「×」拆成多项（每方一项，按原顺序），「・」「/」「、」可能是名字的一部分，不拆。拆不准的个别署名（如 `Mi×Nori=Tea`）导入后由人手改。分类「オリジナル」为原创，バーチャル / J-POP / アニメ / ゲーム 算进翻唱区，其他分类（如「その他」）交给人看。目前没有角色独唱版（`anotherVocalIDs`）；按 LoveLive! 只收原唱的口径，以后出现也不收。
+  - 合并：先放 Bestdori，再放 Moenotes；标题或别名完全一致（NFC、去首尾空格）且演唱者（拆开后逐项按顺序）相同才算同一首，别名并入、编号沿用 Bestdori 的。命中多首时把候选编号放进 `matches`，留给管理员决定是否收录。只命中一首但原创、翻唱判断不一致时，沿用 Bestdori 的分类并记入「已自动处理」。不同乐队唱的同一首翻唱各算一首，不建同曲组。
   - 分类：原创「BanG Dream! › BanG Dream!原创曲」，翻唱「BanG Dream! › BanG Dream!翻唱曲」；选「BanG Dream!」时两类都有。
   - 2026-12-04 实测：Bestdori 日服 823 首、Moenotes 100 首，合并后 878 首（28 首 Moenotes 并进 Bestdori），需要人看 4 条。
 - **IDOL M@STER**（已完成）：fujiwarahaji v4 API（数据 CC BY-NC 4.0）。
