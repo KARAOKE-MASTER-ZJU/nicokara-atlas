@@ -28,7 +28,7 @@ import { splitWords } from "@/domain/library/edit-songs.ts";
 import { localId } from "@/domain/library/document.ts";
 import {
   candidateLookup,
-  mergeReviewSnapshot,
+  reviewSnapshot,
   reviewTabActions,
   reviewTabs,
   reasonNames,
@@ -67,11 +67,14 @@ const catalog = useCatalogStore(),
 // 队列接口返回的数据（待入库、被报错），以及本页保存后的记录和已排除分页
 const snapshot = shallowRef<CatalogSnapshot>(emptyCatalog);
 const queueVersion = ref("0");
+// 队列首次载入完成之前只显示骨架
+const loaded = ref(false);
 // 本页保存过的记录 ID → 保存回执的版本；公开曲库同步到这个版本之前以本页的记录为准
 const written = shallowRef<ReadonlyMap<string, string>>(new Map());
-// 加上本地公开曲库里的待审核资源
+// 队列载入后加上本地公开曲库里的待审核资源
 const combined = computed(() =>
-  mergeReviewSnapshot(
+  reviewSnapshot(
+    loaded.value,
     snapshot.value,
     queueVersion.value,
     written.value,
@@ -80,8 +83,7 @@ const combined = computed(() =>
 );
 const uploaders = computed(() => uploaderNames(combined.value));
 const reports = shallowRef<readonly OpenReport[]>([]);
-const loaded = ref(false),
-  loading = ref(true),
+const loading = ref(true),
   processing = ref(new Set<string>()),
   error = ref("");
 const selected = ref(new Set<string>());
@@ -300,9 +302,10 @@ async function load() {
     reports.value = open;
     sortGeneration.value++;
     excludedCounts.value = total;
+    // 先标记已载入，combined 才会并入本地曲库，角标按完整数据同步
+    loaded.value = true;
     reviewBadge.sync(combined.value, open);
     resetArchive();
-    loaded.value = true;
     error.value = "";
     const ids = new Set(combined.value.videos.map((video) => video.id));
     selected.value = new Set([...selected.value].filter((id) => ids.has(id)));

@@ -185,6 +185,22 @@ export function reviewBadgeTotal(
 }
 
 /**
+ * 审核页实际使用的数据。队列首次载入完成之前只用队列本身（这时是空的），不并入本地公开曲库，
+ * 否则待审核的资源会先于待入库、被报错的资源和计数出现，和骨架一起显示。
+ */
+export function reviewSnapshot(
+  loaded: boolean,
+  queue: CatalogSnapshot,
+  queueVersion: string,
+  written: ReadonlyMap<string, string>,
+  library: CatalogSnapshot,
+): CatalogSnapshot {
+  return loaded
+    ? mergeReviewSnapshot(queue, queueVersion, written, library)
+    : queue;
+}
+
+/**
  * 审核数据 = 审核队列 + 本地公开曲库里的待审核资源。
  *
  * 队列接口只返回待入库和被报错的资源（未审核的在公开曲库里，不再重复下载）。两边各有版本：
