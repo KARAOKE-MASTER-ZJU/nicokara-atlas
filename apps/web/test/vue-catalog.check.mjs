@@ -32,6 +32,7 @@ import {
   withAncestors,
 } from "../src/domain/catalog/categories.ts";
 import { songCredits } from "../src/domain/catalog/credits.ts";
+import { searchMoveTargets } from "../src/domain/library/move-resource.ts";
 import { bilibiliPlaybackTarget } from "../src/domain/catalog/playback.ts";
 import { resourceDisplayTitle } from "../src/domain/catalog/resources.ts";
 import { ktvSongTitle } from "../src/domain/ktv/requests.ts";
@@ -630,6 +631,37 @@ test("歌曲副标题只列最下层的分类", () => {
     songCredits(catalog.songs.get("sa"), catalog.categories).short,
     "歌手 A · 组合 A",
   );
+  const duet = songCredits(
+    song(
+      "s_duet",
+      "合唱",
+      ["Poppin'Party", "ハロー、ハッピーワールド！", "Roselia"],
+      ["series-a"],
+    ),
+    catalog.categories,
+  );
+  assert.equal(
+    duet.short,
+    "Poppin'Party / ハロー、ハッピーワールド！ / Roselia · 组合 A",
+  );
+  const crowd = songCredits(
+    song("s_crowd", "全员", ["甲", "乙", "丙", "丁"], ["series-a"]),
+    catalog.categories,
+  );
+  assert.equal(crowd.short, "甲 / 乙 / 丙 等 · 组合 A");
+  assert.equal(crowd.full, "甲 / 乙 / 丙 / 丁 · 组合 A");
+  const targets = searchMoveTargets(
+    {
+      songs: [
+        song("s1", "キズナミュージック♪", ["Poppin'Party", "Roselia"], []),
+      ],
+    },
+    null,
+    "キズナ",
+  );
+  assert.deepEqual(targets, [
+    { id: "s1", label: "キズナミュージック♪ – Poppin'Party / Roselia" },
+  ]);
 });
 
 test("读曲库时补齐分类缺的字段，「无可用资源」只筛歌曲，未挂歌的资源卡片不算", () => {

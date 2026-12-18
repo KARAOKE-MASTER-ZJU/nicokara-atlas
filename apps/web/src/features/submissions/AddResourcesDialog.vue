@@ -23,6 +23,7 @@ import SongCandidates from "./SongCandidates.vue";
 import { withAncestors } from "@/domain/catalog/categories.ts";
 import type { CategoryNode } from "@/domain/catalog/categories.ts";
 import { foldText, matchesTerms, searchTerms } from "@/domain/catalog/text.ts";
+import { formatArtists } from "@/domain/catalog/credits.ts";
 import { normalizeTagList } from "@/domain/library/tag-list.ts";
 import { localId } from "@/domain/library/document.ts";
 import { saveChanges } from "@/services/api/catalog-client.ts";
@@ -646,7 +647,9 @@ function close() {
       <p v-if="duplicate" class="dialog-hint bad" data-duplicate-song>
         曲库里已有「{{ duplicate.title
         }}{{
-          duplicate.artists.length ? " – " + duplicate.artists.join("、") : ""
+          duplicate.artists.length
+            ? " – " + formatArtists(duplicate.artists)
+            : ""
         }}」，不用再建
       </p>
       <p v-else class="dialog-hint">

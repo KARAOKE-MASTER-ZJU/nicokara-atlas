@@ -250,7 +250,17 @@ function focusEditorTrigger() {
             v-if="credits.short"
             class="track-performers-inline"
             :title="credits.full"
-            >{{ credits.short }}</span
+            ><template
+              v-for="(name, index) in credits.performers"
+              :key="name + ':' + index"
+              >{{ name
+              }}<template v-if="index < credits.performers.length - 1"
+                >&nbsp;/
+              </template></template
+            ><template v-if="credits.more">&nbsp;等</template
+            ><template v-if="credits.performers.length && credits.series"
+              >&nbsp;· </template
+            >{{ credits.series }}</span
           >
         </div>
         <TrackEditCategories

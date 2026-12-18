@@ -17,6 +17,7 @@ import type {
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import TagInput from "@/components/ui/TagInput.vue";
 import { useNotice } from "@/composables/notice.ts";
+import { formatArtists } from "@/domain/catalog/credits.ts";
 import { emptyCatalog } from "@/domain/catalog/model.ts";
 import { distinctPartTitle } from "@/domain/catalog/resources.ts";
 import {
@@ -962,7 +963,7 @@ const emptyText = {
             <div class="item-main">
               <strong class="excluded-title">{{ song.title }}</strong>
               <span class="excluded-artist">{{
-                song.artists.join("、") || "未填写演唱者"
+                formatArtists(song.artists) || "未填写演唱者"
               }}</span>
             </div>
             <div class="item-actions">
@@ -1279,7 +1280,7 @@ const emptyText = {
                       <span class="song-name">
                         <b>{{ song.title }}</b>
                         <small v-if="song.artists.length">{{
-                          song.artists.join("、")
+                          formatArtists(song.artists)
                         }}</small>
                       </span>
                       <span class="link-text">{{
@@ -1359,7 +1360,7 @@ const emptyText = {
                 <span class="song-name inline">
                   <b>{{ item.song.title }}</b>
                   <small v-if="item.song.artists.length">{{
-                    item.song.artists.join("、")
+                    formatArtists(item.song.artists)
                   }}</small>
                 </span>
                 <button
@@ -1413,7 +1414,7 @@ const emptyText = {
                   <span class="song-name inline">
                     <b>{{ song.title }}</b>
                     <small v-if="song.artists.length">{{
-                      song.artists.join("、")
+                      formatArtists(song.artists)
                     }}</small>
                   </span>
                   <button
