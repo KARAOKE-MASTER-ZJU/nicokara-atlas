@@ -62,6 +62,10 @@ const clean = (value: unknown) =>
   typeof value === "string" ? value.normalize("NFC").trim() : "";
 const unique = (values: string[], except = "") =>
   [...new Set(values.map(clean))].filter((value) => value && value !== except);
+// 合唱署名在两个来源里都写成「甲×乙」：每方各存一项，按来源顺序。只按「×」(U+00D7) 拆，
+// 「、」「・」「/」可能是名字本身的一部分（ハロー、ハッピーワールド！），不拆
+const credits = (values: string[]) =>
+  unique(values.flatMap((value) => clean(value).split("×")));
 
 interface Entry {
   song: ImportSong;
@@ -92,18 +96,18 @@ export function fromBestdori(
     const title = raw.replace(CHART_PREFIX, "").trim() || raw;
     const kind = song.tag === "normal" ? "original" : "cover";
     const band = String(song.bandId);
-    const artist =
-      band === COLLAB_BAND ? "" : clean(bands[band]?.bandName?.[0]);
+    const artists =
+      band === COLLAB_BAND ? [] : credits([clean(bands[band]?.bandName?.[0])]);
     const draft: ImportSong = {
       ref: "bestdori:music:" + id,
       group: null,
       title,
-      artists: artist ? [artist] : [],
+      artists,
       aliases: unique(song.musicTitle.slice(1) as string[], title),
       categories: categoriesFor(kind),
       note: `${BESTDORI}/info/songs/${id}`,
     };
-    if (!artist) {
+    if (!artists.length) {
       reviews.push({
         kind: "missing_artist",
         ...draft,
@@ -115,7 +119,8 @@ export function fromBestdori(
       title === raw &&
       out.some(
         (entry) =>
-          entry.song.title === title && entry.song.artists[0] === artist,
+          entry.song.title === title &&
+          isDeepStrictEqual(entry.song.artists, artists),
       )
     ) {
       reviews.push({
@@ -169,9 +174,11 @@ export function fromMoenotes(
         ? "cover"
         : null;
     const credit = japanese(music.bandNameTextID);
-    const artists = credit
-      ? [credit]
-      : unique((music.bandIDs ?? []).map((id) => bands.get(String(id)) ?? ""));
+    const artists = credits(
+      credit
+        ? [credit]
+        : (music.bandIDs ?? []).map((id) => bands.get(String(id)) ?? ""),
+    );
     const row = texts.get(String(music.titleTextID));
     const aliases = unique(
       [
