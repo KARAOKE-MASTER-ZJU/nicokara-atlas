@@ -12,6 +12,9 @@ interface Permission {
   readonly submitVideos?: boolean;
   readonly reviewVideos?: boolean;
   readonly readFullCatalog?: boolean;
+  // 在曲库写入里按受信任账号对待（能改的字段仍只限 fields）：资源状态可任意改，
+  // 可改已有歌曲的曲名、演唱者、分组，可排除和恢复歌曲。不影响曲库写入以外的接口
+  readonly curateCatalog?: boolean;
   // 曲库写入接口允许的字段，按具体操作列出，例如 song.create 和 video.update。
   readonly fields?: Readonly<Partial<Record<string, readonly string[]>>>;
 }
@@ -41,6 +44,23 @@ export const KEY_PERMISSIONS = {
     reviewVideos: true,
     readFullCatalog: true,
     fields: { "video.update": ["status"] },
+  },
+  curate: {
+    label: "整理曲库",
+    readFullCatalog: true,
+    curateCatalog: true,
+    fields: {
+      "song.create": ["title", "artists", "aliases", "categoryIds", "groupId"],
+      "song.update": [
+        "title",
+        "artists",
+        "aliases",
+        "categoryIds",
+        "groupId",
+        "status",
+      ],
+      "video.update": ["songId", "vocal", "status"],
+    },
   },
 } as const satisfies Record<string, Permission>;
 
@@ -75,7 +95,12 @@ const keyForbidden = () =>
 /** 登录账号另按账号分级检查。 */
 export function keyAllows(
   actor: Actor,
-  action: "submitVideos" | "reviewVideos" | "readFullCatalog" | "reportVocal",
+  action:
+    | "submitVideos"
+    | "reviewVideos"
+    | "readFullCatalog"
+    | "reportVocal"
+    | "curateCatalog",
 ) {
   return (
     actor.kind !== "key" ||

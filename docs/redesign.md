@@ -184,7 +184,7 @@ create table api_keys (
   id         text primary key,
   name       text not null,            -- 一个 Key 就是一个工作程序，见 importer.md §4.1
   key_hash   text not null,
-  scopes     text[] not null,          -- 权限：import、vocal、collect、review，定义在 modules/keys/permissions.ts
+  scopes     text[] not null,          -- 权限：import、vocal、collect、review、curate，定义在 modules/keys/permissions.ts
   created_at timestamptz not null default now(),
   revoked_at timestamptz
 );
