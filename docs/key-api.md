@@ -1,6 +1,6 @@
 # 收录与审核 API
 
-本文档面向持有 `collect`（收录）或 `review`（审核）API Key 的外部程序。企划导入、人声检测和工作程序心跳/领任务协议见[工作程序文档](importer.md)。
+本文档面向持有 `collect`（收录）、`review`（审核）或 `curate`（整理曲库）API Key 的外部程序。企划导入、人声检测和工作程序心跳/领任务协议见[工作程序文档](importer.md)。
 
 ## 基本概念
 
@@ -22,19 +22,43 @@
 curl -sS "$ATLAS_URL/api/library?all=1" -H "Authorization: Bearer $ATLAS_REVIEW_KEY"
 ```
 
-| 接口                           | 所需权限                                           | 用途                                      |
-| ------------------------------ | -------------------------------------------------- | ----------------------------------------- |
-| `GET /api/library`             | 公开                                               | 读取公开曲库快照                          |
-| `GET /api/library?all=1`       | `collect` 或 `review`                              | 读取全量曲库快照（含待入库、已排除）      |
-| `POST /api/submissions/expand` | `collect`                                          | 展开合集、列表、收藏夹、UP 主空间或单视频 |
-| `POST /api/submissions`        | `collect`（显式传 `reviewed: true` 另需 `review`） | 收录 B 站视频分 P                         |
-| `POST /api/songs`              | `collect`                                          | 新建歌曲                                  |
-| `PATCH /api/videos/:id`        | 改 `songId` 需 `collect`；改 `status` 需 `review`  | 单条资源挂歌、换歌、解挂、通过或排除      |
-| `POST /api/changes`            | 批内每项操作、每个字段均须获授权                   | 在同一事务中批量新建歌曲或更新资源        |
+| 接口                           | 所需权限                                                                                     | 用途                                      |
+| ------------------------------ | -------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `GET /api/library`             | 公开                                                                                         | 读取公开曲库快照                          |
+| `GET /api/library?all=1`       | `collect`、`review` 或 `curate`                                                              | 读取全量曲库快照（含待入库、已排除）      |
+| `POST /api/submissions/expand` | `collect`                                                                                    | 展开合集、列表、收藏夹、UP 主空间或单视频 |
+| `POST /api/submissions`        | `collect`（显式传 `reviewed: true` 另需 `review`）                                           | 收录 B 站视频分 P                         |
+| `POST /api/songs`              | `collect` 或 `curate`                                                                        | 新建歌曲                                  |
+| `PATCH /api/songs/:id`         | `curate`                                                                                     | 改已有歌曲、排除或恢复歌曲                |
+| `PATCH /api/videos/:id`        | 改 `songId` 需 `collect`；改 `status` 需 `review`；`curate` 可改 `songId`、`vocal`、`status` | 单条资源挂歌、换歌、解挂、通过或排除      |
+| `POST /api/changes`            | 批内每项操作、每个字段均须获授权                                                             | 在同一事务中批量新建歌曲或更新资源        |
+
+### 整理曲库（`curate`）
+
+用来修正已经入库的内容（误放行、误挂歌、标错人声等）。写入时按受信任账号对待，只能改下面这些字段：
+
+| 操作           | 允许的字段                                                        |
+| -------------- | ----------------------------------------------------------------- |
+| `video.update` | `songId`、`vocal`、`status`                                       |
+| `song.create`  | `title`、`artists`、`aliases`、`categoryIds`、`groupId`           |
+| `song.update`  | `title`、`artists`、`aliases`、`categoryIds`、`groupId`、`status` |
+
+- 资源 `status` 可在四种状态间任意修改，例如把已审核的改回 `unreviewed` 或 `rejected`，或把已排除的恢复为 `reviewed`、`unreviewed`；不受 `review` 的审核状态限制，同时持有两项时按 `curate` 放行。
+- 可以改已有歌曲的曲名、演唱者和原唱翻唱分组，可以把歌曲改为 `excluded` 或恢复为 `active`。
+- 不能删除歌曲或资源，不能做分类操作，不能改资源的标题、分 P 标题、时长、UP 主、优先级和可用状态，不能写入人声分数，不能处理报错；这些请求返回 `403 KEY_FORBIDDEN`。
+- 写入照常记入操作日志，操作者为这个 Key，管理员可以按批次撤回。
+
+```http
+PATCH /api/videos/v_xxx
+Authorization: Bearer <CURATE_KEY>
+Content-Type: application/json
+
+{"vocal": "off", "status": "unreviewed"}
+```
 
 ## 2. 读取曲库 · `GET /api/library`
 
-- **权限**：默认公开。使用 Key 请求 `?all=1` 时需要 `collect` 或 `review`。
+- **权限**：默认公开。使用 Key 请求 `?all=1` 时需要 `collect`、`review` 或 `curate`。
 - **可见范围**：
   - `GET /api/library`：返回 `active` 歌曲，以及 `unreviewed`、`reviewed` 资源。
   - `GET /api/library?all=1`：额外包含 `excluded` 歌曲，以及 `pending`、`rejected` 资源。筛选 `videos` 中 `status` 为 `pending` 或 `unreviewed` 的项即得到审核队列。

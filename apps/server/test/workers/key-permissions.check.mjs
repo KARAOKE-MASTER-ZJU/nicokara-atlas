@@ -609,6 +609,149 @@ test("审核 Key 能把待入库的转为未审核，转过去后进公开曲库
   }
 });
 
+test("整理曲库 Key 能任意改资源状态、改挂歌和人声、改已有歌曲并排除，删除和其他字段仍不行", async () => {
+  const { db, call, issue, read, video } = await setup();
+  try {
+    const { id, request } = await issue(["curate"]);
+    const created = await call("POST", "/changes", {
+      changes: [
+        { type: "song.create", id: "s_two", data: { title: "二" } },
+        { type: "category.create", id: "c_one", data: { name: "企划" } },
+        video("v_d1", { status: "reviewed", songId: "s_one" }),
+        video("v_d2", { status: "rejected" }),
+        video("v_d3", { status: "pending" }),
+      ],
+    });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const ok = async (method, url, body) => {
+      const response = await request(method, url, body);
+      assert.equal(
+        response.status,
+        method === "POST" ? 201 : 200,
+        url + " " + JSON.stringify(response.body),
+      );
+      return response;
+    };
+    assert.equal((await request("GET", "/library?all=1")).status, 200);
+
+    // 资源状态在四种之间任意改：误放行退回、打回待审核、排除的恢复
+    for (const [vid, status] of [
+      ["v_d1", "rejected"],
+      ["v_d1", "unreviewed"],
+      ["v_d1", "reviewed"],
+      ["v_d2", "reviewed"],
+      ["v_d2", "rejected"],
+      ["v_d2", "unreviewed"],
+      ["v_d3", "reviewed"],
+      ["v_d3", "pending"],
+    ]) {
+      await ok("PATCH", "/videos/" + vid, { status });
+      assert.equal((await read(vid)).status, status, vid + " → " + status);
+    }
+    // 改挂歌、清空挂歌、改人声（可和状态一起改）
+    await ok("PATCH", "/videos/v_d1", { songId: "s_two" });
+    assert.equal((await read("v_d1")).songId, "s_two");
+    await ok("PATCH", "/videos/v_d1", { songId: null });
+    assert.equal((await read("v_d1")).songId, null);
+    await ok("PATCH", "/videos/v_d1", { vocal: "off", status: "unreviewed" });
+    assert.deepEqual(
+      [(await read("v_d1")).vocal, (await read("v_d1")).status],
+      ["off", "unreviewed"],
+    );
+    // 已有歌曲：改曲名、演唱者、分类，排除再恢复；新建歌曲可带分组和分类
+    await ok("PATCH", "/songs/s_one", {
+      title: "一（改）",
+      artists: ["歌手"],
+      categoryIds: ["c_one"],
+    });
+    await ok("POST", "/songs", {
+      id: "s_three",
+      title: "三",
+      groupId: "s_one",
+    });
+    await ok("PATCH", "/songs/s_two", { status: "excluded" });
+    await ok("PATCH", "/songs/s_two", { status: "active" });
+    const full = (await request("GET", "/library?all=1")).body;
+    const one = full.songs.find((song) => song.id === "s_one");
+    assert.deepEqual(
+      [one.title, one.artists, one.categoryIds],
+      ["一（改）", ["歌手"], ["c_one"]],
+    );
+    assert.equal(
+      full.songs.find((song) => song.id === "s_two").status,
+      "active",
+    );
+    // 写入记在这个 Key 名下
+    const history = await call("GET", "/audit?entity=video&id=v_d2");
+    assert.ok(history.body.some((row) => row.actor === "key:" + id));
+
+    // 仍然不允许的
+    for (const [method, url, body] of [
+      ["DELETE", "/videos/v_d3", {}],
+      ["DELETE", "/songs/s_three", {}],
+      ["POST", "/categories", { name: "新分类" }],
+      ["PATCH", "/categories/c_one", { name: "改名" }],
+      ["DELETE", "/categories/c_one", {}],
+      ["PATCH", "/videos/v_d1", { title: "改标题" }],
+      ["PATCH", "/videos/v_d1", { partTitle: "改分 P" }],
+      ["PATCH", "/videos/v_d1", { durationSec: 100 }],
+      ["PATCH", "/videos/v_d1", { uploaderMid: 1 }],
+      ["PATCH", "/videos/v_d1", { priority: 5 }],
+      ["PATCH", "/videos/v_d1", { available: false }],
+      ["PATCH", "/videos/v_d1", { note: "备注" }],
+      ["PATCH", "/videos/v_d1", { keywords: ["live"] }],
+      [
+        "PATCH",
+        "/videos/v_d1",
+        {
+          vocalScores: {
+            "panns-mobilenetv2": { mean: 0.1, at: "2026-12-18T00:00:00Z" },
+          },
+        },
+      ],
+    ])
+      assertKeyForbidden(await request(method, url, body));
+    assert.ok((await read("v_d3")) !== undefined, "资源没有被删");
+    assert.equal((await read("v_d1")).title, "歌 v_d1");
+    await db.query(
+      "INSERT INTO reports(video_id,kind,note,reporter) VALUES('v_d1','other','错','local')",
+    );
+    const resolve = await request("POST", "/reports/resolve", {
+      ids: ["v_d1"],
+    });
+    assert.notEqual(resolve.status, 200, "不能处理报错");
+    const open = await db.query(
+      "SELECT count(*)::int AS n FROM reports WHERE video_id='v_d1' AND resolved_at IS NULL",
+    );
+    assert.equal(open.rows[0].n, 1);
+  } finally {
+    await db.end();
+  }
+});
+
+test("同时有审核和整理曲库权限时按整理曲库放行；只有审核权限仍不能改已有审核决定", async () => {
+  const { db, call, issue, read, video } = await setup();
+  try {
+    await call("POST", "/changes", {
+      changes: [video("v_e1", { status: "reviewed" })],
+    });
+    const review = await issue(["review"]);
+    assertKeyForbidden(
+      await review.request("PATCH", "/videos/v_e1", { status: "rejected" }),
+    );
+    assert.equal((await read("v_e1")).status, "reviewed");
+    const both = await issue(["review", "curate"]);
+    assert.equal(
+      (await both.request("PATCH", "/videos/v_e1", { status: "rejected" }))
+        .status,
+      200,
+    );
+    assert.equal((await read("v_e1")).status, "rejected");
+  } finally {
+    await db.end();
+  }
+});
+
 test("同时拥有收录和审核权限时，只有显式传 reviewed: true 才直接收为已审核", async () => {
   const { db, issue, read } = await setup(submissionReaders);
   try {

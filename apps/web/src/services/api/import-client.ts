@@ -13,12 +13,13 @@ export interface Worker {
   readonly online: boolean;
 }
 
-export type WorkerScope = "import" | "vocal" | "collect" | "review";
+export type WorkerScope = "import" | "vocal" | "collect" | "review" | "curate";
 export const workerScopes: Record<WorkerScope, string> = {
   import: "企划导入",
   vocal: "人声检测",
   collect: "收录",
   review: "审核",
+  curate: "整理曲库",
 };
 
 export interface WorkerJob {

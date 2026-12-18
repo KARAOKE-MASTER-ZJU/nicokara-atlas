@@ -272,7 +272,7 @@ async function update(
   const extra: Record<string, unknown> = {};
   if (entity !== "category" && columns.status !== undefined) {
     const previous = (current as CatalogSong | CatalogVideo).status;
-    if (entity === "video" && context.keyActor) {
+    if (entity === "video" && context.keyActor && !context.curator) {
       checkKeyVideoReview(context.keyActor, previous, columns.status);
     } else if (previous !== columns.status && !context.curator) {
       // 普通账号可通过机器收录的资源，也可把待入库的转为未审核；排除和撤销排除须有整理权限。
@@ -550,7 +550,11 @@ export async function applyChanges(
       client,
       actor: key,
       keyActor: actor.kind === "key" ? actor : undefined,
-      curator: canCurate(actor),
+      // 「整理曲库」Key 只在曲库写入里按受信任账号对待（canCurate 本身不变）；
+      // 删除、分类、程序读来的资源字段和人声分数仍被 checkKeyChanges 按字段挡住
+      curator:
+        canCurate(actor) ||
+        (actor.kind === "key" && keyAllows(actor, "curateCatalog")),
       collector: collected || actor.kind === "system" || canManage(actor),
     };
     const records = [];
