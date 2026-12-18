@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
 import AppDialog from "@/components/ui/AppDialog.vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
+import TagInput from "@/components/ui/TagInput.vue";
 import StatusMessage from "@/components/ui/StatusMessage.vue";
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
@@ -22,7 +23,7 @@ import SongCandidates from "./SongCandidates.vue";
 import { withAncestors } from "@/domain/catalog/categories.ts";
 import type { CategoryNode } from "@/domain/catalog/categories.ts";
 import { foldText, matchesTerms, searchTerms } from "@/domain/catalog/text.ts";
-import { splitWords } from "@/domain/library/edit-songs.ts";
+import { normalizeTagList } from "@/domain/library/tag-list.ts";
 import { localId } from "@/domain/library/document.ts";
 import { saveChanges } from "@/services/api/catalog-client.ts";
 
@@ -63,15 +64,30 @@ const prefillLink = computed(() => {
 });
 const initialSong = {
   title: prefill?.title ?? "",
-  artists: prefill?.artists.join("、") ?? "",
-  aliases: prefill?.aliases.join("、") ?? "",
+  artists: normalizeTagList(prefill?.artists ?? []),
+  aliases: normalizeTagList(prefill?.aliases ?? []),
 };
 const initialCategoryIds = prefill
   ? resolveCategoryPaths(prefill.categories)
   : [];
 // 「添加」弹窗两栏：添加资源，或单独新建一首歌（还没有资源也可以先建好）
 const mode = ref<"resources" | "song">(prefill ? "song" : "resources");
-const newSong = ref({ ...initialSong });
+const newSong = ref({
+  title: initialSong.title,
+  artists: [...initialSong.artists],
+  aliases: [...initialSong.aliases],
+});
+const artistsDraft = ref("");
+const aliasesDraft = ref("");
+const artistsField = useTemplateRef("artistsField");
+const aliasesField = useTemplateRef("aliasesField");
+const pendingArtists = computed(() =>
+  normalizeTagList(
+    artistsDraft.value.trim()
+      ? [...newSong.value.artists, artistsDraft.value]
+      : newSong.value.artists,
+  ),
+);
 const categoryIds = ref<string[]>([...initialCategoryIds]);
 // 分类，新建时可以直接勾上
 const categoryNodes = computed(() => catalog.index.tree);
@@ -159,7 +175,7 @@ const dropCategory = (id: string) =>
 // 曲名与演唱者都相同的歌已经有了，就不再建
 const duplicate = computed(() => {
   const title = fold(newSong.value.title),
-    artists = splitWords(newSong.value.artists).map(fold);
+    artists = pendingArtists.value.map(fold);
   if (!title) return null;
   return (
     catalog.saved.songs.find(
@@ -171,16 +187,30 @@ const duplicate = computed(() => {
     ) ?? null
   );
 });
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((item, index) => item === b[index]);
 const songDirty = computed(
   () =>
     newSong.value.title !== initialSong.title ||
-    newSong.value.artists !== initialSong.artists ||
-    newSong.value.aliases !== initialSong.aliases ||
+    !sameList(newSong.value.artists, initialSong.artists) ||
+    !sameList(newSong.value.aliases, initialSong.aliases) ||
+    !!artistsDraft.value.trim() ||
+    !!aliasesDraft.value.trim() ||
     categoryIds.value.length !== initialCategoryIds.length ||
     categoryIds.value.some((id, index) => id !== initialCategoryIds[index]),
 );
 
 async function createSong() {
+  if (artistsField.value && !artistsField.value.commit()) {
+    error.value = "演唱者单条最多 200 字，最多 50 项";
+    artistsField.value.focus();
+    return;
+  }
+  if (aliasesField.value && !aliasesField.value.commit()) {
+    error.value = "别名单条最多 200 字，最多 50 项";
+    aliasesField.value.focus();
+    return;
+  }
   const title = newSong.value.title.trim();
   if (!title) {
     error.value = "请填写曲名";
@@ -199,8 +229,8 @@ async function createSong() {
         id: localId("s"),
         data: {
           title,
-          artists: splitWords(newSong.value.artists),
-          aliases: splitWords(newSong.value.aliases),
+          artists: normalizeTagList(newSong.value.artists),
+          aliases: normalizeTagList(newSong.value.aliases),
           categoryIds: categoryIds.value,
           ...(prefill?.ref ? { externalRef: prefill.ref } : {}),
           ...(prefill?.note ? { note: prefill.note } : {}),
@@ -493,29 +523,23 @@ function close() {
             name="songTitle"
             autocomplete="off"
         /></label>
-        <label
-          class="dialog-field"
-          :class="{
-            'field-needed': prefill?.needArtists && !newSong.artists.trim(),
-          }"
-          >演唱者（多位用顿号分隔）<input
-            v-model="newSong.artists"
-            name="songArtists"
-            autocomplete="off"
-            :placeholder="
-              prefill?.needArtists && !newSong.artists.trim()
-                ? '请补充演唱者，多位用顿号分隔'
-                : undefined
-            "
-        /></label>
+        <TagInput
+          ref="artistsField"
+          v-model="newSong.artists"
+          v-model:draft="artistsDraft"
+          label="演唱者"
+          name="songArtists"
+          sortable
+          :needed="prefill?.needArtists && !pendingArtists.length"
+        />
       </div>
-      <label class="dialog-field"
-        >别名（可选，用顿号分隔）<input
-          v-model="newSong.aliases"
-          name="songAliases"
-          autocomplete="off"
-          placeholder="其他语言的曲名、常见写法"
-      /></label>
+      <TagInput
+        ref="aliasesField"
+        v-model="newSong.aliases"
+        v-model:draft="aliasesDraft"
+        label="别名（可选）"
+        name="songAliases"
+      />
       <fieldset v-if="categoryNodes.length" class="category-field">
         <legend>
           分类（可选）<span class="category-sub"
@@ -838,7 +862,8 @@ function close() {
   }
   .song-fields {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
     gap: 12px;
   }
   .category-field {
