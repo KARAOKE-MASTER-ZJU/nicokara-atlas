@@ -14,6 +14,19 @@ test("总标题把各分 P 的版本列在一起时，不会因此把某个分 P
   );
 });
 
+test("分 P 标题整个就是 on 或 off 时按它判，带其他字的不判，单 P 视频不受影响", () => {
+  const title = "【ニコカラ】群青 on/off vocal";
+  for (const part of ["off", "OFF", "(off)", " Off ", "ｏｆｆ", "（ＯＦＦ）"])
+    assert.equal(inferVocal(title, part), "off", part);
+  for (const part of ["on", "【on】", "[ON]", "「on」"])
+    assert.equal(inferVocal(title, part), "on", part);
+  for (const part of ["Stage off", "on the way", "off ver", "on/off", "onoff"])
+    assert.equal(inferVocal(title, part), "unknown", part);
+  // 单 P 视频没有分 P 标题：视频标题叫 off 也不按这条判
+  assert.equal(inferVocal("off"), "unknown");
+  assert.equal(inferVocal("Song off vocal"), "off");
+});
+
 // 曲库里真实出现过、之前没认出的写法：认不出就要多下载一次交给模型
 test("on/off vocal 前后紧挨下划线或数字也认；off vocal 与伴奏同义，不算列举多个版本", () => {
   assert.equal(
