@@ -16,6 +16,7 @@ const removeAmbiguousVocalPhrases = (value: string) =>
 
 // 人声只认这几种写法（2026-12-06 与 StarFreedomX 商定，按旧曲库真实标题统计后精简）：
 // Off：off vocal（含 offvocal、off_vocal）、vocal off、伴奏；On：on vocal、vocal on、原唱。
+// 另外，分 P 标题去掉空白和括号后整个就是 off / on 的，判为 Off / On（2026-12-18 加）。
 // 其他写法不猜，记为 unknown 交给人声检测，免得误判
 const OFF_PATTERNS = [
   /(?<![a-z])off[\s_-]*vocal(?![a-z])/,
@@ -27,6 +28,12 @@ const ON_PATTERNS = [
   /(?<![a-z])vocal[\s_-]*on(?![a-z])/,
   /原唱/,
 ];
+
+// 分 P 标题只有一个 on / off 时没有别的意思；带其他字的（Stage off、on the way）不判
+const bareSwitch = (part: string): Vocal | null => {
+  const word = part.replace(/[\s()[\]{}<>【】「」『』〈〉《》〔〕]/g, "");
+  return word === "off" ? "off" : word === "on" ? "on" : null;
+};
 
 const matchesAny = (text: string, patterns: readonly RegExp[]) =>
   patterns.some((pattern) => pattern.test(text));
@@ -45,6 +52,8 @@ export function inferVocal(title: unknown, partTitle = ""): Vocal {
   const part = normalize(partTitle);
   if (/\b(?:on|off)\s*(?:\/|&|and|\+)\s*(?:on|off)\b/.test(part))
     return "unknown";
+  const bare = partTitle ? bareSwitch(part) : null;
+  if (bare) return bare;
   // 多 P 视频只看分 P 标题（总标题常把各分 P 的版本都列出来，回退去看会判错），单 P 看视频标题
   return vocalEvidence(removeAmbiguousVocalPhrases(partTitle ? part : full));
 }
