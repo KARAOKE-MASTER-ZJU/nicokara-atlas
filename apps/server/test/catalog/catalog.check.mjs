@@ -1060,6 +1060,23 @@ test("排除歌曲：上面还挂着资源时不行，同一批里先把资源�
   }
 });
 
+test("普通账号能把待入库的资源转为未审核，但不能撤销排除", async (t) => {
+  const { db, call, library } = await setup();
+  t.after(() => db.end());
+  await db.query(`INSERT INTO videos(id,bvid,cid,title,status,source)
+    VALUES('v_p','BV1pp411c7mP',1,'待入库','pending','manual'),
+          ('v_r','BV1rr411c7mR',1,'已排除','rejected','manual')`);
+  const move = (id) =>
+    call("PATCH", "/videos/" + id, { status: "unreviewed" }, "member");
+  const moved = await move("v_p");
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  assert.equal(videoOf(await library(), "v_p").status, "unreviewed");
+  const restored = await move("v_r");
+  assert.equal(restored.status, 403);
+  assert.equal(restored.body.code, "CURATE_FORBIDDEN");
+  assert.equal(videoOf(await library("?all=1"), "v_r").status, "rejected");
+});
+
 test("审核队列只带待入库、被报错及关联资料，未审核的不重复返回，归档另计数，两个读取都只接受有编辑权限的登录账号", async (t) => {
   const { db, api, call } = await setup();
   t.after(() => db.end());

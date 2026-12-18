@@ -90,18 +90,27 @@ export function requireKeyAction(
   if (!keyAllows(actor, action)) throw keyForbidden();
 }
 
-/** 审核 Key 只能通过或排除待入库、未审核的资源；重复同一个决定允许重试。 */
+/**
+ * 审核 Key 能做的状态变化：待入库、未审核的资源可以通过或排除；待入库的还可以转为未审核
+ * （先放进公开曲库等人声检测，之后再审）。已通过、已排除的不能改回去；重复同一个决定允许重试。
+ */
 export function checkKeyVideoReview(
   actor: Actor,
   current: string,
   requested: unknown,
 ) {
   requireKeyAction(actor, "reviewVideos");
-  if (
-    (requested !== "reviewed" && requested !== "rejected") ||
-    (requested !== current && current !== "pending" && current !== "unreviewed")
-  )
+  if (requested === current) {
+    if (["reviewed", "rejected", "unreviewed"].includes(current)) return;
     throw keyForbidden();
+  }
+  const allowed =
+    current === "pending"
+      ? ["reviewed", "rejected", "unreviewed"]
+      : current === "unreviewed"
+        ? ["reviewed", "rejected"]
+        : [];
+  if (!allowed.includes(requested as string)) throw keyForbidden();
 }
 
 /** 曲库的一批写入必须逐项获得授权；同一个 Key 的多项权限可以合用。 */

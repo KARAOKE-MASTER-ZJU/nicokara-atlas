@@ -275,11 +275,12 @@ async function update(
     if (entity === "video" && context.keyActor) {
       checkKeyVideoReview(context.keyActor, previous, columns.status);
     } else if (previous !== columns.status && !context.curator) {
-      // 普通账号可通过机器收录的资源，排除和撤销排除须有整理权限。
+      // 普通账号可通过机器收录的资源，也可把待入库的转为未审核；排除和撤销排除须有整理权限。
       const approve =
         entity === "video" &&
-        columns.status === "reviewed" &&
-        ["pending", "unreviewed"].includes(previous);
+        ((columns.status === "reviewed" &&
+          ["pending", "unreviewed"].includes(previous)) ||
+          (columns.status === "unreviewed" && previous === "pending"));
       if (!approve)
         throw curateDenied(entity === "song" ? "排除歌曲" : "排除资源");
     }
