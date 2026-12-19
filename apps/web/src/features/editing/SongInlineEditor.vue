@@ -8,12 +8,14 @@ import { categoryChoices } from "@/domain/library/edit-categories.ts";
 import { useAccountStore } from "@/features/account/account-store.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import { useEditingStore } from "./editing-store.ts";
+import { useEditingUi } from "./editing-ui.ts";
 
 const props = defineProps<{ id: string }>();
 const emit = defineEmits<{ closed: [] }>();
 const edit = useEditingStore(),
   account = useAccountStore(),
-  catalog = useCatalogStore();
+  catalog = useCatalogStore(),
+  ui = useEditingUi();
 // 已有歌的曲名和演唱者只有受信任账号能改；这次编辑里新建、还没保存的歌照常能改
 const identityLocked = computed(
   () =>
@@ -38,6 +40,11 @@ const options = computed(() => {
   );
   return categoryChoices(data).filter((item) => !assigned.has(item.id));
 });
+function openArtistAliases() {
+  const current = state.value;
+  if (!account.canCurate || current?.mode !== "name") return;
+  ui.show({ kind: "artists", pinnedNames: [...current.values.artists] });
+}
 function close() {
   edit.closeInline();
   emit("closed");
@@ -108,7 +115,18 @@ onMounted(() =>
           name="songArtists"
           sortable
           :readonly="identityLocked"
-        />
+        >
+          <template v-if="account.canCurate" #head-action>
+            <button
+              type="button"
+              class="field-head-action"
+              data-manage-artist-aliases
+              @click="openArtistAliases"
+            >
+              管理别名
+            </button>
+          </template>
+        </TagInput>
         <p v-if="identityLocked" class="locked-note">
           歌名和演唱者要受信任账号才能改
         </p>
@@ -210,6 +228,22 @@ onMounted(() =>
   .inline-editor :deep(input[readonly]) {
     background: var(--subtle);
     color: var(--secondary);
+  }
+  .field-head-action {
+    min-block-size: 0;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+  .field-head-action:hover {
+    background: transparent;
+    color: var(--accent-hover);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .locked-note {
     grid-column: 1 / -1;

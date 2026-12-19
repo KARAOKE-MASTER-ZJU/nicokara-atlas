@@ -1,4 +1,5 @@
 import type {
+  Artist,
   CatalogSnapshot,
   Category,
   Resource,
@@ -8,6 +9,9 @@ import type {
 type Editable<T> = { -readonly [K in keyof T]: T[K] };
 
 export type EditingCategory = Omit<Editable<Category>, "aliases"> & {
+  aliases: string[];
+};
+export type EditingArtist = Omit<Editable<Artist>, "aliases"> & {
   aliases: string[];
 };
 export type EditingSong = Omit<
@@ -25,6 +29,7 @@ export type EditingResource = Omit<Editable<Resource>, "keywords"> & {
 
 export interface LibraryDraft {
   categories: EditingCategory[];
+  artists: EditingArtist[];
   songs: EditingSong[];
   videos: EditingResource[];
 }
@@ -35,6 +40,7 @@ export function draftFrom(
 ): LibraryDraft {
   return structuredClone({
     categories: [...snapshot.categories],
+    artists: [...(snapshot.artists ?? [])],
     songs: [...snapshot.songs],
     videos: [...snapshot.videos],
   }) as LibraryDraft;
@@ -45,17 +51,16 @@ export const draftSnapshot = (
   data: LibraryDraft,
   version: string,
   uploaders: CatalogSnapshot["uploaders"],
-  artists: CatalogSnapshot["artists"] = [],
 ): CatalogSnapshot => ({
   version,
   categories: data.categories,
-  artists,
+  artists: data.artists,
   songs: data.songs,
   videos: data.videos,
   uploaders,
 });
 
 /** 新记录的 id，与服务器的格式一致 */
-export function localId(prefix: "s" | "v" | "c") {
+export function localId(prefix: "s" | "v" | "c" | "a") {
   return prefix + "_" + crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 }
