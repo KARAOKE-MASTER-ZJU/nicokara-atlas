@@ -132,11 +132,13 @@ test("改歌名、演唱者、别名和关键词，资源关键词也能保存�
     const { library } = await editAndSave((draft) => {
       renameSong(draft, "s_source", {
         title: " 新名字 ",
-        artists: "甲、 乙 、甲、",
-        aliases: "别名、别名、 另一个 ",
-        keywords: " 某部 gal 、某部 gal",
+        artists: ["甲", " 乙 ", "甲", ""],
+        aliases: ["别名", "别名", " 另一个 "],
+        keywords: [" 某部 gal ", "某部 gal"],
       });
-      setVideoKeywords(draft, "v_one", { keywords: "LIVE、 和声版 、LIVE" });
+      setVideoKeywords(draft, "v_one", {
+        keywords: ["LIVE", " 和声版 ", "LIVE"],
+      });
     });
     const song = library.songs.find((item) => item.id === "s_source");
     assert.deepEqual(
@@ -152,48 +154,42 @@ test("改歌名、演唱者、别名和关键词，资源关键词也能保存�
   }
 });
 
-test("联合署名在编辑时保留为一项，去掉引号才拆开", async () => {
+test("含顿号、引号或斜杠的署名与别名按原样成项保存，演唱者可调序", async () => {
   const { db, submit, editAndSave } = await server();
   try {
     await submit(seed);
-    const credit = '甲、乙/乐队"X"';
+    const credit = 'ハロー、ハッピーワールド！ / 乐队"X"';
     await submit([
       {
         type: "song.update",
         id: "s_source",
-        data: { artists: [credit, "丙"], aliases: ["别、名"] },
+        data: {
+          artists: [credit, "丙"],
+          aliases: ["1/3の純情な感情", "别、名"],
+        },
       },
       { type: "video.update", id: "v_one", data: { keywords: ["甲、乙"] } },
     ]);
     const saved = await editAndSave((draft) => {
       const names = editableNames(draft, "s_source");
-      assert.equal(names.artists, JSON.stringify(credit) + "、丙");
-      assert.equal(names.aliases, '"别、名"');
+      assert.deepEqual(names.artists, [credit, "丙"]);
+      assert.deepEqual(names.aliases, ["1/3の純情な感情", "别、名"]);
       renameSong(draft, "s_source", {
         ...names,
-        artists: names.artists + "、丁",
+        artists: ["丙", credit, "丁"],
       });
       const words = editableKeywords(draft, "v_one");
-      assert.equal(words.keywords, '"甲、乙"');
-      setVideoKeywords(draft, "v_one", { keywords: words.keywords + "、LIVE" });
+      assert.deepEqual(words.keywords, ["甲、乙"]);
+      setVideoKeywords(draft, "v_one", {
+        keywords: [...words.keywords, "LIVE"],
+      });
     });
     const song = saved.library.songs.find((s) => s.id === "s_source");
-    assert.deepEqual(song.artists, [credit, "丙", "丁"]);
-    assert.deepEqual(song.aliases, ["别、名"]);
+    assert.deepEqual(song.artists, ["丙", credit, "丁"]);
+    assert.deepEqual(song.aliases, ["1/3の純情な感情", "别、名"]);
     assert.deepEqual(
       saved.library.videos.find((v) => v.id === "v_one").keywords,
       ["甲、乙", "LIVE"],
-    );
-    const split = await editAndSave((draft) => {
-      const names = editableNames(draft, "s_source");
-      renameSong(draft, "s_source", {
-        ...names,
-        artists: [credit, "丙", "丁"].join("、"),
-      });
-    });
-    assert.deepEqual(
-      split.library.songs.find((s) => s.id === "s_source").artists,
-      ["甲", '乙/乐队"X"', "丙", "丁"],
     );
   } finally {
     await db.end();

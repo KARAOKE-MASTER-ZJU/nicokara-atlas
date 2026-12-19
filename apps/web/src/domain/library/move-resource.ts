@@ -1,3 +1,4 @@
+import { formatArtists } from "@/domain/catalog/credits.ts";
 import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
 import type { LibraryDraft } from "./document.ts";
 
@@ -25,8 +26,8 @@ export function searchMoveTargets(
             id: song.id,
             label:
               song.title +
-              " · " +
-              (song.artists.join("、") || "尚未填写演唱者"),
+              " – " +
+              (formatArtists(song.artists) || "尚未填写演唱者"),
           },
         ]
       : [];

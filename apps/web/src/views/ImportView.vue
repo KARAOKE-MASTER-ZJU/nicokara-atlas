@@ -8,6 +8,7 @@ import {
   ref,
 } from "vue";
 import { importReviewLabel } from "@atlas/shared/rules/import-reviews";
+import { formatArtists } from "@/domain/catalog/credits.ts";
 import AppDialog from "@/components/ui/AppDialog.vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import { useNotice } from "@/composables/notice.ts";
@@ -1112,7 +1113,7 @@ const linkOf = (note?: string) => {
                         /></a>
                         <span v-else class="song-title">{{ song.title }}</span>
                         <span class="song-artist">{{
-                          song.artists.join("、") || "未填写演唱者"
+                          formatArtists(song.artists) || "未填写演唱者"
                         }}</span>
                       </div>
                       <span class="song-tags">

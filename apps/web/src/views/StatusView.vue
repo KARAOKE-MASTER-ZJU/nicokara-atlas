@@ -7,6 +7,7 @@ import {
   reactive,
   ref,
 } from "vue";
+import { formatArtists } from "@/domain/catalog/credits.ts";
 import type { ReviewTab } from "@/domain/review/queue.ts";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
 import {
@@ -354,7 +355,9 @@ const videoTitle = (video: RunVideo) =>
 const songText = (video: RunVideo) =>
   video.songTitle
     ? video.songTitle +
-      (video.songArtists?.length ? " / " + video.songArtists.join("、") : "")
+      (video.songArtists?.length
+        ? " – " + formatArtists(video.songArtists)
+        : "")
     : "未关联歌曲";
 </script>
 

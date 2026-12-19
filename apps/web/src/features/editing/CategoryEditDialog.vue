@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
 import AppDialog from "@/components/ui/AppDialog.vue";
 import FormField from "@/components/ui/FormField.vue";
 import StatusMessage from "@/components/ui/StatusMessage.vue";
+import TagInput from "@/components/ui/TagInput.vue";
+import { normalizeTagList } from "@/domain/library/tag-list.ts";
 import {
   categoryChoices,
   categoryUsage,
@@ -31,19 +33,24 @@ const usage = source
   ? categoryUsage(source, props.id)
   : { categories: 0, songs: 0 };
 const indent = (depth: number) => "　".repeat(depth);
-const initialAliases = category?.aliases.join("\n") ?? "";
+const initialAliases = normalizeTagList(category?.aliases ?? []);
 const open = ref(true),
   name = ref(category?.name ?? ""),
   parent = ref(category?.parentId ?? ""),
-  aliases = ref(initialAliases),
+  aliases = ref<string[]>([...initialAliases]),
+  aliasesDraft = ref(""),
   merge = ref(""),
   confirmDelete = ref(false),
   error = ref("");
+const aliasesField = useTemplateRef("aliasesField");
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((item, index) => item === b[index]);
 const dirty = computed(
   () =>
     name.value !== category?.name ||
     parent.value !== (category?.parentId ?? "") ||
-    aliases.value !== initialAliases ||
+    !sameList(aliases.value, initialAliases) ||
+    !!aliasesDraft.value.trim() ||
     !!merge.value,
 );
 
@@ -58,14 +65,20 @@ function submit() {
       edit.change((next) => mergeCategory(next.data, props.id, target));
       ui.mergedCategory.value = { source: props.id, target };
       notify("分类已合并，歌曲已改挂，保存后生效");
-    } else
+    } else {
+      if (aliasesField.value && !aliasesField.value.commit()) {
+        error.value = "搜索别名单条最多 200 字，最多 50 项";
+        aliasesField.value.focus();
+        return;
+      }
       edit.change((next) =>
         editCategory(next.data, props.id, {
           name: name.value,
           parentId: parent.value || null,
-          aliases: aliases.value.split(/\r?\n/),
+          aliases: normalizeTagList(aliases.value),
         }),
       );
+    }
     ui.close();
   } catch (failure) {
     error.value = errorMessage(failure);
@@ -115,14 +128,14 @@ function remove() {
         </option>
       </select></label
     >
-    <label class="dialog-field"
-      >搜索别名（每行一个）<textarea
-        v-model="aliases"
-        name="aliases"
-        rows="3"
-        :disabled="!!merge"
-      ></textarea>
-    </label>
+    <TagInput
+      ref="aliasesField"
+      v-model="aliases"
+      v-model:draft="aliasesDraft"
+      label="搜索别名"
+      name="aliases"
+      :disabled="!!merge"
+    />
     <label class="dialog-field"
       >合并到<select v-model="merge" name="mergeInto" data-category-merge>
         <option value="">（不合并）</option>

@@ -15,7 +15,9 @@ import type {
   Vocal,
 } from "@atlas/shared/rules/catalog";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
+import TagInput from "@/components/ui/TagInput.vue";
 import { useNotice } from "@/composables/notice.ts";
+import { formatArtists } from "@/domain/catalog/credits.ts";
 import { emptyCatalog } from "@/domain/catalog/model.ts";
 import { distinctPartTitle } from "@/domain/catalog/resources.ts";
 import {
@@ -24,7 +26,7 @@ import {
   withUrl,
 } from "@/domain/catalog/snapshot.ts";
 import type { CatalogSnapshot } from "@/domain/catalog/model.ts";
-import { splitWords } from "@/domain/library/edit-songs.ts";
+import { normalizeTagList } from "@/domain/library/tag-list.ts";
 import { localId } from "@/domain/library/document.ts";
 import {
   candidateLookup,
@@ -94,9 +96,10 @@ const choosing = ref(""),
   query = ref(""),
   creating = ref(""),
   newTitle = ref(""),
-  newArtists = ref("");
+  newArtists = ref<string[]>([]);
 const searchInput = ref<HTMLInputElement[]>([]);
 const titleInput = ref<HTMLInputElement[]>([]);
+const createArtistsInput = ref<InstanceType<typeof TagInput>[]>([]);
 
 // 排除、忽略、撤销排除、处理报错要受信任账号；普通账号在审核页能通过、转待审核和改关联、人声
 const account = useAccountStore();
@@ -596,11 +599,17 @@ async function startCreate(item: ReviewItem) {
   closeForms();
   creating.value = item.video.id;
   newTitle.value = (item.video.partTitle || item.video.title).trim();
-  newArtists.value = "";
+  newArtists.value = [];
   await nextTick();
   titleInput.value[0]?.focus();
 }
 function create(item: ReviewItem) {
+  const artistsField = createArtistsInput.value[0];
+  if (artistsField && !artistsField.commit()) {
+    notify("演唱者单条最多 200 字，最多 50 项", "error");
+    artistsField.focus();
+    return;
+  }
   const title = newTitle.value.trim();
   if (!title) return;
   const id = localId("s");
@@ -610,7 +619,7 @@ function create(item: ReviewItem) {
       {
         type: "song.create",
         id,
-        data: { title, artists: splitWords(newArtists.value) },
+        data: { title, artists: normalizeTagList(newArtists.value) },
       },
       update(item, { songId: id }),
     ],
@@ -954,7 +963,7 @@ const emptyText = {
             <div class="item-main">
               <strong class="excluded-title">{{ song.title }}</strong>
               <span class="excluded-artist">{{
-                song.artists.join("、") || "未填写演唱者"
+                formatArtists(song.artists) || "未填写演唱者"
               }}</span>
             </div>
             <div class="item-actions">
@@ -1271,7 +1280,7 @@ const emptyText = {
                       <span class="song-name">
                         <b>{{ song.title }}</b>
                         <small v-if="song.artists.length">{{
-                          song.artists.join("、")
+                          formatArtists(song.artists)
                         }}</small>
                       </span>
                       <span class="link-text">{{
@@ -1315,13 +1324,15 @@ const emptyText = {
                       name="songTitle"
                       @keydown.esc="closeForms"
                   /></label>
-                  <label
-                    >演唱者（多位用顿号分隔）<input
-                      v-model="newArtists"
-                      :disabled="processing.has(item.video.id)"
-                      name="songArtists"
-                      @keydown.esc="closeForms"
-                  /></label>
+                  <TagInput
+                    ref="createArtistsInput"
+                    v-model="newArtists"
+                    label="演唱者"
+                    name="songArtists"
+                    sortable
+                    :disabled="processing.has(item.video.id)"
+                    @escape="closeForms"
+                  />
                 </div>
                 <div class="create-foot">
                   <button
@@ -1349,7 +1360,7 @@ const emptyText = {
                 <span class="song-name inline">
                   <b>{{ item.song.title }}</b>
                   <small v-if="item.song.artists.length">{{
-                    item.song.artists.join("、")
+                    formatArtists(item.song.artists)
                   }}</small>
                 </span>
                 <button
@@ -1403,7 +1414,7 @@ const emptyText = {
                   <span class="song-name inline">
                     <b>{{ song.title }}</b>
                     <small v-if="song.artists.length">{{
-                      song.artists.join("、")
+                      formatArtists(song.artists)
                     }}</small>
                   </span>
                   <button
@@ -2220,6 +2231,7 @@ const emptyText = {
   .create-fields {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
     gap: 10px 12px;
     padding: 12px;
   }

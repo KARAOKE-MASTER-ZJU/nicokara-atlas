@@ -1,79 +1,50 @@
 import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import type { LibraryDraft } from "./document.ts";
+import { normalizeTagList } from "./tag-list.ts";
 
 export interface SongNames {
   title: string;
-  artists: string;
-  aliases: string;
-  keywords: string;
-}
-
-/** 含顿号或引号的署名写成带引号的文字，编辑后仍能还原为同一项。 */
-function formatWords(words: readonly string[]) {
-  return words
-    .map((word) => (/[、"\r\n]/u.test(word) ? JSON.stringify(word) : word))
-    .join("、");
-}
-
-/** 读取顿号或换行分隔的输入。完整的引号项沿用搜索框的双引号和反斜杠写法。 */
-export function splitWords(input: string) {
-  const words = new Set<string>();
-  let rest = input.trim();
-  while (rest) {
-    const quoted = /^("(?:\\.|[^"\\])*")[^\S\r\n]*(?=[、\r\n]|$)/u.exec(rest);
-    const separator = quoted ? quoted[0].length : rest.search(/[、\r\n]/u);
-    const end = separator < 0 ? rest.length : separator;
-    let word = rest.slice(0, end).trim();
-    if (quoted) {
-      try {
-        word = (JSON.parse(quoted[1]!) as string).trim();
-      } catch {
-        // 手写的反斜杠也可以是名字的一部分。
-        word = quoted[1]!.slice(1, -1).trim();
-      }
-    }
-    if (word) words.add(word);
-    rest = rest.slice(end + 1).trimStart();
-  }
-  return [...words];
+  artists: string[];
+  aliases: string[];
+  keywords: string[];
 }
 
 export function editableNames(data: LibraryDraft, id: string): SongNames {
   const song = data.songs.find((item) => item.id === id);
   return {
     title: song?.title ?? "",
-    artists: formatWords(song?.artists ?? []),
-    aliases: formatWords(song?.aliases ?? []),
-    keywords: formatWords(song?.keywords ?? []),
+    artists: [...(song?.artists ?? [])],
+    aliases: [...(song?.aliases ?? [])],
+    keywords: [...(song?.keywords ?? [])],
   };
 }
 
-/** 资源的关键词（只用于搜索），以「、」分隔 */
+/** 资源的关键词（只用于搜索） */
 export function editableKeywords(data: LibraryDraft, id: string) {
   const video = data.videos.find((item) => item.id === id);
-  return { keywords: formatWords(video?.keywords ?? []) };
+  return { keywords: [...(video?.keywords ?? [])] };
 }
 
 export function setVideoKeywords(
   data: LibraryDraft,
   id: string,
-  values: { keywords: string },
+  values: { keywords: readonly string[] },
 ) {
   const video = data.videos.find((item) => item.id === id);
   if (!video) throw new Error("资源已不存在，请刷新后重试");
-  video.keywords = splitWords(values.keywords);
+  video.keywords = normalizeTagList(values.keywords);
 }
 
-/** 修改歌名、演唱者、别名与关键词（多项用顿号分隔） */
+/** 修改歌名、演唱者、别名与关键词 */
 export function renameSong(data: LibraryDraft, id: string, names: SongNames) {
   const song = data.songs.find((item) => item.id === id);
   if (!song) throw new Error("歌曲已不存在，请刷新后重试");
   const title = names.title.trim();
   if (!title) throw new Error("请填写歌名");
   song.title = title;
-  song.artists = splitWords(names.artists);
-  song.aliases = splitWords(names.aliases);
-  song.keywords = splitWords(names.keywords);
+  song.artists = normalizeTagList(names.artists);
+  song.aliases = normalizeTagList(names.aliases);
+  song.keywords = normalizeTagList(names.keywords);
 }
 
 /**

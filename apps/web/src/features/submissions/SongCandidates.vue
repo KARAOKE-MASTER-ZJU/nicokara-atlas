@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import AtlasIcon from "@/components/ui/AtlasIcon.vue";
+import { formatArtists } from "@/domain/catalog/credits.ts";
 import { searchMoveTargets } from "@/domain/library/move-resource.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import type { SongCandidate } from "@/services/api/submissions-client.ts";
@@ -112,8 +113,8 @@ function choose(song: SongCandidate) {
         <span
           v-if="choice.artists.length"
           class="cand-artist"
-          :title="choice.artists.join('、')"
-          >{{ choice.artists.join("、") }}</span
+          :title="formatArtists(choice.artists)"
+          >{{ formatArtists(choice.artists) }}</span
         >
       </button>
       <p

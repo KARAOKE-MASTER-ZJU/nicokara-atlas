@@ -34,7 +34,7 @@ type InlineTarget =
   | {
       readonly id: string;
       readonly mode: "keywords";
-      values: { keywords: string };
+      values: { keywords: string[] };
     };
 
 const same = (a: unknown, b: unknown) =>

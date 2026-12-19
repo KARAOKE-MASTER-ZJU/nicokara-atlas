@@ -2,6 +2,7 @@
 import {
   Activity,
   ArrowDownWideNarrow,
+  ChevronLeft,
   ChevronRight,
   LogIn,
   User,
@@ -64,6 +65,7 @@ const icons = {
   alert: CircleAlert,
   sort: ArrowDownWideNarrow,
   menu: Menu,
+  "chevron-left": ChevronLeft,
   "chevron-right": ChevronRight,
   "log-in": LogIn,
   user: User,

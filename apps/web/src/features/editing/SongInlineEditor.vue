@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, useTemplateRef } from "vue";
 import FormField from "@/components/ui/FormField.vue";
 import StatusMessage from "@/components/ui/StatusMessage.vue";
+import TagInput from "@/components/ui/TagInput.vue";
 import { errorMessage } from "@/services/api/http.ts";
 import { categoryChoices } from "@/domain/library/edit-categories.ts";
 import { useAccountStore } from "@/features/account/account-store.ts";
@@ -24,6 +25,10 @@ const state = computed(() =>
 );
 const error = ref("");
 const form = useTemplateRef("form");
+const artistsField = useTemplateRef("artistsField");
+const aliasesField = useTemplateRef("aliasesField");
+const songKeywordsField = useTemplateRef("songKeywordsField");
+const videoKeywordsField = useTemplateRef("videoKeywordsField");
 // 还没挂上的分类，按完整路径列出；选中后连同上级一起加上
 const options = computed(() => {
   const data = edit.draft?.data;
@@ -44,8 +49,26 @@ const blank = computed(() => {
   if (current?.mode === "category") return !current.values.categoryId;
   return false;
 });
+function commitPendingTags() {
+  const fields = [
+    artistsField.value,
+    aliasesField.value,
+    songKeywordsField.value,
+    videoKeywordsField.value,
+  ];
+  for (const field of fields) {
+    if (field && !field.commit()) {
+      error.value = "单条最多 200 字，最多 50 项";
+      field.focus();
+      return false;
+    }
+  }
+  return true;
+}
 function apply() {
   if (blank.value) return;
+  error.value = "";
+  if (!commitPendingTags()) return;
   try {
     edit.applyInline();
     emit("closed");
@@ -78,40 +101,40 @@ onMounted(() =>
           maxlength="300"
           :readonly="identityLocked"
         />
-        <FormField
+        <TagInput
+          ref="artistsField"
           v-model="state.values.artists"
           label="演唱者"
           name="songArtists"
-          maxlength="1000"
-          placeholder="多位用顿号分隔"
+          sortable
           :readonly="identityLocked"
         />
         <p v-if="identityLocked" class="locked-note">
           歌名和演唱者要受信任账号才能改
         </p>
-        <FormField
+        <TagInput
+          ref="aliasesField"
           v-model="state.values.aliases"
           label="别名"
           name="songAliases"
-          maxlength="1000"
-          placeholder="多个用顿号分隔，自动匹配也会用"
         />
-        <FormField
+        <TagInput
+          ref="songKeywordsField"
           v-model="state.values.keywords"
           label="关键词"
           name="songKeywords"
-          maxlength="1000"
-          placeholder="作品名、类型等，只用于搜索"
         />
       </div>
     </template>
-    <div v-else-if="state.mode === 'keywords'" class="inline-editor-fields">
-      <FormField
+    <div
+      v-else-if="state.mode === 'keywords'"
+      class="inline-editor-fields single-col"
+    >
+      <TagInput
+        ref="videoKeywordsField"
         v-model="state.values.keywords"
         label="关键词"
         name="videoKeywords"
-        maxlength="1000"
-        placeholder="LIVE、整活、和声版等，用顿号分隔，只用于搜索"
       />
     </div>
     <label v-else class="category-option"
@@ -145,6 +168,10 @@ onMounted(() =>
     display: grid;
     gap: 9px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .inline-editor-fields.single-col {
+    grid-template-columns: minmax(0, 1fr);
   }
   .category-option {
     display: grid;
