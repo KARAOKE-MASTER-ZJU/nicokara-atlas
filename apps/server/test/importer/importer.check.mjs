@@ -301,6 +301,83 @@ test("目录里有不合法的歌整份不收，并指出第几首；放弃的�
   }
 });
 
+test("目录里的演唱者收到就按名字补建，已有的不动；没有新歌、没开自动导入也会建", async () => {
+  const { db, call, importer, library } = await setup();
+  try {
+    const first = await importer(
+      "POST",
+      "/import/catalogs",
+      catalog([song(1)], {
+        artists: [
+          { name: "唐 可可", aliases: ["Liyuu"] },
+          { name: "嵐 千砂都", aliases: ["岬なこ"] },
+          // 同一份里重名（忽略空白）的只建第一行
+          { name: "唐可可", aliases: ["别的写法"] },
+        ],
+      }),
+    );
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const names = async () =>
+      Object.fromEntries(
+        (await library()).artists.map((a) => [a.name, a.aliases]),
+      );
+    assert.deepEqual(await names(), {
+      "唐 可可": ["Liyuu"],
+      "嵐 千砂都": ["岬なこ"],
+    });
+    assert.equal(
+      (await library()).songs.length,
+      0,
+      "新歌照旧等确认，演唱者不等",
+    );
+    // 人手改过的别名不会被下一次采集覆盖
+    const keke = (await library()).artists.find((a) => a.name === "唐 可可");
+    await call("POST", "/changes", {
+      changes: [
+        {
+          type: "artist.update",
+          id: keke.id,
+          data: { aliases: ["Liyuu", "手加"] },
+        },
+      ],
+    });
+    await call("POST", "/import/catalogs/" + first.body.id + "/apply", {});
+    const again = await importer(
+      "POST",
+      "/import/catalogs",
+      catalog([song(1)], {
+        artists: [
+          { name: "唐可可", aliases: ["被覆盖了"] },
+          { name: "平安名すみれ", aliases: ["ペイトン尚未"] },
+        ],
+      }),
+    );
+    assert.equal(again.status, 200);
+    assert.equal(again.body.status, "completed", "没有新歌");
+    assert.deepEqual(await names(), {
+      "唐 可可": ["Liyuu", "手加"],
+      "嵐 千砂都": ["岬なこ"],
+      平安名すみれ: ["ペイトン尚未"],
+    });
+    const bad = await importer(
+      "POST",
+      "/import/catalogs",
+      catalog([song(2)], {
+        artists: [{ name: "好的" }, { aliases: ["没名字"] }],
+      }),
+    );
+    assert.equal(bad.status, 400);
+    assert.match(bad.body.message, /第 2 个演唱者/);
+    assert.equal(
+      Object.keys(await names()).includes("好的"),
+      false,
+      "不合法的目录整份不收",
+    );
+  } finally {
+    await db.end();
+  }
+});
+
 test("启用的企划到期后自动建采集任务，导入程序能领到", async () => {
   const { db, call, importer } = await setup();
   try {

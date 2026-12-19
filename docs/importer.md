@@ -71,7 +71,7 @@ interface ImportSong {
 }
 ```
 
-一次采集的结果称为**目录**：`{ source, songs: ImportSong[], reviews: Review[], failures: Failure[] }`。`reviews` 记录采集原因，每条随附对应歌曲的字段，`failures` 是采集失败的页面或接口。
+一次采集的结果称为**目录**：`{ source, songs: ImportSong[], artists?: ImportArtist[], reviews: Review[], failures: Failure[] }`。`artists` 是这个企划的演唱者对照，`interface ImportArtist { name: string; aliases: string[] }`：`name` 是歌曲 `artists` 里会出现的名字，`aliases` 是同一个演唱者的其他名字（声优、全名等），用于 `artist:` 搜索。`reviews` 记录采集原因，每条随附对应歌曲的字段，`failures` 是采集失败的页面或接口。
 
 ### 3.1 各企划的采集
 
@@ -144,7 +144,7 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 | POST               | `/api/workers/jobs/claim`       | 请求体为 `{}`，有可领任务返回 200 和任务，没有返回 204                        |
 | PATCH              | `/api/workers/jobs/:id`         | 报进度 `{ progress }`，或结束 `{ status: "done" \| "failed", error? }`        |
 | GET                | `/api/workers/vocal/candidates` | 人声检测程序读待检测资源（公开、可用、`vocal` 为 `unknown`），需 `vocal` 权限 |
-| POST               | `/api/import/catalogs`          | 交一次采集的目录 `{ jobId, source, songs, reviews, failures }`                |
+| POST               | `/api/import/catalogs`          | 交一次采集的目录 `{ jobId, source, songs, artists, reviews, failures }`       |
 | GET / PUT / DELETE | `/api/workers/storage/:name`    | 这个 Key 自己的 JSON 存储（换机器不丢状态），见 redesign.md「第四批」         |
 
 - 任务存在表 `worker_jobs`：`id`、`kind`（如 `import:bandori`）、`label`、`params`、`status`（queued / running / done / failed）、`requested_by`、`worker`、`attempts`、`run_id`、`result`、`error`。同种类已有排队或进行中的任务时不重复建。
@@ -160,7 +160,7 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 
 | 方法   | 路径                               | 说明                                                                                          |
 | ------ | ---------------------------------- | --------------------------------------------------------------------------------------------- |
-| POST   | `/api/import/catalogs`             | 导入程序交目录 `{ source, jobId?, songs, reviews?, failures? }`                               |
+| POST   | `/api/import/catalogs`             | 导入程序交目录 `{ source, jobId?, songs, artists?, reviews?, failures? }`                     |
 | GET    | `/api/import/known?prefix=`        | 本站已有的外部编号（含已排除的），如 `prefix=fujiwarahaji:music:`；导入程序据此只读新歌的详情 |
 | GET    | `/api/import/catalogs/:id`         | 查看任意状态的目录明细                                                                        |
 | POST   | `/api/import/catalogs/:id/apply`   | 确认导入                                                                                      |
@@ -171,10 +171,11 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 本站收到目录后：
 
 1. 逐首校验（`ref` 格式 `来源:类型:编号`、曲名必填、每条分类路径 1–8 层、分类名不能为空），有一首不合法就整份不收，错误里写明第几首。同一份目录里编号重复的只留第一首，其余记进「已自动处理」。
-2. 按编号挑出**新歌**：编号已存在的（含已排除的）不再列出。
-3. 没有新歌时直接记为 `completed`。有新歌时存成待确认目录，同一企划之前还没处理的目录标为「已被取代」。
-4. 有新歌时，企划已开启自动导入且本次采集没有失败就直接导入。其余待确认目录由管理员决定导入或放弃。
-5. 导入：每 200 首一个事务，新歌写成已审核，`external_ref` 只能在新建时写入、之后不能改。同曲组按组编号算出本站的 `group_id`。**分类路径逐层按名字或别名找**（忽略全角半角与大小写，所以站内改过名、旧名留作别名的分类也能对上）：名字或别名命中就复用该分类，保留站内原有的上级。找不到时，新建在路径的上一层下面。歌挂到路径上的每一层。导入过程中被别人先建了同编号的，算作已有。中途出错时已写入的保留，目录回到待确认，再导入时它们算作已有。
+2. 演唱者（`artists`，最多 5000 个，名字必填、每个最多 50 项别名）同样先校验，不合法整份不收。校验通过后立即按名字补建：名字忽略大小写、全半角和空白比对，站内没有的才建，已有的一律不动（人手改过的别名不会被覆盖），同一份里重名的只建第一个。演唱者只用于搜索、不在页面上显示，所以不随新歌等确认，没有新歌的目录也会补建。
+3. 按编号挑出**新歌**：编号已存在的（含已排除的）不再列出。
+4. 没有新歌时直接记为 `completed`。有新歌时存成待确认目录，同一企划之前还没处理的目录标为「已被取代」。
+5. 有新歌时，企划已开启自动导入且本次采集没有失败就直接导入。其余待确认目录由管理员决定导入或放弃。
+6. 导入：每 200 首一个事务，新歌写成已审核，`external_ref` 只能在新建时写入、之后不能改。同曲组按组编号算出本站的 `group_id`。**分类路径逐层按名字或别名找**（忽略全角半角与大小写，所以站内改过名、旧名留作别名的分类也能对上）：名字或别名命中就复用该分类，保留站内原有的上级。找不到时，新建在路径的上一层下面。歌挂到路径上的每一层。导入过程中被别人先建了同编号的，算作已有。中途出错时已写入的保留，目录回到待确认，再导入时它们算作已有。
 
 ### 4.4 安排采集（已完成）
 

@@ -36,7 +36,7 @@ export async function catalogFacts(db: PoolClient, history: HistoryRow[]) {
     bvids = new Set<string>(),
     refs = new Set<string>();
   for (const row of history) {
-    if (row.entity === "category") continue;
+    if (row.entity === "category" || row.entity === "artist") continue;
     initial.set(row.entity_id, { entity: row.entity, value: null });
     if (row.entity === "song") songIds.add(row.entity_id);
     for (const state of [row.before, row.after]) {

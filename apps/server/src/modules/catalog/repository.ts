@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import { transaction } from "@/infra/db/database.js";
 import type {
+  CatalogArtist,
   CatalogCategory,
   CatalogSong,
   CatalogUploader,
@@ -21,6 +22,7 @@ export const publicVideoColumns = `id,bvid,page,cid,song_id,title,part_title,upl
   priority,status,vocal,available,source,source_tags,keywords,note,${stamp}`;
 export const categoryColumns = `id,name,aliases,parent_id,position,${stamp}`;
 export const uploaderColumns = `mid,name,${stamp}`;
+export const artistColumns = `id,name,aliases,${stamp}`;
 
 type Row = Record<string, unknown>;
 const number = (value: unknown) => (value === null ? null : Number(value));
@@ -68,6 +70,13 @@ export const toCategory = (row: Row): CatalogCategory => ({
   aliases: row.aliases as string[],
   parentId: row.parent_id as string | null,
   position: row.position as number,
+  updatedAt: row.updated_at as string,
+});
+
+export const toArtist = (row: Row): CatalogArtist => ({
+  id: row.id as string,
+  name: row.name as string,
+  aliases: row.aliases as string[],
   updatedAt: row.updated_at as string,
 });
 
@@ -121,11 +130,15 @@ export async function readAll(
   const uploaders = await db.query(
     `SELECT ${uploaderColumns} FROM uploaders ORDER BY mid`,
   );
+  const artists = await db.query(
+    `SELECT ${artistColumns} FROM artists ORDER BY id`,
+  );
   return {
     version: version ?? (await currentVersion(db)),
     songs: songs.rows.map(toSong),
     videos: videos.rows.map(toVideo),
     categories: categories.rows.map(toCategory),
+    artists: artists.rows.map(toArtist),
     uploaders: uploaders.rows.map(toUploader),
   };
 }
@@ -134,13 +147,20 @@ const tables = {
   song: "songs",
   video: "videos",
   category: "categories",
+  artist: "artists",
 } as const;
 const columns = {
   song: songColumns,
   video: videoColumns,
   category: categoryColumns,
+  artist: artistColumns,
 };
-const mappers = { song: toSong, video: toVideo, category: toCategory };
+const mappers = {
+  song: toSong,
+  video: toVideo,
+  category: toCategory,
+  artist: toArtist,
+};
 
 /**
  * 在事务中锁定并读取一条记录
@@ -338,10 +358,12 @@ const categoryWritable = {
   // 只在服务器内部写（新建、换上级）；接口上的 category.update 不接受
   position: "position",
 } as const;
+const artistWritable = { name: "name", aliases: "aliases" } as const;
 const writable = {
   song: songWritable,
   video: videoWritable,
   category: categoryWritable,
+  artist: artistWritable,
 };
 
 function assignments(entity: keyof typeof tables, fields: Row) {

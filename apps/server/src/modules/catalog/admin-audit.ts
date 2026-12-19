@@ -59,7 +59,7 @@ export async function adminAudit(pool: Pool, query: Query, actor: Actor) {
       throw fail(400, name + " 需要带时区的时间");
     conditions.push(`a.at ${op} ${param(value)}::timestamptz`);
   }
-  const entity = option("entity", ["song", "video", "category"]);
+  const entity = option("entity", ["song", "video", "category", "artist"]);
   const entityId = single("entityId");
   const action = option("action", [
     "create",
@@ -152,7 +152,7 @@ export async function relevantHistory(client: PoolClient, ids: string[]) {
       jsonb_build_object('batchId',f.batch_id::text,'reverseId',f.reverse_id::text))
       FROM audit_revert_fields f WHERE f.audit_id=a.id AND f.outcome='applied'),'{}') AS applied
     FROM selected s JOIN audit_log a ON a.entity=s.entity AND a.entity_id=s.entity_id AND a.id>=s.first
-    WHERE (a.entity<>'category' AND a.action<>'revert') OR a.id=ANY($1::bigint[])
+    WHERE (a.entity IN ('song','video') AND a.action<>'revert') OR a.id=ANY($1::bigint[])
     ORDER BY a.id DESC`,
     [ids],
   );

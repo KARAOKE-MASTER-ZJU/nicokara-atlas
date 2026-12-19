@@ -7,7 +7,10 @@ export type Snapshot = Record<string, unknown>;
 type State = Snapshot | null;
 export const recordField = "record";
 const catPrefix = "category:";
-const unsupported = "分类操作不支持撤回，请手动调整";
+const unsupported = {
+  category: "分类操作不支持撤回，请手动调整",
+  artist: "演唱者操作不支持撤回，请手动调整",
+};
 
 interface Difference {
   field: string;
@@ -265,8 +268,8 @@ export function planHistory(
       fields: [],
     };
     if (picked) items.push(item);
-    if (row.entity === "category") {
-      item.reason = unsupported;
+    if (row.entity === "category" || row.entity === "artist") {
+      item.reason = unsupported[row.entity];
       continue;
     }
     const record = records.get(row.entity_id)!;
