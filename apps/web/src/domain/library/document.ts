@@ -45,9 +45,11 @@ export const draftSnapshot = (
   data: LibraryDraft,
   version: string,
   uploaders: CatalogSnapshot["uploaders"],
+  artists: CatalogSnapshot["artists"] = [],
 ): CatalogSnapshot => ({
   version,
   categories: data.categories,
+  artists,
   songs: data.songs,
   videos: data.videos,
   uploaders,

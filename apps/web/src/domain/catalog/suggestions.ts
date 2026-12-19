@@ -1,7 +1,7 @@
 import type { CatalogIndex } from "./index.ts";
 import type { SearchFieldName, SearchToken } from "./query.ts";
 import { formatSearchFilter } from "./query.ts";
-import { exactName, foldPhrase } from "./text.ts";
+import { artistNameKey, exactName, foldArtist, foldPhrase } from "./text.ts";
 import { uploaderNames } from "./snapshot.ts";
 
 interface Choice {
@@ -53,19 +53,29 @@ export function catalogChoices(index: CatalogIndex): Choices {
     });
   }
   const artists = new Set<string>();
+  const addArtistChoice = (raw: string) => {
+    const name = raw.trim();
+    const key = artistNameKey(name);
+    if (!key || artists.has(key)) return;
+    artists.add(key);
+    choices.artist.push({
+      label: name,
+      detail: "",
+      value: name,
+      keys: [foldArtist(name)],
+    });
+  };
+  const usedArtistKeys = new Set<string>();
   for (const song of index.snapshot.songs) {
     for (const credit of song.artists) {
-      const name = credit.trim();
-      const key = exactName(name);
-      if (!key || artists.has(key)) continue;
-      artists.add(key);
-      choices.artist.push({
-        label: name,
-        detail: "",
-        value: name,
-        keys: [foldPhrase(name)],
-      });
+      addArtistChoice(credit);
+      const key = artistNameKey(credit);
+      if (key) usedArtistKeys.add(key);
     }
+  }
+  for (const key of usedArtistKeys) {
+    for (const alias of index.artistAliases.get(key) ?? [])
+      addArtistChoice(alias);
   }
   return choices;
 }
@@ -73,16 +83,22 @@ export function catalogChoices(index: CatalogIndex): Choices {
 const graphemes = new Intl.Segmenter("ja", { granularity: "grapheme" });
 
 // 折叠后长度可能不同（如半角浊音），高亮仍须落在原字的边界。
-function highlight(label: string, needle: string): [string, string, string] {
-  const at = foldPhrase(label).indexOf(needle);
+function highlight(
+  label: string,
+  needle: string,
+  ignoreSpace = false,
+): [string, string, string] {
+  const fold = ignoreSpace ? foldArtist : foldPhrase;
+  const at = fold(label).indexOf(needle);
   if (at < 0) return [label, "", ""];
   let from = 0,
     to = 0,
     offset = 0;
   for (const { segment, index } of graphemes.segment(label)) {
-    const next = offset + foldPhrase(segment).length;
+    const piece = fold(segment);
+    const next = offset + piece.length;
     if (next <= at) from = index + segment.length;
-    if (offset < at + needle.length) to = index + segment.length;
+    if (piece && offset < at + needle.length) to = index + segment.length;
     offset = next;
   }
   return [label.slice(0, from), label.slice(from, to), label.slice(to)];
@@ -96,10 +112,14 @@ export interface SearchSuggestion {
 
 /** 先列完全相等的名字，再列开头或中间命中的。带前缀时只查对应的一组。 */
 export function suggestSearch(choices: Choices, token: SearchToken) {
-  const needle = foldPhrase(token.value).trim();
-  if (!needle) return [];
+  const phraseNeedle = foldPhrase(token.value).trim();
+  if (!phraseNeedle) return [];
+  const artistNeedle = foldArtist(token.value);
   return fields.flatMap(({ field, title }) => {
     if (token.field && field !== token.field) return [];
+    const ignoreSpace = field === "artist";
+    const needle = ignoreSpace ? artistNeedle : phraseNeedle;
+    if (!needle) return [];
     const matches = choices[field].flatMap((choice) => {
       const rank = Math.min(
         ...choice.keys.map((key) =>
@@ -119,7 +139,7 @@ export function suggestSearch(choices: Choices, token: SearchToken) {
       .slice(0, 3)
       .map(({ choice }) => ({
         syntax: formatSearchFilter(field, choice.value, token.excluded),
-        label: highlight(choice.label, needle),
+        label: highlight(choice.label, needle, ignoreSpace),
         detail: choice.detail,
       }));
     return items.length ? [{ field, title, items }] : [];

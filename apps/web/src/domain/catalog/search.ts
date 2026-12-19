@@ -4,7 +4,13 @@ import type {
   SongSearchText,
 } from "./index.ts";
 import type { Resource, Song } from "./model.ts";
-import { compactText, exactName, foldPhrase, foldText } from "./text.ts";
+import {
+  compactText,
+  exactName,
+  foldArtist,
+  foldPhrase,
+  foldText,
+} from "./text.ts";
 import { parseSearchQuery } from "./query.ts";
 import { groupFilterSelections, unavailableFacet } from "./facets.ts";
 import type { FilterCounts } from "./facets.ts";
@@ -54,10 +60,11 @@ function compileQuery(index: CatalogIndex, query: string) {
           (id !== undefined && song.categoryIds.includes(id)) !== excluded,
       );
     } else if (field === "artist") {
-      const artist = foldPhrase(value);
+      const artist = foldArtist(value);
+      if (!artist) continue;
       songs.push(
         (song) =>
-          (index.songText.get(song.id)?.artists.phrase.includes(artist) ??
+          (index.songText.get(song.id)?.artistFilter.includes(artist) ??
             false) !== excluded,
       );
     } else if (field === "up") {

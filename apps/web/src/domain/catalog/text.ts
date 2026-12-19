@@ -18,6 +18,14 @@ export const foldText = (value: string) => compactText(foldPhrase(value));
 export const exactName = (value: string) =>
   value.normalize("NFKC").trim().toLowerCase();
 
+// 与服务端 artist_name_key 一致：NFKC 归一化、去掉所有空白、转小写。
+export const artistNameKey = (value: string) =>
+  value.normalize("NFKC").replace(/\s+/gu, "").toLowerCase();
+
+// 演唱者筛选与候选匹配：保留标点和分隔符，忽略大小写、假名、全半角与空白。
+export const foldArtist = (value: string) =>
+  foldPhrase(value).replace(/\s+/gu, "");
+
 export function searchTerms(value: string) {
   return value
     .normalize("NFKC")

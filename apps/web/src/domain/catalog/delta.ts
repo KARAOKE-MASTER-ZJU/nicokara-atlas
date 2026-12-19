@@ -81,6 +81,12 @@ export function mergeCatalogDelta(
   )
     return null;
   if (
+    delta.artists !== null &&
+    delta.artists !== undefined &&
+    !Array.isArray(delta.artists)
+  )
+    return null;
+  if (
     delta.version === base.version &&
     delta.uploadersUpdatedAt === base.uploadersUpdatedAt
   )
@@ -90,6 +96,7 @@ export function mergeCatalogDelta(
     songs: delta.upsertedSongs,
     videos: delta.upsertedVideos,
     categories: delta.categories ?? [],
+    artists: delta.artists ?? [],
     uploaders: delta.uploaders,
   });
   const songs = mergeRows(
@@ -113,6 +120,7 @@ export function mergeCatalogDelta(
     songs,
     videos,
     categories: delta.categories === null ? base.categories : edits.categories,
+    artists: Array.isArray(delta.artists) ? edits.artists : base.artists,
     uploaders: mergeUploaders(base.uploaders, edits.uploaders),
   };
 }

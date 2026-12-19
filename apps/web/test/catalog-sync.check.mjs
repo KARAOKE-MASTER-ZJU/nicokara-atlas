@@ -111,3 +111,150 @@ test("浏览器禁止本地数据库时，缓存读写都能降级", async () =>
   await cacheCatalog(base);
   assert.equal(await readCachedCatalog(), null);
 });
+
+test("增量同步合并演唱者表：数组整体替换，null 保持不变，缺少 artists 的旧数据不报错", () => {
+  const initial = parseCatalog({
+    ...base,
+    artists: [{ id: "a_1", name: "沙綾", aliases: ["山吹沙綾", "大橋彩香"] }],
+  });
+  assert.deepEqual(initial.artists, [
+    {
+      id: "a_1",
+      name: "沙綾",
+      aliases: ["山吹沙綾", "大橋彩香"],
+      updatedAt: "",
+    },
+  ]);
+
+  const kept = mergeCatalogDelta(initial, {
+    mode: "delta",
+    epoch: initial.epoch,
+    version: "9007199254740993",
+    uploadersUpdatedAt: null,
+    upsertedSongs: [],
+    removedSongIds: [],
+    upsertedVideos: [],
+    removedVideoIds: [],
+    categories: null,
+    artists: null,
+    uploaders: [],
+  });
+  assert.deepEqual(kept.artists, initial.artists);
+
+  const replaced = mergeCatalogDelta(kept, {
+    mode: "delta",
+    epoch: initial.epoch,
+    version: "9007199254740994",
+    uploadersUpdatedAt: null,
+    upsertedSongs: [],
+    removedSongIds: [],
+    upsertedVideos: [],
+    removedVideoIds: [],
+    categories: null,
+    artists: [{ id: "a_2", name: "唐 可可", aliases: ["Liyuu"] }],
+    uploaders: [],
+  });
+  assert.deepEqual(replaced.artists, [
+    { id: "a_2", name: "唐 可可", aliases: ["Liyuu"], updatedAt: "" },
+  ]);
+
+  const cleared = mergeCatalogDelta(replaced, {
+    mode: "delta",
+    epoch: initial.epoch,
+    version: "9007199254740995",
+    uploadersUpdatedAt: null,
+    upsertedSongs: [],
+    removedSongIds: [],
+    upsertedVideos: [],
+    removedVideoIds: [],
+    categories: null,
+    artists: [],
+    uploaders: [],
+  });
+  assert.deepEqual(cleared.artists, []);
+
+  // 旧快照缺少 artists 时 parseCatalog 补为空数组，不抛错
+  const legacy = parseCatalog({
+    epoch: "first",
+    version: "1",
+    uploadersUpdatedAt: null,
+    categories: [],
+    songs: [],
+    videos: [],
+    uploaders: [],
+  });
+  assert.deepEqual(legacy.artists, []);
+});
+
+test("本机旧缓存缺少 artists 字段时不报错，并丢弃旧缓存触发全量重读", async () => {
+  const storeData = new Map();
+  const prevIdb = globalThis.indexedDB;
+  const makeReq = (run) => {
+    const req = {};
+    queueMicrotask(() => {
+      req.result = run();
+      req.onsuccess?.();
+    });
+    return req;
+  };
+  globalThis.indexedDB = {
+    open() {
+      const req = {};
+      queueMicrotask(() => {
+        const db = {
+          close() {},
+          transaction() {
+            const tx = {
+              objectStore() {
+                return {
+                  get(key) {
+                    return makeReq(() => storeData.get(key));
+                  },
+                  put(val, key) {
+                    storeData.set(key, val);
+                  },
+                  delete(key) {
+                    storeData.delete(key);
+                  },
+                  clear() {
+                    storeData.clear();
+                  },
+                };
+              },
+            };
+            queueMicrotask(() => queueMicrotask(() => tx.oncomplete?.()));
+            return tx;
+          },
+        };
+        req.result = db;
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  };
+  try {
+    // 写入一份不含 artists 的旧缓存
+    const { artists: _omit, ...legacySnapshot } = base;
+    storeData.set("cursor", {
+      epoch: base.epoch,
+      version: base.version,
+      uploadersUpdatedAt: base.uploadersUpdatedAt,
+    });
+    storeData.set("snapshot", { schemaVersion: 1, snapshot: legacySnapshot });
+
+    assert.equal(await readCachedCatalog(), null);
+    assert.equal(storeData.size, 0);
+
+    // 写入带 artists 的新缓存可以正常读回
+    const fresh = parseCatalog({
+      ...base,
+      artists: [{ id: "a_1", name: "沙綾", aliases: ["大橋彩香"] }],
+    });
+    await cacheCatalog(fresh);
+    const loaded = await readCachedCatalog();
+    assert.deepEqual(loaded?.artists, fresh.artists);
+  } finally {
+    if (prevIdb === undefined) delete globalThis.indexedDB;
+    else globalThis.indexedDB = prevIdb;
+  }
+});
