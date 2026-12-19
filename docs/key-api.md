@@ -79,6 +79,7 @@ Content-Type: application/json
 | `videos[].uploaderMid`、`uploaders`       | 整数或 null、object[] | 用 `uploaderMid` 匹配 `uploaders[].mid`（整数）取 UP 主名称 `name`（string）                                       |
 | `songs[].updatedAt`、`videos[].updatedAt` | string                | 单条记录的修改时间；更新资源时原样传给 `expected`，需保留完整精度                                                  |
 | `categories`                              | object[]              | 分类列表                                                                                                           |
+| `artists`                                 | object[]              | 演唱者对照：`name`（歌曲 `artists` 里写的名字）与 `aliases`（声优、全名等其他名字），只用于搜索；改动需要登录账号  |
 
 其余字段见 [CatalogDocument 定义](../packages/shared/src/rules/catalog.ts)。
 

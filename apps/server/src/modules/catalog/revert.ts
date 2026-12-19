@@ -87,7 +87,7 @@ async function evaluate(
   if (apply) {
     // 按固定顺序锁定目标，外键写入也会与删除同一目标的事务协调。
     const targets = originals
-      .filter((row) => row.entity !== "category")
+      .filter((row) => row.entity === "song" || row.entity === "video")
       .map((row) => row.entity_id);
     for (const table of ["songs", "videos"])
       await client.query(

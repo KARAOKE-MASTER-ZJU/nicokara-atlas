@@ -13,11 +13,12 @@ import type {
   VocalScores,
   SongFields,
   CategoryFields,
+  ArtistFields,
   VideoFields,
 } from "@atlas/shared/rules/catalog";
 import type { Actor } from "@/modules/accounts/model.js";
 
-export type Entity = "song" | "video" | "category";
+export type Entity = "song" | "video" | "category" | "artist";
 
 /**
  * 构造带状态码与错误码的异常
@@ -65,7 +66,7 @@ export const canCurate = (actor: Actor) =>
  * 生成记录 id：前缀加 16 位随机小写字母数字
  * @param prefix s（歌曲）、v（资源）、c（分类）、u（订阅）或 k（API Key）
  */
-export function newId(prefix: "s" | "v" | "c" | "u" | "k") {
+export function newId(prefix: "s" | "v" | "c" | "a" | "u" | "k") {
   const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
   return (
     prefix +
@@ -281,6 +282,12 @@ export const parseCategoryFields = (value: unknown) =>
     name: (v) => text(v, "分类名", 100, true),
     aliases: (v) => textList(v, "别名"),
     parentId: (v) => nullableId(v, "上级分类"),
+  });
+
+export const parseArtistFields = (value: unknown) =>
+  pick<ArtistFields>(value, {
+    name: (v) => text(v, "演唱者名", 200, true),
+    aliases: (v) => parseUniqueTexts(v, "别名"),
   });
 
 export { record as isRecord };

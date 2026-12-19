@@ -41,6 +41,15 @@ export interface CatalogCategory {
   readonly updatedAt: string;
 }
 
+// 演唱者：歌曲 artists 里写的名字加别名（声优、全名、其他写法），只用于搜索。
+// 和歌曲只靠名字对上（比对忽略大小写、全半角和空白），删掉一行不影响任何歌
+export interface CatalogArtist {
+  readonly id: string;
+  readonly name: string;
+  readonly aliases: readonly string[];
+  readonly updatedAt: string;
+}
+
 // UP 主：B 站编号与名字，收录时从 B 站读取写入，不能手动修改
 export interface CatalogUploader {
   readonly mid: number;
@@ -97,6 +106,7 @@ export interface CatalogDocument {
   readonly songs: readonly CatalogSong[];
   readonly videos: readonly CatalogVideo[];
   readonly categories: readonly CatalogCategory[];
+  readonly artists: readonly CatalogArtist[];
   readonly uploaders: readonly CatalogUploader[];
 }
 
@@ -118,6 +128,8 @@ export type CatalogDelta =
       readonly songPositions?: readonly number[];
       readonly videoPositions?: readonly number[];
       readonly categories: readonly CatalogCategory[] | null;
+      // 有演唱者改动时整张表重发，否则为 null
+      readonly artists: readonly CatalogArtist[] | null;
       readonly uploaders: readonly CatalogUploader[];
     });
 
@@ -154,6 +166,7 @@ export type VideoFields = Partial<
 export type CategoryFields = Partial<
   Pick<CatalogCategory, "name" | "aliases" | "parentId">
 >;
+export type ArtistFields = Partial<Pick<CatalogArtist, "name" | "aliases">>;
 
 // expected 为读取时的 updatedAt；与当前不一致说明别人先改过，整批拒绝
 export type CatalogChange =
@@ -216,9 +229,26 @@ export type CatalogChange =
       readonly type: "category.reorder";
       readonly parentId: string | null;
       readonly ids: readonly string[];
+    }
+  | {
+      readonly type: "artist.create";
+      readonly id?: string;
+      readonly data: ArtistFields;
+    }
+  | {
+      readonly type: "artist.update";
+      readonly id: string;
+      readonly expected?: string;
+      readonly data: ArtistFields;
+    }
+  | {
+      readonly type: "artist.delete";
+      readonly id: string;
+      readonly expected?: string;
     };
 
 export type CatalogWriteRecord =
+  | CatalogArtist
   | CatalogCategory
   | CatalogSong
   | CatalogVideo

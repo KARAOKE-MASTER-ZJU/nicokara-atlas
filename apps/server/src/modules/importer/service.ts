@@ -19,6 +19,10 @@ import {
   lookupCategoryNames,
 } from "@/modules/catalog/category-names.js";
 import {
+  lockArtistNames,
+  missingArtists,
+} from "@/modules/catalog/artist-names.js";
+import {
   actorKey,
   canManage,
   externalRefPattern,
@@ -26,6 +30,7 @@ import {
   fail,
   isRecord,
   newId,
+  parseArtistFields,
 } from "@/modules/catalog/model.js";
 import { createJob } from "@/modules/workers/service.js";
 import { canSubmitCatalogs } from "@/modules/keys/permissions.js";
@@ -44,6 +49,10 @@ const autoImporter: Actor = {
 
 // 一次目录最多多少首
 const MAX_SONGS = 20000;
+// 一次目录最多带多少个演唱者
+const MAX_ARTISTS = 5000;
+// 补建演唱者时每次写入多少行
+const ARTISTS_PER_BATCH = 500;
 // 导入时每批写入多少首（一个事务）
 const SONGS_PER_BATCH = 200;
 // 一条分类路径最多几层
@@ -109,6 +118,45 @@ const text = (value: unknown, label: string, max: number, required = false) => {
 
 const validRef = (ref: unknown): ref is string =>
   typeof ref === "string" && ref.length <= 120 && externalRefPattern.test(ref);
+
+/** 目录里的演唱者：名字加别名；不合法的整份目录不收，错误里带上第几个 */
+function parseArtists(value: unknown) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_ARTISTS)
+    throw fail(400, `演唱者应为 0 到 ${MAX_ARTISTS} 个`);
+  return value.map((item, index) => {
+    try {
+      const { name, aliases } = parseArtistFields(item);
+      if (name === undefined) throw fail(400, "演唱者名不能为空");
+      return { name, aliases: aliases ?? [] };
+    } catch (error) {
+      (error as Error).message =
+        `第 ${index + 1} 个演唱者：` + (error as Error).message;
+      throw error;
+    }
+  });
+}
+
+/**
+ * 按名字补建演唱者（忽略大小写、全半角和空白），已有的一律不动。
+ * 演唱者只用于搜索，不随新歌等确认：收到目录就建，歌都导入过的企划也能补上
+ */
+async function addArtists(
+  pool: Pool,
+  artists: { name: string; aliases: readonly string[] }[],
+) {
+  if (!artists.length) return;
+  await catalogTransaction(pool, async (client) => {
+    await lockArtistNames(client);
+    const changes = await missingArtists(client, artists);
+    for (let i = 0; i < changes.length; i += ARTISTS_PER_BATCH)
+      await applyChanges(
+        client,
+        changes.slice(i, i + ARTISTS_PER_BATCH),
+        autoImporter,
+      );
+  });
+}
 
 /** 校验一首歌；不合法的整份目录不收，错误里带上第几首 */
 function parseSong(value: unknown, index: number): ImportSong {
@@ -328,6 +376,7 @@ export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
   if (!Array.isArray(input.songs) || input.songs.length > MAX_SONGS)
     throw fail(400, `目录应为 0 到 ${MAX_SONGS} 首歌`);
   const songs = input.songs.map(parseSong);
+  const artists = parseArtists(input.artists);
   // 导入程序只交新歌时，用它报的目录总数
   const total =
     Number.isInteger(input.total) && (input.total as number) >= songs.length
@@ -356,6 +405,7 @@ export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
     typeof input.jobId === "string" && /^\d{1,18}$/.test(input.jobId)
       ? input.jobId
       : null;
+  await addArtists(pool, artists);
   await pool.query(
     "UPDATE import_catalogs SET status='superseded',decided_at=now() WHERE source=$1 AND status='pending'",
     [source.id],

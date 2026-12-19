@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Pool, PoolClient } from "pg";
 import type {
+  CatalogArtist,
   CatalogCategory,
   CatalogChangeResult,
   CatalogSong,
@@ -16,6 +17,7 @@ import {
   fail,
   isRecord,
   newId,
+  parseArtistFields,
   parseCategoryFields,
   parseSongFields,
   parseVideoFields,
@@ -25,6 +27,7 @@ import type { Entity } from "./model.js";
 import * as repository from "./repository.js";
 import { useQuota } from "./quota.js";
 import { checkCategoryNames, lockCategoryNames } from "./category-names.js";
+import { checkArtistNames, lockArtistNames } from "./artist-names.js";
 import { clearPreferencesForMovedVideo } from "@/modules/favorites/repository.js";
 import {
   checkKeyChanges,
@@ -33,7 +36,7 @@ import {
   requireKeyAction,
 } from "@/modules/keys/permissions.js";
 
-type Snapshot = CatalogSong | CatalogVideo | CatalogCategory;
+type Snapshot = CatalogSong | CatalogVideo | CatalogCategory | CatalogArtist;
 type Fields = Record<string, unknown>;
 
 interface Context {
@@ -90,8 +93,13 @@ function initialStatus(
   return requested;
 }
 
-const prefixes = { song: "s", video: "v", category: "c" } as const;
-const labels = { song: "歌曲", video: "资源", category: "分类" } as const;
+const prefixes = { song: "s", video: "v", category: "c", artist: "a" } as const;
+const labels = {
+  song: "歌曲",
+  video: "资源",
+  category: "分类",
+  artist: "演唱者",
+} as const;
 const MAX_CHANGES = 1000;
 
 async function checkCategories(
@@ -186,6 +194,8 @@ async function create(
     columns.source ??= "manual";
     extra.created_by = actor;
     await checkSongExists(context, (columns.songId as string) ?? null);
+  } else if (entity === "artist") {
+    if (typeof columns.name !== "string") throw fail(400, "演唱者名不能为空");
   } else {
     if (typeof columns.name !== "string") throw fail(400, "分类名不能为空");
     await checkParent(context, id, columns.parentId as string | null);
@@ -234,6 +244,8 @@ async function update(
       columns.position === undefined
     )
       columns.position = await repository.endOfLevel(client, parentId);
+  } else if (entity === "artist") {
+    // 演唱者只有名字和别名，名字判重在整批写完后做
   } else if (entity === "song") {
     if (
       !context.curator &&
@@ -270,7 +282,10 @@ async function update(
     }
   }
   const extra: Record<string, unknown> = {};
-  if (entity !== "category" && columns.status !== undefined) {
+  if (
+    (entity === "song" || entity === "video") &&
+    columns.status !== undefined
+  ) {
     const previous = (current as CatalogSong | CatalogVideo).status;
     if (entity === "video" && context.keyActor && !context.curator) {
       checkKeyVideoReview(context.keyActor, previous, columns.status);
@@ -326,6 +341,8 @@ async function remove(context: Context, entity: Entity, current: Snapshot) {
     // 资源是核心数据，歌曲下还有资源时必须先显式移走或删除，保证每条资源的历史完整
     if ((await repository.videosOfSong(client, current.id)).length)
       throw fail(409, "歌曲下还有资源，请先移走或删除", "SONG_HAS_VIDEOS");
+  } else if (entity === "artist") {
+    await repository.deleteOne(client, entity, current.id);
   } else if (entity === "category") {
     const [root, ...descendants] = await repository.categorySubtree(
       client,
@@ -341,7 +358,7 @@ async function remove(context: Context, entity: Entity, current: Snapshot) {
       ...descendants.map((item) => item.id),
     ]);
   }
-  if (entity !== "category") {
+  if (entity === "song" || entity === "video") {
     before = {
       ...current,
       ...(await repository.restorationData(client, entity, current.id)),
@@ -382,6 +399,7 @@ const parsers = {
   song: parseSongFields,
   video: parseVideoFields,
   category: parseCategoryFields,
+  artist: parseArtistFields,
 };
 
 /** 一层分类的顺序，记在 reorder 日志的 before / after 里 */
@@ -443,6 +461,8 @@ async function applyOne(context: Context, change: unknown, collected: boolean) {
     throw fail(400, "修改格式不正确");
   if (change.type.startsWith("category.") && !context.curator)
     throw curateDenied("整理分类");
+  if (change.type.startsWith("artist.") && !context.curator)
+    throw curateDenied("整理演唱者");
   if (change.type === "category.reorder") {
     await reorder(context, change);
     return undefined;
@@ -509,6 +529,14 @@ async function checkExcludedSongs(client: PoolClient, ids: readonly string[]) {
     );
 }
 
+function isArtistChange(change: unknown) {
+  return (
+    isRecord(change) &&
+    typeof change.type === "string" &&
+    change.type.startsWith("artist.")
+  );
+}
+
 function isCategoryChange(change: unknown) {
   return (
     isRecord(change) &&
@@ -544,7 +572,9 @@ export async function applyChanges(
   const write = async (client: PoolClient) => {
     // 分类移动和删除也会先锁行，统一先拿表锁，避免和改名、导入互相等待。
     if (changes.some(isCategoryChange)) await lockCategoryNames(client);
+    if (changes.some(isArtistChange)) await lockArtistNames(client);
     const categoryEdits = new Map<string, number>();
+    const artistEdits = new Map<string, number>();
     const context: Context = {
       audit: [],
       client,
@@ -563,12 +593,11 @@ export async function applyChanges(
         const result = await applyOne(context, change, collected);
         // 调顺序不对应单条记录
         if (result === undefined) continue;
-        if (
-          result &&
-          "name" in result &&
-          ("name" in change.data || "aliases" in change.data)
-        )
-          categoryEdits.set(result.id, index);
+        if (result && "parentId" in result && isCategoryChange(change))
+          if ("name" in change.data || "aliases" in change.data)
+            categoryEdits.set(result.id, index);
+        if (result && isArtistChange(change) && "name" in change.data)
+          artistEdits.set(result.id, index);
         if (!result) {
           records.push({ id: String(change.id), updatedAt: null });
         } else if (
@@ -585,6 +614,7 @@ export async function applyChanges(
       }
     }
     await checkCategoryNames(client, categoryEdits);
+    await checkArtistNames(client, artistEdits);
     await checkExcludedSongs(
       client,
       records.map((record) => record.id),

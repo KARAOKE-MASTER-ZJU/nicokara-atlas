@@ -2,11 +2,13 @@ import type { Pool, PoolClient } from "pg";
 import type { CatalogDelta } from "@atlas/shared/rules/catalog";
 import { readSnapshot } from "./read.js";
 import {
+  artistColumns,
   catalogMeta,
   categoryColumns,
   songColumns,
   publicVideoColumns,
   uploaderColumns,
+  toArtist,
   toCategory,
   toSong,
   toUploader,
@@ -129,6 +131,12 @@ export function readCatalogDelta(
           )
         ).rows.map(toCategory)
       : null;
+    // 演唱者和分类一样整张表重发：行数少，客户端直接替换
+    const artists = changes.some((c) => c.entity === "artist")
+      ? (
+          await client.query(`SELECT ${artistColumns} FROM artists ORDER BY id`)
+        ).rows.map(toArtist)
+      : null;
     const upsertedVideos = videos.rows.map(toVideo);
     const mids = upsertedVideos.flatMap((v) =>
       v.uploaderMid === null ? [] : [v.uploaderMid],
@@ -153,6 +161,7 @@ export function readCatalogDelta(
       removedVideoIds: videos.removed,
       videoPositions: videos.positions,
       categories,
+      artists,
       uploaders,
     };
   });
