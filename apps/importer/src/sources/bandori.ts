@@ -1,5 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Catalog, Collector, Http, ImportSong, Review } from "../model.ts";
+import type {
+  Catalog,
+  Collector,
+  Http,
+  ImportArtist,
+  ImportSong,
+  Review,
+} from "../model.ts";
+import { eachLimit } from "../pool.ts";
+import { artistKey, artistText, mergeArtists, voiceName } from "../artists.ts";
 
 /**
  * BanG Dream!：两个来源合并成一份目录。
@@ -19,9 +28,15 @@ const MOENOTES = "https://metadata.bdon.moe/jp/master/";
 const COLLAB_BAND = "24";
 const COVER_CATEGORIES = new Set(["バーチャル", "J-POP", "アニメ", "ゲーム"]);
 const TABLE_CACHE_DAYS = 1;
+// 角色详情只为取声优，变化很少
+const CHARACTER_CACHE_DAYS = 30;
+const CHARACTER_PARALLEL = 4;
 const sourceFiles = {
   bestdoriSongs: BESTDORI + "/api/songs/all.7.json",
   bestdoriBands: BESTDORI + "/api/bands/all.1.json",
+  // 主要角色（characterType 为 unique）；声优要逐个读详情
+  bestdoriCharacters: BESTDORI + "/api/characters/main.3.json",
+  characters: "MasterCharacter",
   music: "MasterLiveMusic",
   bands: "MasterBand",
   categories: "MasterLiveMusicCategory",
@@ -36,6 +51,15 @@ export interface BestdoriSong {
   publishedAt?: (string | null)[];
 }
 export type BestdoriBands = Record<string, { bandName: (string | null)[] }>;
+export interface BestdoriCharacter {
+  characterType?: string;
+  characterName?: (string | null)[];
+  firstName?: (string | null)[];
+  nickname?: (string | null)[];
+}
+export interface BestdoriCharacterDetail {
+  profile?: { characterVoice?: (string | null)[] } | null;
+}
 
 type Id = string | number;
 export interface MoenotesTables {
@@ -48,6 +72,12 @@ export interface MoenotesTables {
   }[];
   bands: { id: Id; nameTextID: Id }[];
   categories: { id: Id; textKey: Id }[];
+  characters?: {
+    id: Id;
+    nameTextID: Id;
+    shortNameTextID?: Id;
+    voiceActorTextId?: Id;
+  }[];
   texts: {
     id: Id;
     japanese?: string;
@@ -213,6 +243,89 @@ export function fromMoenotes(
   return out;
 }
 
+/**
+ * 一个角色：names 是能署在歌上的全名（Moenotes 的「ドロリス / 三角 初華」拆成两个），
+ * shorts 是短名和昵称（曲库里个人署名多半只写名：沙綾、レイヤ），voice 是声优
+ */
+export interface BandoriCharacter {
+  names: string[];
+  shorts: string[];
+  voice: string;
+}
+
+/** Bestdori 主要角色 → 角色；voices 是按角色编号读到的声优 */
+export function bestdoriCharacters(
+  characters: Record<string, BestdoriCharacter>,
+  voices: Record<string, string>,
+): BandoriCharacter[] {
+  return Object.entries(characters)
+    .filter(([, character]) => character.characterType === "unique")
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([id, character]) => ({
+      names: [artistText(character.characterName?.[0])].filter(Boolean),
+      shorts: [
+        artistText(character.firstName?.[0]),
+        artistText(character.nickname?.[0]),
+      ].filter(Boolean),
+      voice: voiceName(voices[id]),
+    }));
+}
+
+/** Moenotes 角色表 → 角色；名字、简称和声优都是文本编号 */
+export function moenotesCharacters(tables: MoenotesTables): BandoriCharacter[] {
+  const texts = new Map(tables.texts.map((row) => [String(row.id), row]));
+  const japanese = (id: Id | undefined) =>
+    id === undefined || id === ""
+      ? ""
+      : artistText(texts.get(String(id))?.japanese);
+  return [...(tables.characters ?? [])]
+    .sort((a, b) => Number(a.id) - Number(b.id))
+    .map((row) => ({
+      // Ave Mujica 写作「舞台名 / 本名」
+      names: japanese(row.nameTextID)
+        .split(/\s+\/\s+/)
+        .map(artistText)
+        .filter(Boolean),
+      shorts: [japanese(row.shortNameTextID)].filter(Boolean),
+      voice: voiceName(japanese(row.voiceActorTextId)),
+    }));
+}
+
+/**
+ * 角色 → 演唱者：每个全名一行（别名是其他全名和声优），短名、昵称各一行（别名是全名和声优）。
+ * 没有声优的角色不交；同一个短名对上两个不同角色的不交（对不准是谁）
+ */
+export function bandoriArtists(characters: BandoriCharacter[]): ImportArtist[] {
+  const voiced = characters.filter((c) => c.voice && c.names.length);
+  const rows = voiced.flatMap((character) => {
+    const owner = artistKey(character.names[0]!);
+    return [
+      ...character.names.map((name) => ({
+        owner,
+        name,
+        aliases: [
+          ...character.names.filter((n) => n !== name),
+          character.voice,
+        ],
+      })),
+      ...character.shorts.map((name) => ({
+        owner,
+        name,
+        aliases: [...character.names, character.voice],
+      })),
+    ];
+  });
+  const owners = new Map<string, Set<string>>();
+  for (const row of rows)
+    owners.set(
+      artistKey(row.name),
+      (owners.get(artistKey(row.name)) ?? new Set()).add(row.owner),
+    );
+  return mergeArtists(
+    rows.filter((row) => owners.get(artistKey(row.name))!.size === 1),
+  );
+}
+
 /** 合并两个来源（纯函数） */
 export function mergeBandori(
   bestdori: Entry[],
@@ -292,11 +405,31 @@ export const bandori: Collector = {
     const bands = completed(
       await http.json<BestdoriBands>(sourceFiles.bestdoriBands),
     );
+    const characters = await http.json<Record<string, BestdoriCharacter>>(
+      sourceFiles.bestdoriCharacters,
+      { cacheDays: CHARACTER_CACHE_DAYS },
+    );
+    const voices: Record<string, string> = {};
+    await eachLimit(
+      Object.keys(characters).filter(
+        (id) => characters[id]!.characterType === "unique",
+      ),
+      CHARACTER_PARALLEL,
+      async (id) => {
+        const detail = await http.json<BestdoriCharacterDetail>(
+          `${BESTDORI}/api/characters/${id}.json`,
+          { cacheDays: CHARACTER_CACHE_DAYS },
+        );
+        voices[id] = artistText(detail.profile?.characterVoice?.[0]);
+      },
+    );
+    completed(characters);
     const tables: MoenotesTables = {
       music: completed(await readTable(http, sourceFiles.music)),
       bands: completed(await readTable(http, sourceFiles.bands)),
       categories: completed(await readTable(http, sourceFiles.categories)),
       texts: completed(await readTable(http, sourceFiles.texts)),
+      characters: completed(await readTable(http, sourceFiles.characters)),
     };
     const reviews: Review[] = [];
     const out = completed(
@@ -309,6 +442,10 @@ export const bandori: Collector = {
     return {
       source: "bandori",
       songs: out,
+      artists: bandoriArtists([
+        ...bestdoriCharacters(characters, voices),
+        ...moenotesCharacters(tables),
+      ]),
       reviews,
       failures: [],
     } satisfies Catalog;

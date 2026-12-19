@@ -1,5 +1,13 @@
-import type { Catalog, Collector, Http, ImportSong, Review } from "../model.ts";
+import type {
+  Catalog,
+  Collector,
+  Http,
+  ImportArtist,
+  ImportSong,
+  Review,
+} from "../model.ts";
 import { eachLimit } from "../pool.ts";
+import { artistText, mergeArtists, voiceName } from "../artists.ts";
 
 /**
  * LoveLive!：LL-Fans（https://ll-fans.jp）。
@@ -34,6 +42,36 @@ export interface LlSongDetail {
     artistVariant: { id: string; displayName: string } | null;
   }[];
 }
+// /data/cast：每位声优配过的角色
+export interface LlCast {
+  fullName: string;
+  characterCasts: {
+    character: {
+      fullName: string;
+      member: { series: { id: string } | null } | null;
+    };
+  }[];
+}
+// スクールアイドルミュージカル（LL-Fans 系列编号 5）：每年公演换演员，歌署的是「声优（角色役）」，
+// 角色名的行会把各届演员的歌混在一起，不交
+export const MUSICAL_SERIES = "5";
+
+/** 声优列表 → 演唱者：每个角色一行，别名是配过它的声优（换过声优的历任都列上） */
+export function artistsFromCasts(casts: LlCast[]): ImportArtist[] {
+  return mergeArtists(
+    casts.flatMap((cast) =>
+      cast.characterCasts
+        .filter(
+          ({ character }) => character.member?.series?.id !== MUSICAL_SERIES,
+        )
+        .map(({ character }) => ({
+          name: artistText(character.fullName),
+          aliases: [voiceName(cast.fullName)],
+        })),
+    ),
+  );
+}
+
 interface SongList {
   paginatorInfo: { currentPage: number; hasMorePages: boolean; total: number };
   data: { id: string; name: string }[];
@@ -235,8 +273,14 @@ export const lovelive: Collector = {
       onProgress({ done: ++done, total: list.length });
     });
     const catalog = toCatalog(details.filter(Boolean));
+    const casts = embeddedData<LlCast[]>(
+      await http.text(`${ORIGIN}/data/cast`),
+      "casts",
+    );
+    if (!casts) throw new Error("LL-Fans 声优列表格式变了");
     return {
       ...catalog,
+      artists: artistsFromCasts(casts),
       // 目录总数 = 已导入的 + 这次的新歌
       total: knownRefs.size + catalog.songs.length,
       failures: failures.filter(Boolean),
