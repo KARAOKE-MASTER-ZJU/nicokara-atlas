@@ -550,16 +550,6 @@ function visibleSongs(sourceId: string) {
 function apply(source: ImportSource) {
   const latest = source.latest;
   if (!latest) return;
-  if (
-    !window.confirm(
-      "导入 " +
-        source.name +
-        " 的 " +
-        latest.newSongs.toLocaleString() +
-        " 首新歌？导入的歌直接算已审核，之后不会再被这个企划的采集改动。",
-    )
-  )
-    return;
   void act(source.id, async () => {
     const result = await applyCatalog(latest.id);
     sources.value = sources.value.map((item) =>
