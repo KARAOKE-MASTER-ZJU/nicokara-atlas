@@ -403,14 +403,15 @@ test("分类、演唱者、UP 主条件逐个求交，排除 UP 主只移走他�
       resources.map((item) => item.id),
     ]);
   assert.deepEqual(
-    rows('星图 CAT:"Alias A" artist:手 up:1 -up:上传者二', ["vocal:on"]),
+    rows('星图 CAT:"Alias A" artist:"歌手 A" up:1 -up:上传者二', ["vocal:on"]),
     [["sa", ["a3"]]],
   );
-  assert.deepEqual(rows('cat:"组合 A" -artist:"手 A"'), [["sd", ["d1"]]]);
+  assert.deepEqual(rows('cat:"组合 A" -artist:"歌手 A"'), [["sd", ["d1"]]]);
   assert.deepEqual(rows('星图 -cat:"组合 B" -up:1'), [["sa", ["a2"]]]);
   assert.deepEqual(rows("up:上传者"), []);
   assert.deepEqual(rows("up:1 up:2"), []);
   assert.deepEqual(rows("cat:组合"), []);
+  assert.deepEqual(rows("artist:手"), []);
   assert.deepEqual(
     rows('cat:"企划 A"').map(([id]) => id),
     ["sa", "sc"],
@@ -482,7 +483,7 @@ test("候选保留分类原名和上级，同名 UP 主填入各自的编号", (
   assert.deepEqual(find("不存在"), []);
 });
 
-test("演唱者候选保留联合署名，筛选可按其中的名字命中", () => {
+test("演唱者候选保留联合署名按包含给出，artist: 按完整署名精确筛选", () => {
   const index = indexCatalog({
     ...catalog.snapshot,
     songs: [song("sa", "合唱", ["Roselia、MyGO!!!!!", "嘉宾"], [])],
@@ -500,7 +501,8 @@ test("演唱者候选保留联合署名，筛选可按其中的名字命中", ()
   );
   const songs = (query) =>
     searchCatalog(index, query, []).map((row) => row.song.id);
-  assert.deepEqual(songs("artist:Roselia artist:嘉宾"), ["sa"]);
+  assert.deepEqual(songs('artist:"Roselia、MyGO!!!!!" artist:嘉宾'), ["sa"]);
+  assert.deepEqual(songs("artist:Roselia"), []);
   assert.deepEqual(songs('artist:"MyGO!!!!! 嘉宾"'), []);
 });
 
@@ -1048,7 +1050,7 @@ test("总标题为主：未关联卡片用总标题并将分 P 标题记入别�
   );
 });
 
-test("artist: 和 -artist: 认演唱者别名并忽略空格，方向单向", () => {
+test("artist: 和 -artist: 按完整名字精确匹配演唱者及别名（忽略大小写全半角空白），方向单向", () => {
   const index = indexCatalog(
     parseCatalog({
       version: "1",
@@ -1056,14 +1058,19 @@ test("artist: 和 -artist: 认演唱者别名并忽略空格，方向单向", ()
       uploaders: [],
       artists: [
         { id: "a_1", name: "沙綾", aliases: ["山吹沙綾", "大橋彩香"] },
-        { id: "a_2", name: "唐可可", aliases: ["Liyuu"] },
-        { id: "a_3", name: "優木せつ菜", aliases: ["楠木ともり", "林 鼓子"] },
+        { id: "a_2", name: "島村卯月", aliases: ["大橋彩香"] },
+        { id: "a_3", name: "唐可可", aliases: ["Liyuu"] },
+        { id: "a_4", name: "優木せつ菜", aliases: ["楠木ともり", "林 鼓子"] },
+        { id: "a_5", name: "蘭", aliases: ["美竹蘭", "佐倉綾音"] },
       ],
       songs: [
         song("saaya", "遠い音楽", ["沙綾"], []),
+        song("uzuki", "S(mile)ING!", ["島村卯月"], []),
         song("ohashi", "ワガママMIRROR HEART", ["大橋彩香"], []),
         song("keke", "Tiny Stars", ["唐 可可"], []),
         song("setsuna", "CHASE!", ["優木せつ菜"], []),
+        song("ran", "Scarlet Sky", ["蘭"], []),
+        song("ranko", "華蕾夢ミル狂詩曲", ["神崎蘭子"], []),
       ],
       videos: [],
     }),
@@ -1071,8 +1078,13 @@ test("artist: 和 -artist: 认演唱者别名并忽略空格，方向单向", ()
   const ids = (query) =>
     searchCatalog(index, query, []).map(({ song }) => song.id);
 
-  // 通过别名命中（含角色名忽略空格与全半角对齐 artists 表）
-  assert.deepEqual(ids("artist:大橋彩香"), ["saaya", "ohashi"]);
+  // 精确匹配：artist:蘭 只出蘭不出神崎蘭子；半个名字搜不到
+  assert.deepEqual(ids("artist:蘭"), ["ran"]);
+  assert.deepEqual(ids("artist:神崎"), []);
+  assert.deepEqual(ids("artist:大橋"), []);
+
+  // 通过完整别名命中（忽略大小写、全半角与空白）
+  assert.deepEqual(ids("artist:大橋彩香"), ["saaya", "uzuki", "ohashi"]);
   assert.deepEqual(ids("artist:山吹沙綾"), ["saaya"]);
   assert.deepEqual(ids("artist:Liyuu"), ["keke"]);
   assert.deepEqual(ids("artist:ＬＩＹＵＵ"), ["keke"]);
@@ -1086,13 +1098,48 @@ test("artist: 和 -artist: 认演唱者别名并忽略空格，方向单向", ()
   // 单向：搜角色名不带出声优本人名义的歌
   assert.deepEqual(ids("artist:沙綾"), ["saaya"]);
 
-  // 不跨条目边界误命中
-  assert.deepEqual(ids('artist:"沙綾 大橋彩香"'), []);
+  // -artist: 排除同样精确匹配并适用别名与忽略空格
+  assert.deepEqual(ids("-artist:蘭"), [
+    "saaya",
+    "uzuki",
+    "ohashi",
+    "keke",
+    "setsuna",
+    "ranko",
+  ]);
+  assert.deepEqual(ids("-artist:大橋彩香"), [
+    "keke",
+    "setsuna",
+    "ran",
+    "ranko",
+  ]);
+  assert.deepEqual(ids("-artist:唐可可"), [
+    "saaya",
+    "uzuki",
+    "ohashi",
+    "setsuna",
+    "ran",
+    "ranko",
+  ]);
+  assert.deepEqual(ids("-artist:沙綾"), [
+    "uzuki",
+    "ohashi",
+    "keke",
+    "setsuna",
+    "ran",
+    "ranko",
+  ]);
 
-  // -artist: 排除同样适用别名与忽略空格
-  assert.deepEqual(ids("-artist:大橋彩香"), ["keke", "setsuna"]);
-  assert.deepEqual(ids("-artist:唐可可"), ["saaya", "ohashi", "setsuna"]);
-  assert.deepEqual(ids("-artist:沙綾"), ["ohashi", "keke", "setsuna"]);
+  // 不带前缀的普通词搜索和下拉候选仍按包含匹配
+  assert.deepEqual(ids("神崎"), ["ranko"]);
+  assert.deepEqual(ids("大橋"), ["saaya", "uzuki", "ohashi"]);
+  const choices = catalogChoices(index);
+  assert.deepEqual(
+    suggestSearch(choices, parseSearchQuery("artist:神崎")[0])
+      .filter((group) => group.field === "artist")
+      .flatMap((group) => group.items.map((item) => item.syntax)),
+    ["artist:神崎蘭子"],
+  );
 });
 
 test("不带前缀的普通词搜索通过演唱者别名命中，且与演唱者同级排序", () => {

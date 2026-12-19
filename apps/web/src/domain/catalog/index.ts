@@ -4,13 +4,7 @@ import { catalogFacets, resourceFacets, songFacets } from "./facets.ts";
 import type { Facet } from "./facets.ts";
 import type { CatalogSnapshot, Category, Resource, Song } from "./model.ts";
 import { uploaderNames } from "./snapshot.ts";
-import {
-  artistNameKey,
-  compactText,
-  exactName,
-  foldArtist,
-  foldPhrase,
-} from "./text.ts";
+import { artistNameKey, compactText, exactName, foldPhrase } from "./text.ts";
 
 export interface IndexedText {
   readonly word: string;
@@ -21,7 +15,7 @@ export interface SongSearchText {
   readonly title: IndexedText;
   readonly aliases: IndexedText;
   readonly artists: IndexedText;
-  readonly artistFilter: string;
+  readonly artistKeys: ReadonlySet<string>;
   readonly categoriesAndKeywords: IndexedText;
 }
 
@@ -134,7 +128,9 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
               title: indexText([song.title]),
               aliases: indexText(song.aliases),
               artists: indexText(artistTerms),
-              artistFilter: artistTerms.map(foldArtist).join("\0"),
+              artistKeys: new Set(
+                artistTerms.map(artistNameKey).filter(Boolean),
+              ),
               categoriesAndKeywords: indexText(
                 song.keywords ?? [],
                 song.categoryIds.map((id) => categoryText.get(id) ?? ""),
