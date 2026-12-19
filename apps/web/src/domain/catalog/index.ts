@@ -4,7 +4,13 @@ import { catalogFacets, resourceFacets, songFacets } from "./facets.ts";
 import type { Facet } from "./facets.ts";
 import type { CatalogSnapshot, Category, Resource, Song } from "./model.ts";
 import { uploaderNames } from "./snapshot.ts";
-import { compactText, exactName, foldPhrase } from "./text.ts";
+import {
+  artistNameKey,
+  compactText,
+  exactName,
+  foldArtist,
+  foldPhrase,
+} from "./text.ts";
 
 export interface IndexedText {
   readonly word: string;
@@ -15,6 +21,7 @@ export interface SongSearchText {
   readonly title: IndexedText;
   readonly aliases: IndexedText;
   readonly artists: IndexedText;
+  readonly artistFilter: string;
   readonly categoriesAndKeywords: IndexedText;
 }
 
@@ -38,6 +45,7 @@ export interface CatalogIndex {
   // 歌曲 id 与资源 id 都映射到所在卡片的 id（未挂歌的资源即自身）
   readonly songIdByItem: ReadonlyMap<string, string>;
   readonly categoryByName: ReadonlyMap<string, string>;
+  readonly artistAliases: ReadonlyMap<string, readonly string[]>;
   readonly uploaderByMid: ReadonlyMap<number, string>;
   readonly songText: ReadonlyMap<string, SongSearchText>;
   readonly resourceText: ReadonlyMap<string, ResourceSearchText>;
@@ -81,11 +89,17 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
     categoryText.set(category.id, names.map(foldPhrase).join("\0"));
     for (const name of names) categoryByName.set(exactName(name), category.id);
   }
+  const artistAliases = new Map<string, readonly string[]>();
+  for (const artist of snapshot.artists ?? []) {
+    const key = artistNameKey(artist.name);
+    if (key && artist.aliases.length) artistAliases.set(key, artist.aliases);
+  }
   const uploaders = uploaderNames(snapshot);
   return {
     snapshot,
     categories,
     categoryByName,
+    artistAliases,
     uploaderByMid: new Map(
       [...uploaders].map(([mid, name]) => [mid, exactName(name)]),
     ),
@@ -107,18 +121,27 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
     songText: new Map(
       snapshot.songs
         .filter((song) => !song.unattached)
-        .map((song) => [
-          song.id,
-          {
-            title: indexText([song.title]),
-            aliases: indexText(song.aliases),
-            artists: indexText(song.artists),
-            categoriesAndKeywords: indexText(
-              song.keywords ?? [],
-              song.categoryIds.map((id) => categoryText.get(id) ?? ""),
+        .map((song) => {
+          const artistTerms = [
+            ...song.artists,
+            ...song.artists.flatMap(
+              (credit) => artistAliases.get(artistNameKey(credit)) ?? [],
             ),
-          },
-        ]),
+          ];
+          return [
+            song.id,
+            {
+              title: indexText([song.title]),
+              aliases: indexText(song.aliases),
+              artists: indexText(artistTerms),
+              artistFilter: artistTerms.map(foldArtist).join("\0"),
+              categoriesAndKeywords: indexText(
+                song.keywords ?? [],
+                song.categoryIds.map((id) => categoryText.get(id) ?? ""),
+              ),
+            },
+          ];
+        }),
     ),
     resourceText: new Map(
       snapshot.videos.map((video) => [

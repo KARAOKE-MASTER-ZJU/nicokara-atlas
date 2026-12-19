@@ -4,7 +4,13 @@ import type {
   CatalogUploader,
   CatalogVideo,
 } from "@atlas/shared/rules/catalog";
-import type { CatalogSnapshot, Category, Resource, Song } from "./model.ts";
+import type {
+  Artist,
+  CatalogSnapshot,
+  Category,
+  Resource,
+  Song,
+} from "./model.ts";
 import { distinctPartTitle } from "./resources.ts";
 
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -34,6 +40,13 @@ const readCategory = (item: Record<string, unknown>): Category => ({
   updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : "",
 });
 
+const readArtist = (item: Record<string, unknown>): Artist => ({
+  id: item.id as string,
+  name: item.name as string,
+  aliases: strings(item.aliases) ? (item.aliases as string[]) : [],
+  updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : "",
+});
+
 /**
  * 校验接口返回的曲库并补上视频链接
  * @param value GET /api/library 的响应
@@ -53,6 +66,7 @@ export function parseCatalog(value: unknown): CatalogSnapshot {
     : [];
   if (
     !list(categories, named) ||
+    (value.artists !== undefined && !list(value.artists, named)) ||
     !list(
       songs,
       (song) =>
@@ -80,6 +94,9 @@ export function parseCatalog(value: unknown): CatalogSnapshot {
     categories: (categories as unknown as Record<string, unknown>[]).map(
       readCategory,
     ),
+    artists: Array.isArray(value.artists)
+      ? (value.artists as Record<string, unknown>[]).map(readArtist)
+      : [],
     songs: songs.map((song) => ({
       ...song,
       // 本地示例曲库可能没有关键词

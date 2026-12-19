@@ -31,7 +31,8 @@ export async function readCachedCatalog(): Promise<PublicSnapshot | null> {
               isRecord(cached) &&
               cached.schemaVersion === schemaVersion &&
               isRecord(cached.snapshot) &&
-              Array.isArray(cached.snapshot.uploaders)
+              Array.isArray(cached.snapshot.uploaders) &&
+              Array.isArray(cached.snapshot.artists)
             ) {
               const data = parseCatalog(cached.snapshot);
               if (

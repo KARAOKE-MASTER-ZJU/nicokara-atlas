@@ -72,6 +72,7 @@ export const useEditingStore = defineStore("editing", () => {
               draft.value.data,
               catalog.saved.version,
               catalog.saved.uploaders,
+              catalog.saved.artists,
             ),
           ),
         )
