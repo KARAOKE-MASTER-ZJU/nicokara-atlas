@@ -52,22 +52,25 @@ export interface LlCast {
     };
   }[];
 }
-// スクールアイドルミュージカル（LL-Fans 系列编号 5）：每年公演换演员，歌署的是「声优（角色役）」，
-// 角色名的行会把各届演员的歌混在一起，不交
+// スクールアイドルミュージカル（LL-Fans 系列编号 5）：每年公演换演员，歌署的是「演员（角色役）」。
+// 角色名本身不建行（会把各届演员的歌混在一起），按署名的写法给每位演员各建一行
 export const MUSICAL_SERIES = "5";
 
-/** 声优列表 → 演唱者：每个角色一行，别名是配过它的声优（换过声优的历任都列上） */
+/**
+ * 声优列表 → 演唱者：每个角色一行，别名是配过它的声优（换过声优的历任都列上）。
+ * 音乐剧的角色改为「演员（角色役）」一行，别名是演员名和角色名，和歌上的署名对得上
+ */
 export function artistsFromCasts(casts: LlCast[]): ImportArtist[] {
   return mergeArtists(
     casts.flatMap((cast) =>
-      cast.characterCasts
-        .filter(
-          ({ character }) => character.member?.series?.id !== MUSICAL_SERIES,
-        )
-        .map(({ character }) => ({
-          name: artistText(character.fullName),
-          aliases: [voiceName(cast.fullName)],
-        })),
+      cast.characterCasts.map(({ character }) => {
+        const voice = voiceName(cast.fullName);
+        const role = artistText(character.fullName);
+        if (!voice || !role) return { name: "", aliases: [] };
+        return character.member?.series?.id === MUSICAL_SERIES
+          ? { name: `${voice}（${role}役）`, aliases: [voice, role] }
+          : { name: role, aliases: [voice] };
+      }),
     ),
   );
 }
@@ -117,6 +120,11 @@ export const songFromPage = (html: string) =>
 
 const clean = (value: string | null | undefined) => (value ?? "").trim();
 
+// LL-Fans 把组合成员的 solo 写成「高海千歌 from Aqours」：署名只留成员名，
+// 和其他版本的写法一致，artist:高海千歌 才能按完整名字对上
+const FROM_GROUP = /\s+from\s+\S.*$/iu;
+export const soloName = (name: string) => clean(name.replace(FROM_GROUP, ""));
+
 /**
  * 把 LL-Fans 的歌曲详情整理成目录（纯函数，测试用保存的页面数据）
  */
@@ -154,7 +162,9 @@ export function toCatalog(songs: LlSongDetail[]): Catalog {
       const artist = version.artistVariant!;
       // LL-Fans 以顿号分隔具名成员，组合名和人名中的空格保留原样。
       const artists = [
-        ...new Set(artist.displayName.split("、").map(clean).filter(Boolean)),
+        ...new Set(
+          artist.displayName.split("、").map(soloName).filter(Boolean),
+        ),
       ];
       const key = artists.join("、");
       const entry = byName.get(key) ?? {
