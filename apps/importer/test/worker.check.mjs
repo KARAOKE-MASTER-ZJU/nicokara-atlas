@@ -79,6 +79,7 @@ test("导入程序领到「立即采集」的任务，交目录并报结束；�
         return {
           source: "lovelive",
           songs: [song(1), song(2)],
+          artists: [{ name: "唐 可可", aliases: ["Liyuu"] }],
           reviews: [{ ...song(3), kind: "no_vocal_version" }],
           failures: [],
         };
@@ -114,6 +115,14 @@ test("导入程序领到「立即采集」的任务，交目录并报结束；�
       return jobs[0]?.status === "done" && jobs;
     });
     assert.equal(job.kind, "import:lovelive");
+    assert.deepEqual(
+      (await s.admin("GET", "/library")).artists.map(({ name, aliases }) => ({
+        name,
+        aliases,
+      })),
+      [{ name: "唐 可可", aliases: ["Liyuu"] }],
+      "目录里的演唱者交到本站",
+    );
     assert.ok(logs.some((line) => line.includes("新歌 2 首")));
     stop.abort();
     await running;

@@ -1,7 +1,12 @@
 // 偶像大师采集的行为检查：用手写的 fujiwarahaji 数据，不连外部网站
 import test from "node:test";
 import assert from "node:assert/strict";
-import { imas, planDirectory, toSong } from "../src/sources/imas.ts";
+import {
+  artistsFromIdols,
+  imas,
+  planDirectory,
+  toSong,
+} from "../src/sources/imas.ts";
 
 const row = (song_id, name, music_type) => ({ song_id, name, music_type });
 const list = [
@@ -14,6 +19,18 @@ const list = [
   row(14165, "総選挙曲", "cg"),
 ];
 const idol = (name) => ({ type: "idol", name });
+const idols = [
+  { name: "詩花", cv: "高橋李依", production: "765" },
+  { name: "レトラ", cv: "", production: "va-liv" },
+  { name: "鷺沢文香", cv: "M・A・O", production: "cg" },
+];
+
+test("演唱者：每个偶像一行，别名是声优；没有声优的不交，声优名照原文", () => {
+  assert.deepEqual(artistsFromIdols(idols), [
+    { name: "詩花", aliases: ["高橋李依"] },
+    { name: "鷺沢文香", aliases: ["M・A・O"] },
+  ]);
+});
 
 test("目录只收 8 个品牌，去掉人工排除与已核实的重复编号", () => {
   assert.deepEqual(
@@ -100,6 +117,7 @@ test("采集：逐首读详情；单首出错记下继续，被拦截就整次�
   const http = (blocked = false) => ({
     async json(url) {
       if (url.endsWith("list?type=music")) return list;
+      if (url.endsWith("list?type=idol")) return idols;
       const id = new URL(url).searchParams.get("id");
       if (blocked && id === "3484") throw new Error("被拦截：HTTP 403");
       if (!details[id]) throw new Error("HTTP 500");
@@ -112,6 +130,10 @@ test("采集：逐首读详情；单首出错记下继续，被拦截就整次�
     ["fujiwarahaji:music:194", "fujiwarahaji:music:3484"],
   );
   assert.equal(catalog.failures.length, 1);
+  assert.deepEqual(
+    catalog.artists.map((a) => a.name),
+    ["詩花", "鷺沢文香"],
+  );
   await assert.rejects(
     imas.collect(http(true), () => {}),
     /被拦截/,
@@ -124,6 +146,7 @@ test("本站已有的歌不再读详情，目录总数仍按全部算", async ()
     async json(url) {
       urls.push(url);
       if (url.endsWith("list?type=music")) return list;
+      if (url.endsWith("list?type=idol")) return idols;
       const id = new URL(url).searchParams.get("id");
       return { ...row(Number(id), "曲" + id, "cg"), member: [idol("某偶像")] };
     },
@@ -139,6 +162,7 @@ test("本站已有的歌不再读详情，目录总数仍按全部算", async ()
     ["fujiwarahaji:music:14165"],
   );
   assert.equal(catalog.total, 3);
+  assert.equal(catalog.artists.length, 2, "演唱者不随新歌多少变化");
   const detailIds = urls
     .map((url) => new URL(url).searchParams.get("id"))
     .filter((id) => id !== null);

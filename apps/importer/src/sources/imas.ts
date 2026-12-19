@@ -1,5 +1,12 @@
-import type { Catalog, Collector, ImportSong, Review } from "../model.ts";
+import type {
+  Catalog,
+  Collector,
+  ImportArtist,
+  ImportSong,
+  Review,
+} from "../model.ts";
 import { eachLimit } from "../pool.ts";
+import { artistText, mergeArtists, voiceName } from "../artists.ts";
 
 /**
  * IDOL M@STER：fujiwarahaji（https://fujiwarahaji.me，数据 CC BY-NC 4.0）的 v4 API。
@@ -46,6 +53,21 @@ export interface FujiDetail {
   music_type: string;
   kana?: string;
   member?: { type?: string; name?: string; tax_id?: number | string }[];
+}
+
+export interface FujiIdol {
+  name?: string;
+  cv?: string;
+}
+
+/** 偶像列表 → 演唱者：每个偶像一行，别名是声优；没有声优的不交 */
+export function artistsFromIdols(idols: FujiIdol[]): ImportArtist[] {
+  return mergeArtists(
+    idols.map((idol) => ({
+      name: artistText(idol.name),
+      aliases: [voiceName(idol.cv)],
+    })),
+  );
 }
 
 const clean = (value: unknown) =>
@@ -147,10 +169,15 @@ export const imas: Collector = {
         if (song) songs.push(song);
       }
     }
+    // 偶像和声优的对照一次读全（list?type=idol），不随新歌多少变化
+    const artists = artistsFromIdols(
+      await http.json<FujiIdol[]>(API + "list?type=idol"),
+    );
     return {
       source: "imas",
       total: all.length - list.length + songs.length,
       songs,
+      artists,
       reviews,
       failures,
     };

@@ -3,9 +3,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   bandori,
+  bandoriArtists,
+  bestdoriCharacters,
   fromBestdori,
   fromMoenotes,
   mergeBandori,
+  moenotesCharacters,
 } from "../src/sources/bandori.ts";
 
 const bands = {
@@ -267,6 +270,76 @@ test("缺少乐队或分类时保留可补录的字段，多首候选只供核�
   assert.equal(ambiguous[0].kind, "ambiguous_match");
 });
 
+const character = (full, first, nickname = null, type = "unique") => ({
+  characterType: type,
+  characterName: [full, "EN"],
+  firstName: [first, "EN"],
+  nickname: [nickname, null],
+});
+const characters = {
+  3: character("山吹 沙綾", "沙綾"),
+  26: character("倉田 ましろ", "ましろ"),
+  31: character("和奏 レイ", "レイ", "レイヤ"),
+  36: character("高松 燈", "燈"),
+  335: character("ましろスライム", "ましろ", null, "common"),
+};
+const voices = {
+  3: "大橋彩香",
+  26: "進藤あまね",
+  31: "Raychell",
+  36: "羊宮妃那",
+};
+const characterTables = {
+  characters: [
+    { id: 1, nameTextID: "n1", shortNameTextID: "s1", voiceActorTextId: "v1" },
+    { id: 6, nameTextID: "n6", shortNameTextID: "s6", voiceActorTextId: "v6" },
+    { id: 11, nameTextID: "n11", shortNameTextID: "s11" },
+  ],
+  texts: [
+    text("n1", "高松 燈"),
+    text("s1", "燈"),
+    text("v1", "CV. 羊宮 妃那"),
+    text("n6", "ドロリス / 三角 初華"),
+    text("s6", "初華"),
+    text("v6", "CV. 佐々木 李子"),
+    text("n11", "仲町 あられ"),
+    text("s11", "あられ"),
+  ],
+};
+
+test("演唱者：全名、短名、昵称各一行；Moenotes 的舞台名和本名拆开，声优去掉 CV. 前缀；没有声优的不交", () => {
+  const artists = bandoriArtists([
+    ...bestdoriCharacters(characters, voices),
+    ...moenotesCharacters(characterTables),
+  ]);
+  assert.deepEqual(artists, [
+    { name: "山吹 沙綾", aliases: ["大橋彩香"] },
+    { name: "沙綾", aliases: ["山吹 沙綾", "大橋彩香"] },
+    { name: "倉田 ましろ", aliases: ["進藤あまね"] },
+    { name: "ましろ", aliases: ["倉田 ましろ", "進藤あまね"] },
+    { name: "和奏 レイ", aliases: ["Raychell"] },
+    { name: "レイ", aliases: ["和奏 レイ", "Raychell"] },
+    { name: "レイヤ", aliases: ["和奏 レイ", "Raychell"] },
+    // 两个来源都有的角色合成一行，声优写法只差空格的算同一个
+    { name: "高松 燈", aliases: ["羊宮妃那"] },
+    { name: "燈", aliases: ["高松 燈", "羊宮妃那"] },
+    { name: "ドロリス", aliases: ["三角 初華", "佐々木 李子"] },
+    { name: "三角 初華", aliases: ["ドロリス", "佐々木 李子"] },
+    { name: "初華", aliases: ["ドロリス", "三角 初華", "佐々木 李子"] },
+  ]);
+});
+
+test("同一个短名对上两个不同角色时这个短名不交，全名照常", () => {
+  const artists = bandoriArtists([
+    { names: ["甲 花子"], shorts: ["花子"], voice: "声优甲" },
+    { names: ["乙 花子"], shorts: ["花子"], voice: "声优乙" },
+  ]);
+  assert.deepEqual(
+    artists.map((a) => a.name),
+    ["甲 花子", "乙 花子"],
+  );
+});
+
 test("采集合并两个来源的歌曲并报告完成进度", async () => {
   const tables = {
     MasterLiveMusic: moenotes.music,
@@ -277,12 +350,20 @@ test("采集合并两个来源的歌曲并报告完成进度", async () => {
       })),
     },
     MasterLiveMusicCategory: moenotes.categories,
-    MasterText: moenotes.texts,
+    MasterText: [...moenotes.texts, ...characterTables.texts],
+    MasterCharacter: characterTables.characters,
   };
+  const details = [];
   const http = {
-    async json(url) {
+    async json(url, options) {
       if (url.endsWith("songs/all.7.json")) return bestdori;
       if (url.endsWith("bands/all.1.json")) return bands;
+      if (url.endsWith("characters/main.3.json")) return characters;
+      const id = url.match(/characters\/(\d+)\.json$/)?.[1];
+      if (id) {
+        details.push([id, options?.cacheDays]);
+        return { profile: { characterVoice: [voices[id], "EN"] } };
+      }
       return tables[url.split("/").pop().replace(".json", "")];
     },
   };
@@ -297,6 +378,17 @@ test("采集合并两个来源的歌曲并报告完成进度", async () => {
     "bestdori:music:87",
     "moenotes:music:100041",
   ]);
+  assert.deepEqual(
+    details.map(([id]) => id).sort(),
+    ["26", "3", "31", "36"],
+    "只读主要角色的详情",
+  );
+  assert.ok(
+    details.every(([, days]) => days > 0),
+    "角色详情走本地缓存",
+  );
+  assert.ok(catalog.artists.some((a) => a.name === "沙綾"));
+  assert.ok(catalog.artists.some((a) => a.name === "ドロリス"));
   const { done, total } = progress.at(-1);
   assert.ok(total > 0);
   assert.equal(done, total);

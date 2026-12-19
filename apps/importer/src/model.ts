@@ -18,6 +18,13 @@ export interface ImportSong {
   note: string;
 }
 
+// 演唱者对照：name 是歌曲 artists 里会出现的名字，aliases 是同一个演唱者的其他名字
+// （声优、全名等），本站用于 artist: 搜索。按名字找，没有才建，已有的不动
+export interface ImportArtist {
+  name: string;
+  aliases: string[];
+}
+
 // 预览中的核对项保留采集到的歌曲字段，供管理员补录。
 export interface Review extends ImportSong {
   kind: ImportReviewKind;
@@ -37,6 +44,7 @@ export interface Catalog {
   // 目录总数（已导入的 + 这次的）；只交新歌时比 songs 多
   total?: number;
   songs: ImportSong[];
+  artists?: ImportArtist[];
   reviews: Review[];
   failures: Failure[];
 }

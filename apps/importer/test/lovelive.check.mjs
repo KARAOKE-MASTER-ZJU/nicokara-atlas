@@ -2,7 +2,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { embeddedData, lovelive, toCatalog } from "../src/sources/lovelive.ts";
+import {
+  artistsFromCasts,
+  embeddedData,
+  lovelive,
+  toCatalog,
+} from "../src/sources/lovelive.ts";
 
 const songs = JSON.parse(
   await readFile(new URL("./llfans-songs.json", import.meta.url), "utf8"),
@@ -127,6 +132,34 @@ test("没有演唱者的曲目记进需要人看；人工排除的曲目不收",
   assert.deepEqual(reviews[0].artists, []);
 });
 
+const character = (fullName, series = "4") => ({
+  character: { fullName, member: series ? { series: { id: series } } : null },
+});
+const casts = [
+  { fullName: "Liyuu", characterCasts: [character("唐 可可")] },
+  { fullName: "楠木ともり", characterCasts: [character("優木せつ菜", "3")] },
+  { fullName: "林 鼓子", characterCasts: [character("優木せつ菜", "3")] },
+  // 派生角色没有所属组合，照样建行
+  {
+    fullName: "新田恵海",
+    characterCasts: [
+      character("高坂穂乃果", "1"),
+      character("竜崎クロウエル", null),
+    ],
+  },
+  // スクールアイドルミュージカル：每年换演员，不建行
+  { fullName: "堀内まり菜", characterCasts: [character("椿 ルリカ", "5")] },
+];
+
+test("演唱者：每个角色一行，换过声优的历任都写进别名；音乐剧的角色不交", () => {
+  assert.deepEqual(artistsFromCasts(casts), [
+    { name: "唐 可可", aliases: ["Liyuu"] },
+    { name: "優木せつ菜", aliases: ["楠木ともり", "林 鼓子"] },
+    { name: "高坂穂乃果", aliases: ["新田恵海"] },
+    { name: "竜崎クロウエル", aliases: ["新田恵海"] },
+  ]);
+});
+
 test("采集：列表第 1 页从页面读、之后走分页接口，再逐首读页面；单页出错记下继续", async () => {
   const pages = new Map([
     [
@@ -152,6 +185,7 @@ test("采集：列表第 1 页从页面读、之后走分页接口，再逐首�
     ],
     ["https://ll-fans.jp/data/song/1", page("song", songs[0])],
     ["https://ll-fans.jp/data/song/100", page("song", songs[1])],
+    ["https://ll-fans.jp/data/cast", page("casts", casts)],
   ]);
   const http = {
     async text(url) {
@@ -170,6 +204,7 @@ test("采集：列表第 1 页从页面读、之后走分页接口，再逐首�
     ["https://ll-fans.jp/data/song/777"],
   );
   assert.deepEqual(progress.at(-1), { done: 3, total: 3 });
+  assert.equal(catalog.artists.length, 4);
   assert.equal(embeddedData("<html></html>", "song"), null);
   // 本站已有曲目 1 的歌：不再读它的页面
   const read = [];
