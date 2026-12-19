@@ -27,6 +27,12 @@ export interface VocalScore {
 }
 export type VocalScores = Readonly<Record<string, VocalScore>>;
 
+// 视频所在的 B 站合集：合集名和这条视频在合集里的标题（收录时读取，只给审核方）
+export interface VideoSeason {
+  readonly title: string;
+  readonly itemTitle: string;
+}
+
 // 分类：给歌曲用的挑歌维度（企划等），可以有上下级（一棵树）。资源没有标签：
 // 人声是资源的 vocal 字段，UP 主在 uploaders 里，LIVE 之类写进资源的 keywords
 export interface CatalogCategory {
@@ -90,6 +96,8 @@ export interface CatalogVideo {
   readonly status: VideoStatus;
   readonly vocal: Vocal;
   readonly vocalScores?: VocalScores;
+  // 只在全量曲库（?all=1）和审核队列里出现；不在合集里为 null
+  readonly season?: VideoSeason | null;
   readonly available: boolean;
   readonly source: string;
   // 收录时读到的 B 站视频标签（原样，不是站内标签），参与搜索
@@ -194,6 +202,7 @@ export type CatalogChange =
         cid: number;
         source?: string;
         sourceTags?: readonly string[];
+        season?: VideoSeason | null;
       };
     }
   | {

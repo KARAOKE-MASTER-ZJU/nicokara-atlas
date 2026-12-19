@@ -89,6 +89,8 @@ export interface BilibiliVideo extends VideoWeightInput {
   url?: string;
   parts?: BilibiliPart[];
   tags?: string[];
+  // 视频所在的合集：合集名与这条视频在合集里的标题；不在合集里为 null
+  season?: { title: string; itemTitle: string } | null;
   tag?: string;
   description?: string;
   metadataComplete?: boolean;

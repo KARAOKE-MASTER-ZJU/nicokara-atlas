@@ -66,6 +66,46 @@ test("collection reader validates video links and preserves all parts", async ()
   );
 });
 
+test("视频在合集里时读出合集名和它在合集里的标题，不在合集里为 null", async () => {
+  const base = {
+    bvid: "BV1svkRBKE9h",
+    title: "【ai生成】印尼水产落泪十年目",
+    owner: { name: "UP", mid: 1 },
+    pages: [{ page: 1, cid: 11, part: "", duration: 200 }],
+  };
+  const inSeason = await visitorReadCollection(
+    { url: "https://www.bilibili.com/video/BV1svkRBKE9h/" },
+    videoFetcher({
+      ...base,
+      ugc_season: {
+        id: 7,
+        title: " 邦多利ktv劲歌金曲 ",
+        sections: [
+          { episodes: [{ bvid: "BV1aa411c7mA", title: "别的一集" }] },
+          {
+            episodes: [
+              {
+                bvid: "BV1svkRBKE9h",
+                title: "イニシャル + ティアドロップス（十周年）",
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  assert.equal(inSeason.status, 200);
+  assert.deepEqual(inSeason.body.item.season, {
+    title: "邦多利ktv劲歌金曲",
+    itemTitle: "イニシャル + ティアドロップス（十周年）",
+  });
+  const alone = await visitorReadCollection(
+    { url: "https://www.bilibili.com/video/BV1svkRBKE9h/" },
+    videoFetcher(base),
+  );
+  assert.equal(alone.body.item.season, null);
+});
+
 test("shared weighting uses favorites, time and collection statistics", async () => {
   const now = 1800000000,
     published = now - 86400 * 70;
