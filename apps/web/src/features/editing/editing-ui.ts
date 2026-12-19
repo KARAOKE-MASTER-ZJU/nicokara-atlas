@@ -4,7 +4,8 @@ import type { CatalogPick } from "@/domain/catalog/selection.ts";
 
 export type EditPrompt =
   | { kind: "category" | "resource"; id: string }
-  | { kind: "batch-categories"; picks: readonly CatalogPick[] };
+  | { kind: "batch-categories"; picks: readonly CatalogPick[] }
+  | { kind: "artists"; pinnedNames?: readonly string[] };
 
 function controller() {
   const prompt = shallowRef<EditPrompt | null>(null);

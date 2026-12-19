@@ -4,10 +4,14 @@ import AppDialog from "@/components/ui/AppDialog.vue";
 import StatusMessage from "@/components/ui/StatusMessage.vue";
 import { useNotice } from "@/composables/notice.ts";
 import { errorMessage } from "@/services/api/http.ts";
+import { useAccountStore } from "@/features/account/account-store.ts";
 import EditBanner from "./EditBanner.vue";
 import { useEditingStore } from "./editing-store.ts";
+import { useEditingUi } from "./editing-ui.ts";
 
 const edit = useEditingStore(),
+  account = useAccountStore(),
+  ui = useEditingUi(),
   notify = useNotice();
 const open = ref(false),
   failure = ref("");
@@ -87,6 +91,8 @@ defineExpose({ enter, exit });
     :dirty="edit.dirty"
     :busy="edit.busy"
     :can-undo="edit.canUndo && !edit.inlineDirty"
+    :can-curate="account.canCurate"
+    @artists="ui.show({ kind: 'artists' })"
     @undo="undo"
     @cancel="discard()"
     @save="save()"

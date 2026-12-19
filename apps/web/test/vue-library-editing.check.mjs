@@ -21,6 +21,15 @@ import {
 } from "../src/domain/library/edit-songs.ts";
 import { moveResource } from "../src/domain/library/move-resource.ts";
 import {
+  applyArtistAliases,
+  artistDialogListing,
+  createArtist,
+  deleteArtist,
+  hasUnsavedArtistEdit,
+  initialExpandedArtistKey,
+  validateArtistName,
+} from "../src/domain/library/edit-artists.ts";
+import {
   addCategory,
   categoryUsage,
   deleteCategory,
@@ -646,4 +655,246 @@ test("人声拖到歌曲上只改当前筛选下列出的资源，被筛掉的�
   );
   const all = draft();
   assert.equal(setVocal(all, song, "on"), 3);
+});
+
+test("演唱者别名弹窗列表合并表内与曲库演唱者，有别名的在前，置顶当前歌曲并自动展开首个无别名的", () => {
+  const draft = {
+    categories: [],
+    artists: [
+      {
+        id: "a_1",
+        name: "沙綾",
+        aliases: ["山吹沙綾", "大橋彩香"],
+        updatedAt: "",
+      },
+      { id: "a_2", name: "唐 可可", aliases: ["Liyuu"], updatedAt: "" },
+      { id: "a_3", name: "空别名角色", aliases: [], updatedAt: "" },
+    ],
+    songs: [
+      { id: "s_1", artists: ["Poppin'Party", "沙綾", "安達垣愛姫"] },
+      { id: "s_2", artists: ["唐可可"] },
+    ],
+    videos: [],
+  };
+
+  // 默认列表：有别名的在前，其余在后，忽略空格去重（唐可可与唐 可可不重复）
+  const plain = artistDialogListing(draft);
+  assert.deepEqual(plain.pinned, []);
+  assert.deepEqual(
+    plain.rest.map((entry) => [
+      entry.name,
+      entry.inTable,
+      entry.aliases.length > 0,
+    ]),
+    [
+      ["沙綾", true, true],
+      ["唐 可可", true, true],
+      ["空别名角色", true, false],
+      ["Poppin'Party", false, false],
+      ["安達垣愛姫", false, false],
+    ],
+  );
+
+  // 搜索按名称与别名匹配，忽略空格与大小写
+  assert.deepEqual(
+    artistDialogListing(draft, { query: "唐可可" }).filtered.map((e) => e.name),
+    ["唐 可可"],
+  );
+  assert.deepEqual(
+    artistDialogListing(draft, { query: "大橋" }).filtered.map((e) => e.name),
+    ["沙綾"],
+  );
+  assert.deepEqual(
+    artistDialogListing(draft, { query: "liyuu" }).filtered.map((e) => e.name),
+    ["唐 可可"],
+  );
+
+  // 从歌曲行内编辑进入：置顶当前歌曲的演唱者（含尚未保存到草稿的新演唱者），展开首个无别名的
+  const fromSong = artistDialogListing(draft, {
+    pinnedNames: ["沙綾", "安達垣愛姫", "新输入角色"],
+  });
+  assert.deepEqual(
+    fromSong.pinned.map((e) => e.name),
+    ["沙綾", "安達垣愛姫", "新输入角色"],
+  );
+  assert.equal(initialExpandedArtistKey(fromSong.pinned), "安達垣愛姫");
+  assert.ok(!fromSong.rest.some((e) => e.name === "沙綾"));
+  assert.ok(!fromSong.rest.some((e) => e.name === "安達垣愛姫"));
+});
+
+test("演唱者别名草稿编辑：新建判重、清空别名保留已有行、无行时不建空行、删除不影响歌曲", async () => {
+  const { db, submit, read, editAndSave } = await server();
+  try {
+    await submit([
+      {
+        type: "song.create",
+        id: "s_saaya",
+        data: { title: "遠い音楽", artists: ["沙綾", "Poppin'Party"] },
+      },
+      {
+        type: "artist.create",
+        id: "a_keke",
+        data: { name: "唐 可可", aliases: ["Liyuu"] },
+      },
+    ]);
+
+    // 1. 尚无行的演唱者清空应用不新建；有别名才新建；手动新建按服务端规则判重
+    const first = await editAndSave((draft) => {
+      assert.match(
+        validateArtistName(draft.artists, "唐可可") ?? "",
+        /已有同名演唱者「唐 可可」/,
+      );
+      assert.match(validateArtistName(draft.artists, "ＴＯＲＡ") ?? "", /^$/);
+      assert.equal(applyArtistAliases(draft, "Poppin'Party", []), "noop");
+      assert.equal(
+        applyArtistAliases(draft, "沙綾", ["山吹沙綾", "大橋彩香"]),
+        "created",
+      );
+      createArtist(draft, "優木せつ菜", ["楠木ともり", "林 鼓子"]);
+    });
+    assert.deepEqual(
+      first.changes.map((c) => c.type),
+      ["artist.create", "artist.create"],
+    );
+    assert.deepEqual(
+      new Map(first.library.artists.map((a) => [a.name, a.aliases])),
+      new Map([
+        ["唐 可可", ["Liyuu"]],
+        ["沙綾", ["山吹沙綾", "大橋彩香"]],
+        ["優木せつ菜", ["楠木ともり", "林 鼓子"]],
+      ]),
+    );
+
+    // 2. 已有行把别名清空后应用，保留该行且 aliases 为空数组（不删除）
+    const cleared = await editAndSave((draft) => {
+      assert.equal(applyArtistAliases(draft, "沙綾", []), "updated");
+    });
+    assert.deepEqual(
+      cleared.changes.map((c) => c.type),
+      ["artist.update"],
+    );
+    const saayaRow = cleared.library.artists.find((a) => a.name === "沙綾");
+    assert.ok(saayaRow);
+    assert.deepEqual(saayaRow.aliases, []);
+
+    // 3. 删除整行并可撤回（撤回后无差异）；确认删除后歌曲不受影响
+    const original = draftFrom(await read());
+    const draft = draftFrom(original);
+    assert.equal(deleteArtist(draft, saayaRow.id), true);
+    assert.equal(draftChanges(original, draft).length, 1);
+    assert.equal(draftChanges(original, original).length, 0);
+
+    const removed = await editAndSave((next) => {
+      assert.equal(deleteArtist(next, saayaRow.id), true);
+    });
+    assert.deepEqual(
+      removed.changes.map((c) => c.type),
+      ["artist.delete"],
+    );
+    assert.equal(
+      removed.library.artists.some((a) => a.name === "沙綾"),
+      false,
+    );
+    assert.deepEqual(
+      removed.library.songs.find((s) => s.id === "s_saaya").artists,
+      ["沙綾", "Poppin'Party"],
+    );
+  } finally {
+    await db.end();
+  }
+});
+
+test("演唱者并发冲突时服务端返回 ARTIST_NAME_EXISTS 和 STALE，整批不生效", async () => {
+  const { db, submit, read } = await server();
+  try {
+    await submit([
+      {
+        type: "artist.create",
+        id: "a_keke",
+        data: { name: "唐 可可", aliases: ["Liyuu"] },
+      },
+    ]);
+
+    // 并发新建同名（差空格）→ 409 ARTIST_NAME_EXISTS
+    const base = draftFrom(await read());
+    await submit([
+      {
+        type: "artist.create",
+        id: "a_other",
+        data: { name: "林 鼓子", aliases: ["ここちゃん"] },
+      },
+    ]);
+    const dupDraft = draftFrom(base);
+    createArtist(dupDraft, "林鼓子", ["别名"]);
+    const dupRes = await submit(draftChanges(base, dupDraft));
+    assert.equal(dupRes.status, 409);
+    assert.equal(dupRes.body.code, "ARTIST_NAME_EXISTS");
+
+    // 别人先改过同一行 → 409 STALE
+    const staleBase = draftFrom(await read());
+    const keke = staleBase.artists.find((a) => a.id === "a_keke");
+    await submit([
+      {
+        type: "artist.update",
+        id: "a_keke",
+        expected: keke.updatedAt,
+        data: { aliases: ["Liyuu", "唐可可"] },
+      },
+    ]);
+    const staleDraft = draftFrom(staleBase);
+    applyArtistAliases(staleDraft, "唐 可可", ["另一份修改"]);
+    const staleRes = await submit(draftChanges(staleBase, staleDraft));
+    assert.equal(staleRes.status, 409);
+    assert.equal(staleRes.body.code, "STALE");
+    const after = await read();
+    assert.deepEqual(after.artists.find((a) => a.id === "a_keke").aliases, [
+      "Liyuu",
+      "唐可可",
+    ]);
+  } finally {
+    await db.end();
+  }
+});
+
+test("演唱者行内编辑或新建有未应用改动时识别为脏状态，未改动时允许自由切换", () => {
+  const cleanRow = {
+    creating: false,
+    expandedKey: "沙綾",
+    newName: "",
+    aliases: ["山吹沙綾", "大橋彩香"],
+    initialAliases: ["山吹沙綾", "大橋彩香"],
+    aliasDraft: "",
+  };
+  assert.equal(hasUnsavedArtistEdit(cleanRow), false);
+  assert.equal(
+    hasUnsavedArtistEdit({ ...cleanRow, aliases: ["山吹沙綾"] }),
+    true,
+  );
+  assert.equal(
+    hasUnsavedArtistEdit({ ...cleanRow, aliasDraft: "はっしー" }),
+    true,
+  );
+  assert.equal(hasUnsavedArtistEdit({ ...cleanRow, aliasDraft: "   " }), false);
+
+  const cleanCreate = {
+    creating: true,
+    expandedKey: null,
+    newName: "",
+    aliases: [],
+    initialAliases: [],
+    aliasDraft: "",
+  };
+  assert.equal(hasUnsavedArtistEdit(cleanCreate), false);
+  assert.equal(
+    hasUnsavedArtistEdit({ ...cleanCreate, newName: "星野アイ" }),
+    true,
+  );
+  assert.equal(
+    hasUnsavedArtistEdit({ ...cleanCreate, aliases: ["高橋李依"] }),
+    true,
+  );
+  assert.equal(
+    hasUnsavedArtistEdit({ ...cleanCreate, aliasDraft: "高橋" }),
+    true,
+  );
 });

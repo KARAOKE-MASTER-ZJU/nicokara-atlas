@@ -1,6 +1,7 @@
 import type { CatalogChange } from "@atlas/shared/rules/catalog";
 import { ancestorsOf, compareSiblings } from "@/domain/catalog/categories.ts";
 import type {
+  EditingArtist,
   EditingCategory,
   EditingResource,
   EditingSong,
@@ -26,6 +27,7 @@ const videoFields = [
   "keywords",
 ] as const;
 const categoryFields = ["name", "aliases", "parentId"] as const;
+const artistFields = ["name", "aliases"] as const;
 
 function changedFields<T extends object, K extends keyof T>(
   before: T,
@@ -134,10 +136,14 @@ export function draftChanges(
     categoriesBefore,
     categoriesAfter,
   );
+  const artists = artistChanges(original.artists ?? [], draft.artists ?? []);
   return [
     ...categories.create,
     ...categories.update,
     ...categories.reorder,
+    ...artists.remove,
+    ...artists.create,
+    ...artists.update,
     ...createSongs,
     ...deleteVideos,
     ...updateVideos,
@@ -145,6 +151,52 @@ export function draftChanges(
     ...deleteSongs,
     ...categories.remove,
   ];
+}
+
+function artistChanges(
+  before: readonly EditingArtist[],
+  after: readonly EditingArtist[],
+) {
+  const byIdBefore = byId(before);
+  const byIdAfter = byId(after);
+  const remove: CatalogChange[] = [];
+  const create: CatalogChange[] = [];
+  const update: CatalogChange[] = [];
+
+  for (const artist of before) {
+    if (!byIdAfter.has(artist.id)) {
+      remove.push({
+        type: "artist.delete",
+        id: artist.id,
+        expected: artist.updatedAt,
+      });
+    }
+  }
+  for (const artist of after) {
+    const prior = byIdBefore.get(artist.id);
+    if (!prior) {
+      create.push({
+        type: "artist.create",
+        id: artist.id,
+        data: { name: artist.name, aliases: artist.aliases },
+      });
+      continue;
+    }
+    const data = changedFields<EditingArtist, (typeof artistFields)[number]>(
+      prior,
+      artist,
+      artistFields,
+    );
+    if (data) {
+      update.push({
+        type: "artist.update",
+        id: artist.id,
+        expected: prior.updatedAt,
+        data,
+      });
+    }
+  }
+  return { remove, create, update };
 }
 
 type CategoryMap = ReadonlyMap<string, EditingCategory>;

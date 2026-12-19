@@ -296,6 +296,7 @@ defineExpose({ commit, focus });
           >{{ items.length }}/{{ maxItems }}</span
         >
       </span>
+      <slot name="head-action" />
     </span>
     <div
       ref="box"
