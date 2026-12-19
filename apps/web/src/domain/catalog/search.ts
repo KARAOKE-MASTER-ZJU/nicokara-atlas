@@ -5,9 +5,9 @@ import type {
 } from "./index.ts";
 import type { Resource, Song } from "./model.ts";
 import {
+  artistNameKey,
   compactText,
   exactName,
-  foldArtist,
   foldPhrase,
   foldText,
 } from "./text.ts";
@@ -60,12 +60,12 @@ function compileQuery(index: CatalogIndex, query: string) {
           (id !== undefined && song.categoryIds.includes(id)) !== excluded,
       );
     } else if (field === "artist") {
-      const artist = foldArtist(value);
+      const artist = artistNameKey(value);
       if (!artist) continue;
       songs.push(
         (song) =>
-          (index.songText.get(song.id)?.artistFilter.includes(artist) ??
-            false) !== excluded,
+          (index.songText.get(song.id)?.artistKeys.has(artist) ?? false) !==
+          excluded,
       );
     } else if (field === "up") {
       needsUploader ||= !excluded;
