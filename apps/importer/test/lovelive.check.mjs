@@ -113,6 +113,28 @@ test("没标原唱的曲目取编号最小的具名版本", () => {
   );
 });
 
+test("成员 solo 的「 from 组合」不进署名，名字里本身的空格保留", () => {
+  const { songs: out } = toCatalog([
+    {
+      id: "801",
+      name: "ソロ曲",
+      series: [],
+      songVersions: [
+        version(4001, ["21", "渡辺 曜 from Aqours"], true),
+        version(
+          4002,
+          ["22", "高海千歌 from Aqours、桜内梨子 FROM Aqours"],
+          true,
+        ),
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    out.map((s) => s.artists),
+    [["渡辺 曜"], ["高海千歌", "桜内梨子"]],
+  );
+});
+
 test("没有演唱者的曲目记进需要人看；人工排除的曲目不收", () => {
   const { songs: out, reviews } = toCatalog([
     { ...songs[1], id: "300", songVersions: [songs[1].songVersions[1]] },
@@ -147,17 +169,29 @@ const casts = [
       character("竜崎クロウエル", null),
     ],
   },
-  // スクールアイドルミュージカル：每年换演员，不建行
+  // スクールアイドルミュージカル：每年换演员，按「演员（角色役）」建行
   { fullName: "堀内まり菜", characterCasts: [character("椿 ルリカ", "5")] },
+  {
+    fullName: "鈴木まゆり",
+    characterCasts: [character("皇 ユズハ", "5"), character("鈴賀レナ", "5")],
+  },
 ];
 
-test("演唱者：每个角色一行，换过声优的历任都写进别名；音乐剧的角色不交", () => {
+test("演唱者：每个角色一行，换过声优的历任都写进别名；音乐剧按「演员（角色役）」各建一行", () => {
   assert.deepEqual(artistsFromCasts(casts), [
     { name: "唐 可可", aliases: ["Liyuu"] },
     { name: "優木せつ菜", aliases: ["楠木ともり", "林 鼓子"] },
     { name: "高坂穂乃果", aliases: ["新田恵海"] },
     { name: "竜崎クロウエル", aliases: ["新田恵海"] },
+    {
+      name: "堀内まり菜（椿 ルリカ役）",
+      aliases: ["堀内まり菜", "椿 ルリカ"],
+    },
+    { name: "鈴木まゆり（皇 ユズハ役）", aliases: ["鈴木まゆり", "皇 ユズハ"] },
+    { name: "鈴木まゆり（鈴賀レナ役）", aliases: ["鈴木まゆり", "鈴賀レナ"] },
   ]);
+  // 音乐剧的角色名本身不建行
+  assert.ok(!artistsFromCasts(casts).some((a) => a.name === "椿 ルリカ"));
 });
 
 test("采集：列表第 1 页从页面读、之后走分页接口，再逐首读页面；单页出错记下继续", async () => {
@@ -204,7 +238,7 @@ test("采集：列表第 1 页从页面读、之后走分页接口，再逐首�
     ["https://ll-fans.jp/data/song/777"],
   );
   assert.deepEqual(progress.at(-1), { done: 3, total: 3 });
-  assert.equal(catalog.artists.length, 4);
+  assert.equal(catalog.artists.length, 7);
   assert.equal(embeddedData("<html></html>", "song"), null);
   // 本站已有曲目 1 的歌：不再读它的页面
   const read = [];
