@@ -1139,7 +1139,6 @@ const linkOf = (note?: string) => {
                           ? "没有符合的新歌"
                           : "共 0 首新歌"
                     }}</span>
-                    <span>点击曲名可查看来源页</span>
                   </div>
                 </template>
 
@@ -2205,8 +2204,6 @@ const linkOf = (note?: string) => {
     font-weight: 400;
   }
   .preview-foot {
-    display: flex;
-    justify-content: space-between;
     padding: 8px 14px;
     border-block-start: 1px solid var(--line);
     background: var(--subtle);
