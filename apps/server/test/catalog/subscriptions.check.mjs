@@ -9,6 +9,7 @@ import { bilibili as upstream } from "../../dist/infra/bilibili/runtime.js";
 import { bilibiliReaders } from "../../dist/modules/submissions/readers.js";
 import { runAvailability } from "../../dist/modules/subscriptions/availability.js";
 import { runDueSubscription } from "../../dist/modules/subscriptions/service.js";
+import { readSettings } from "../../dist/modules/subscriptions/settings.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import {
   bindTestAccount,
@@ -109,11 +110,14 @@ function fakeBilibili({ favoriteDuration = true } = {}) {
   };
 }
 
-/** 让库里所有资源都超过复查间隔（默认 168 小时） */
-const ageAll = (db, hours = 200) =>
-  db.query("UPDATE videos SET checked_at=now()-$1::int*interval '1 hour'", [
-    hours,
-  ]);
+/** 让库里所有资源都超过当前设置的复查间隔 */
+const ageAll = async (db) => {
+  const { recheckHours } = await readSettings(db);
+  await db.query(
+    "UPDATE videos SET checked_at=now()-$1::int*interval '1 hour'",
+    [recheckHours + 1],
+  );
+};
 /** 立即跑一次失效检查（不等运行间隔） */
 const check = (db, readers) => runAvailability(db, readers, { force: true });
 
@@ -1162,7 +1166,7 @@ test("一次失效检查把到期的资源全部查完；没到运行间隔不�
     assert.equal(first.status.checked, 12);
     assert.equal((await unavailable(library)).length, 12);
     assert.ok(first.status.lastFinishedAt);
-    // 再次到期，但距上次检查还没到运行间隔（默认 24 小时）
+    // 再次到期，但刚查完，还没到运行间隔（设置里最短也是 1 小时）
     await ageAll(db);
     assert.equal((await runAvailability(db, bilibili.readers)).ran, false);
     assert.equal(

@@ -14,7 +14,7 @@ from pathlib import Path
 from download import PLAYURL, Rejected, download_audio
 from kim import ensure_model
 from scoring import KIM_POLICY, POLICY, classify, summarize
-from worker import MAX_ATTEMPTS, RETRY_AFTER, Atlas, ModelLoadError, migrate_scores, now, pick, process, restate, run, save_state
+from worker import MAX_ATTEMPTS, RETRY_AFTER, SAVE_EVERY, Atlas, ModelLoadError, migrate_scores, now, pick, process, restate, run, save_state
 
 # 分数从阈值推出来，不在测试里写死
 OFF = POLICY["offThreshold"] / 2
@@ -525,8 +525,9 @@ class Run(unittest.TestCase):
         with self.assertRaisesRegex(ModelLoadError, "模型文件校验失败"):
             run(FakeAtlas([video("a")]), fetched, load, stop, once=True)
 
-    def test_上报批次开始_定时心跳_每十条和批次结束(self):
-        atlas = FakeAtlas([video(str(i)) for i in range(11)])
+    def test_上报批次开始_定时心跳_每满一批条数和批次结束(self):
+        total = SAVE_EVERY + 1
+        atlas = FakeAtlas([video(str(i)) for i in range(total)])
         stop = threading.Event()
 
         def score(path, policy):
@@ -534,7 +535,7 @@ class Run(unittest.TestCase):
                 clock.monotonic.return_value += 60
             if path == "3":
                 raise RuntimeError("推理失败")
-            if path == "10":
+            if path == str(SAVE_EVERY):
                 stop.set()
             mean = {"1": OFF, "2": GRAY}.get(path, ON)
             return {"mean": mean, "durationSec": OK_DURATION}
@@ -545,13 +546,13 @@ class Run(unittest.TestCase):
             run(atlas, fetched, lambda: score, stop)
         beats = [body["vocal"] for _, path, body, _ in atlas.calls if path == "/api/workers/heartbeat"]
         self.assertEqual([(p["state"], p["done"]) for p in beats], [
-            ("idle", 0), ("running", 0), ("running", 2), ("running", 10), ("idle", 11),
+            ("idle", 0), ("running", 0), ("running", 2), ("running", SAVE_EVERY), ("idle", total),
         ])
         self.assertEqual({p["model"] for p in beats}, {POLICY["model"]})
         self.assertTrue(beats[1]["startedAt"])
         self.assertEqual(beats[1]["startedAt"], beats[-1]["startedAt"])
-        self.assertEqual(beats[-1]["total"], 11)
-        self.assertEqual([beats[-1][key] for key in ("on", "off", "undecided", "failed")], [8, 1, 1, 1])
+        self.assertEqual(beats[-1]["total"], total)
+        self.assertEqual([beats[-1][key] for key in ("on", "off", "undecided", "failed")], [total - 3, 1, 1, 1])
 
     def test_受限暂停_被拒绝的分P不计入完成或失败(self):
         atlas = FakeAtlas([video("a"), video("b")])
