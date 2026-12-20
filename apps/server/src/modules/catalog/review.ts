@@ -92,11 +92,13 @@ function cursor(after: string | undefined, kind: "song" | "video") {
   return [at, id];
 }
 
+/** 按排除时间倒序翻页读已排除的歌曲或资源；pageSize 只供测试改小 */
 export function readExcluded(
   pool: Pool,
   kind: string | undefined,
   q: string,
   after?: string,
+  pageSize = 100,
 ) {
   if (kind !== "song" && kind !== "video") throw fail(400, "请选择歌曲或资源");
   const [at, id] = cursor(after, kind);
@@ -108,13 +110,13 @@ export function readExcluded(
        FROM ${song ? "songs WHERE status='excluded'" : "videos WHERE status='rejected'"}
        AND ($1='' OR strpos(lower(title),lower($1))>0 ${song ? "" : "OR strpos(lower(part_title),lower($1))>0"})
        AND ($2::timestamptz IS NULL OR (excluded_at,id)<($2::timestamptz,$3::text))
-       ORDER BY excluded_at DESC,id DESC LIMIT 101`,
-      [q.trim(), at, id],
+       ORDER BY excluded_at DESC,id DESC LIMIT $4`,
+      [q.trim(), at, id, pageSize + 1],
     );
-    const page = rows.slice(0, 100);
+    const page = rows.slice(0, pageSize);
     const last = page.at(-1);
     const nextCursor =
-      rows.length > 100 && last ? `${last.stamp}|${last.id}` : null;
+      rows.length > pageSize && last ? `${last.stamp}|${last.id}` : null;
     if (song)
       return { songs: page.map(toSong), videos: [], uploaders: [], nextCursor };
     const videos = page.map(toVideo);
