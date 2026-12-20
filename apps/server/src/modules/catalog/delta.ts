@@ -16,7 +16,19 @@ import {
   type AuditRow,
 } from "./repository.js";
 
-const windowSize = 500;
+/**
+ * 增量最多跨越的操作日志条数，落后更多时要求整份重读。增量每条资源约 0.6 KB；
+ * 全量 16 MB，曲库一改缓存就作废、重新生成要 7 秒多，所以默认放宽到 1 万条（2026-12-20 试验站实测）。
+ * 配置写错时在启动阶段报错。
+ */
+export function configuredDeltaMaxChanges() {
+  const value = process.env.CATALOG_DELTA_MAX_CHANGES ?? "10000";
+  const limit = Number(value);
+  if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(limit))
+    throw new Error("CATALOG_DELTA_MAX_CHANGES 必须是正整数");
+  return limit;
+}
+
 type Change = Pick<AuditRow, "id" | "entity" | "entity_id" | "action"> & {
   previous: string | null;
 };
@@ -78,6 +90,7 @@ function validTime(value: string) {
 
 export function readCatalogDelta(
   pool: Pool,
+  windowSize: number,
   since?: string,
   epoch?: string,
   uploadersSince?: string,

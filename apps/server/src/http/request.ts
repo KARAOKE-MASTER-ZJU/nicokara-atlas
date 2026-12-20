@@ -16,6 +16,7 @@ export interface ApiOptions {
   readers: SubmissionReaders; // 收录资源时读取 B 站视频与列表（测试可替换）
   readUserCard: UserCardReader;
   bilibiliMinLevel: number;
+  deltaMaxChanges: number; // 增量最多跨越的操作日志条数
   rateLimit: ReturnType<typeof createRateLimit>; // 限流检查函数
 }
 

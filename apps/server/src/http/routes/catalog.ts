@@ -23,7 +23,7 @@ type RecordRoute = JsonRoute & { Params: { id: string } };
  */
 export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
   app,
-  { pool },
+  { pool, deltaMaxChanges },
 ) => {
   // 公开曲库可直接读取，编辑者可以取回含待审核和已排除项的全量曲库。
   const publicCatalog = publicCatalogReader(pool);
@@ -48,6 +48,7 @@ export const catalogRoutes: FastifyPluginAsync<ApiOptions> = async (
     reply.header("Cache-Control", "no-store");
     return readCatalogDelta(
       pool,
+      deltaMaxChanges,
       queryValue(request.query, "since"),
       queryValue(request.query, "epoch"),
       queryValue(request.query, "uploadersSince"),
