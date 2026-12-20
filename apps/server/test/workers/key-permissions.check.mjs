@@ -97,7 +97,10 @@ test("人声检测 Key 用统一的写入接口改人声：别的字段不动，
     assert.equal(patched.status, 200, JSON.stringify(patched.body));
     const after = await read("v_a2");
     assert.equal(after.vocal, "off");
-    assert.deepEqual(patched.body.records, [after]);
+    // 写入回执不带合集信息（只在全量曲库里给）
+    const { season, ...receipt } = after;
+    assert.equal(season, null);
+    assert.deepEqual(patched.body.records, [receipt]);
     assert.deepEqual(after.keywords, ["live"]);
     assert.equal(after.note, "备注");
     const batch = await vocal("POST", "/changes", {

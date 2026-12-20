@@ -66,20 +66,21 @@ Content-Type: application/json
 
 ### 响应字段（收录与审核常用）
 
-| 字段                                      | 类型                  | 说明                                                                                                               |
-| ----------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `version`                                 | string                | 整份曲库的修订号，空库为 `"0"`                                                                                     |
-| `songs`                                   | object[]              | 歌曲列表；用 `id`、`title`（string）、`artists`、`aliases`（string[]）识别歌曲，`status` 为 `active` 或 `excluded` |
-| `videos`                                  | object[]              | 资源列表；`id`（string）用于挂歌和审核，`songId`（string 或 null）为当前关联歌曲                                   |
-| `videos[].bvid`、`cid`、`page`            | string、整数、整数    | `cid` 为分 P 固定编号；`page` 从 1 起算，为当前分 P 位置，重排后可能变化                                           |
-| `videos[].title`、`partTitle`             | string                | 视频总标题与分 P 标题；单 P 视频的 `partTitle` 为空字符串                                                          |
-| `videos[].status`、`vocal`                | string                | `status` 取四种资源状态；`vocal` 取 `on`、`off`、`unknown`                                                         |
-| `videos[].available`、`durationSec`       | boolean、整数或 null  | 视频可用状态与时长（秒）                                                                                           |
-| `videos[].source`、`sourceTags`           | string、string[]      | 来源为 `manual`、`submission` 或 `subscription:<订阅编号>`；`sourceTags` 为收录时读取的 B 站标签                   |
-| `videos[].uploaderMid`、`uploaders`       | 整数或 null、object[] | 用 `uploaderMid` 匹配 `uploaders[].mid`（整数）取 UP 主名称 `name`（string）                                       |
-| `songs[].updatedAt`、`videos[].updatedAt` | string                | 单条记录的修改时间；更新资源时原样传给 `expected`，需保留完整精度                                                  |
-| `categories`                              | object[]              | 分类列表                                                                                                           |
-| `artists`                                 | object[]              | 演唱者对照：`name`（歌曲 `artists` 里写的名字）与 `aliases`（声优、全名等其他名字），只用于搜索；改动需要登录账号  |
+| 字段                                      | 类型                  | 说明                                                                                                                                          |
+| ----------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`                                 | string                | 整份曲库的修订号，空库为 `"0"`                                                                                                                |
+| `songs`                                   | object[]              | 歌曲列表；用 `id`、`title`（string）、`artists`、`aliases`（string[]）识别歌曲，`status` 为 `active` 或 `excluded`                            |
+| `videos`                                  | object[]              | 资源列表；`id`（string）用于挂歌和审核，`songId`（string 或 null）为当前关联歌曲                                                              |
+| `videos[].bvid`、`cid`、`page`            | string、整数、整数    | `cid` 为分 P 固定编号；`page` 从 1 起算，为当前分 P 位置，重排后可能变化                                                                      |
+| `videos[].title`、`partTitle`             | string                | 视频总标题与分 P 标题；单 P 视频的 `partTitle` 为空字符串                                                                                     |
+| `videos[].status`、`vocal`                | string                | `status` 取四种资源状态；`vocal` 取 `on`、`off`、`unknown`                                                                                    |
+| `videos[].available`、`durationSec`       | boolean、整数或 null  | 视频可用状态与时长（秒）                                                                                                                      |
+| `videos[].source`、`sourceTags`           | string、string[]      | 来源为 `manual`、`submission` 或 `subscription:<订阅编号>`；`sourceTags` 为收录时读取的 B 站标签                                              |
+| `videos[].season`                         | object 或 null        | 只在 `?all=1` 中返回：视频所在的 B 站合集 `{ title, itemTitle }`（合集名、这条视频在合集里的标题），收录时读取，不在合集里为 `null`，不能修改 |
+| `videos[].uploaderMid`、`uploaders`       | 整数或 null、object[] | 用 `uploaderMid` 匹配 `uploaders[].mid`（整数）取 UP 主名称 `name`（string）                                                                  |
+| `songs[].updatedAt`、`videos[].updatedAt` | string                | 单条记录的修改时间；更新资源时原样传给 `expected`，需保留完整精度                                                                             |
+| `categories`                              | object[]              | 分类列表                                                                                                                                      |
+| `artists`                                 | object[]              | 演唱者对照：`name`（歌曲 `artists` 里写的名字）与 `aliases`（声优、全名等其他名字），只用于搜索；改动需要登录账号                             |
 
 其余字段见 [CatalogDocument 定义](../packages/shared/src/rules/catalog.ts)。
 

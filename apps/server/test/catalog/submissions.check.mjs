@@ -129,6 +129,103 @@ async function setup({ boundMember = true } = {}) {
   return { db, call, library, video, memberId: member };
 }
 
+test("收录时存下视频所在的合集，各分 P 一样；只在全量曲库和审核队列里返回，公开曲库、增量不带，也不能改", async (t) => {
+  const { db, call, video } = await setup();
+  t.after(() => db.end());
+  const season = {
+    title: "邦多利ktv劲歌金曲",
+    itemTitle: "イニシャル + ティアドロップス（十周年）",
+  };
+  videos.BV1svkRBKE9h = {
+    bvid: "BV1svkRBKE9h",
+    title: "【ai生成】印尼水产落泪十年目",
+    author: "字幕组甲",
+    uploaderId: "101",
+    videoWeight: 1,
+    season,
+    parts: [
+      { page: 1, cid: 9001, part: "on", duration: 200 },
+      { page: 2, cid: 9002, part: "off", duration: 200 },
+    ],
+  };
+  t.after(() => delete videos.BV1svkRBKE9h);
+  const before = (await call("GET", "/library", undefined, false)).body;
+  const added = await call("POST", "/submissions", {
+    links: ["BV1svkRBKE9h", "BV1aa411c7mA"],
+  });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  assert.deepEqual((await video("BV1svkRBKE9h", 1)).season, season);
+  assert.deepEqual((await video("BV1svkRBKE9h", 2)).season, season);
+  assert.equal((await video("BV1aa411c7mA")).season, null, "不在合集里是 null");
+
+  // 审核队列只有待入库和被报错的：把第 2 P 设成待入库再看
+  await db.query(
+    "UPDATE videos SET status='pending' WHERE bvid=$1 AND page=2",
+    ["BV1svkRBKE9h"],
+  );
+  const queue = (await call("GET", "/review/queue")).body.videos;
+  const queued = queue.filter((v) => v.bvid === "BV1svkRBKE9h");
+  assert.ok(queued.some((v) => v.status === "pending"));
+  for (const item of queued)
+    assert.deepEqual(item.season, season, "审核队列带上合集");
+  await db.query("UPDATE videos SET status='reviewed' WHERE bvid=$1", [
+    "BV1svkRBKE9h",
+  ]);
+
+  const publicVideos = (await call("GET", "/library", undefined, false)).body
+    .videos;
+  assert.ok(publicVideos.length);
+  assert.ok(
+    publicVideos.every((v) => !("season" in v)),
+    "公开曲库不带",
+  );
+  const delta = await call(
+    "GET",
+    "/library/delta?" +
+      new URLSearchParams({ since: before.version, epoch: before.epoch }),
+    undefined,
+    false,
+  );
+  assert.equal(delta.body.mode, "delta");
+  assert.ok(delta.body.upsertedVideos.length);
+  assert.ok(
+    delta.body.upsertedVideos.every((v) => !("season" in v)),
+    "增量不带",
+  );
+
+  const id = (await video("BV1svkRBKE9h", 1)).id;
+  const written = await call("POST", "/changes", {
+    changes: [{ type: "video.update", id, data: { note: "看过" } }],
+  });
+  assert.equal(written.status, 200);
+  assert.ok(!("season" in written.body.records[0]), "写入回执不带");
+  for (const changes of [
+    [{ type: "video.update", id, data: { season: null } }],
+    [
+      {
+        type: "video.update",
+        id,
+        data: { season: { title: "改", itemTitle: "改" } },
+      },
+    ],
+    [
+      {
+        type: "video.create",
+        data: {
+          bvid: "BV1zz411c7mZ",
+          cid: 1,
+          title: "t",
+          season: { title: "a", itemTitle: "b" },
+        },
+      },
+    ],
+  ]) {
+    const refused = await call("POST", "/changes", { changes });
+    assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  }
+  assert.deepEqual((await video("BV1svkRBKE9h", 1)).season, season);
+});
+
 test("自动挂歌只在曲名和演唱者都对上、且只对上一首时发生", () => {
   const songs = [
     {

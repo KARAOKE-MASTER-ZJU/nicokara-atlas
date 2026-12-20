@@ -73,6 +73,15 @@ export async function readCollection(
         stage: "视频标签",
         retryable: true,
       });
+    // 合集面板里这条视频的标题；有的投稿把曲名写在这里，视频标题却是别的
+    const ugc = data.ugc_season;
+    const episode = ugc?.sections
+      ?.flatMap((section) => section.episodes ?? [])
+      .find((item) => item.bvid === data.bvid);
+    const season =
+      ugc && typeof ugc.title === "string"
+        ? { title: ugc.title.trim(), itemTitle: (episode?.title ?? "").trim() }
+        : null;
     const play = Number(data.stat?.view) || 0,
       favorites = Number(data.stat?.favorite) || 0,
       publishedDate = Number(data.pubdate) || null;
@@ -82,6 +91,7 @@ export async function readCollection(
         title: data.title,
         metadataComplete: true,
         tags: tags.map((tag) => tag.tag_name),
+        season,
         author: data.owner?.name || "",
         uploaderId: String(data.owner?.mid || ""),
         play,

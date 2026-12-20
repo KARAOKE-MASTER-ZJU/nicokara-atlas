@@ -352,6 +352,7 @@ export async function collectVideos(
           ),
           source,
           sourceTags,
+          season: video.season ?? null,
         },
       });
       written.push({

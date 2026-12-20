@@ -15,6 +15,7 @@ import type {
   CategoryFields,
   ArtistFields,
   VideoFields,
+  VideoSeason,
 } from "@atlas/shared/rules/catalog";
 import type { Actor } from "@/modules/accounts/model.js";
 
@@ -235,6 +236,7 @@ export const parseVideoFields = (value: unknown) =>
       cid?: number | null;
       source?: string;
       sourceTags?: string[];
+      season?: VideoSeason | null;
     }
   >(value, {
     bvid: (v) => {
@@ -275,6 +277,21 @@ export const parseVideoFields = (value: unknown) =>
     },
     // 只在收录时写入
     sourceTags: (v) => parseUniqueTexts(v, "B 站标签"),
+    // 只在收录时写入（applyOne 挡住其他来源）
+    season: (v) => {
+      if (v === null) return null;
+      if (
+        !record(v) ||
+        Object.keys(v).length !== 2 ||
+        typeof v.title !== "string" ||
+        typeof v.itemTitle !== "string"
+      )
+        throw fail(400, "合集信息格式不正确");
+      return {
+        title: text(v.title, "合集名", 500),
+        itemTitle: text(v.itemTitle, "合集内标题", 500),
+      };
+    },
   });
 
 export const parseCategoryFields = (value: unknown) =>

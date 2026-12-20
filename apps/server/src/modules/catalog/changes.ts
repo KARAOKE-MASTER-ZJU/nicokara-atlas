@@ -477,6 +477,13 @@ async function applyOne(context: Context, change: unknown, collected: boolean) {
     (verb !== "update" || !context.keyActor)
   )
     throw fail(403, "只有人声检测 Key 可以写入人声分数", "KEY_REQUIRED");
+  if (
+    entity === "video" &&
+    isRecord(change.data) &&
+    "season" in change.data &&
+    !collected
+  )
+    throw fail(400, "合集信息由收录从 B 站读取，不能修改");
   if (verb === "create") {
     const id =
       change.id === undefined ? newId(prefixes[entity]) : checkId(change.id);
@@ -607,7 +614,11 @@ export async function applyChanges(
         ) {
           records.push({ id: result.id, updatedAt: result.updatedAt });
         } else {
-          records.push(result);
+          // 合集信息只在全量曲库和审核队列里给，写入回执不带（网页会把回执并进本地缓存）
+          if ("bvid" in result && "season" in result) {
+            const { season: _season, ...rest } = result;
+            records.push(rest);
+          } else records.push(result);
         }
       } catch (error) {
         throw Object.assign(error as Error, { index });
