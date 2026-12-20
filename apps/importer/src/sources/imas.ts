@@ -34,8 +34,6 @@ export const BRANDS: Readonly<Record<string, string>> = {
   ml: "ミリオンライブ！",
   gakuen: "学園アイドルマスター",
 };
-// 不收：5728 SC《Message》（保留 CG《Message》194，2026-10-13 约定）
-export const EXCLUDED = new Set(["5728"]);
 // 已核实的同曲重复编号：只留前者
 export const DUPLICATES = new Map([
   ["7938", "3484"], // アクセルレーション
@@ -73,13 +71,12 @@ export function artistsFromIdols(idols: FujiIdol[]): ImportArtist[] {
 const clean = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
 
-/** 目录里要收的歌：8 个品牌，去掉排除与重复的 */
+/** 目录里要收的歌：8 个品牌，去掉重复的 */
 export function planDirectory(list: FujiListRow[]) {
   const rows = new Map<string, FujiListRow>();
   for (const row of list) {
     const id = String(row.song_id);
-    if (!BRANDS[row.music_type] || EXCLUDED.has(id) || DUPLICATES.has(id))
-      continue;
+    if (!BRANDS[row.music_type] || DUPLICATES.has(id)) continue;
     rows.set(id, row);
   }
   return [...rows.values()].sort(
