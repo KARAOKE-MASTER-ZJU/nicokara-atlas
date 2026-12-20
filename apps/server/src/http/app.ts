@@ -6,6 +6,7 @@ import {
   type UserCardReader,
 } from "@/modules/accounts/bilibili-bindings.js";
 import type { Pool } from "pg";
+import { configuredDeltaMaxChanges } from "@/modules/catalog/delta.js";
 import type { KtvClient } from "@/modules/ktv/client.js";
 import { resolveRuntimePaths } from "@/runtime-paths.js";
 import { registerApi } from "./api.js";
@@ -30,6 +31,7 @@ export function createHttpApp(
     readers = bilibiliReaders,
     readUserCard = (mid, signal) => bilibili.readUserCard(mid, signal),
     bilibiliMinLevel = configuredBilibiliMinLevel(),
+    deltaMaxChanges = configuredDeltaMaxChanges(),
     logger = true,
     assetDirectory = resolveRuntimePaths().webDirectory,
   }: {
@@ -39,6 +41,7 @@ export function createHttpApp(
     readers?: SubmissionReaders;
     readUserCard?: UserCardReader;
     bilibiliMinLevel?: number;
+    deltaMaxChanges?: number;
     logger?: boolean;
     assetDirectory?: string;
   } = {},
@@ -87,7 +90,15 @@ export function createHttpApp(
   // 注册业务 API，并记录每个路径支持的方法
   const methods = registerApi(
     app,
-    { pool, readOnly, ktv, readers, readUserCard, bilibiliMinLevel },
+    {
+      pool,
+      readOnly,
+      ktv,
+      readers,
+      readUserCard,
+      bilibiliMinLevel,
+      deltaMaxChanges,
+    },
     allowedOrigins,
   );
   // 兜底路由：处理 CORS 预检、已知路径的 405/403，其余请求交给静态资源服务

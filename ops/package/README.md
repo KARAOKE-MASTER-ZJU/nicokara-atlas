@@ -75,6 +75,7 @@ sudoedit /opt/nicokara-atlas/site.env
 - `ALLOWED_ORIGINS`：填写站点的正式 HTTPS 来源，例如 `https://atlas.example.org`。
 - `LISTEN_HOST`、`PORT`：默认 `127.0.0.1` 和 `8788`，由本机 Nginx 反向代理。
 - `BILIBILI_MIN_LEVEL`：绑定 B 站账号的最低等级，默认 `3`，设为 `0` 关闭等级要求。
+- `CATALOG_DELTA_MAX_CHANGES`：网页增量同步最多跨越的改动条数，落后更多时整份重读曲库，默认 `10000`。
 
 安装 systemd 服务并设为开机自启，再用 `switch.sh` 部署首个版本：
 

@@ -5,12 +5,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { tokenHash } from "../../dist/modules/accounts/credentials.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
+import { parseCatalog } from "../../../web/src/domain/catalog/snapshot.ts";
+import { mergeCatalogDelta } from "../../../web/src/domain/catalog/delta.ts";
 import {
   bindTestAccount,
   openTestDatabase,
 } from "../../../../tests/helpers/database.mjs";
 
-async function setup() {
+async function setup(options = {}) {
   const db = await openTestDatabase();
   const profile = randomUUID();
   await db.query(
@@ -30,7 +32,7 @@ async function setup() {
     [tokenHash("member-token"), member],
   );
   await bindTestAccount(db, "member");
-  const api = createTestApp(db);
+  const api = createTestApp(db, options);
   const call = async (method, url, body, signedIn = true) => {
     const response = await api.inject({
       method,
@@ -232,8 +234,50 @@ test("增量按当前公开状态返回完整记录、删除编号和独立改�
   assert.equal((await delta(afterCategory)).mode, "reset");
 });
 
-test("增量游标无效或超过 500 条日志时要求重新读库", async (t) => {
-  const { db, api, library } = await setup();
+test("网页按增量合并后和整份重读一致：新增、隐藏、改名和放回原位都对得上", async (t) => {
+  const { api, db, library, save } = await setup();
+  t.after(async () => {
+    await api.close();
+    await db.end();
+  });
+  const write = async (changes) => {
+    const r = await save(changes);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  };
+  const video = (n) => ({
+    type: "video.create",
+    id: "v_" + n,
+    data: { bvid: "BV1xx411c7mD", cid: n, page: n, title: "曲" + n },
+  });
+  const update = (n, data) => ({ type: "video.update", id: "v_" + n, data });
+  await write([
+    video(1),
+    video(2),
+    video(3),
+    video(4),
+    update(2, { status: "pending" }),
+  ]);
+  const saved = await library();
+  await write([
+    video(5),
+    update(1, { status: "rejected" }),
+    update(3, { title: "改过" }),
+    update(2, { status: "reviewed" }),
+  ]);
+  const response = await api.inject({
+    url:
+      "/api/library/delta?" +
+      new URLSearchParams({ since: saved.version, epoch: saved.epoch }),
+  });
+  const delta = response.json();
+  assert.equal(delta.mode, "delta");
+  const merged = mergeCatalogDelta(parseCatalog(saved), delta);
+  assert.ok(merged, "网页能合并这份增量");
+  assert.deepEqual(merged, parseCatalog(await library()));
+});
+
+test("增量游标无效或落后超过上限条日志时要求重新读库", async (t) => {
+  const { db, api, library } = await setup({ deltaMaxChanges: 3 });
   t.after(async () => {
     await api.close();
     await db.end();
@@ -250,11 +294,11 @@ test("增量游标无效或超过 500 条日志时要求重新读库", async (t)
     assert.equal(await mode(since), "reset");
   assert.equal(await mode("0", "other"), "reset");
   await db.query(`INSERT INTO audit_log(actor,action,entity,entity_id)
-    SELECT 'system','update','video','v_one' FROM generate_series(1,501)`);
-  assert.equal(await mode("1"), "delta");
-  assert.equal(await mode("0"), "reset");
-  await db.query("DELETE FROM audit_log WHERE id=500");
-  assert.equal(await mode("500"), "reset", "不存在的版本不用于合并");
+    SELECT 'system','update','video','v_one' FROM generate_series(1,4)`);
+  assert.equal(await mode("1"), "delta", "落后 3 条，正好在上限内");
+  assert.equal(await mode("0"), "reset", "落后 4 条，超过上限");
+  await db.query("DELETE FROM audit_log WHERE id=3");
+  assert.equal(await mode("3"), "reset", "不存在的版本不用于合并");
 });
 
 test("anyone can read the library; only signed-in editors can change it", async () => {
