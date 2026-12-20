@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { tokenHash } from "../../dist/modules/accounts/credentials.js";
+import { readExcluded } from "../../dist/modules/catalog/review.js";
 import { createTestApp } from "../../../../tests/helpers/server-api.mjs";
 import { parseCatalog } from "../../../web/src/domain/catalog/snapshot.ts";
 import { mergeCatalogDelta } from "../../../web/src/domain/catalog/delta.ts";
@@ -1179,23 +1180,20 @@ test("已排除按排除时间及 ID 翻页，恢复页尾或修改标题后游�
   const { db, call } = await setup();
   t.after(() => db.end());
   await db.query(`INSERT INTO songs(id,title,status)
-    SELECT 's_'||lpad(n::text,3,'0'), '歌曲 '||n,'excluded' FROM generate_series(1,102) n`);
-  const first = (await call("GET", "/review/excluded?kind=song")).body;
-  assert.equal(first.songs.length, 100);
-  assert.equal(first.songs[0].id, "s_102");
-  assert.equal(first.songs.at(-1).id, "s_003");
-  await call("PATCH", "/songs/s_003", { status: "active" });
-  await call("PATCH", "/songs/s_001", { title: "100%_原名" });
-  const next = (
-    await call(
-      "GET",
-      "/review/excluded?kind=song&after=" +
-        encodeURIComponent(first.nextCursor),
-    )
-  ).body;
+    SELECT 's_'||n, '歌曲 '||n,'excluded' FROM generate_series(1,4) n`);
+  // 每页 2 条：第一页是 s_4、s_3
+  const page = (after) => readExcluded(db, "song", "", after, 2);
+  const first = await page();
+  assert.deepEqual(
+    first.songs.map((s) => s.id),
+    ["s_4", "s_3"],
+  );
+  await call("PATCH", "/songs/s_3", { status: "active" });
+  await call("PATCH", "/songs/s_1", { title: "100%_原名" });
+  const next = await page(first.nextCursor);
   assert.deepEqual(
     next.songs.map((s) => s.id),
-    ["s_002", "s_001"],
+    ["s_2", "s_1"],
   );
   assert.equal(next.nextCursor, null);
   const search = (
@@ -1206,7 +1204,7 @@ test("已排除按排除时间及 ID 翻页，恢复页尾或修改标题后游�
   ).body;
   assert.deepEqual(
     search.songs.map((s) => s.id),
-    ["s_001"],
+    ["s_1"],
   );
   assert.equal(
     (

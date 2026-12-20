@@ -1,7 +1,11 @@
 // 批量点歌在浏览器里分批提交的行为：用假的点歌平台（按 id 去重、整批校验）检查结果
 import test from "node:test";
 import assert from "node:assert/strict";
-import { newBatch, sendBatch } from "../src/domain/ktv/batch.ts";
+import {
+  newBatch,
+  sendBatch,
+  SONGS_PER_REQUEST as PER,
+} from "../src/domain/ktv/batch.ts";
 
 const songs = (n) =>
   Array.from({ length: n }, (_, i) => ({
@@ -39,17 +43,17 @@ function fakePlatform({ reject = new Set(), failTimes = 0, lose = 0 } = {}) {
 }
 const noSleep = { sleep: async () => {} };
 
-test("按 20 首一批顺序提交，房间里的顺序与选择顺序一致", async () => {
+test("按每批上限顺序提交，房间里的顺序与选择顺序一致", async () => {
   const platform = fakePlatform();
-  const all = songs(45);
+  const all = songs(PER * 2 + 5);
   const result = await sendBatch(
     newBatch("b", "room", "uuid", all),
     platform.send,
     noSleep,
   );
   assert.equal(result.kind, "done");
-  assert.equal(result.state.succeeded, 45);
-  assert.deepEqual(platform.requests, [20, 20, 5]);
+  assert.equal(result.state.succeeded, PER * 2 + 5);
+  assert.deepEqual(platform.requests, [PER, PER, 5]);
   assert.deepEqual(
     platform.queued.map((s) => s.id),
     all.map((s) => s.id),
@@ -105,7 +109,7 @@ test("连续结果不明就暂停，保存的进度可以接着点完", async ()
 test("房间更换或用户断开时停下，剩下的不再提交", async () => {
   let calls = 0;
   const changed = await sendBatch(
-    newBatch("b", "room", "uuid", songs(30)),
+    newBatch("b", "room", "uuid", songs(PER + 10)),
     async (batch) => {
       if (calls++ === 1)
         throw { message: "房间已更换", status: 409, code: "KTV_ROOM_CHANGED" };
@@ -114,12 +118,12 @@ test("房间更换或用户断开时停下，剩下的不再提交", async () =>
     noSleep,
   );
   assert.equal(changed.kind, "room-changed");
-  assert.equal(changed.state.succeeded, 20);
+  assert.equal(changed.state.succeeded, PER);
   assert.equal(changed.state.remaining.length, 10);
 
   let stop = false;
   const stopped = await sendBatch(
-    newBatch("b", "room", "uuid", songs(30)),
+    newBatch("b", "room", "uuid", songs(PER + 10)),
     async (batch) => {
       stop = true;
       return batch.map((s) => s.id);

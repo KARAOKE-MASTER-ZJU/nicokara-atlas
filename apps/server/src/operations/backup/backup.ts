@@ -124,10 +124,11 @@ export async function localBackups(directory: string) {
     .reverse();
 }
 
-/** 导出数据库，校验加密文件并保留最近 30 份备份。 */
+/** 导出数据库，校验加密文件并保留最近 30 份备份（keep 只供测试改小）。 */
 export async function backup({
   env = process.env,
   execute = runPostgresTool,
+  keep = 30,
 } = {}) {
   const directory = env.BACKUP_DIR || "/var/lib/nicokara-atlas/backups";
   const key = Buffer.from(
@@ -166,7 +167,7 @@ export async function backup({
     await encryptBackupFile(dumpFile, encrypted, key);
     await unlink(dumpFile);
     await rename(encrypted, localFile);
-    for (const file of (await localBackups(directory)).slice(30))
+    for (const file of (await localBackups(directory)).slice(keep))
       await rm(path.join(directory, file), { force: true });
 
     const status = {

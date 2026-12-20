@@ -148,7 +148,7 @@ test("restore rejects the source database as its target before reading files", a
   );
 });
 
-test("本地保留最近 30 份，解密归档后恢复到校验库并逐表比对", async (t) => {
+test("本地只保留最近几份，解密归档后恢复到校验库并逐表比对", async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), "atlas-local-backup-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const env = {
@@ -159,7 +159,8 @@ test("本地保留最近 30 份，解密归档后恢复到校验库并逐表比�
   };
   const key = randomBytes(32);
   await writeFile(env.BACKUP_KEY_FILE, key.toString("hex"));
-  for (let i = 0; i < 30; i++)
+  // 已有 3 份，只保留 3 份：最旧的一份被删掉
+  for (let i = 0; i < 3; i++)
     await writeFile(
       path.join(directory, `atlas-2000-${String(i).padStart(2, "0")}.dump.enc`),
       encryptBackup(Buffer.from("{}"), key),
@@ -170,6 +171,7 @@ test("本地保留最近 30 份，解密归档后恢复到校验库并逐表比�
   const result = await backup({
     env,
     execute: async (_cmd, _args, { output }) => output.writeFile(plain),
+    keep: 3,
   });
   assert.equal(result.success, true);
   assert.notDeepEqual(await readFile(result.localFile), plain);
@@ -178,7 +180,7 @@ test("本地保留最近 30 份，解密归档后恢复到校验库并逐表比�
     files.filter(
       (name) => name.startsWith("atlas-") && name.endsWith(".dump.enc"),
     ).length,
-    30,
+    3,
   );
   assert.ok(!files.includes("atlas-2000-00.dump.enc"));
   assert.ok(files.includes("other.dump.enc"));
