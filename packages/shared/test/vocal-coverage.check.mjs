@@ -27,6 +27,41 @@ test("分 P 标题整个就是 on 或 off 时按它判，带其他字的不判�
   assert.equal(inferVocal("Song off vocal"), "off");
 });
 
+test("分 P 标题整个就是 inst 判 Off、整个就是 vocal 判 On，带其他字的不判", () => {
+  const title = "【ニコカラ】群青 inst/vocal";
+  for (const part of [
+    "inst",
+    "Inst",
+    "INST",
+    "(inst)",
+    "【Inst】",
+    " ｉｎｓｔ ",
+  ])
+    assert.equal(inferVocal(title, part), "off", part);
+  for (const part of ["vocal", "Vocal", "[VOCAL]", "（vocal）", "「Vocal」"])
+    assert.equal(inferVocal(title, part), "on", part);
+  for (const part of [
+    "inst ver.",
+    "instrumental",
+    "ins",
+    "vocal only",
+    "vocals",
+    "guide vocal",
+    "inst/vocal",
+  ])
+    assert.equal(inferVocal(title, part), "unknown", part);
+  // 已有规则的结果不变
+  assert.equal(inferVocal(title, "vocal off"), "off");
+  assert.equal(inferVocal(title, "vocal on"), "on");
+  assert.equal(inferVocal(title, "off vocal"), "off");
+  assert.equal(inferVocal(title, "on vocal"), "on");
+  assert.equal(inferVocal(title, "off"), "off");
+  assert.equal(inferVocal(title, "on"), "on");
+  // 单 P 视频没有分 P 标题：视频标题叫 inst / vocal 也不按这条判
+  assert.equal(inferVocal("inst"), "unknown");
+  assert.equal(inferVocal("vocal"), "unknown");
+});
+
 // 曲库里真实出现过、之前没认出的写法：认不出就要多下载一次交给模型
 test("on/off vocal 前后紧挨下划线或数字也认；off vocal 与伴奏同义，不算列举多个版本", () => {
   assert.equal(
