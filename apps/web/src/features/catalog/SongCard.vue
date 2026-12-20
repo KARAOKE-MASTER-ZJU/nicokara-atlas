@@ -324,7 +324,7 @@ function focusEditorTrigger() {
               :disabled="edit.busy"
               @click="deleteSong"
             >
-              <AtlasIcon name="close" />
+              <AtlasIcon name="trash" />
             </button>
           </template>
           <template v-else>
@@ -377,6 +377,11 @@ function focusEditorTrigger() {
               <AtlasIcon name="heart" />
             </button>
           </template>
+          <span
+            v-if="editing"
+            class="track-toggle-divider"
+            aria-hidden="true"
+          />
           <button
             type="button"
             class="icon-button song-action-icon resource-toggle"
@@ -451,9 +456,19 @@ function focusEditorTrigger() {
     outline-offset: -2px;
     background: var(--accent-soft);
   }
-  .song-delete:hover {
+  .song-delete {
+    color: var(--muted);
+  }
+  .song-delete:hover:not(:disabled) {
     color: var(--danger);
     background: var(--danger-soft);
+  }
+  .track-toggle-divider {
+    flex: none;
+    inline-size: 1px;
+    block-size: 18px;
+    margin-inline: 6px;
+    background: var(--line);
   }
   .favorite-order-card {
     display: grid;

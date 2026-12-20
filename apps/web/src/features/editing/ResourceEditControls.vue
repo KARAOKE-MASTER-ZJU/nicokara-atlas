@@ -66,14 +66,14 @@ function removeVideo() {
     <button
       v-if="account.canCurate"
       type="button"
-      class="video-delete"
+      class="text-button video-delete"
       :data-delete-video="resource.id"
       aria-label="删除资源"
       :disabled="edit.busy"
       title="删除资源"
       @click="removeVideo"
     >
-      ×
+      删除
     </button>
   </div>
 </template>
@@ -90,7 +90,10 @@ function removeVideo() {
   .video-edit-actions button {
     padding-inline: 7px;
   }
-  .video-delete:hover {
+  .video-delete {
+    color: var(--danger);
+  }
+  .video-delete:hover:not(:disabled) {
     color: var(--danger);
     background: var(--danger-soft);
   }
