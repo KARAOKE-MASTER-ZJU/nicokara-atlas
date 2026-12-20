@@ -16,7 +16,8 @@ const removeAmbiguousVocalPhrases = (value: string) =>
 
 // 人声只认这几种写法（2026-12-06 与 StarFreedomX 商定，按旧曲库真实标题统计后精简）：
 // Off：off vocal（含 offvocal、off_vocal）、vocal off、伴奏；On：on vocal、vocal on、原唱。
-// 另外，分 P 标题去掉空白和括号后整个就是 off / on 的，判为 Off / On（2026-12-18 加）。
+// 另外，分 P 标题去掉空白和括号后整个就是 off / on 的，判为 Off / On（2026-12-18 加）；
+// 整个就是 inst / vocal 的，同样判为 Off / On（2026-12-20 加）。
 // 其他写法不猜，记为 unknown 交给人声检测，免得误判
 const OFF_PATTERNS = [
   /(?<![a-z])off[\s_-]*vocal(?![a-z])/,
@@ -29,10 +30,17 @@ const ON_PATTERNS = [
   /原唱/,
 ];
 
-// 分 P 标题只有一个 on / off 时没有别的意思；带其他字的（Stage off、on the way）不判
+// 分 P 标题只有一个 on / off / inst / vocal 时没有别的意思；
+// 带其他字的（Stage off、on the way、inst ver.）不判
+const BARE_WORDS: Readonly<Record<string, Vocal>> = {
+  off: "off",
+  inst: "off",
+  on: "on",
+  vocal: "on",
+};
 const bareSwitch = (part: string): Vocal | null => {
   const word = part.replace(/[\s()[\]{}<>【】「」『』〈〉《》〔〕]/g, "");
-  return word === "off" ? "off" : word === "on" ? "on" : null;
+  return Object.hasOwn(BARE_WORDS, word) ? BARE_WORDS[word]! : null;
 };
 
 const matchesAny = (text: string, patterns: readonly RegExp[]) =>
