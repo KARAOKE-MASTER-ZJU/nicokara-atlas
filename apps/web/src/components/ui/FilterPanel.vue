@@ -190,10 +190,8 @@ function choose(event: Event, id: string) {
   if (event.currentTarget instanceof HTMLInputElement)
     emit("toggle", id, event.currentTarget.checked);
 }
-/** 新建分类后切到分类页并聚焦它的编辑按钮 */
 /** 新建了分类：列出全部分类，把新的那一行滚到看得见的地方（焦点留在输入框，方便接着建） */
 function categoryCreated(id: string) {
-  changeDimension("categories");
   filterQuery.value = "";
   void nextTick(() =>
     options.value
@@ -248,7 +246,11 @@ function categoryCreated(id: string) {
           input-id="filterQuery"
           variant="filter"
         />
-        <slot v-if="editor" name="creator" :created="categoryCreated" />
+        <slot
+          v-if="editor && dimension === 'categories'"
+          name="creator"
+          :created="categoryCreated"
+        />
         <div class="filter-legend">
           <span>{{ optionCount }} 项</span><span>曲目 / 资源</span>
         </div>
