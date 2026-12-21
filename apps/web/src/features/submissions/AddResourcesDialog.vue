@@ -460,7 +460,7 @@ function close() {
     v-model="open"
     :title="
       results
-        ? '关联歌曲'
+        ? '收录结果'
         : song
           ? '为「' + song.title + '」找资源'
           : prefill
@@ -726,19 +726,19 @@ function close() {
 
     <template v-else>
       <div class="stats" data-submission-summary>
-        <span
-          ><b>{{ summary.created }}</b
+        <span v-if="summary.created" class="stat-item stat-ok"
+          ><AtlasIcon name="check" /><b>{{ summary.created }}</b
           >已添加</span
         >
-        <span v-if="summary.exists"
+        <span v-if="summary.exists" class="stat-item stat-muted"
           ><b>{{ summary.exists }}</b
           >已收录</span
         >
-        <span v-if="summary.rejected"
+        <span v-if="summary.rejected" class="stat-item stat-muted"
           ><b>{{ summary.rejected }}</b
           >已排除</span
         >
-        <span v-if="summary.failed" class="bad"
+        <span v-if="summary.failed" class="stat-item bad"
           ><b>{{ summary.failed }}</b
           >读取失败</span
         >
@@ -805,15 +805,31 @@ function close() {
 
     <template #actions>
       <template v-if="results">
-        <button type="button" data-add-again :disabled="linking" @click="again">
+        <button
+          type="button"
+          class="add-again"
+          data-add-again
+          :disabled="linking"
+          @click="again"
+        >
           继续添加
         </button>
         <button
+          v-if="associations.length"
           type="submit"
           class="primary-button"
-          :disabled="linking || !associations.length"
+          :disabled="linking"
         >
           关联 ({{ associations.length }})
+        </button>
+        <button
+          v-else
+          type="button"
+          class="primary-button"
+          :disabled="linking"
+          @click="close"
+        >
+          {{ summary.created ? "完成" : "关闭" }}
         </button>
       </template>
       <template v-else>
@@ -1298,12 +1314,39 @@ function close() {
     align-items: baseline;
     flex-wrap: wrap;
     gap: 6px 16px;
+    padding: 14px 20px 12px;
   }
   .stats b {
     margin-right: 4px;
     color: var(--ink);
     font-size: 14.5px;
     font-weight: 700;
+  }
+  .stat-item {
+    display: inline-flex;
+    align-items: baseline;
+  }
+  .stat-ok {
+    color: var(--success);
+    font-weight: 500;
+  }
+  .stat-ok svg {
+    width: 14px;
+    height: 14px;
+    margin-right: 5px;
+    flex: none;
+    align-self: center;
+    transform: translateY(0.5px);
+  }
+  .stat-ok b {
+    color: var(--success);
+  }
+  .stat-muted {
+    color: var(--muted);
+  }
+  .stat-muted b {
+    color: var(--secondary);
+    font-weight: 600;
   }
   .stats .bad b,
   .stats .bad {
@@ -1316,12 +1359,11 @@ function close() {
     margin: 0;
     overflow: auto;
     min-block-size: 0;
-    border: 1px solid var(--line);
-    border-radius: 8px;
+    border-block-start: 1px solid var(--line);
     background: var(--surface);
   }
   .item-row {
-    padding: 10px 14px;
+    padding: 12px 20px;
     border-bottom: 1px solid var(--line);
     display: flex;
     flex-direction: column;
@@ -1329,9 +1371,6 @@ function close() {
   }
   .item-row:last-child {
     border-bottom: 0;
-  }
-  .item-row.is-muted {
-    background: var(--subtle);
   }
 
   .item-top {
@@ -1364,33 +1403,19 @@ function close() {
   }
   .part-badge {
     flex: none;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--muted);
-    font-weight: 500;
-    background: var(--subtle);
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    padding: 0 5px;
-    line-height: 1.5;
+    font-weight: 600;
   }
 
   .tag {
     flex: none;
-    display: inline-flex;
-    align-items: center;
-    height: 20px;
-    padding: 0 6px;
-    border-radius: 4px;
-    border: 1px solid var(--line);
-    background: var(--surface);
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     white-space: nowrap;
   }
   .tag.is-danger {
-    border-color: color-mix(in srgb, var(--danger) 30%, var(--surface));
-    background: var(--danger-soft);
     color: var(--danger);
   }
 
@@ -1403,25 +1428,45 @@ function close() {
     font-size: 12px;
     overflow-wrap: anywhere;
   }
+  .add-again {
+    border-color: transparent;
+    background: transparent;
+    color: var(--secondary);
+    padding-inline: 8px;
+    margin-inline-start: -8px;
+  }
+  .add-again:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
   :global([data-association-page] .dialog-body) {
     min-block-size: 0;
     overflow: hidden;
-    gap: 12px;
+    padding: 0;
+    gap: 0;
+  }
+  :global([data-association-page] .status-message) {
+    padding: 10px 20px;
+    border-block-start: 1px solid var(--line);
   }
   :global([data-association-page] .dialog-foot) {
+    justify-content: space-between;
     background: var(--surface);
   }
   @media (max-width: 560px) {
+    .stats {
+      padding: 11px 14px 10px;
+      gap: 4px 12px;
+    }
     .item-row {
-      padding: 9px 11px;
+      padding: 10px 14px;
       gap: 5px;
     }
     .item-title {
       font-size: 13px;
     }
-    :global([data-association-page] .dialog-body) {
-      padding: 12px 14px 14px;
-      gap: 10px;
+    :global([data-association-page] .status-message) {
+      padding: 8px 14px;
     }
     :global([data-association-page] .dialog-head) {
       padding: 13px 16px 11px;
