@@ -258,7 +258,7 @@ const open = ref(true),
   cancelled = ref(false),
   progress = ref(""),
   error = ref("");
-// 收录结果。有值时弹窗显示第二步「关联歌曲」：资源已经入库，都还没挂歌
+// 收录结果。有值时弹窗显示第二步「收录结果」：资源已经入库，都还没挂歌
 const results = ref<PartResult[] | null>(null);
 // 第二步里每个新收录资源选中的歌：资源 id → 歌曲 id，null 表示不挂
 const selections = ref<Record<string, string | null>>({});
