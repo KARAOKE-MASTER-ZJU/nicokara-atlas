@@ -440,15 +440,6 @@ async function submit() {
   if (summary.value.created) void catalog.reload();
 }
 
-/** 第二步的「继续添加」：回到输入；没点「关联」的选择作废，资源保持不挂 */
-function again() {
-  results.value = null;
-  selections.value = {};
-  text.value = "";
-  chosen.value = [];
-  progress.value = error.value = "";
-}
-
 function close() {
   open.value = false;
   submissions.close();
@@ -805,15 +796,6 @@ function close() {
 
     <template #actions>
       <template v-if="results">
-        <button
-          type="button"
-          class="add-again"
-          data-add-again
-          :disabled="linking"
-          @click="again"
-        >
-          继续添加
-        </button>
         <button
           v-if="associations.length"
           type="submit"
@@ -1428,17 +1410,6 @@ function close() {
     font-size: 12px;
     overflow-wrap: anywhere;
   }
-  .add-again {
-    border-color: transparent;
-    background: transparent;
-    color: var(--secondary);
-    padding-inline: 8px;
-    margin-inline-start: -8px;
-  }
-  .add-again:hover:not(:disabled) {
-    background: var(--hover);
-    color: var(--ink);
-  }
   :global([data-association-page] .dialog-body) {
     min-block-size: 0;
     overflow: hidden;
@@ -1450,7 +1421,6 @@ function close() {
     border-block-start: 1px solid var(--line);
   }
   :global([data-association-page] .dialog-foot) {
-    justify-content: space-between;
     background: var(--surface);
   }
   @media (max-width: 560px) {
