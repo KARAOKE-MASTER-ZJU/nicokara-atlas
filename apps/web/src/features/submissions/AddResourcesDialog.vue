@@ -471,7 +471,7 @@ function close() {
     wide
     :dirty="(Boolean(text || chosen.length) || songDirty) && !results"
     :pending="linking || busy"
-    :protect="Boolean(results)"
+    :protect="associations.length > 0"
     :data-association-page="results ? '' : undefined"
     data-add-resources-dialog
     @dismiss="close"
