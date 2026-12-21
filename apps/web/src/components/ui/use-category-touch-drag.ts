@@ -45,7 +45,7 @@ function createTouchGhost(row: HTMLElement, checked: boolean) {
     color: "var(--ink)",
     fontWeight: "500",
     boxShadow: "0 8px 20px rgb(16 24 40 / 0.14)",
-    opacity: "0.96",
+    opacity: "0.5",
   });
   document.body.append(ghost);
   return { ghost, topOffset: rect.top };
