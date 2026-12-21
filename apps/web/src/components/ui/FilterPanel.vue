@@ -89,6 +89,10 @@ const touchDrag = useCategoryTouchDrag({
  * 从哪里抓就从哪里拎起来；不加阴影，系统会自己给拖影补一层
  */
 function dragStart(event: DragEvent, label: FilterOption) {
+  if (touchDrag.isInteracting() || event.defaultPrevented) {
+    event.preventDefault();
+    return;
+  }
   props.editor?.start(event, label.id);
   draggingId.value = label.id;
   const row = (event.currentTarget as HTMLElement).closest<HTMLElement>(
@@ -129,6 +133,7 @@ function dragStart(event: DragEvent, label: FilterOption) {
   setTimeout(() => ghost.remove());
 }
 function dragEnd() {
+  if (touchDrag.isInteracting()) return;
   draggingId.value = "";
   props.editor?.finish();
 }
@@ -329,7 +334,11 @@ function categoryCreated(id: string) {
             <label
               class="filter-option"
               :title="label.name"
-              :draggable="editor?.draggable(label.id) || undefined"
+              :draggable="
+                (editor?.draggable(label.id) &&
+                  !touchDrag.isTouching(label.id)) ||
+                undefined
+              "
               :data-drag-filter="
                 editor?.draggable(label.id) ? label.id : undefined
               "
@@ -664,7 +673,7 @@ function categoryCreated(id: string) {
   .editing .filter-row:has(input:disabled) .filter-option small {
     color: var(--muted);
   }
-  .editing .filter-row .filter-option[draggable="true"] {
+  .editing .filter-row .filter-option[data-drag-filter] {
     cursor: grab;
     -webkit-user-select: none;
     user-select: none;

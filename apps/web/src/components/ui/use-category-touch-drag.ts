@@ -1,4 +1,4 @@
-import { onBeforeUnmount, type Ref } from "vue";
+import { onBeforeUnmount, ref, type Ref } from "vue";
 import type { FilterOption } from "@/domain/catalog/facets.ts";
 import type { FilterPanelEditor } from "./filter-panel-editor.ts";
 import {
@@ -78,6 +78,8 @@ function readCategoryRows(container: HTMLElement): CategoryRowBox[] {
  * - 直接点复选框、展开箭头、铅笔编辑或短按都不受影响。
  */
 export function useCategoryTouchDrag(opts: Options) {
+  // 正在进行触屏等待或拖动的分类 id；期间禁用该行原生 draggable，防止浏览器自带长按拖动抢占
+  const touchedId = ref("");
   let cancelActive: (() => void) | undefined;
   let clearClickBlock: (() => void) | undefined;
 
@@ -114,10 +116,14 @@ export function useCategoryTouchDrag(opts: Options) {
       event.target instanceof HTMLInputElement
     )
       return;
-    const row = (event.currentTarget as HTMLElement).closest<HTMLElement>(
-      ".filter-row",
-    );
+    const optionEl = event.currentTarget as HTMLElement;
+    const row = optionEl.closest<HTMLElement>(".filter-row");
     if (!row) return;
+
+    // 同步关闭原生 draggable 并记入响应状态，防止重渲染时写回或被短长按提前触发 dragstart
+    const prevDraggable = optionEl.draggable;
+    optionEl.draggable = false;
+    touchedId.value = label.id;
 
     const first = event.touches[0]!;
     const touchId = first.identifier;
@@ -231,6 +237,11 @@ export function useCategoryTouchDrag(opts: Options) {
       menuEvent.preventDefault();
     }
 
+    function onDragStart(dragEvent: DragEvent) {
+      dragEvent.preventDefault();
+      dragEvent.stopImmediatePropagation();
+    }
+
     function onKeydown(keyEvent: KeyboardEvent) {
       if (keyEvent.key === "Escape") {
         keyEvent.preventDefault();
@@ -251,8 +262,11 @@ export function useCategoryTouchDrag(opts: Options) {
       window.removeEventListener("touchend", onEnd);
       window.removeEventListener("touchcancel", onCancel);
       window.removeEventListener("contextmenu", onContextMenu, true);
+      window.removeEventListener("dragstart", onDragStart, true);
       window.removeEventListener("keydown", onKeydown);
       container?.removeEventListener("scroll", onPendingScroll);
+      optionEl.draggable = prevDraggable;
+      if (touchedId.value === label.id) touchedId.value = "";
       cancelActive = undefined;
 
       if (!active) return;
@@ -279,9 +293,15 @@ export function useCategoryTouchDrag(opts: Options) {
     window.addEventListener("touchend", onEnd, { passive: false });
     window.addEventListener("touchcancel", onCancel);
     window.addEventListener("contextmenu", onContextMenu, true);
+    window.addEventListener("dragstart", onDragStart, true);
     window.addEventListener("keydown", onKeydown);
     container.addEventListener("scroll", onPendingScroll, { passive: true });
   }
 
-  return { start, cancel: () => cancelActive?.() };
+  return {
+    start,
+    cancel: () => cancelActive?.(),
+    isTouching: (id: string) => touchedId.value === id,
+    isInteracting: () => Boolean(touchedId.value),
+  };
 }
