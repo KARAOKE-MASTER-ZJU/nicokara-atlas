@@ -6,7 +6,7 @@ import { searchMoveTargets } from "@/domain/library/move-resource.ts";
 import { useCatalogStore } from "@/features/catalog/catalog-store.ts";
 import type { SongCandidate } from "@/services/api/submissions-client.ts";
 
-// 一个资源可以挂的歌：程序给的候选，加上用户在「其他歌曲」里搜出来选中的。
+// 一个资源可以挂的歌：程序给的候选，加上用户搜出来选中的。
 // 单选；再点一次已选中的就是不挂。选择只改 v-model，不写库
 
 const props = defineProps<{
@@ -76,7 +76,7 @@ function choose(song: SongCandidate) {
       <input
         ref="searchInput"
         v-model="query"
-        aria-label="搜索其他歌曲"
+        aria-label="搜索歌曲"
         placeholder="歌名、别名或演唱者"
         class="inline-search-input"
         autocomplete="off"
@@ -95,7 +95,7 @@ function choose(song: SongCandidate) {
       </button>
     </div>
     <div
-      v-if="!searching || query.trim()"
+      v-if="searching ? Boolean(query.trim()) : choices.length > 0"
       :class="searching ? 'inline-results' : 'item-sub'"
     >
       <button
@@ -132,7 +132,9 @@ function choose(song: SongCandidate) {
       :disabled="disabled"
       @click="openSearch"
     >
-      其他歌曲
+      <AtlasIcon class="ic-trigger" name="search" />{{
+        choices.length ? "其他歌曲" : "搜索歌曲"
+      }}
     </button>
   </div>
 </template>
@@ -144,7 +146,7 @@ function choose(song: SongCandidate) {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 3px;
+    gap: 2px;
     min-width: 0;
   }
 
@@ -153,31 +155,30 @@ function choose(song: SongCandidate) {
     display: flex;
     align-items: center;
     gap: 8px;
-    width: 100%;
-    min-height: 28px;
-    padding: 3px 9px;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    background: var(--subtle);
+    width: calc(100% + 16px);
+    margin-inline: -8px;
+    min-block-size: 30px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
     font-size: 12.5px;
     line-height: 1.35;
     color: var(--ink);
   }
   .cand-item:hover:not(:disabled) {
     background: var(--hover);
-    border-color: var(--field-line);
   }
   .cand-item.is-selected {
-    border-color: var(--accent-border);
     background: var(--accent-soft);
   }
 
   .radio-dot {
     flex: none;
-    width: 13px;
-    height: 13px;
+    width: 14px;
+    height: 14px;
     border-radius: 999px;
-    border: 1px solid var(--field-line);
+    border: 1.5px solid var(--field-line);
     background: var(--surface);
     box-sizing: border-box;
     display: inline-flex;
@@ -227,15 +228,16 @@ function choose(song: SongCandidate) {
   }
 
   .text-button {
-    min-height: 0;
+    min-block-size: 0;
     align-self: flex-start;
     display: inline-flex;
     align-items: center;
+    gap: 5px;
     margin-top: 1px;
-    padding: 2px 4px;
-    margin-left: -4px;
+    padding: 3px 6px;
+    margin-left: -6px;
     border: 0;
-    border-radius: 4px;
+    border-radius: 5px;
     background: transparent;
     color: var(--accent);
     font-size: 12.5px;
@@ -245,13 +247,18 @@ function choose(song: SongCandidate) {
   .text-button:hover:not(:disabled) {
     background: var(--accent-soft);
   }
+  .ic-trigger {
+    flex: none;
+    width: 13px;
+    height: 13px;
+  }
 
   .inline-picker {
     width: 100%;
     margin-top: 2px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--field-line);
     border-radius: 6px;
-    background: var(--subtle);
+    background: var(--surface);
     overflow: hidden;
   }
   .inline-search-bar {
@@ -259,12 +266,11 @@ function choose(song: SongCandidate) {
     display: flex;
     align-items: center;
     background: var(--surface);
-    border-bottom: 1px solid var(--line);
   }
   .inline-search-bar .ic-s {
     pointer-events: none;
     position: absolute;
-    left: 8px;
+    left: 9px;
     width: 13px;
     height: 13px;
     color: var(--muted);
@@ -272,9 +278,9 @@ function choose(song: SongCandidate) {
   .inline-search-input {
     box-sizing: border-box;
     width: 100%;
-    height: 30px;
-    min-height: 0;
-    padding: 0 28px 0 26px;
+    height: 32px;
+    min-block-size: 0;
+    padding: 0 30px 0 28px;
     border: 0;
     background: transparent;
     color: var(--ink);
@@ -283,9 +289,9 @@ function choose(song: SongCandidate) {
   .inline-close {
     position: absolute;
     right: 4px;
-    width: 22px;
-    height: 22px;
-    min-height: 0;
+    width: 24px;
+    height: 24px;
+    min-block-size: 0;
     padding: 0;
     background: transparent;
     border: 0;
@@ -296,12 +302,17 @@ function choose(song: SongCandidate) {
   .inline-results {
     max-height: 12rem;
     overflow: auto;
-    padding: 5px 6px 6px;
+    padding: 4px 6px;
+    border-top: 1px solid var(--line);
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 3px;
+    gap: 2px;
     background: var(--surface);
+  }
+  .inline-results .cand-item {
+    width: 100%;
+    margin-inline: 0;
   }
   .inline-empty {
     margin: 0;
@@ -310,13 +321,6 @@ function choose(song: SongCandidate) {
     color: var(--muted);
     font-size: 12.5px;
     text-align: center;
-  }
-
-  @media (max-width: 560px) {
-    .cand-item {
-      min-height: 30px;
-      padding: 4px 8px;
-    }
   }
 }
 </style>
