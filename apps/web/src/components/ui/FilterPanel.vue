@@ -785,8 +785,12 @@ function categoryCreated(id: string) {
   }
 
   @media (max-width: 960px) {
+    /* 窄屏内联面板（编辑模式）：高度给选项列表本身，避免被上方搜索与新建行挤成一行 */
     .filter-panel:not(.in-drawer) {
-      block-size: clamp(290px, 40svh, 360px);
+      block-size: auto;
+    }
+    .filter-panel:not(.in-drawer) .filter-options {
+      max-block-size: clamp(220px, 38svh, 320px);
     }
   }
   @media (max-width: 395px) {
