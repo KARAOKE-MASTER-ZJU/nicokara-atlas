@@ -9,6 +9,8 @@ import type {
   FilterOptionGroup,
 } from "@/domain/catalog/facets.ts";
 import type { DropPlace, FilterPanelEditor } from "./filter-panel-editor.ts";
+import { computeDropPlace } from "./category-touch-drag.ts";
+import { useCategoryTouchDrag } from "./use-category-touch-drag.ts";
 
 const props = defineProps<{
   dimension: FilterDimension;
@@ -60,13 +62,28 @@ function shown(labels: readonly FilterOption[]) {
 function dropPlace(event: DragEvent, label: FilterOption): DropPlace {
   const row = event.currentTarget as HTMLElement;
   const { top, height } = row.getBoundingClientRect();
-  const y = (event.clientY - top) / height;
-  if (y < 0.25) return "before";
-  if (y > 0.75 && !(label.hasChildren && isOpen(label))) return "after";
-  return "inside";
+  return computeDropPlace(
+    event.clientY,
+    top,
+    height,
+    label.hasChildren && isOpen(label),
+  );
 }
 // 正在拖的那一行：原位淡化，看得出拖的是哪个
 const draggingId = ref("");
+function expandCategory(id: string) {
+  if (!collapsed.value.has(id)) return;
+  const next = new Set(collapsed.value);
+  next.delete(id);
+  collapsed.value = next;
+}
+const touchDrag = useCategoryTouchDrag({
+  optionsEl: () => options.value,
+  editor: () => props.editor,
+  selected: () => props.selected,
+  draggingId,
+  onExpand: expandCategory,
+});
 /**
  * 开始拖一行：把整行原样抬起来当拖影（白底、浅边框、圆角，去掉箭头、引导线和编辑按钮），
  * 从哪里抓就从哪里拎起来；不加阴影，系统会自己给拖影补一层
@@ -119,11 +136,7 @@ function dropOn(event: DragEvent, label: FilterOption) {
   const place = props.editor?.highlighted(label.id);
   props.editor?.drop(event, label.id);
   // 放进收起的上级后展开它，免得刚拖进去的分类看不见
-  if (place === "inside" && collapsed.value.has(label.id)) {
-    const next = new Set(collapsed.value);
-    next.delete(label.id);
-    collapsed.value = next;
-  }
+  if (place === "inside") expandCategory(label.id);
 }
 
 /** 折叠起来的上级里有没有已选的下级（有就在名字旁点一个小圆点，免得已选项被藏起来找不到） */
@@ -282,6 +295,9 @@ function categoryCreated(id: string) {
             }"
             :style="{ '--depth': label.depth }"
             :data-filter-option="label.id"
+            :data-expanded="
+              label.hasChildren && isOpen(label) ? 'true' : undefined
+            "
             @dragover="editor?.over($event, label.id, dropPlace($event, label))"
             @dragleave="editor?.leave($event, label.id)"
             @drop="dropOn($event, label)"
@@ -319,6 +335,7 @@ function categoryCreated(id: string) {
               "
               @dragstart="dragStart($event, label)"
               @dragend="dragEnd"
+              @touchstart.passive="touchDrag.start($event, label)"
             >
               <input
                 type="checkbox"
@@ -649,6 +666,9 @@ function categoryCreated(id: string) {
   }
   .editing .filter-row .filter-option[draggable="true"] {
     cursor: grab;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
   /* 插入线：2px 主题色横线，左端一个空心圆点对齐落下去的那一层的缩进 */
   .drop-before::after,
