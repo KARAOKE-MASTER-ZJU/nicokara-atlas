@@ -56,12 +56,11 @@ export function exceededTouchCancelDistance(
 }
 
 /**
- * 根据触点坐标与当前可见分类行的矩形，计算触屏拖动的落点：
- * - 落在某一行内：按行内比例返回 before / inside / after
- * - 落在两行之间 1px 缝隙：贴近哪一行就归哪一行
- * - 落在第一行上方（仍在列表缓冲区内）：排到第一行前面
- * - 落在最后一行下方（尾部空白区或底边缓冲区）：放到顶层最后（key = "category"）
- * - 拖离列表容器过远：返回 null，松手不改动
+ * 根据触点坐标与分类行矩形，只在容器可见区域内计算触屏拖动的落点：
+ * - 被 overflow 裁掉（或仅露出不到一半）的上下行不作为落点，避免拖到列表外缓冲区时落进看不见的行
+ * - 手指在列表上下边缘 48px 缓冲区内时，按夹紧到可见区域内的坐标落到最顶/最底可见行；
+ *   只有列表真正滚到最后一行完全可见时，落到最后一行下方才归为顶层最后（key = "category"）
+ * - 拖离列表容器超过缓冲区：返回 null，松手不改动
  */
 export function resolveTouchDropTarget(
   clientX: number,
@@ -78,12 +77,26 @@ export function resolveTouchDropTarget(
   )
     return null;
 
-  for (const row of rows) {
-    if (clientY >= row.top && clientY <= row.bottom) {
+  const partiallyVisible = rows.filter(
+    (row) =>
+      Math.min(row.bottom, container.bottom) > Math.max(row.top, container.top),
+  );
+  const clearlyVisible = partiallyVisible.filter((row) => {
+    const visibleHeight =
+      Math.min(row.bottom, container.bottom) - Math.max(row.top, container.top);
+    return visibleHeight >= Math.min(row.height * 0.5, 14);
+  });
+  const visibleRows = clearlyVisible.length ? clearlyVisible : partiallyVisible;
+  if (!visibleRows.length) return null;
+
+  const hitY = Math.max(container.top, Math.min(container.bottom, clientY));
+
+  for (const row of visibleRows) {
+    if (hitY >= row.top && hitY <= row.bottom) {
       return {
         key: row.id,
         place: computeDropPlace(
-          clientY,
+          hitY,
           row.top,
           row.height,
           row.hasExpandedChildren,
@@ -92,18 +105,27 @@ export function resolveTouchDropTarget(
     }
   }
 
-  const first = rows[0]!;
-  if (clientY < first.top) return { key: first.id, place: "before" };
+  const firstVisible = visibleRows[0]!;
+  if (hitY < firstVisible.top) return { key: firstVisible.id, place: "before" };
 
-  const last = rows[rows.length - 1]!;
-  if (clientY > last.bottom) return { key: "category", place: "inside" };
+  const lastVisible = visibleRows[visibleRows.length - 1]!;
+  if (hitY > lastVisible.bottom) {
+    const trueLast = rows[rows.length - 1]!;
+    const trueLastVisible =
+      lastVisible.id === trueLast.id && trueLast.bottom <= container.bottom + 1;
+    if (trueLastVisible) return { key: "category", place: "inside" };
+    return {
+      key: lastVisible.id,
+      place: lastVisible.hasExpandedChildren ? "inside" : "after",
+    };
+  }
 
   // 落在相邻两行的 1px 间距里：归入更近的一行
-  for (let i = 0; i < rows.length - 1; i++) {
-    const above = rows[i]!;
-    const below = rows[i + 1]!;
-    if (clientY > above.bottom && clientY < below.top) {
-      return clientY - above.bottom <= below.top - clientY
+  for (let i = 0; i < visibleRows.length - 1; i++) {
+    const above = visibleRows[i]!;
+    const below = visibleRows[i + 1]!;
+    if (hitY > above.bottom && hitY < below.top) {
+      return hitY - above.bottom <= below.top - hitY
         ? {
             key: above.id,
             place: above.hasExpandedChildren ? "inside" : "after",

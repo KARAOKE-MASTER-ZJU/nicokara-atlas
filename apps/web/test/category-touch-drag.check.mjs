@@ -118,6 +118,122 @@ test("触点落点解析覆盖行前、行中、行后、行间缝隙、顶层�
   assert.equal(resolveTouchDropTarget(180, 160, container, []), null);
 });
 
+test("手指移到列表上下边缘外缓冲区时，只落到可见行，不落到被 overflow 裁掉的不可见行", () => {
+  // 模拟一个滚动到中段的列表：上方 c_above 被裁掉，下方 c_peek 只露出 6px，c_below 完全不可见
+  const midContainer = {
+    top: 100,
+    bottom: 210,
+    left: 16,
+    right: 374,
+    height: 110,
+  };
+  const scrolledRows = [
+    {
+      id: "category:above",
+      top: 60,
+      bottom: 94,
+      height: 34,
+      hasExpandedChildren: false,
+    },
+    {
+      id: "category:top_peek",
+      top: 95,
+      bottom: 105,
+      height: 34,
+      hasExpandedChildren: false,
+    },
+    {
+      id: "category:vis1",
+      top: 106,
+      bottom: 140,
+      height: 34,
+      hasExpandedChildren: false,
+    },
+    {
+      id: "category:vis2",
+      top: 141,
+      bottom: 175,
+      height: 34,
+      hasExpandedChildren: false,
+    },
+    {
+      id: "category:vis3",
+      top: 176,
+      bottom: 204,
+      height: 34,
+      hasExpandedChildren: false,
+    },
+    {
+      id: "category:bottom_peek",
+      top: 205,
+      bottom: 239,
+      height: 34,
+      hasExpandedChildren: false,
+    },
+    {
+      id: "category:below",
+      top: 240,
+      bottom: 274,
+      height: 34,
+      hasExpandedChildren: false,
+    },
+  ];
+
+  // 手指移到列表上方 20px（正好落在不可见的 category:above 坐标上）：应落到最顶可见行 vis1 前面
+  assert.deepEqual(
+    resolveTouchDropTarget(180, 80, midContainer, scrolledRows),
+    {
+      key: "category:vis1",
+      place: "before",
+    },
+  );
+  // 手指移到列表下方 25px（正好落在被裁掉的 bottom_peek / below 坐标上）：应落到最底可见行 vis3 后面，且不误判为顶层最后
+  assert.deepEqual(
+    resolveTouchDropTarget(180, 235, midContainer, scrolledRows),
+    {
+      key: "category:vis3",
+      place: "after",
+    },
+  );
+  // 即使手指压在底部只露 5px 的 bottom_peek 上沿，也归到可见行 vis3 后面
+  assert.deepEqual(
+    resolveTouchDropTarget(180, 208, midContainer, scrolledRows),
+    {
+      key: "category:vis3",
+      place: "after",
+    },
+  );
+
+  // 当列表滚到真正底部（最后一行在容器内完整可见）时，拖到最后一行下方才归为顶层最后
+  const bottomRows = [
+    {
+      id: "category:above",
+      top: 60,
+      bottom: 94,
+      height: 34,
+      hasExpandedChildren: false,
+    },
+    {
+      id: "category:vis1",
+      top: 106,
+      bottom: 140,
+      height: 34,
+      hasExpandedChildren: false,
+    },
+    {
+      id: "category:last",
+      top: 141,
+      bottom: 175,
+      height: 34,
+      hasExpandedChildren: false,
+    },
+  ];
+  assert.deepEqual(resolveTouchDropTarget(180, 225, midContainer, bottomRows), {
+    key: "category",
+    place: "inside",
+  });
+});
+
 test("靠近列表上下边缘时自动滚动并加速，中间安全区不滚动，单帧步长有上限", () => {
   // 中间区域不滚
   assert.equal(computeAutoScrollDelta(260, 100, 420, 16), 0);
