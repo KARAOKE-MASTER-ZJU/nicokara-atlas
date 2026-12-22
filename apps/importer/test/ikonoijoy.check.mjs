@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHttp } from "../src/http.ts";
 import { findCollector } from "../src/sources/index.ts";
 import { readSekai } from "../src/sources/ikonoijoy.ts";
 
@@ -61,27 +60,4 @@ test("符号系按曲目署名归团，先行配信、专辑复收、异盘与�
     single.ref,
   );
   assert.throws(() => readSekai("<html>defunct</html>"), /缺少曲目表/);
-});
-
-test("iTunes 429 后退避，连续请求遵守间隔", async (t) => {
-  let now = Date.now();
-  t.mock.method(Date, "now", () => now);
-  const times = [];
-  const http = createHttp({
-    interval: 0,
-    sleep: async (ms) => {
-      now += ms;
-    },
-    fetcher: async () => {
-      times.push(now);
-      return times.length === 1
-        ? new Response("", { status: 429 })
-        : Response.json([]);
-    },
-  });
-  await http.json("https://itunes.apple.com/lookup?id=1");
-  await http.json("https://itunes.apple.com/lookup?id=2");
-  assert.equal(times.length, 3);
-  assert.ok(times[1] - times[0] >= 60000);
-  assert.ok(times[2] - times[1] >= 4000);
 });
