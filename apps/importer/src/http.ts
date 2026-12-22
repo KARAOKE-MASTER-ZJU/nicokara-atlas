@@ -59,7 +59,7 @@ export async function fetchText(
 
 /**
  * 对外部数据库的礼貌请求：同时最多 concurrency 个请求（默认 1，即串行）、两次请求开始之间至少隔 interval 毫秒、单次超时、
- * 连接失败或超时最多重试两次，遇到拦截页或 HTTP 错误直接报错。可选本地缓存，减少重复抓取
+ * 连接失败或超时最多重试两次，iTunes 429 等一分钟再试，其他 HTTP 错误直接报错。可选本地缓存，减少重复抓取
  */
 export function createHttp({
   fetcher = fetch,
@@ -82,10 +82,13 @@ export function createHttp({
   let active = 0;
   const waiting: (() => void)[] = [];
   // 排队拿到一个空位，再按间隔错开开始时间
-  async function slot() {
+  // iTunes Search API 约 20 次/分钟。缓存命中不占额度，网络重试也要限速。
+  let nextApple = 0;
+  async function slot(apple: boolean) {
     if (active < concurrency) active++;
     else await new Promise<void>((resolve) => waiting.push(resolve));
-    const start = Math.max(Date.now(), last + interval);
+    const start = Math.max(Date.now(), last + interval, apple ? nextApple : 0);
+    if (apple) nextApple = start + 4000;
     last = start;
     if (start > Date.now()) await sleep(start - Date.now());
   }
@@ -120,6 +123,13 @@ export function createHttp({
     const { body } = response;
     if (/captcha|access denied|just a moment/i.test(body.slice(0, 2000)))
       throw new Error(`被拦截：${url} HTTP ${response.status}`);
+    if (
+      response.status === 429 &&
+      url.startsWith("https://itunes.apple.com/")
+    ) {
+      nextApple = Math.max(nextApple, Date.now() + 60000);
+      throw new RetryableNetworkError("iTunes 限流 HTTP 429");
+    }
     if (!response.ok)
       throw new Error(`${url} HTTP ${response.status}：${body.slice(0, 200)}`);
     return body;
@@ -137,7 +147,7 @@ export function createHttp({
     }
     let body: string;
     for (let attempt = 1; ; attempt++) {
-      await slot();
+      await slot(url.startsWith("https://itunes.apple.com/"));
       try {
         body = await request(url, init);
         break;
