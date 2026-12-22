@@ -453,7 +453,7 @@ test("默认隐藏没有资源的歌：排除「无可用资源」后不再提�
   assert.equal(browse.hiddenEmpty.value, 0);
 });
 
-test("没有搜索词时按曲名排，写法不同的同名歌相邻并保持入库先后；有搜索词时仍按命中程度", () => {
+test("没有搜索词时按曲名排，写法不同的同名歌相邻并保持入库先后，未挂歌的排在最后；有搜索词时仍按命中程度", () => {
   const index = indexCatalog(
     catalogForReading({
       version: "1",
@@ -466,7 +466,7 @@ test("没有搜索词时按曲名排，写法不同的同名歌相邻并保持�
         song("blue-2", "ＢＬＵＥ", [], ["live"]),
         song("ame-2", "あめ", [], []),
       ],
-      videos: [video("card", null, "blue")],
+      videos: [video("card-b", null, "blue"), video("card-a", null, "ＡＭＥ")],
     }),
   );
   const order = (query, ...selected) =>
@@ -474,10 +474,11 @@ test("没有搜索词时按曲名排，写法不同的同名歌相邻并保持�
   assert.deepEqual(order(""), [
     "blue-1",
     "blue-2",
-    "card",
     "ame-1",
     "ame-2",
     "umi",
+    "card-a",
+    "card-b",
   ]);
   assert.deepEqual(order("", c("live")), ["blue-2", "ame-1", "umi"]);
   assert.deepEqual(order("cat:演唱会"), ["blue-2", "ame-1", "umi"]);
@@ -960,7 +961,7 @@ test("按审核状态筛选：只看已审核时未审核的资源不出现，�
       resources.map((resource) => resource.id),
     );
   assert.deepEqual(ids("", ["status:reviewed"]), ["ok"]);
-  assert.deepEqual(ids("", ["status:unreviewed"]), ["loose", "new"]);
+  assert.deepEqual(ids("", ["status:unreviewed"]), ["new", "loose"]);
   assert.deepEqual(
     searchCatalog(index, "无名曲", []).map(({ song }) => [
       song.id,

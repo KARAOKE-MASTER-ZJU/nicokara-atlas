@@ -66,12 +66,20 @@ function indexText(
 
 /**
  * 按曲名排，全半角、大小写、片假名平假名不同的算同名；同名的保持入库先后。
+ * 未挂歌的卡片以视频标题为名，排在所有歌之后，不混进歌名里。
  * 曲库没有读音，汉字和其他字符一样按字符编码排，各浏览器结果一致
  */
 function sortByTitle(songs: readonly Song[]) {
   return songs
-    .map((song) => ({ song, key: foldText(song.title) }))
-    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map((song) => ({
+      song,
+      group: song.unattached ? 1 : 0,
+      key: foldText(song.title),
+    }))
+    .sort(
+      (a, b) =>
+        a.group - b.group || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+    )
     .map(({ song }) => song);
 }
 
