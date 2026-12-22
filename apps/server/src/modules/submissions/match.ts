@@ -20,6 +20,13 @@ export function partText(videoTitle: string, partTitle: string, parts: number) {
     : videoTitle;
 }
 
+// compact 会丢掉团名里的符号，不能凭英文里的 me / love / joy 认出演唱者。
+const symbolGroups = new Map([
+  ["=love", /=\s*love(?![a-z])/iu],
+  ["≠me", /≠\s*me(?![a-z])/iu],
+  ["≒joy", /≒\s*joy(?![a-z])/iu],
+]);
+
 /**
  * 判断一首歌是否同时对上曲名和演唱者
  * - 曲名（或任一别名）按标题规则出现在文字中
@@ -28,16 +35,27 @@ export function partText(videoTitle: string, partTitle: string, parts: number) {
 function matches(song: SongIdentity, text: string) {
   const performers = song.artists;
   const body = compact(text);
-  if (
-    !performers.some((name) => {
-      const credit = compact(name);
-      return credit.length > 0 && body.includes(credit);
-    })
-  )
-    return false;
-  return [song.title, ...song.aliases].some((name) =>
-    matchesSongTitle(text, name, false, performers),
-  );
+  const hasTitle = (value: string) =>
+    [song.title, ...song.aliases].some((title) =>
+      matchesSongTitle(value, title, false, performers),
+    );
+  return performers.some((name) => {
+    const group = symbolGroups.get(name.normalize("NFKC").toLowerCase());
+    if (group) {
+      const normalized = text.normalize("NFKC");
+      if (!group.test(normalized)) return false;
+      // 三团都有同名曲，不能让一处团名同时充当歌名和署名。
+      const rest = normalized.replace(group, " ");
+      if (
+        song.title.normalize("NFKC").toLowerCase() ===
+        name.normalize("NFKC").toLowerCase()
+      )
+        return group.test(rest);
+      return hasTitle(rest);
+    }
+    const credit = compact(name);
+    return credit.length > 0 && body.includes(credit) && hasTitle(text);
+  });
 }
 
 /**

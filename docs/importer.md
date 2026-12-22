@@ -4,7 +4,7 @@
 
 ## 1. 目标与边界
 
-三个企划（LoveLive!、BanG Dream!、IDOL M@STER）的外部数据库给本站提供**歌曲基准**：一首歌叫什么、谁唱的、有哪些别名、属于哪个企划。导入程序只做一件事：**把基准里还没导入过的歌交给本站新建**。
+四个企划（LoveLive!、BanG Dream!、IDOL M@STER、符号系）的外部数据库给本站提供**歌曲基准**：一首歌叫什么、谁唱的、有哪些别名、属于哪个企划。导入程序只做一件事：**把基准里还没导入过的歌交给本站新建**。
 
 | 事情                                                  | 谁做                               |
 | ----------------------------------------------------- | ---------------------------------- |
@@ -34,6 +34,7 @@
 | IDOL M@STER | fujiwarahaji（`api.fujiwarahaji.me/v4`）   | fujiwarahaji 的一首歌（演唱者为它关联的偶像）    | `fujiwarahaji:music:<songId>`             |
 | BanG Dream! | Bestdori（ガルパ）                         | 一首歌（固定一个乐队）                           | `bestdori:music:<id>`                     |
 | BanG Dream! | Moenotes（Our Notes，`metadata.bdon.moe`） | 一首歌；与 Bestdori 是同一首的并进 Bestdori 那首 | `moenotes:music:<id>`                     |
+| 符号系      | iTunes 日本区、SEKAIWEEK                   | 团体署名和规范化曲名相同的发行版本合并           | `ikonoijoy:music:<摘要>`                  |
 
 同一曲目的几个演唱版本用同曲组关联：导入程序给出组编号（如 `llfans:song:<songId>`），本站换算成 `songs.group_id`。
 
@@ -52,6 +53,7 @@ apps/importer/
       lovelive.ts     LL-Fans
       bandori.ts      Bestdori + Moenotes 与合并
       imas.ts         fujiwarahaji
+      ikonoijoy.ts    iTunes 日本区 + SEKAIWEEK
   test/               用保存的数据离线测试；worker.check.mjs 对真实的本站接口（PGlite）跑完整流程
 ```
 
@@ -99,7 +101,11 @@ interface ImportSong {
   - 分类：「偶像大师 › 品牌名」（如「偶像大师 › シンデレラガールズ」）。
   - 演唱者：每次读 `list?type=idol` 一次（全部偶像和声优），每个偶像一行，别名是 `cv`；没有声优的（vα-liv 的 3 人等）不交。2026-12-19 实测 260 行。
 
-**演唱者**：三个企划的目录都带上 `artists`（§3 开头），只用于 `artist:` 搜索。组合名、品牌名不交；声优名除去「CV. 」前缀外保留来源原文；同名（忽略大小写、全半角和空白）的行合并别名。演唱者对照每次整份交，不受「只读新歌」影响；本站按名字找，已有的不动。
+- **符号系**（`ikonoijoy`）：[iTunes Lookup](https://performance-partners.apple.com/search-api) 查日本区 =LOVE、≠ME、≒JOY 和イコノイジョイ四个艺人，按唱片编号分批查曲目，按歌曲署名归团。排除演唱会、伴奏、Overture、TV 短版和 THE FIRST TAKE。每次请求至少相隔 4 秒，429 等一分钟后重试。发行超过 30 天的批次缓存 30 天，其余缓存 1 天。
+  - [SEKAIWEEK](https://the0ries.com/ikonoijoycenter/) 按团体章节补未配信曲和标题别名，不把 Center 当歌手。两站同团同曲共用编号，取署名数组和规范化曲名的 JSON 的 SHA-256 前 32 个十六进制字符。上游实质改名或改署名可能产生新编号，预览时注意核对。
+  - 先运行 `pnpm importer run ikonoijoy --dry-run`。迁移后默认关闭，启用后每 24 小时采集。B 站自动挂歌要求保留团名符号，同名曲需要独立的曲名与署名。多首同时匹配留给人工处理。
+
+**演唱者**：LoveLive!、BanG Dream! 和偶像大师三个企划的目录都带上 `artists`（§3 开头），只用于 `artist:` 搜索。组合名、品牌名不交；声优名除去「CV. 」前缀外保留来源原文；同名（忽略大小写、全半角和空白）的行合并别名。演唱者对照每次整份交，不受「只读新歌」影响；本站按名字找，已有的不动。
 
 **只读新歌**：导入过的歌以后不再碰，所以采集前先问本站已有哪些编号（`/api/import/known`），LoveLive! 只读新曲目的页面、偶像大师只读新歌的详情，平时一次更新只有几次到几十次请求；只交新歌时目录带上 `total`（已导入的 + 这次的）。本地 `run` 没设本站地址或加 `--full` 时全部读。BanG Dream! 是整表下载，不受影响。
 

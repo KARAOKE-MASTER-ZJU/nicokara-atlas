@@ -2,6 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mergeSongs } from "../../../importer/src/sources/ikonoijoy.ts";
+import { searchCandidateGate } from "@atlas/shared/rules/search-rules";
+import { createKtvClient } from "../../dist/modules/ktv/client.js";
 import { toCatalog } from "../../../importer/src/sources/lovelive.ts";
 import { tokenHash } from "../../dist/modules/accounts/credentials.js";
 import { runDueSubscription } from "../../dist/modules/subscriptions/service.js";
@@ -801,4 +804,94 @@ test("信息不全从当前曲库读取：入库前没有跳转，增量采集�
     200,
   );
   assert.deepEqual((await call("GET", latestUrl)).body.incomplete, []);
+});
+
+test("符号系导入后，B 站订阅只挂署名明确的歌曲，KTV 保留伴奏分 P", async (t) => {
+  const title = "君の青に成る";
+  const bvid = "BV1aa411c7mA";
+  const parts = [
+    "【ニコカラ】君の青に成る Come On",
+    "【ニコカラ】≠ME 君の青に成る Off Vocal",
+    "【ニコカラ】≠ME 未知曲",
+    "【ニコカラ】≠ME - ≠ME",
+    "【ニコカラ】＝LOVE - 夢の続き",
+    "【ニコカラ】≒JOY - ロックスター様",
+  ];
+  assert.equal(searchCandidateGate(parts[1], "", title), "title");
+  assert.equal(searchCandidateGate("≠ME " + title + " MV", "", title), null);
+  const readers = {
+    async source() {
+      return { finished: true, items: [{ bvid, title: "ニコカラ 合集" }] };
+    },
+    async video() {
+      return {
+        bvid,
+        title: "ニコカラ 合集",
+        tags: ["ニコカラ"],
+        parts: parts.map((part, i) => ({
+          page: i + 1,
+          cid: 100 + i,
+          part,
+          duration: 180,
+        })),
+      };
+    },
+  };
+  const { db, call, importer, library } = await setup(readers);
+  t.after(() => db.end());
+  const songs = mergeSongs(
+    [
+      ["≠ME", title],
+      ["≠ME", "≠ME"],
+      ["=LOVE", "=LOVE"],
+      ["=LOVE", "夢の続き"],
+      ["≒JOY", "≒JOY"],
+      ["≒JOY", "ロックスター様"],
+    ].map(([artist, title]) => ({ artists: [artist], title, url: "" })),
+  );
+  const submit = () =>
+    importer("POST", "/import/catalogs", { source: "ikonoijoy", songs });
+  const received = await submit();
+  assert.equal(received.body.status, "pending", JSON.stringify(received.body));
+  assert.equal(
+    (await call("POST", "/import/catalogs/" + received.body.id + "/apply", {}))
+      .body.result.created,
+    6,
+  );
+  assert.equal((await submit()).body.newSongs, 0);
+  await call("POST", "/subscriptions", {
+    link: "https://space.bilibili.com/101",
+  });
+  await runDueSubscription(db, readers);
+  const doc = await library();
+  const videos = doc.videos.sort((a, b) => a.page - b.page);
+  assert.deepEqual(
+    videos.map((v) => doc.songs.find((s) => s.id === v.songId)?.title),
+    [undefined, title, undefined, "≠ME", "夢の続き", "ロックスター様"],
+  );
+  const off = videos[1];
+  assert.equal(off.status, "unreviewed");
+  assert.equal(off.vocal, "off");
+  const uuid = randomUUID();
+  const queued = [];
+  const client = createKtvClient({
+    platform: {
+      readRoom: async () => ({ uuid, queued, sung: [], singing: null }),
+      addSongs: async (_, items) => queued.push(...items),
+    },
+    verifyResource: async (url) =>
+      assert.equal(url, "https://www.bilibili.com/video/" + bvid + "/?p=2"),
+  });
+  await client.add({
+    roomId: "test",
+    uuid,
+    song: {
+      id: randomUUID(),
+      addedBy: "测试",
+      title: off.partTitle,
+      url: `https://www.bilibili.com/video/${off.bvid}/?p=${off.page}`,
+    },
+  });
+  assert.ok(queued[0].title.includes(title));
+  assert.ok(queued[0].url.endsWith("?p=2"));
 });
