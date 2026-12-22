@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import type { Collector, Http, ImportSong } from "../model.ts";
+import type { Collector, ImportSong } from "../model.ts";
+
+import { readItunes, trackUrl, type Track } from "../itunes.ts";
 
 const indexUrl = "https://the0ries.com/ikonoijoycenter/";
 const groups = new Map([
@@ -62,43 +64,11 @@ export function readSekai(html: string): Entry[] {
   return songs;
 }
 
-interface Album {
-  collectionId: number;
-  collectionName: string;
-  releaseDate: string;
-}
-interface Track extends Album {
-  kind: string;
-  artistId: number;
-  artistName: string;
-  trackId: number;
-  trackName: string;
-}
-
 const live =
   /イコノイフェス|特別公演|コンサート|ツアー|周年|you all are|\b(?:concert|tour|live|arena|video album)\b/i;
-async function lookup<T>(
-  http: Http,
-  ids: number[],
-  entity: "album" | "song",
-  cacheDays?: number,
-) {
-  const url = `https://itunes.apple.com/lookup?id=${ids.join(",")}&country=jp&entity=${entity}&limit=200&lang=ja_jp`;
-  const { results } = await http.json<{ results: T[] }>(url, { cacheDays });
-  if (!Array.isArray(results) || !results.length)
-    throw new Error("iTunes 返回空目录：" + url);
-  return results;
-}
-
 function fromTrack(t: Track): Entry[] {
   const artist = groups.get(t.artistId);
-  if (
-    t.kind !== "song" ||
-    !artist ||
-    t.artistName.normalize("NFKC") !== artist ||
-    live.test(t.collectionName)
-  )
-    return [];
+  if (!artist || t.artistName.normalize("NFKC") !== artist) return [];
   const title = t.trackName.replace(/\s*\(Full Size\)$/i, "").trim();
   if (
     !title ||
@@ -111,11 +81,7 @@ function fromTrack(t: Track): Entry[] {
     {
       title,
       artists: [artist],
-      url:
-        "https://music.apple.com/jp/album/" +
-        t.collectionId +
-        "?i=" +
-        t.trackId,
+      url: trackUrl(t),
     },
   ];
 }
@@ -168,36 +134,8 @@ export const ikonoijoy: Collector = {
   name: "符号系",
   async collect(http, onProgress) {
     const sekai = readSekai(await http.text(indexUrl));
-    const albums = new Map<number, Album>();
-    for (const id of groups.keys()) {
-      const rows = await lookup<Album>(http, [id], "album");
-      const records = rows.filter(
-        (a) => a.collectionId && !live.test(a.collectionName),
-      );
-      if (!records.length) throw new Error("iTunes 未查到专辑：" + id);
-      for (const a of records) albums.set(a.collectionId, a);
-    }
-    const entries: Entry[] = [];
-    // 按编号排序，减少新发行和热度排序变化造成的缓存失效。近期和预发行盘每天重查。
-    const sorted = [...albums.values()].sort(
-      (a, b) => a.collectionId - b.collectionId,
-    );
-    const total = Math.ceil(sorted.length / 8);
-    onProgress({ done: 0, total });
-    for (let i = 0; i < sorted.length; i += 8) {
-      const batch = sorted.slice(i, i + 8);
-      const old = batch.every(
-        (a) => Date.parse(a.releaseDate) < Date.now() - 30 * 86400000,
-      );
-      const tracks = await lookup<Track>(
-        http,
-        batch.map((a) => a.collectionId),
-        "song",
-        old ? 30 : 1,
-      );
-      entries.push(...tracks.flatMap(fromTrack));
-      onProgress({ done: i / 8 + 1, total });
-    }
+    const tracks = await readItunes(http, groups.keys(), live, onProgress);
+    const entries = tracks.flatMap(fromTrack);
     if (!entries.length) throw new Error("iTunes 没有可收录的歌曲");
     return {
       source: "ikonoijoy",
