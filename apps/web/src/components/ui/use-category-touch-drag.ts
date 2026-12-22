@@ -22,7 +22,7 @@ function createTouchGhost(row: HTMLElement, checked: boolean) {
   const ghost = row.cloneNode(true) as HTMLElement;
   ghost
     .querySelectorAll(
-      ".tree-guide, .branch-toggle, .branch-spacer, .row-edit, .collapsed-dot",
+      ".tree-guide, .branch-toggle, .branch-spacer, .row-exclude, .row-edit, .collapsed-dot, .collapsed-exclude",
     )
     .forEach((element) => element.remove());
   const checkbox = ghost.querySelector("input");

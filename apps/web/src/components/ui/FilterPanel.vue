@@ -17,12 +17,14 @@ const props = defineProps<{
   counts: ReadonlyMap<FilterDimension, number>;
   groups: readonly FilterOptionGroup[];
   selected: ReadonlySet<string>;
+  excluded: ReadonlySet<string>;
   inDrawer: boolean;
   editor?: FilterPanelEditor;
 }>();
 const emit = defineEmits<{
   dimension: [id: FilterDimension];
   toggle: [id: string, checked: boolean];
+  exclude: [id: string, excluded: boolean];
   clear: [];
 }>();
 const filterQuery = defineModel<string>({ required: true });
@@ -31,6 +33,13 @@ const tabs = useTemplateRef("tabs");
 const optionCount = computed(() =>
   props.groups.reduce((total, group) => total + group.labels.length, 0),
 );
+const footerSummary = computed(() => {
+  const included = props.selected.size;
+  const removed = props.excluded.size;
+  if (included && removed) return `已选 ${included} · 排除 ${removed}`;
+  if (removed) return `已排除 ${removed} 项`;
+  return `已选 ${included} 项`;
+});
 const editing = computed(() => !!props.editor);
 
 // 分类树的折叠状态只在面板里，默认全部展开；搜索时总是展开，免得搜到的项被藏起来
@@ -103,7 +112,7 @@ function dragStart(event: DragEvent, label: FilterOption) {
   const ghost = row.cloneNode(true) as HTMLElement;
   ghost
     .querySelectorAll(
-      ".tree-guide, .branch-toggle, .branch-spacer, .row-edit, .collapsed-dot",
+      ".tree-guide, .branch-toggle, .branch-spacer, .row-exclude, .row-edit, .collapsed-dot, .collapsed-exclude",
     )
     .forEach((element) => element.remove());
   const checkbox = ghost.querySelector("input");
@@ -160,6 +169,22 @@ function hiddenSelected(labels: readonly FilterOption[]) {
   });
   return marked;
 }
+/** 折叠起来的上级里有没有被排除的下级（有就在名字旁点一条短横，免得排除项被藏起来找不到） */
+function hiddenExcluded(labels: readonly FilterOption[]) {
+  const marked = new Set<string>();
+  if (searching.value) return marked;
+  labels.forEach((label, index) => {
+    if (!label.hasChildren || !collapsed.value.has(label.id)) return;
+    for (const below of labels.slice(index + 1)) {
+      if (below.depth <= label.depth) break;
+      if (props.excluded.has(below.id)) {
+        marked.add(label.id);
+        break;
+      }
+    }
+  });
+  return marked;
+}
 /** 这一组里有没有带下级的项：都没有时省掉左侧箭头那一列 */
 const branched = (labels: readonly FilterOption[]) =>
   labels.some((label) => label.hasChildren);
@@ -205,8 +230,13 @@ function onTabKey(event: KeyboardEvent) {
   );
 }
 function choose(event: Event, id: string) {
-  if (event.currentTarget instanceof HTMLInputElement)
-    emit("toggle", id, event.currentTarget.checked);
+  if (!(event.currentTarget instanceof HTMLInputElement)) return;
+  if (props.excluded.has(id)) {
+    event.currentTarget.checked = false;
+    emit("exclude", id, false);
+    return;
+  }
+  emit("toggle", id, event.currentTarget.checked);
 }
 /** 新建了分类：列出全部分类，把新的那一行滚到看得见的地方（焦点留在输入框，方便接着建） */
 function categoryCreated(id: string) {
@@ -294,6 +324,7 @@ function categoryCreated(id: string) {
             :key="label.id"
             class="filter-row"
             :class="{
+              'is-excluded': excluded.has(label.id),
               'filter-drop': editor?.highlighted(label.id) === 'inside',
               'drop-before': editor?.highlighted(label.id) === 'before',
               'drop-after': editor?.highlighted(label.id) === 'after',
@@ -356,11 +387,16 @@ function categoryCreated(id: string) {
                   label.songs +
                   ' 首曲目，' +
                   label.resources +
-                  ' 个资源'
+                  ' 个资源' +
+                  (excluded.has(label.id) ? '，已排除' : '')
                 "
                 :data-filter="label.id"
                 :checked="selected.has(label.id)"
-                :disabled="!label.songs && !selected.has(label.id)"
+                :disabled="
+                  !label.songs &&
+                  !selected.has(label.id) &&
+                  !excluded.has(label.id)
+                "
                 @change="choose($event, label.id)"
               />
               <span class="filter-name"
@@ -376,11 +412,34 @@ function categoryCreated(id: string) {
                 class="collapsed-dot"
                 title="收起的下级里有已选项"
               ></span>
+              <span
+                v-if="hiddenExcluded(group.labels).has(label.id)"
+                class="collapsed-exclude"
+                title="收起的下级里有排除项"
+              ></span>
               <small aria-hidden="true"
                 >{{ label.songs }}<span class="count-sep">/</span
                 >{{ label.resources }}</small
               >
             </label>
+            <button
+              type="button"
+              class="row-exclude"
+              :data-exclude-filter="label.id"
+              :aria-label="
+                (excluded.has(label.id) ? '取消排除：' : '排除：') + label.name
+              "
+              :aria-pressed="excluded.has(label.id)"
+              :title="excluded.has(label.id) ? '取消排除' : '排除'"
+              :disabled="
+                !label.songs &&
+                !selected.has(label.id) &&
+                !excluded.has(label.id)
+              "
+              @click="emit('exclude', label.id, !excluded.has(label.id))"
+            >
+              <AtlasIcon name="ban" />
+            </button>
             <button
               v-if="editor?.editable(label.id)"
               type="button"
@@ -401,12 +460,12 @@ function categoryCreated(id: string) {
       </div>
     </div>
     <footer v-if="!inDrawer" class="filter-footer">
-      <span>已选 {{ selected.size }} 项</span>
+      <span>{{ footerSummary }}</span>
       <button
         type="button"
         class="text-button"
         data-clear-filters
-        :disabled="!selected.size && !filterQuery"
+        :disabled="!selected.size && !excluded.size && !filterQuery"
         @click="emit('clear')"
       >
         清空
@@ -532,13 +591,17 @@ function categoryCreated(id: string) {
   .filter-row + .filter-row {
     margin-block-start: 1px;
   }
-  .filter-row:hover:not(:has(input:disabled, input:checked)) {
+  .filter-row:hover:not(:has(input:disabled, input:checked), .is-excluded) {
     background: var(--hover);
   }
   .filter-row:has(input:checked) {
     background: var(--accent-soft);
     color: var(--accent);
     font-weight: 600;
+  }
+  .filter-row.is-excluded {
+    background: var(--hover);
+    color: var(--muted);
   }
   .filter-row:has(input:disabled) {
     color: color-mix(in srgb, var(--muted) 70%, var(--surface));
@@ -616,6 +679,14 @@ function categoryCreated(id: string) {
     border-radius: 999px;
     background: var(--accent);
   }
+  .collapsed-exclude {
+    flex: none;
+    inline-size: 7px;
+    block-size: 2px;
+    margin-inline-start: -2px;
+    border-radius: 999px;
+    background: var(--secondary);
+  }
   /* 放进这一行做下级：整行实线框住 */
   .filter-row.filter-drop {
     background: var(--accent-soft);
@@ -628,7 +699,7 @@ function categoryCreated(id: string) {
   .filter-drop .count-sep {
     color: var(--accent);
   }
-  .filter-drop .row-edit {
+  .filter-drop :is(.row-edit, .row-exclude) {
     visibility: hidden;
   }
   /* 被拖走的那一行：原位留一个浅灰空槽 */
@@ -639,18 +710,23 @@ function categoryCreated(id: string) {
   .drag-source > :not(.tree-guide) {
     opacity: 0.24;
   }
-  .drag-source .row-edit {
+  .drag-source :is(.row-edit, .row-exclude) {
     visibility: hidden;
   }
   /* 拖动时不显示悬停效果：浏览器拖动期间悬停状态停在按下时的那一行，会盖住空槽 */
   .drag-active
-    .filter-row:hover:not(.filter-drop, .drag-source, :has(input:checked)) {
+    .filter-row:hover:not(
+      .filter-drop,
+      .drag-source,
+      :has(input:checked),
+      .is-excluded
+    ) {
     background: transparent;
   }
   .drag-active .filter-row.drag-source:hover {
     background: var(--subtle);
   }
-  .drag-active .filter-row:hover .row-edit {
+  .drag-active .filter-row:hover :is(.row-edit, .row-exclude) {
     background: transparent;
     box-shadow: none;
     color: color-mix(in srgb, var(--muted) 60%, var(--surface));
@@ -738,13 +814,19 @@ function categoryCreated(id: string) {
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8 3 3 6-6'/%3E%3C/svg%3E")
       center / 11px no-repeat;
   }
+  .filter-row.is-excluded .filter-option input[type="checkbox"] {
+    border-color: var(--secondary);
+    background: var(--secondary)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E")
+      center / 11px no-repeat;
+  }
   .filter-option input:focus-visible {
     outline: none;
   }
   .filter-option small {
     flex: none;
     margin-inline-start: auto;
-    padding-inline-start: 8px;
+    padding-inline-start: 6px;
     font-size: 11.5px;
     font-weight: 400;
     font-variant-numeric: tabular-nums;
@@ -760,6 +842,9 @@ function categoryCreated(id: string) {
     color: var(--accent);
     opacity: 0.85;
   }
+  .filter-row.is-excluded .filter-option small {
+    color: var(--secondary);
+  }
   .filter-row:has(input:disabled) .filter-option small {
     color: inherit;
   }
@@ -769,13 +854,18 @@ function categoryCreated(id: string) {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .filter-row.is-excluded .filter-name {
+    text-decoration: line-through;
+    color: var(--muted);
+  }
   .filter-name mark {
     padding-inline: 1px;
     border-radius: 2px;
     background: color-mix(in srgb, var(--accent) 16%, transparent);
     color: inherit;
   }
-  /* 编辑按钮：平时淡化，悬停这一行或聚焦时浮起 */
+  /* 排除按钮与编辑按钮：平时淡化，悬停这一行或聚焦时浮起 */
+  .row-exclude,
   .row-edit {
     flex: none;
     display: inline-flex;
@@ -784,22 +874,45 @@ function categoryCreated(id: string) {
     inline-size: 22px;
     block-size: 22px;
     min-block-size: 0;
-    margin-inline: 2px -3px;
+    margin-inline: 2px -2px;
     padding: 0;
     border: 0;
     border-radius: 5px;
     background: transparent;
-    color: color-mix(in srgb, var(--muted) 60%, var(--surface));
+    color: color-mix(in srgb, var(--muted) 56%, var(--surface));
+  }
+  .row-edit {
+    margin-inline-end: -3px;
+  }
+  .row-exclude svg {
+    inline-size: 13.5px;
+    block-size: 13.5px;
   }
   .row-edit svg {
     inline-size: 13px;
     block-size: 13px;
   }
+  .row-exclude:disabled {
+    opacity: 0.28;
+    cursor: not-allowed;
+  }
+  .filter-row:hover .row-exclude:not(:disabled),
+  .row-exclude:focus-visible,
   .filter-row:hover .row-edit,
   .row-edit:focus-visible {
     background: var(--surface);
     color: var(--secondary);
     box-shadow: 0 1px 2px rgb(16 24 40 / 0.08);
+  }
+  .filter-row.is-excluded .row-exclude {
+    color: var(--secondary);
+  }
+  .filter-row.is-excluded:hover .row-exclude {
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .filter-row:has(input:checked) .row-exclude {
+    color: color-mix(in srgb, var(--accent) 55%, var(--surface));
   }
   .filter-row:has(input:checked) .row-edit {
     color: var(--accent);
@@ -814,6 +927,10 @@ function categoryCreated(id: string) {
   .in-drawer .filter-row {
     min-block-size: 40px;
   }
+  .in-drawer .row-exclude {
+    inline-size: 26px;
+    block-size: 26px;
+  }
 
   @media (max-width: 960px) {
     /* 窄屏内联面板（编辑模式）：高度给选项列表本身，避免被上方搜索与新建行挤成一行 */
@@ -822,6 +939,10 @@ function categoryCreated(id: string) {
     }
     .filter-panel:not(.in-drawer) .filter-options {
       max-block-size: clamp(220px, 38svh, 320px);
+    }
+    .filter-panel:not(.in-drawer) :is(.row-exclude, .row-edit) {
+      inline-size: 24px;
+      block-size: 24px;
     }
   }
   @media (max-width: 395px) {
@@ -852,7 +973,8 @@ function categoryCreated(id: string) {
       border: revert;
       background: revert;
     }
-    .filter-option input[type="checkbox"]:checked {
+    .filter-option input[type="checkbox"]:checked,
+    .filter-row.is-excluded .filter-option input[type="checkbox"] {
       border-color: revert;
       background: revert;
     }

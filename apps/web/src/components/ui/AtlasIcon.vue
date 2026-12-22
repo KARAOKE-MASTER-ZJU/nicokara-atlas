@@ -2,6 +2,7 @@
 import {
   Activity,
   ArrowDownWideNarrow,
+  Ban,
   ChevronLeft,
   ChevronRight,
   LogIn,
@@ -71,6 +72,7 @@ const icons = {
   user: User,
   more: Ellipsis,
   stop: Square,
+  ban: Ban,
 };
 
 const props = defineProps<{ name: keyof typeof icons }>();

@@ -51,6 +51,7 @@ const {
   query,
   filterQuery,
   selected,
+  excluded,
   dimension,
   currentGroups,
   dimensionCounts,
@@ -69,6 +70,7 @@ const {
   setShowEmpty,
   chooseDimension,
   chooseFilter,
+  excludeFilter,
   clearFilters,
   toggle,
   toggleAll,
@@ -130,10 +132,12 @@ defineExpose({ resetAfterRestore, locateSong });
           :counts="dimensionCounts"
           :groups="currentGroups"
           :selected="selected"
+          :excluded="excluded"
           :in-drawer="narrow && !inlineFilters"
           :editor="filterEditor"
           @dimension="chooseDimension"
           @toggle="chooseFilter"
+          @exclude="excludeFilter"
           @clear="clearFilters"
         >
           <template v-if="account.canCurate" #creator="{ created }"
@@ -179,7 +183,11 @@ defineExpose({ resetAfterRestore, locateSong });
           >
             <AtlasIcon name="filter" />{{
               inlineFilters ? (showFilters ? "收起筛选" : "展开筛选") : "筛选"
-            }}{{ selected.size ? " · " + selected.size : "" }}
+            }}{{
+              selected.size + excluded.size
+                ? " · " + (selected.size + excluded.size)
+                : ""
+            }}
           </button>
           <CatalogSearch v-model="query" :index="edit.index" />
         </div>
@@ -190,10 +198,19 @@ defineExpose({ resetAfterRestore, locateSong });
             :key="chip.id"
             type="button"
             class="filter-chip"
-            :aria-label="'移除筛选：' + chip.name"
-            @click="chooseFilter(chip.id, false)"
+            :class="{ 'is-excluded': chip.excluded }"
+            :aria-label="
+              (chip.excluded ? '取消排除：' : '移除筛选：') + chip.name
+            "
+            @click="
+              chip.excluded
+                ? excludeFilter(chip.id, false)
+                : chooseFilter(chip.id, false)
+            "
           >
-            {{ chip.name }} <span aria-hidden="true">×</span>
+            <span v-if="chip.excluded" class="chip-prefix">排除</span>
+            <span class="chip-name">{{ chip.name }}</span>
+            <span aria-hidden="true">×</span>
           </button>
           <button
             type="button"
@@ -435,12 +452,33 @@ defineExpose({ resetAfterRestore, locateSong });
     min-inline-size: 0;
   }
   .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     min-block-size: 28px;
     max-inline-size: 100%;
     padding: 4px 10px;
     border-color: var(--accent-border);
     background: var(--accent-soft);
     color: var(--accent);
+  }
+  .filter-chip .chip-name {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .filter-chip.is-excluded {
+    border-color: var(--field-line);
+    background: var(--subtle);
+    color: var(--secondary);
+  }
+  .filter-chip.is-excluded .chip-prefix {
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .filter-chip.is-excluded .chip-name {
+    text-decoration: line-through;
   }
 
   :is(.results-toolbar, .library-view-tools) {

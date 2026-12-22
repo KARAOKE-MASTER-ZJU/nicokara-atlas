@@ -26,10 +26,15 @@ export function useCatalogBrowse(
   mayHideEmpty: () => boolean = () => true,
 ) {
   const query = ref("");
-  // 侧栏筛选项的搜索词；已选项只在页面里（不写进网址），换曲库后不认识的会去掉
+  // 侧栏筛选项的搜索词；已选项和排除项只在页面里（不写进网址），换曲库后不认识的会去掉。
+  // 同一项不会既选中又排除
   const filterQuery = ref("");
   const selection = ref<string[]>([]);
+  const exclusion = ref<string[]>([]);
   const selected = computed(() => new Set(selection.value));
+  const excluded = computed(() => new Set(exclusion.value));
+  const filtered = computed(() => [...selection.value, ...exclusion.value]);
+  const chosen = computed(() => new Set(filtered.value));
   const dimension = ref<FilterDimension>("categories");
   let dimensionChosen = false;
   const page = ref(1);
@@ -54,15 +59,10 @@ export function useCatalogBrowse(
   const unfiltered = computed(() => withoutEmpty(everything.value));
   const hasQuery = computed(() => Boolean(query.value.trim()));
 
-  function searchAll(ids: readonly string[]) {
-    return ids.length || hasQuery.value
-      ? project(searchCatalog(index(), query.value, ids))
+  function searchAll(ids: readonly string[], without: readonly string[]) {
+    return ids.length || without.length || hasQuery.value
+      ? project(searchCatalog(index(), query.value, ids, without))
       : everything.value;
-  }
-  function findResults(ids: readonly string[]) {
-    return ids.length || hasQuery.value
-      ? withoutEmpty(searchAll(ids))
-      : unfiltered.value;
   }
   /**
    * 筛选项上的数字按显示出来的歌算；被隐藏的歌都没有资源、都带「无可用资源」，
@@ -82,9 +82,11 @@ export function useCatalogBrowse(
     ),
   );
 
-  const allMatches = computed(() => searchAll(selection.value));
+  const allMatches = computed(() =>
+    searchAll(selection.value, exclusion.value),
+  );
   const results = computed(() =>
-    selection.value.length || hasQuery.value
+    filtered.value.length || hasQuery.value
       ? withoutEmpty(allMatches.value)
       : unfiltered.value,
   );
@@ -120,7 +122,7 @@ export function useCatalogBrowse(
 
   const dimensionCounts = computed(() => {
     const counts = new Map<FilterDimension, number>();
-    for (const id of selection.value) {
+    for (const id of filtered.value) {
       const facet = index().facets.get(id);
       if (!facet) continue;
       const key = dimensionOf(facet);
@@ -128,17 +130,19 @@ export function useCatalogBrowse(
     }
     return counts;
   });
-  const countsForGroup = computed(() =>
+  const countsForFacet = computed(() =>
     countFilterOptions(
       index().facets,
       selection.value,
+      exclusion.value,
       results.value === unfiltered.value
         ? baseline.value
         : countsFor(results.value, hiddenEmpty.value),
-      (ids) => {
-        const shown = findResults(ids);
-        if (shown === unfiltered.value) return baseline.value;
-        return countsFor(shown, searchAll(ids).length - shown.length);
+      (ids, without) => {
+        const matches = searchAll(ids, without);
+        if (matches === everything.value) return baseline.value;
+        const shown = withoutEmpty(matches);
+        return countsFor(shown, matches.length - shown.length);
       },
     ),
   );
@@ -146,17 +150,19 @@ export function useCatalogBrowse(
     makeFilterGroups(
       index().facets,
       index().tree,
-      selected.value,
+      chosen.value,
       filterQuery.value,
       dimension.value,
       baseline.value,
-      { countsForGroup: countsForGroup.value, editing: editing() },
+      { countsForFacet: countsForFacet.value, editing: editing() },
     ),
   );
   const chips = computed(() =>
-    selection.value.flatMap((id) => {
+    filtered.value.flatMap((id) => {
       const facet = index().facets.get(id);
-      return facet ? [{ id, name: facet.name }] : [];
+      return facet
+        ? [{ id, name: facet.name, excluded: excluded.value.has(id) }]
+        : [];
     }),
   );
 
@@ -164,7 +170,7 @@ export function useCatalogBrowse(
     if (
       editing() ||
       dimensionChosen ||
-      selection.value.length ||
+      filtered.value.length ||
       filterQuery.value.trim() ||
       hasQuery.value ||
       currentGroups.value.length
@@ -176,7 +182,7 @@ export function useCatalogBrowse(
         makeFilterGroups(
           index().facets,
           index().tree,
-          selected.value,
+          chosen.value,
           filterQuery.value,
           item.id,
           baseline.value,
@@ -190,12 +196,13 @@ export function useCatalogBrowse(
   watch(pageCount, (value) => {
     page.value = Math.min(page.value, value);
   });
-  // 曲库变了（保存、删除或合并分类）后，不认识的已选项去掉
+  // 曲库变了（保存、删除或合并分类）后，不认识的已选项和排除项去掉
   watch(
     () => index().facets,
     (facets) => {
-      if (selection.value.some((id) => !facets.has(id)))
-        selection.value = selection.value.filter((id) => facets.has(id));
+      for (const list of [selection, exclusion])
+        if (list.value.some((id) => !facets.has(id)))
+          list.value = list.value.filter((id) => facets.has(id));
     },
   );
 
@@ -203,10 +210,19 @@ export function useCatalogBrowse(
     dimensionChosen = true;
     dimension.value = next;
   }
+  const withItem = (list: readonly string[], id: string, present: boolean) =>
+    present
+      ? [...new Set([...list, id])]
+      : list.filter((value) => value !== id);
   function chooseFilter(id: string, checked: boolean) {
-    selection.value = checked
-      ? [...new Set([...selection.value, id])]
-      : selection.value.filter((value) => value !== id);
+    selection.value = withItem(selection.value, id, checked);
+    if (checked) exclusion.value = withItem(exclusion.value, id, false);
+    page.value = 1;
+  }
+  /** 排除一项或取消排除；排除时同时取消它的选中 */
+  function excludeFilter(id: string, value: boolean) {
+    exclusion.value = withItem(exclusion.value, id, value);
+    if (value) selection.value = withItem(selection.value, id, false);
     page.value = 1;
   }
   function setShowEmpty(value: boolean) {
@@ -216,15 +232,16 @@ export function useCatalogBrowse(
   }
   function clearFilters() {
     selection.value = [];
+    exclusion.value = [];
     filterQuery.value = "";
     page.value = 1;
   }
-  /** 分类合并后，选着的被合并分类换成合并进去的那个 */
+  /** 分类合并后，选着或排除着的被合并分类换成合并进去的那个；那个已经选中或排除时保持它的状态 */
   function replaceFilter(source: string, target: string) {
-    if (selection.value.includes(source))
-      selection.value = [
-        ...new Set(selection.value.map((id) => (id === source ? target : id))),
-      ];
+    const next = chosen.value.has(target) ? [] : [target];
+    for (const list of [selection, exclusion])
+      if (list.value.includes(source))
+        list.value = list.value.flatMap((id) => (id === source ? next : [id]));
   }
   function resizePage(value: number) {
     if (!pageSizes.includes(value)) return;
@@ -252,6 +269,7 @@ export function useCatalogBrowse(
     query,
     filterQuery,
     selected,
+    excluded,
     dimension,
     currentGroups,
     dimensionCounts,
@@ -270,6 +288,7 @@ export function useCatalogBrowse(
     setShowEmpty,
     chooseDimension,
     chooseFilter,
+    excludeFilter,
     clearFilters,
     replaceFilter,
     resizePage,

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { effectScope, nextTick, shallowRef } from "vue";
 import { matchesSongTitle } from "@atlas/shared/rules/search-rules";
 import {
   formatSearchFilter,
@@ -32,6 +33,7 @@ import {
   withAncestors,
 } from "../src/domain/catalog/categories.ts";
 import { songCredits } from "../src/domain/catalog/credits.ts";
+import { useCatalogBrowse } from "../src/features/catalog/use-catalog-browse.ts";
 import { searchMoveTargets } from "../src/domain/library/move-resource.ts";
 import { bilibiliPlaybackTarget } from "../src/domain/catalog/playback.ts";
 import { resourceDisplayTitle } from "../src/domain/catalog/resources.ts";
@@ -193,24 +195,86 @@ test("不认识的筛选项（旧版本留下的标签 id、已删除的分类�
   assert.deepEqual(songs("series-a", c("series-b")), ["sb"]);
 });
 
-const count = (ids, query = "") =>
-  countFacets(catalog, searchCatalog(catalog, query, ids));
+test("排除：带任意一个被排除项的歌和资源都去掉，再和选中的组合", () => {
+  const rows = (selected, excluded, query = "") =>
+    searchCatalog(catalog, query, selected, excluded).map(
+      ({ song, resources }) => [song.id, resources.map(({ id }) => id)],
+    );
+  assert.deepEqual(
+    rows([], [c("project-a")]).map(([id]) => id),
+    ["sb", "sd"],
+    "排除上级分类，挂着它的下级的歌一起去掉",
+  );
+  assert.deepEqual(rows([], [c("project-a"), c("series-b")]), [["sd", ["d1"]]]);
+  assert.deepEqual(rows([c("series-a")], [c("project-a")]), [["sd", ["d1"]]]);
+  assert.deepEqual(
+    rows([], ["vocal:off"]),
+    [
+      ["sa", ["a3"]],
+      ["sc", ["c1"]],
+    ],
+    "只去掉带这一项的资源；资源一个不剩的歌不列出",
+  );
+  assert.deepEqual(rows([c("series-a"), "vocal:off"], ["uploader:2"]), [
+    ["sa", ["a1"]],
+    ["sd", ["d1"]],
+  ]);
+  assert.deepEqual(rows([], ["vocal:on", "uploader:1"]), [["sa", ["a2"]]]);
+  assert.deepEqual(
+    rows([], ["uploader:2"], "备用资源"),
+    [],
+    "被排除的资源不再让歌命中搜索词",
+  );
+  assert.deepEqual(rows([], [c("deleted")]), rows([], []));
+});
+
+// 一首有资源，一首的资源全部失效，一首本来就没有资源
+const sparse = indexCatalog({
+  version: "1",
+  categories: [],
+  uploaders: [],
+  songs: [
+    song("full", "有资源", [], []),
+    song("expired", "全部失效", [], []),
+    song("empty", "没有资源", [], []),
+  ],
+  videos: [
+    video("f1", "full", "伴奏", { vocal: "off" }),
+    video("x1", "expired", "失效伴奏", { vocal: "off", available: false }),
+  ],
+});
+
+test("排除资源层面的项不影响本来就没有资源的歌；排除「无可用资源」去掉没有可用资源的歌", () => {
+  const listed = (...excluded) =>
+    searchCatalog(sparse, "", [], excluded).map(({ song }) => song.id);
+  assert.deepEqual(listed("vocal:off"), ["empty"]);
+  assert.deepEqual(listed("unavailable"), ["full", "empty"]);
+  assert.deepEqual(listed("unrecorded"), ["full"]);
+});
+
+const count = (ids, query = "", excluded = []) =>
+  countFacets(catalog, searchCatalog(catalog, query, ids, excluded));
 const baseline = count([]);
-function options(dimension, ids, { query = "", filter = "" } = {}) {
-  const countsForGroup = countFilterOptions(
+function options(
+  dimension,
+  ids,
+  { query = "", filter = "", excluded = [] } = {},
+) {
+  const countsForFacet = countFilterOptions(
     catalog.facets,
     ids,
-    count(ids, query),
-    (next) => count(next, query),
+    excluded,
+    count(ids, query, excluded),
+    (selected, without) => count(selected, query, without),
   );
   return makeFilterGroups(
     catalog.facets,
     catalog.tree,
-    new Set(ids),
+    new Set([...ids, ...excluded]),
     filter,
     dimension,
     baseline,
-    { countsForGroup },
+    { countsForFacet },
   ).flatMap((group) => group.labels);
 }
 const ids = (labels) => labels.map((label) => label.id);
@@ -281,6 +345,112 @@ test("每项的数字去掉它自己所在的组来算；零结果行保留", ()
     ["uploader:1", 3, 3],
     ["uploader:2", 1, 0],
   ]);
+});
+
+test("被排除项的数字是它自己排掉了多少，其余项按当前结果计", () => {
+  const songCounts = (...args) =>
+    Object.fromEntries(options(...args).map(({ id, songs }) => [id, songs]));
+  assert.deepEqual(
+    songCounts("categories", [], { excluded: [c("project-a"), c("series-b")] }),
+    { [c("project-a")]: 2, [c("series-a")]: 1, [c("series-b")]: 1 },
+  );
+  const attributes = songCounts("attributes", ["vocal:on"], {
+    excluded: ["status:unreviewed"],
+  });
+  assert.equal(attributes["status:unreviewed"], 1, "选中的照常算");
+  assert.equal(attributes["status:reviewed"], 1);
+  assert.equal(attributes["vocal:on"], 1);
+  assert.equal(attributes["vocal:off"], 3, "选中的那一组仍然去掉自己来算");
+});
+
+/** 曲库页的筛选状态；index 可以换成另一份曲库 */
+function browsing(t, initial = catalog) {
+  const index = shallowRef(initial);
+  const scope = effectScope();
+  t.after(() => scope.stop());
+  const browse = scope.run(() =>
+    useCatalogBrowse(
+      (rows) => rows,
+      () => index.value,
+      () => false,
+    ),
+  );
+  return {
+    index,
+    browse,
+    state: () => [[...browse.selected.value], [...browse.excluded.value]],
+    listed: () => browse.results.value.map(({ song }) => song.id),
+  };
+}
+
+test("筛选项在不筛、只看、排除之间切换，同一项不会两边都有", (t) => {
+  const { browse, state, listed } = browsing(t);
+  browse.excludeFilter(c("project-a"), true);
+  browse.chooseFilter(c("series-a"), true);
+  browse.excludeFilter("uploader:2", true);
+  assert.deepEqual(state(), [[c("series-a")], [c("project-a"), "uploader:2"]]);
+  assert.deepEqual(listed(), ["sd"]);
+  assert.deepEqual(browse.chips.value, [
+    { id: c("series-a"), name: "组合 A", excluded: false },
+    { id: c("project-a"), name: "企划 A", excluded: true },
+    { id: "uploader:2", name: "上传者二", excluded: true },
+  ]);
+  assert.deepEqual(
+    [...browse.dimensionCounts.value],
+    [
+      ["categories", 2],
+      ["uploaders", 1],
+    ],
+  );
+
+  browse.chooseFilter(c("project-a"), true);
+  browse.excludeFilter(c("series-a"), true);
+  assert.deepEqual(state(), [[c("project-a")], ["uploader:2", c("series-a")]]);
+  browse.excludeFilter(c("series-a"), false);
+  assert.deepEqual(state(), [[c("project-a")], ["uploader:2"]]);
+  browse.clearFilters();
+  assert.deepEqual(state(), [[], []]);
+  assert.deepEqual(listed(), ["sa", "sb", "sc", "sd"]);
+});
+
+test("被排除的项在曲库里没有歌也列在面板里；换曲库后不认识的排除项去掉", async (t) => {
+  const { browse, index, state } = browsing(t);
+  browse.chooseDimension("attributes");
+  const rows = () =>
+    browse.currentGroups.value.flatMap((group) => ids(group.labels));
+  assert.ok(!rows().includes("status:pending"));
+  browse.excludeFilter("status:pending", true);
+  assert.ok(rows().includes("status:pending"));
+  browse.excludeFilter(c("series-b"), true);
+  index.value = sparse;
+  await nextTick();
+  assert.deepEqual(state(), [[], ["status:pending"]]);
+});
+
+test("合并分类后排除项换成合并目标；目标已经选中或排除时保持目标的状态", (t) => {
+  const { browse, state } = browsing(t);
+  const [source, target] = [c("series-a"), c("series-b")];
+  browse.excludeFilter(source, true);
+  browse.replaceFilter(source, target);
+  assert.deepEqual(state(), [[], [target]]);
+
+  browse.chooseFilter(source, true);
+  browse.replaceFilter(source, target);
+  assert.deepEqual(state(), [[], [target]], "目标原来是排除");
+
+  browse.chooseFilter(target, true);
+  browse.excludeFilter(source, true);
+  browse.replaceFilter(source, target);
+  assert.deepEqual(state(), [[target], []], "目标原来是选中");
+});
+
+test("默认隐藏没有资源的歌：排除「无可用资源」后不再提示还有没显示的", (t) => {
+  const { browse, listed } = browsing(t, sparse);
+  assert.deepEqual(listed(), ["full", "expired"]);
+  assert.equal(browse.hiddenEmpty.value, 1);
+  browse.excludeFilter("unrecorded", true);
+  assert.deepEqual(listed(), ["full"]);
+  assert.equal(browse.hiddenEmpty.value, 0);
 });
 
 test("搜索匹配歌曲及资源标题，键入全角词仍能找到同一资源", () => {
