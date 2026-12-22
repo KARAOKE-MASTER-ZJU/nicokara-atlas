@@ -113,6 +113,7 @@ const none: ReadonlySet<string> = new Set();
  * 按关键词与筛选项筛选歌曲及其资源
  * - 同一筛选组内任选其一，不同组之间都要满足（见 facets.ts 的 selectionKey）
  * - 分类和「无可用资源」看歌曲，人声、审核状态、链接状态、UP 主看资源；不认识的筛选项忽略
+ * - 排除的筛选项：带任意一项的歌、资源都去掉；资源因此一个不剩的歌不列出，本来就没有资源的歌不受影响
  * - 歌曲自身可以命中全部词时列出所有符合筛选的资源，否则同一个版本必须补齐余下的词
  * - 每个词取结果中最靠前的命中层级，加总后再比曲名
  */
@@ -120,6 +121,7 @@ export function searchCatalog(
   index: CatalogIndex,
   query: string,
   selected: readonly string[],
+  excluded: readonly string[] = [],
 ): CatalogResult[] {
   const { terms, songs, uploaders, needsUploader } = compileQuery(index, query);
   const titleTerms = terms
@@ -141,6 +143,7 @@ export function searchCatalog(
       else score += tier;
     }
     const own = index.songFacets.get(song.id) ?? none;
+    if (excluded.some((id) => own.has(id))) continue;
     const missing = required.filter(
       (group) =>
         !group.some(({ id, scope }) => scope === "song" && own.has(id)),
@@ -160,6 +163,13 @@ export function searchCatalog(
           group.some(({ id, scope }) => scope === "resource" && facets.has(id)),
         );
       });
+    }
+    if (excluded.length && resources.length) {
+      resources = resources.filter((resource) => {
+        const facets = index.resourceFacets.get(resource.id) ?? none;
+        return !excluded.some((id) => facets.has(id));
+      });
+      if (!resources.length) continue;
     }
     if (resourceTerms.length) {
       const best = resourceTerms.map(() => Infinity);

@@ -215,26 +215,45 @@ export interface FilterOptionGroup {
 
 /**
  * 每个筛选项的数字按「去掉它自己所在的组」的筛选结果计，
- * 所以取交集时已选的项也不会因为是 0 而消失
- * @param countWith 按给定的已选项重新筛一遍得到的计数
+ * 所以取交集时已选的项也不会因为是 0 而消失；
+ * 被排除的项按「不排除它自己」的结果计，表示它排掉了多少
+ * @param countWith 按给定的已选项和排除项重新筛一遍得到的计数
  */
 export function countFilterOptions(
   facets: ReadonlyMap<string, Facet>,
   selected: readonly string[],
+  excluded: readonly string[],
   current: FilterCounts,
-  countWith: (ids: readonly string[]) => FilterCounts,
+  countWith: (
+    selected: readonly string[],
+    excluded: readonly string[],
+  ) => FilterCounts,
 ) {
   const groups = groupFilterSelections(facets, selected);
   const counts = new Map<string, FilterCounts>();
-  return (key: string) => {
+  const cached = (key: string, count: () => FilterCounts) => {
+    const value = counts.get(key) ?? count();
+    counts.set(key, value);
+    return value;
+  };
+  return (facet: Facet) => {
+    if (excluded.includes(facet.id))
+      return cached("excluded:" + facet.id, () =>
+        countWith(
+          selected,
+          excluded.filter((id) => id !== facet.id),
+        ),
+      );
+    const key = selectionKey(facet);
     const group = groups.get(key);
     if (!group) return current;
-    const cached = counts.get(key);
-    if (cached) return cached;
-    const excluded = new Set(group.map((facet) => facet.id));
-    const count = countWith(selected.filter((id) => !excluded.has(id)));
-    counts.set(key, count);
-    return count;
+    return cached(key, () => {
+      const own = new Set(group.map(({ id }) => id));
+      return countWith(
+        selected.filter((id) => !own.has(id)),
+        excluded,
+      );
+    });
   };
 }
 
@@ -243,8 +262,9 @@ export function countFilterOptions(
  * - 分类按树排列（同级按手动排序再按名字），有列出的下级时上级总是列出
  * - 人声、审核状态按固定顺序；UP 主按歌曲多少再按名字
  * - 曲库里有的项总是列出，当前结果里为 0 的只显示 0（面板里不可选），选了别的项也不会消失，免得列表跳动；
- *   已选的总是列出，方便取消；编辑模式列出全部
+ *   已选和被排除的总是列出，方便取消；编辑模式列出全部
  * @param tree 按树展开的分类（categoryTree）
+ * @param chosen 已选和被排除的筛选项
  */
 export function makeFilterGroups(
   facets: ReadonlyMap<string, Facet>,
@@ -254,16 +274,16 @@ export function makeFilterGroups(
   dimension: FilterDimension,
   baseline: FilterCounts,
   {
-    countsForGroup = () => baseline,
+    countsForFacet = () => baseline,
     editing = false,
   }: {
-    countsForGroup?: (key: string) => FilterCounts;
+    countsForFacet?: (facet: Facet) => FilterCounts;
     editing?: boolean;
   } = {},
 ): FilterOptionGroup[] {
   const terms = searchTerms(query);
   const option = (facet: Facet): FilterOption => {
-    const count = countsForGroup(selectionKey(facet));
+    const count = countsForFacet(facet);
     return {
       id: facet.id,
       name: facet.name,
