@@ -287,6 +287,46 @@ function matchesCreditedSongTitle(
   );
 }
 
+/**
+ * 自动挂歌要有独立的曲名和完整署名。一处「日向坂46」不能同时证明歌名《日向坂》，
+ * 同名曲《≠ME》则要在署名之外再出现一次。未署名的资源仍留给人工核对。
+ */
+export function matchesCreditedSong(
+  text: string,
+  title: string,
+  aliases: readonly string[],
+  artists: readonly string[],
+) {
+  const body = compact(text);
+  return artists.some((artist) => {
+    const credit = compact(artist);
+    if (!credit || !body.includes(credit)) return false;
+    const name = artist.normalize("NFKC").trim();
+    // compact 会丢掉团名前的数学符号，不能用 Come 中的 me 证明 ≠ME。
+    const signed = /^\p{Sm}/u.test(name);
+    const names = [title, ...aliases];
+    if (!signed && !names.some((n) => credit.includes(compact(n))))
+      return names.some((n) => matchesSongTitle(text, n, false, artists));
+
+    const pattern = signed
+      ? escapePattern(name[0]) +
+        String.raw`\s*` +
+        escapePattern(name.slice(1).trim()) +
+        String.raw`(?![a-z])`
+      : [...credit].map(escapePattern).join(String.raw`[\p{P}\p{S}\sー]*`);
+    const normalized = text.normalize("NFKC");
+    const token = new RegExp(pattern, "iu");
+    if (!token.test(normalized)) return false;
+    return names.some((n) => {
+      if (compact(n) === credit)
+        return token.test(normalized.replace(token, " "));
+      // 团名在主标题和分 P 重复出现也不能命中只占团名一部分的歌。
+      const rest = normalized.replace(new RegExp(pattern, "giu"), " ");
+      return matchesSongTitle(rest, n, false, artists);
+    });
+  });
+}
+
 export function matchedKaraokeKeywords(...fields: unknown[]) {
   return KARAOKE_KEYWORDS.filter((keyword) =>
     fields.some((field) => compact(field).includes(compact(keyword))),
