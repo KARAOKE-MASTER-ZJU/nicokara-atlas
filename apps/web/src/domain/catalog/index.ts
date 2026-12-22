@@ -4,7 +4,13 @@ import { catalogFacets, resourceFacets, songFacets } from "./facets.ts";
 import type { Facet } from "./facets.ts";
 import type { CatalogSnapshot, Category, Resource, Song } from "./model.ts";
 import { uploaderNames } from "./snapshot.ts";
-import { artistNameKey, compactText, exactName, foldPhrase } from "./text.ts";
+import {
+  artistNameKey,
+  compactText,
+  exactName,
+  foldPhrase,
+  foldText,
+} from "./text.ts";
 
 export interface IndexedText {
   readonly word: string;
@@ -35,6 +41,8 @@ export interface CatalogIndex {
   readonly songFacets: ReadonlyMap<string, ReadonlySet<string>>;
   readonly resourceFacets: ReadonlyMap<string, ReadonlySet<string>>;
   readonly songs: ReadonlyMap<string, Song>;
+  // 没有搜索词时的列表顺序；snapshot.songs 保持服务器的入库先后，增量同步按它定位
+  readonly songsByTitle: readonly Song[];
   readonly resourcesBySong: ReadonlyMap<string, readonly Resource[]>;
   // 歌曲 id 与资源 id 都映射到所在卡片的 id（未挂歌的资源即自身）
   readonly songIdByItem: ReadonlyMap<string, string>;
@@ -54,6 +62,17 @@ function indexText(
   if (folded) parts.push(...folded);
   const phrase = parts.join("\0");
   return { word: compactText(phrase), phrase };
+}
+
+/**
+ * 按曲名排，全半角、大小写、片假名平假名不同的算同名；同名的保持入库先后。
+ * 曲库没有读音，汉字和其他字符一样按字符编码排，各浏览器结果一致
+ */
+function sortByTitle(songs: readonly Song[]) {
+  return songs
+    .map((song) => ({ song, key: foldText(song.title) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(({ song }) => song);
 }
 
 /** 卡片 id：挂了歌的资源归到歌曲，未挂歌的资源自成一张 */
@@ -109,6 +128,7 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
       snapshot.videos.map((video) => [video.id, resourceFacets(video)]),
     ),
     songs: new Map(snapshot.songs.map((song) => [song.id, song])),
+    songsByTitle: sortByTitle(snapshot.songs),
     resourcesBySong,
     songIdByItem,
     // 未挂歌的卡片借用了视频标题，只参与资源匹配。
