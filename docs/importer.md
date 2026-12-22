@@ -4,7 +4,7 @@
 
 ## 1. 目标与边界
 
-四个企划（LoveLive!、BanG Dream!、IDOL M@STER、符号系）的外部数据库给本站提供**歌曲基准**：一首歌叫什么、谁唱的、有哪些别名、属于哪个企划。导入程序只做一件事：**把基准里还没导入过的歌交给本站新建**。
+五个企划（LoveLive!、BanG Dream!、IDOL M@STER、符号系、坂道系）的外部数据库给本站提供**歌曲基准**：一首歌叫什么、谁唱的、有哪些别名、属于哪个企划。导入程序只做一件事：**把基准里还没导入过的歌交给本站新建**。
 
 | 事情                                                  | 谁做                               |
 | ----------------------------------------------------- | ---------------------------------- |
@@ -28,13 +28,14 @@
 
 本站的歌是「曲名 + 演唱者」一条，所以编号对应的是外部数据库里的**演唱版本**，而不是曲目：
 
-| 企划        | 来源                                       | 一首歌 =                                         | 编号                                      |
-| ----------- | ------------------------------------------ | ------------------------------------------------ | ----------------------------------------- |
-| LoveLive!   | LL-Fans（ll-fans.jp）                      | 一首曲目的一个原唱演唱者（见 §3.1）              | `llfans:song:<songId>:artist:<variantId>` |
-| IDOL M@STER | fujiwarahaji（`api.fujiwarahaji.me/v4`）   | fujiwarahaji 的一首歌（演唱者为它关联的偶像）    | `fujiwarahaji:music:<songId>`             |
-| BanG Dream! | Bestdori（ガルパ）                         | 一首歌（固定一个乐队）                           | `bestdori:music:<id>`                     |
-| BanG Dream! | Moenotes（Our Notes，`metadata.bdon.moe`） | 一首歌；与 Bestdori 是同一首的并进 Bestdori 那首 | `moenotes:music:<id>`                     |
-| 符号系      | iTunes 日本区、SEKAIWEEK                   | 团体署名和规范化曲名相同的发行版本合并           | `ikonoijoy:music:<摘要>`                  |
+| 企划        | 来源                                       | 一首歌 =                                         | 编号                                                 |
+| ----------- | ------------------------------------------ | ------------------------------------------------ | ---------------------------------------------------- |
+| LoveLive!   | LL-Fans（ll-fans.jp）                      | 一首曲目的一个原唱演唱者（见 §3.1）              | `llfans:song:<songId>:artist:<variantId>`            |
+| IDOL M@STER | fujiwarahaji（`api.fujiwarahaji.me/v4`）   | fujiwarahaji 的一首歌（演唱者为它关联的偶像）    | `fujiwarahaji:music:<songId>`                        |
+| BanG Dream! | Bestdori（ガルパ）                         | 一首歌（固定一个乐队）                           | `bestdori:music:<id>`                                |
+| BanG Dream! | Moenotes（Our Notes，`metadata.bdon.moe`） | 一首歌；与 Bestdori 是同一首的并进 Bestdori 那首 | `moenotes:music:<id>`                                |
+| 坂道系      | 坂道DB、N46DB                              | 坂道DB 的歌曲编号，或 N46DB 的目录和曲号         | `sakamichidb:music:<id>` / `n46db:<目录>:<songcode>` |
+| 符号系      | iTunes 日本区、SEKAIWEEK                   | 团体署名和规范化曲名相同的发行版本合并           | `ikonoijoy:music:<摘要>`                             |
 
 同一曲目的几个演唱版本用同曲组关联：导入程序给出组编号（如 `llfans:song:<songId>`），本站换算成 `songs.group_id`。
 
@@ -53,6 +54,7 @@ apps/importer/
       lovelive.ts     LL-Fans
       bandori.ts      Bestdori + Moenotes 与合并
       imas.ts         fujiwarahaji
+      sakamichi.ts    坂道DB + N46DB
       ikonoijoy.ts    iTunes 日本区 + SEKAIWEEK
   test/               用保存的数据离线测试；worker.check.mjs 对真实的本站接口（PGlite）跑完整流程
 ```
@@ -100,6 +102,9 @@ interface ImportSong {
   - 2026-12-04 实测：2039 首，没有演唱者的 20 首，写品牌名的 124 首，最长的演唱者 63 字。
   - 分类：「偶像大师 › 品牌名」（如「偶像大师 › シンデレラガールズ」）。
   - 演唱者：每次读 `list?type=idol` 一次（全部偶像和声优），每个偶像一行，别名是 `cv`；没有声优的（vα-liv 的 3 人等）不交。2026-12-19 实测 260 行。
+
+- **坂道系**（`sakamichi`）：读取 [坂道DB](https://sakamichi-db.com/group/group-detail_songs.php?id=1) 五团目录及 [N46DB](https://n46db.com/songs/all-songs-list.php) 三张全曲表。按发行时期和来源标签区分欅坂46、櫻坂46、けやき坂46、日向坂46，保留乃木坂46 和坂道選抜。团名作署名，只有明确标为 Solo 的才附成员，Center 不当作演唱者。
+  - 按团体和规范化曲名合并，兼顾旧欅坂两表交叉收录、异体字和罗马字别名。跳过 Overture 和未定曲名。多重匹配留待核对。定时采集会查询本站已用的 N46DB 编号，主站补录后继续沿用。离线预览用 `pnpm importer run sakamichi --dry-run`，不查询本站时优先显示坂道DB 编号。
 
 - **符号系**（`ikonoijoy`）：[iTunes Lookup](https://performance-partners.apple.com/search-api) 查日本区 =LOVE、≠ME、≒JOY 和イコノイジョイ四个艺人，按唱片编号分批查曲目，按歌曲署名归团。排除演唱会、伴奏、Overture、TV 短版和 THE FIRST TAKE。每次请求至少相隔 4 秒，429 等一分钟后重试。发行超过 30 天的批次缓存 30 天，其余缓存 1 天。
   - [SEKAIWEEK](https://the0ries.com/ikonoijoycenter/) 按团体章节补未配信曲和标题别名，不把 Center 当歌手。两站同团同曲共用编号，取署名数组和规范化曲名的 JSON 的 SHA-256 前 32 个十六进制字符。上游实质改名或改署名可能产生新编号，预览时注意核对。
@@ -190,7 +195,7 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 
 ### 4.4 安排采集（已完成）
 
-- 表 `import_sources`：`lovelive`、`imas`、`bandori` 三行，`enabled`（默认关）、`interval_hours`（默认 168）、`auto_import`（默认关）、`last_requested_at`。
+- 表 `import_sources`：`lovelive`、`imas`、`bandori`、`ikonoijoy`、`sakamichi` 五行，`enabled`（默认关）、`interval_hours`（默认 168，符号系和坂道系为 24）、`auto_import`（默认关）、`last_requested_at`。
 - 接口：`GET /api/import/sources`（含每个企划最近一份目录的摘要）、`PATCH /api/import/sources/:id`、`POST /api/import/sources/:id/run`（立即采集）。
 - 现有的后台循环（每 5 分钟一轮）顺带检查：启用且到期的企划建一个 `import:<企划>` 任务（`params.source` 为企划）。导入程序只执行任务，不自己定时。
 

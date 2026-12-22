@@ -64,7 +64,7 @@ export interface CollectContext {
 
 /** 一个企划的采集器 */
 export interface Collector {
-  // 企划编号，与本站 import_sources 一致：lovelive / imas / bandori / ikonoijoy
+  // 企划编号，与本站 import_sources 一致：lovelive / imas / bandori / ikonoijoy / sakamichi
   source: string;
   name: string;
   collect(

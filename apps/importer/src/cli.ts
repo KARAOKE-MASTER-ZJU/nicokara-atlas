@@ -60,7 +60,10 @@ async function main(args: string[]) {
       http(),
       ({ done, total }) =>
         process.stderr.write(`\r${collector.name}：${done}/${total}`),
-      atlas && !args.includes("--full") ? { known: atlas.known } : {},
+      // 坂道系始终读全部曲目；查已用编号只为跨来源沿用编号，全量提交时也需要。
+      atlas && (!args.includes("--full") || collector.source === "sakamichi")
+        ? { known: atlas.known }
+        : {},
     );
     process.stderr.write("\n");
     const out = args[args.indexOf("--out") + 1];

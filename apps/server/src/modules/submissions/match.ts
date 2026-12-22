@@ -53,7 +53,13 @@ function matches(song: SongIdentity, text: string) {
         return group.test(rest);
       return hasTitle(rest);
     }
+    // 「日向坂46」里的团名不是歌曲《日向坂》。只在独立的曲名部分找这首歌。
     const credit = compact(name);
+    if (credit === "日向坂46" && compact(song.title) === "日向坂") {
+      const normalized = text.normalize("NFKC");
+      const rest = normalized.replace(/日向坂\s*46/gu, " ");
+      return normalized !== rest && hasTitle(rest);
+    }
     return credit.length > 0 && body.includes(credit) && hasTitle(text);
   });
 }
