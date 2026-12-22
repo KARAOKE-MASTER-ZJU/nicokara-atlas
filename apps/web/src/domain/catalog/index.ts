@@ -68,14 +68,23 @@ function indexText(
  * 按曲名排，全半角、大小写、片假名平假名不同的算同名；同名的保持入库先后。
  * 未挂歌的卡片以视频标题为名，排在所有歌之后，不混进歌名里。
  * 曲库没有读音，汉字和其他字符一样按字符编码排，各浏览器结果一致
+ * @param titles 编辑期间传进入编辑时的曲名（歌曲 id → 曲名），改了曲名的歌留在原位；
+ *   新建的歌不在其中，按新建先后排在原有的歌之后
  */
-function sortByTitle(songs: readonly Song[]) {
+function sortByTitle(
+  songs: readonly Song[],
+  titles?: ReadonlyMap<string, string>,
+) {
   return songs
-    .map((song) => ({
-      song,
-      group: song.unattached ? 1 : 0,
-      key: foldText(song.title),
-    }))
+    .map((song) => {
+      const title =
+        titles && !song.unattached ? titles.get(song.id) : song.title;
+      return {
+        song,
+        group: song.unattached ? 2 : title === undefined ? 1 : 0,
+        key: foldText(title ?? ""),
+      };
+    })
     .sort(
       (a, b) =>
         a.group - b.group || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
@@ -86,7 +95,10 @@ function sortByTitle(songs: readonly Song[]) {
 /** 卡片 id：挂了歌的资源归到歌曲，未挂歌的资源自成一张 */
 export const cardOf = (video: Resource) => video.songId ?? video.id;
 
-export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
+export function indexCatalog(
+  snapshot: CatalogSnapshot,
+  titles?: ReadonlyMap<string, string>,
+): CatalogIndex {
   const resourcesBySong = new Map<string, Resource[]>();
   const songIdByItem = new Map(
     snapshot.songs.map((song) => [song.id, song.id]),
@@ -136,7 +148,7 @@ export function indexCatalog(snapshot: CatalogSnapshot): CatalogIndex {
       snapshot.videos.map((video) => [video.id, resourceFacets(video)]),
     ),
     songs: new Map(snapshot.songs.map((song) => [song.id, song])),
-    songsByTitle: sortByTitle(snapshot.songs),
+    songsByTitle: sortByTitle(snapshot.songs, titles),
     resourcesBySong,
     songIdByItem,
     // 未挂歌的卡片借用了视频标题，只参与资源匹配。
