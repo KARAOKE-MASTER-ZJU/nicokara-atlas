@@ -69,8 +69,7 @@ async function main(args: string[]) {
       http(),
       ({ done, total }) =>
         process.stderr.write(`\r${collector.name}：${done}/${total}`),
-      // 坂道系始终读全部曲目；查已用编号只为跨来源沿用编号，全量提交时也需要。
-      atlas && (!args.includes("--full") || collector.source === "sakamichi")
+      atlas && (!args.includes("--full") || collector.alwaysKnown)
         ? { known: atlas.known }
         : {},
     );

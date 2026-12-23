@@ -165,6 +165,7 @@ function mergeSakamichi(
 export const sakamichi: Collector = {
   source: "sakamichi",
   name: "坂道系",
+  alwaysKnown: true,
   async collect(http, onProgress, context) {
     const primary: ImportSong[] = [],
       secondary: ImportSong[] = [];
