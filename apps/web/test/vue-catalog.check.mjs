@@ -446,11 +446,43 @@ test("合并分类后排除项换成合并目标；目标已经选中或排除�
 
 test("默认隐藏没有资源的歌：排除「无可用资源」后不再提示还有没显示的", (t) => {
   const { browse, listed } = browsing(t, sparse);
-  assert.deepEqual(listed(), ["full", "expired"]);
+  assert.deepEqual(listed(), ["expired", "full"]);
   assert.equal(browse.hiddenEmpty.value, 1);
   browse.excludeFilter("unrecorded", true);
   assert.deepEqual(listed(), ["full"]);
   assert.equal(browse.hiddenEmpty.value, 0);
+});
+
+test("没有搜索词时按曲名排，写法不同的同名歌相邻并保持入库先后，未挂歌的排在最后；有搜索词时仍按命中程度", () => {
+  const index = indexCatalog(
+    catalogForReading({
+      version: "1",
+      categories: [category("live", "演唱会")],
+      uploaders: [],
+      songs: [
+        song("umi", "うみ", ["歌手"], ["live"]),
+        song("blue-1", "Blue", [], []),
+        song("ame-1", "アメ", ["歌手"], ["live"]),
+        song("blue-2", "ＢＬＵＥ", [], ["live"]),
+        song("ame-2", "あめ", [], []),
+      ],
+      videos: [video("card-b", null, "blue"), video("card-a", null, "ＡＭＥ")],
+    }),
+  );
+  const order = (query, ...selected) =>
+    searchCatalog(index, query, selected).map(({ song }) => song.id);
+  assert.deepEqual(order(""), [
+    "blue-1",
+    "blue-2",
+    "ame-1",
+    "ame-2",
+    "umi",
+    "card-a",
+    "card-b",
+  ]);
+  assert.deepEqual(order("", c("live")), ["blue-2", "ame-1", "umi"]);
+  assert.deepEqual(order("cat:演唱会"), ["blue-2", "ame-1", "umi"]);
+  assert.deepEqual(order("歌手"), ["umi", "ame-1"], "同分的不改按曲名排");
 });
 
 test("搜索匹配歌曲及资源标题，键入全角词仍能找到同一资源", () => {
@@ -1254,7 +1286,7 @@ test("artist: 和 -artist: 按完整名字精确匹配演唱者及别名（忽�
   assert.deepEqual(ids("artist:大橋"), []);
 
   // 通过完整别名命中（忽略大小写、全半角与空白）
-  assert.deepEqual(ids("artist:大橋彩香"), ["saaya", "uzuki", "ohashi"]);
+  assert.deepEqual(ids("artist:大橋彩香"), ["uzuki", "ohashi", "saaya"]);
   assert.deepEqual(ids("artist:山吹沙綾"), ["saaya"]);
   assert.deepEqual(ids("artist:Liyuu"), ["keke"]);
   assert.deepEqual(ids("artist:ＬＩＹＵＵ"), ["keke"]);
@@ -1270,33 +1302,33 @@ test("artist: 和 -artist: 按完整名字精确匹配演唱者及别名（忽�
 
   // -artist: 排除同样精确匹配并适用别名与忽略空格
   assert.deepEqual(ids("-artist:蘭"), [
-    "saaya",
-    "uzuki",
-    "ohashi",
-    "keke",
     "setsuna",
+    "uzuki",
+    "keke",
+    "ohashi",
     "ranko",
+    "saaya",
   ]);
   assert.deepEqual(ids("-artist:大橋彩香"), [
-    "keke",
     "setsuna",
     "ran",
+    "keke",
     "ranko",
   ]);
   assert.deepEqual(ids("-artist:唐可可"), [
-    "saaya",
-    "uzuki",
-    "ohashi",
     "setsuna",
     "ran",
+    "uzuki",
+    "ohashi",
     "ranko",
+    "saaya",
   ]);
   assert.deepEqual(ids("-artist:沙綾"), [
-    "uzuki",
-    "ohashi",
-    "keke",
     "setsuna",
     "ran",
+    "uzuki",
+    "keke",
+    "ohashi",
     "ranko",
   ]);
 
@@ -1385,7 +1417,7 @@ test("搜索下拉候选的演唱者一组列出命中的别名，支持忽略�
   // 点选该候选可以搜出所有关联歌曲
   assert.deepEqual(
     searchCatalog(index, ohashi[0].syntax, []).map(({ song }) => song.id),
-    ["s1", "s2"],
+    ["s2", "s1"],
   );
 
   // 不带前缀也能在演唱者一组命中别名

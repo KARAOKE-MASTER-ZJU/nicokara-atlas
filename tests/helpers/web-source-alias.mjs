@@ -12,4 +12,14 @@ registerHooks({
     }
     return nextResolve(specifier, context);
   },
+  load(url, context, nextLoad) {
+    // Vite's `?url` imports give the file's address, not its content.
+    if (url.endsWith("?url"))
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: `export default ${JSON.stringify(url)};`,
+      };
+    return nextLoad(url, context);
+  },
 });

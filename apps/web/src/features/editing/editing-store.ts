@@ -64,6 +64,11 @@ export const useEditingStore = defineStore("editing", () => {
       (inlineDirty.value || !same(draft.value.data, original.value?.data)),
   );
   const canUndo = computed(() => !!undoStack.value.length);
+  // 编辑期间列表仍按进入编辑时的曲名排，改错曲名的歌还在原来的位置
+  const originalTitles = computed(
+    () =>
+      new Map(original.value?.data.songs.map((song) => [song.id, song.title])),
+  );
   const index = computed(() =>
     draft.value
       ? indexCatalog(
@@ -74,6 +79,7 @@ export const useEditingStore = defineStore("editing", () => {
               catalog.saved.uploaders,
             ),
           ),
+          originalTitles.value,
         )
       : catalog.index,
   );

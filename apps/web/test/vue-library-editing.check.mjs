@@ -3,9 +3,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { createPinia, setActivePinia } from "pinia";
 import { tokenHash } from "../../server/dist/modules/accounts/credentials.js";
 import { createTestApp } from "../../../tests/helpers/server-api.mjs";
 import { openTestDatabase } from "../../../tests/helpers/database.mjs";
+import { searchCatalog } from "../src/domain/catalog/search.ts";
 import { parseCatalog } from "../src/domain/catalog/snapshot.ts";
 import { draftFrom } from "../src/domain/library/document.ts";
 import { draftChanges } from "../src/domain/library/changes.ts";
@@ -41,6 +43,9 @@ import {
   parentChoices,
   setVocal,
 } from "../src/domain/library/edit-categories.ts";
+import { useAccountStore } from "../src/features/account/account-store.ts";
+import { useCatalogStore } from "../src/features/catalog/catalog-store.ts";
+import { useEditingStore } from "../src/features/editing/editing-store.ts";
 
 async function server() {
   const db = await openTestDatabase();
@@ -897,4 +902,71 @@ test("演唱者行内编辑或新建有未应用改动时识别为脏状态，�
     hasUnsavedArtistEdit({ ...cleanCreate, aliasDraft: "高橋" }),
     true,
   );
+});
+
+test("编辑期间改曲名，歌留在原位，新建的歌也一样；保存后按新曲名排", async (t) => {
+  let library = {
+    version: "1",
+    categories: [],
+    uploaders: [],
+    songs: ["C", "A", "B"].map((title) => ({
+      id: "s_" + title,
+      title,
+      artists: [],
+      aliases: [],
+      categoryIds: [],
+      status: "active",
+    })),
+    videos: [
+      {
+        id: "v_new",
+        songId: null,
+        bvid: "BV1xx411c7mD",
+        page: 1,
+        title: "A",
+        partTitle: "",
+        status: "reviewed",
+      },
+    ],
+  };
+  setActivePinia(createPinia());
+  const catalog = useCatalogStore(),
+    edit = useEditingStore();
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url === "/api/changes") {
+      library = { ...library, ...draftFrom(edit.draft.data) };
+      return Response.json({});
+    }
+    return Response.json(
+      url === "/api/library" ? library : { username: "editor", role: "admin" },
+    );
+  });
+  await useAccountStore().initialize(true);
+  await catalog.initialize(true);
+  await edit.begin();
+  const listed = () =>
+    searchCatalog(edit.index, "", []).map(({ song }) => song.id);
+  const rename = (id, title) => {
+    edit.toggleInline(id, "name");
+    edit.inline.values.title = title;
+    edit.applyInline();
+  };
+
+  const before = ["s_A", "s_B", "s_C", "v_new"];
+  assert.deepEqual(listed(), before);
+  rename("s_A", "Y");
+  assert.deepEqual(listed(), before);
+  rename("s_A", "Z");
+  assert.deepEqual(listed(), before);
+  edit.undo();
+  assert.deepEqual(listed(), before);
+
+  edit.change((next) => createSongFromVideo(next.data, "v_new", "s_new"));
+  assert.deepEqual(listed(), ["s_A", "s_B", "s_C", "s_new"]);
+  rename("s_new", "0");
+  assert.deepEqual(listed(), ["s_A", "s_B", "s_C", "s_new"]);
+
+  assert.equal(await edit.save(), true);
+  assert.equal(edit.active, false);
+  assert.deepEqual(listed(), ["s_new", "s_B", "s_C", "s_A"]);
 });

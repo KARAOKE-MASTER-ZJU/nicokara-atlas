@@ -115,7 +115,7 @@ const none: ReadonlySet<string> = new Set();
  * - 分类和「无可用资源」看歌曲，人声、审核状态、链接状态、UP 主看资源；不认识的筛选项忽略
  * - 排除的筛选项：带任意一项的歌、资源都去掉；资源因此一个不剩的歌不列出，本来就没有资源的歌不受影响
  * - 歌曲自身可以命中全部词时列出所有符合筛选的资源，否则同一个版本必须补齐余下的词
- * - 每个词取结果中最靠前的命中层级，加总后再比曲名
+ * - 没有搜索词时按曲名排；有搜索词时每个词取结果中最靠前的命中层级，加总后再比曲名
  */
 export function searchCatalog(
   index: CatalogIndex,
@@ -132,7 +132,7 @@ export function searchCatalog(
   const results: CatalogResult[] = [];
   const ranked: { result: CatalogResult; rank: readonly number[] }[] = [];
 
-  for (const song of index.snapshot.songs) {
+  for (const song of terms.length ? index.snapshot.songs : index.songsByTitle) {
     if (!songs.every((matches) => matches(song))) continue;
     const text = index.songText.get(song.id);
     const resourceTerms: TextTerm[] = [];
