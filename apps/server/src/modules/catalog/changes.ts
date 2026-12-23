@@ -342,17 +342,15 @@ async function remove(context: Context, entity: Entity, current: Snapshot) {
   const { client, actor } = context;
   let before: unknown = current;
   if (entity === "song") {
+    // 资源是核心数据，不跟着歌删：全部取下，状态不变，各记一条日志
+    for (const video of await repository.lockVideosOfSong(client, current.id))
+      await update(context, "video", video, { songId: null });
     // 导入来的歌只隐藏：编号要留着，不然下次采集又会导入
     const { externalRef } = await repository.restorationData(
       client,
       entity,
       current.id,
     );
-    // 资源是核心数据，歌曲下还有资源时必须先显式移走或删除，保证每条资源的历史完整；
-    // 已排除的资源可以留在隐藏的歌上
-    const videos = await repository.videosOfSong(client, current.id);
-    if (videos.some((video) => !externalRef || video.status !== "rejected"))
-      throw fail(409, "歌曲下还有资源，请先移走或删除", "SONG_HAS_VIDEOS");
     if (externalRef) {
       await removeSongFavorites(client, current.id);
       return update(context, entity, current, { status: "excluded" });

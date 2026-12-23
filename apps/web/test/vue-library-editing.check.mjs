@@ -209,21 +209,27 @@ test("含顿号、引号或斜杠的署名与别名按原样成项保存，演�
   }
 });
 
-test("删除整首歌时连同它的资源一起删除，另一首歌不受影响", async () => {
+test("删除整首歌后它的资源变成没挂歌的，自己被选中的资源才删", async () => {
   const { db, submit, editAndSave } = await server();
   try {
     await submit(seed);
-    const { library } = await editAndSave((draft) =>
+    const attached = ({ videos }) =>
+      videos.map((video) => [video.id, video.songId]);
+    const { library } = await editAndSave((draft) => {
       deleteCatalogItems(
         draft,
-        deletionFor(draft, [{ kind: "track", id: "s_source" }]),
-      ),
-    );
+        deletionFor(draft, [
+          { kind: "track", id: "s_source" },
+          { kind: "video", id: "v_two" },
+        ]),
+      );
+      assert.deepEqual(attached(draft), [["v_one", null]], "保存前就能看到");
+    });
     assert.deepEqual(
       library.songs.map((song) => song.id),
       ["s_target"],
     );
-    assert.deepEqual(library.videos, []);
+    assert.deepEqual(attached(library), [["v_one", null]]);
   } finally {
     await db.end();
   }

@@ -77,7 +77,7 @@ export function createSongFromVideo(
   return song;
 }
 
-/** 选中项对应要删除的歌曲与资源：删除歌曲时连同它的资源一起删除 */
+/** 选中项对应要删除的歌曲与资源；歌曲上的资源自己没被选中就不删 */
 export function deletionFor(data: LibraryDraft, picks: readonly CatalogPick[]) {
   const pickedSongs = new Set(
     picks.filter((item) => item.kind === "track").map((item) => item.id),
@@ -96,19 +96,21 @@ export function deletionFor(data: LibraryDraft, picks: readonly CatalogPick[]) {
         (video) =>
           pickedVideos.has(video.id) ||
           // 未挂歌的资源卡片 id 就是资源 id
-          pickedSongs.has(video.id) ||
-          (video.songId !== null && songs.has(video.songId)),
+          pickedSongs.has(video.id),
       )
       .map((video) => video.id),
   );
   return { songs, videos };
 }
 
+/** 删除歌曲与资源；被删歌曲上留下的资源变成没挂歌的 */
 export function deleteCatalogItems(
   data: LibraryDraft,
   groups: ReturnType<typeof deletionFor>,
 ) {
   data.songs = data.songs.filter((item) => !groups.songs.has(item.id));
   data.videos = data.videos.filter((item) => !groups.videos.has(item.id));
+  for (const video of data.videos)
+    if (video.songId && groups.songs.has(video.songId)) video.songId = null;
   return new Set([...groups.songs, ...groups.videos]);
 }
