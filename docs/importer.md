@@ -110,7 +110,7 @@ interface ImportSong {
 - **坂道系**（`sakamichi`）：读取 [坂道DB](https://sakamichi-db.com/group/group-detail_songs.php?id=1) 五团目录及 [N46DB](https://n46db.com/songs/all-songs-list.php) 三张全曲表。按发行时期和来源标签区分欅坂46、櫻坂46、けやき坂46、日向坂46，保留乃木坂46 和坂道選抜。团名作署名，只有明确标为 Solo 的才附成员，Center 不当作演唱者。
   - 按团体和规范化曲名合并，兼顾旧欅坂两表交叉收录、异体字和罗马字别名。跳过 Overture 和未定曲名。多重匹配留待核对。定时采集会查询本站已用的 N46DB 编号，主站补录后继续沿用。离线预览用 `pnpm importer run sakamichi --dry-run`，不查询本站时优先显示坂道DB 编号。
 
-- **符号系**（`ikonoijoy`）：[iTunes Lookup](https://performance-partners.apple.com/search-api) 查日本区 =LOVE、≠ME、≒JOY 和イコノイジョイ四个艺人，按唱片编号分批查曲目，按歌曲署名归团。排除演唱会、伴奏、Overture、TV 短版和 THE FIRST TAKE。每次请求至少相隔 4 秒，429 等一分钟后重试。发行超过 30 天的批次缓存 30 天，其余缓存 1 天。
+- **符号系**（`ikonoijoy`）：[iTunes Lookup](https://performance-partners.apple.com/search-api) 查日本区 =LOVE、≠ME、≒JOY 和イコノイジョイ四个艺人，按唱片编号分批查曲目，按歌曲署名归团。排除演唱会、伴奏、Overture、TV 短版和 THE FIRST TAKE。请求节奏单独限制，见下文「请求节奏」。发行超过 30 天的批次缓存 30 天，其余缓存 1 天。
   - [SEKAIWEEK](https://the0ries.com/ikonoijoycenter/) 按团体章节补未配信曲和标题别名，不把 Center 当歌手。两站同团同曲共用编号，取署名数组和规范化曲名的 JSON 的 SHA-256 前 32 个十六进制字符。上游实质改名或改署名可能产生新编号，预览时注意核对。
   - 先运行 `pnpm importer run ikonoijoy --dry-run`。迁移后默认关闭，启用后每 24 小时采集。B 站自动挂歌要求保留团名符号，同名曲需要独立的曲名与署名。多首同时匹配留给人工处理。
 
@@ -118,7 +118,7 @@ interface ImportSong {
 
 **只读新歌**：导入过的歌以后不再碰，所以采集前先问本站已有哪些编号（`/api/import/known`），LoveLive! 只读新曲目的页面、偶像大师只读新歌的详情，平时一次更新只有几次到几十次请求；只交新歌时目录带上 `total`（已导入的 + 这次的）。本地 `run` 没设本站地址或加 `--full` 时全部读。BanG Dream! 是整表下载，不受影响。
 
-请求节奏：默认串行、两次请求开始至少隔 1.5 秒（`IMPORTER_CONCURRENCY`、`IMPORTER_INTERVAL_MS` 可调，开发时初次全量可以放快），单次超时 60 秒；页面缓存在 `IMPORTER_CACHE`（默认 `.cache/importer`）。只读元数据，不读媒体和歌词。
+请求节奏：默认串行、两次请求开始至少隔 1.5 秒（`IMPORTER_CONCURRENCY`、`IMPORTER_INTERVAL_MS` 可调，开发时初次全量可以放快），单次超时 60 秒；查 iTunes 时两次请求至少隔 4 秒，返回 429 就等一分钟再试（`IMPORTER_ITUNES_INTERVAL_MS`、`IMPORTER_ITUNES_BACKOFF_MS` 可调）；页面缓存在 `IMPORTER_CACHE`（默认 `.cache/importer`）。只读元数据，不读媒体和歌词。
 
 ### 3.2 运行方式（已完成）
 
