@@ -47,7 +47,14 @@ const notify = useNotice();
 const catalog = useCatalogStore();
 const submissions = useSubmissionStore();
 // 企划的显示顺序
-const order = ["lovelive", "bandori", "imas", "ikonoijoy", "sakamichi"];
+const order = [
+  "lovelive",
+  "bandori",
+  "imas",
+  "ikonoijoy",
+  "sakamichi",
+  "ilife",
+];
 const workers = ref<Worker[]>([]);
 const sources = ref<ImportSource[]>([]);
 const jobs = ref<WorkerJob[]>([]);
