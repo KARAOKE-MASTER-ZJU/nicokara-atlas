@@ -41,9 +41,7 @@ function remove() {
   if (
     !summary ||
     !window.confirm(
-      "删除所选 " +
-        summary +
-        "？删除歌曲会一并删除其全部资源。点击“保存”后同步，点击“取消”可恢复。",
+      "删除所选 " + summary + "？点击“保存”后同步，点击“取消”可恢复。",
     )
   )
     return;
