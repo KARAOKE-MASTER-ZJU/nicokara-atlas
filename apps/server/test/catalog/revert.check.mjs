@@ -446,26 +446,18 @@ test("收藏和资源偏好会阻挡删除或换歌，同条日志的备注仍�
   assert.equal((await batch(done.batchId, "applied"))[0].revertStatus, "full");
 });
 
-test("恢复导入歌曲保留外部编号，冲突的占用者可在同批撤回", async (t) => {
-  const { change, run, song, batch, call } = await setup(t);
+test("删除导入的歌后编号仍被占用，撤回删除后歌恢复正常", async (t) => {
+  const { change, run, song } = await setup(t);
   const externalRef = "llfans:version:173";
   await change("song.create", "s_import", { title: "导入歌", externalRef });
   const deletion = await change("song.delete", "s_import");
-  const occupant = await change("song.create", "s_new", {
-    title: "新记录",
-    externalRef,
-  });
-  const kept = await run([deletion], true);
-  assert.deepEqual(
-    (await batch(kept.batchId, "skipped"))[0].fields[0].references,
-    ["s_new"],
+  assert.equal((await song("s_import")).status, "excluded");
+  await assert.rejects(
+    change("song.create", "s_new", { title: "新记录", externalRef }),
+    /REF_EXISTS/,
   );
-  await run([deletion, occupant], true);
-  assert.equal((await song("s_import")).title, "导入歌");
-  assert.equal(await song("s_new"), undefined);
-  await change("song.delete", "s_import");
-  const [entry] = await call("GET", "/audit?entity=song&id=s_import");
-  assert.equal(entry.before.externalRef, externalRef);
+  await run([deletion], true);
+  assert.equal((await song("s_import")).status, "active");
 });
 
 test("改动相抵也留反向日志，两个管理员同时撤同一段历史只记一次成功", async (t) => {

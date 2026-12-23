@@ -306,11 +306,11 @@ export async function deleteCategories(
 
 /** 歌曲下仍挂着的资源 */
 export async function videosOfSong(client: PoolClient, id: string) {
-  const result = await client.query<{ id: string }>(
-    "SELECT id FROM videos WHERE song_id=$1 ORDER BY id",
+  const result = await client.query<Pick<CatalogVideo, "id" | "status">>(
+    "SELECT id,status FROM videos WHERE song_id=$1 ORDER BY id",
     [id],
   );
-  return result.rows.map((row) => row.id);
+  return result.rows;
 }
 
 /** 整体替换一首歌的分类 */

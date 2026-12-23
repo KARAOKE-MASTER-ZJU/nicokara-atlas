@@ -3,7 +3,6 @@ import type { CatalogPick } from "@/domain/catalog/selection.ts";
 import {
   deletionFor,
   deleteCatalogItems,
-  excludeSongs,
 } from "@/domain/library/edit-songs.ts";
 import { batchCategories } from "@/domain/library/edit-categories.ts";
 import { errorMessage } from "@/services/api/http.ts";
@@ -59,18 +58,6 @@ function remove() {
   }
 }
 
-/** 排除选中的歌（受信任账号）：用于导入进来的重复歌；可在审核页「已排除」里撤销 */
-function exclude() {
-  if (!edit.draft || !props.picks.length) return;
-  try {
-    const count = edit.change((next) => excludeSongs(next.data, props.picks));
-    emit("clear");
-    notify("已排除 " + count + " 首歌曲，保存后生效");
-  } catch (error) {
-    notify(errorMessage(error), "error");
-  }
-}
-
 function openCategories() {
   if (!edit.draft || !batchCategories(edit.draft.data, props.picks).length) {
     notify("所选歌曲没有分类");
@@ -106,7 +93,7 @@ function openCategories() {
         清空选择
       </button>
     </div>
-    <!-- 删除和排除要受信任账号（docs/redesign.md §7）；普通账号只看到移除分类 -->
+    <!-- 删除要受信任账号（docs/redesign.md §7）；普通账号只看到移除分类 -->
     <button
       v-if="account.canCurate"
       type="button"
@@ -123,16 +110,6 @@ function openCategories() {
       @click="openCategories"
     >
       移除分类
-    </button>
-    <button
-      v-if="account.canCurate"
-      type="button"
-      data-batch-exclude
-      :disabled="edit.busy || !songs"
-      title="被排除的歌不在曲库中显示，也不会再被导入；可在审核页撤销"
-      @click="exclude"
-    >
-      排除歌曲
     </button>
   </div>
 </template>

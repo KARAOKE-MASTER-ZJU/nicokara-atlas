@@ -561,6 +561,52 @@ test("a song keeps its videos: it can only be deleted once they are moved or rem
   }
 });
 
+test("删除导入的歌只隐藏并保留编号，手工建的真删；收藏都移除", async (t) => {
+  const { db, call, save, library } = await setup();
+  t.after(() => db.end());
+  const video = (id, cid, songId, status = "reviewed") => ({
+    type: "video.create",
+    id,
+    data: { bvid: "BV1yy411c7mD", cid, title: id, songId, status },
+  });
+  const imported = (id) => ({
+    type: "song.create",
+    id,
+    data: { title: id, externalRef: "test:song:" + id },
+  });
+  await save([
+    imported("s_import"),
+    imported("s_waiting"),
+    { type: "song.create", id: "s_manual", data: { title: "手工" } },
+    video("v_shown", 1, "s_import"),
+    video("v_rejected", 2, "s_import", "rejected"),
+    video("v_pending", 3, "s_waiting", "pending"),
+  ]);
+  await call("POST", "/favorites/batch", {
+    itemIds: ["s_import", "s_manual", "s_waiting"],
+    enabled: true,
+  });
+
+  const removed = await save([
+    { type: "video.delete", id: "v_shown" },
+    { type: "song.delete", id: "s_import" },
+    { type: "song.delete", id: "s_manual" },
+  ]);
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  const all = await library("?all=1");
+  assert.equal(songOf(all, "s_import").status, "excluded");
+  assert.equal(songOf(all, "s_manual"), undefined);
+  assert.equal(songOf(await library(), "s_import"), undefined);
+  assert.equal(videoOf(all, "v_shown"), undefined);
+  assert.equal(videoOf(all, "v_rejected").songId, "s_import");
+  assert.deepEqual((await call("GET", "/favorites")).body, ["s_waiting"]);
+
+  const blocked = await save([{ type: "song.delete", id: "s_waiting" }]);
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.body.code, "SONG_HAS_VIDEOS");
+  assert.deepEqual((await call("GET", "/favorites")).body, ["s_waiting"]);
+});
+
 test("新建资源必须带 cid，同一 BV 下的同一 cid 只能收录一次", async () => {
   const { db, call } = await setup();
   try {
