@@ -226,6 +226,21 @@ test("收录时存下视频所在的合集，各分 P 一样；只在全量曲�
   assert.deepEqual((await video("BV1svkRBKE9h", 1)).season, season);
 });
 
+test("日向坂46 的团名不会单独命中《日向坂》", () => {
+  const songs = ["日向坂", "アーカイブ"].map((title) => ({
+    id: title,
+    title,
+    artists: ["日向坂46"],
+    aliases: [],
+  }));
+  assert.equal(matchSong(songs, "【ニコカラ】日向坂46 未知曲"), null);
+  assert.equal(
+    matchSong(songs, "日向坂４６ - アーカイブ Off Vocal")?.title,
+    "アーカイブ",
+  );
+  assert.equal(matchSong(songs, "日向坂 / 日向坂46")?.title, "日向坂");
+});
+
 test("自动挂歌只在曲名和演唱者都对上、且只对上一首时发生", () => {
   const songs = [
     {
