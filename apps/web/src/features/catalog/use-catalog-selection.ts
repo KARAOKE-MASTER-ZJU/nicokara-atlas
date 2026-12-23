@@ -28,14 +28,16 @@ export function useCatalogSelection(
     batch.value = !batch.value;
     clear();
   }
+  // 编辑时勾歌只勾歌，资源要自己勾；没挂歌的卡片就是那条资源，两个一起勾。
+  // 平时勾歌也只勾歌，取消时连同它的资源一起取消
   function pick(item: CatalogPick, checked: boolean) {
     const next = new Map(picks.value),
       key = pickKey(item);
     if (checked) next.set(key, item);
     else next.delete(key);
-    if (item.kind === "track" && (editing() || !checked)) {
+    if (item.kind === "track") {
       const entry = results.value.find(({ song }) => song.id === item.id);
-      if (entry)
+      if (entry && (editing() ? entry.song.unattached : !checked))
         for (const video of resources(entry)) {
           const resource = { kind: "video" as const, id: video.id };
           if (checked) next.set(pickKey(resource), resource);
@@ -66,7 +68,7 @@ export function useCatalogSelection(
       if (!editing() && !resources(entry).length) continue;
       const item = { kind: "track" as const, id: entry.song.id };
       next.set(pickKey(item), item);
-      if (editing()) addResources(next, entry);
+      if (editing() && entry.song.unattached) addResources(next, entry);
     }
     picks.value = next;
   }
