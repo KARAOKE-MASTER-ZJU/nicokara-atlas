@@ -3,6 +3,7 @@ import { bandori } from "./bandori.ts";
 import { ikonoijoy } from "./ikonoijoy.ts";
 import { imas } from "./imas.ts";
 import { lovelive } from "./lovelive.ts";
+import { sakamichi } from "./sakamichi.ts";
 
 /** 已接入的企划 */
 export const collectors: readonly Collector[] = [
@@ -10,6 +11,7 @@ export const collectors: readonly Collector[] = [
   bandori,
   imas,
   ikonoijoy,
+  sakamichi,
 ];
 
 export const findCollector = (source: string) =>
