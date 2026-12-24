@@ -534,31 +534,53 @@ test("an edit based on an outdated copy is rejected and does not overwrite", asy
   }
 });
 
-test("a song keeps its videos: it can only be deleted once they are moved or removed", async () => {
+test("删歌时资源全部取下、状态不变；导入的歌只隐藏并保留编号，手工建的真删；收藏都移除", async (t) => {
   const { db, call, save, library } = await setup();
-  try {
-    await save([
-      { type: "song.create", id: "s_b", data: { title: "B" } },
-      {
-        type: "video.create",
-        id: "v_b",
-        data: { bvid: "BV1yy411c7mD", cid: 1001, title: "B", songId: "s_b" },
-      },
-    ]);
-    const blocked = await call("DELETE", "/songs/s_b", {});
-    assert.equal(blocked.status, 409);
-    assert.equal(blocked.body.code, "SONG_HAS_VIDEOS");
-    const ok = await save([
-      { type: "video.update", id: "v_b", data: { songId: null } },
-      { type: "song.delete", id: "s_b" },
-    ]);
-    assert.equal(ok.status, 200);
-    const doc = await library();
-    assert.equal(songOf(doc, "s_b"), undefined);
-    assert.equal(videoOf(doc, "v_b").songId, null, "video stays, unattached");
-  } finally {
-    await db.end();
-  }
+  t.after(() => db.end());
+  const video = (id, cid, songId, status) => ({
+    type: "video.create",
+    id,
+    data: { bvid: "BV1yy411c7mD", cid, title: id, songId, status },
+  });
+  await save([
+    {
+      type: "song.create",
+      id: "s_import",
+      data: { title: "导入", externalRef: "test:song:1" },
+    },
+    { type: "song.create", id: "s_manual", data: { title: "手工" } },
+    { type: "song.create", id: "s_keep", data: { title: "保留" } },
+    video("v_reviewed", 1, "s_import", "reviewed"),
+    video("v_rejected", 2, "s_import", "rejected"),
+    video("v_unreviewed", 3, "s_manual", "unreviewed"),
+    video("v_pending", 4, "s_manual", "pending"),
+    video("v_keep", 5, "s_keep", "reviewed"),
+  ]);
+  await call("POST", "/favorites/batch", {
+    itemIds: ["s_import", "s_manual", "v_reviewed"],
+    enabled: true,
+  });
+
+  const removed = await save([
+    { type: "song.delete", id: "s_import" },
+    { type: "song.delete", id: "s_manual" },
+  ]);
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  const all = await library("?all=1");
+  assert.equal(songOf(all, "s_import").status, "excluded");
+  assert.equal(songOf(all, "s_manual"), undefined);
+  assert.equal(songOf(await library(), "s_import"), undefined);
+  assert.deepEqual(
+    all.videos.map(({ id, songId, status }) => [id, songId, status]).sort(),
+    [
+      ["v_keep", "s_keep", "reviewed"],
+      ["v_pending", null, "pending"],
+      ["v_rejected", null, "rejected"],
+      ["v_reviewed", null, "reviewed"],
+      ["v_unreviewed", null, "unreviewed"],
+    ],
+  );
+  assert.deepEqual((await call("GET", "/favorites")).body, ["v_reviewed"]);
 });
 
 test("新建资源必须带 cid，同一 BV 下的同一 cid 只能收录一次", async () => {

@@ -304,13 +304,13 @@ export async function deleteCategories(
   await client.query("DELETE FROM categories WHERE id=ANY($1)", [ids]);
 }
 
-/** 歌曲下仍挂着的资源 */
-export async function videosOfSong(client: PoolClient, id: string) {
-  const result = await client.query<{ id: string }>(
-    "SELECT id FROM videos WHERE song_id=$1 ORDER BY id",
+/** 锁定并读取歌曲下的全部资源，包括已排除和待入库的 */
+export async function lockVideosOfSong(client: PoolClient, id: string) {
+  const result = await client.query(
+    `SELECT ${videoColumns} FROM videos WHERE song_id=$1 ORDER BY id FOR UPDATE`,
     [id],
   );
-  return result.rows.map((row) => row.id);
+  return result.rows.map(toVideo);
 }
 
 /** 整体替换一首歌的分类 */

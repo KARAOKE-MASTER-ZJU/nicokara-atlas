@@ -189,6 +189,8 @@ export type CatalogChange =
       readonly expected?: string;
       readonly data: SongFields;
     }
+  // 歌上的资源全部取下，状态不变。有导入编号的歌不删记录，只变成 excluded，
+  // 免得下次采集又导入；其余的歌真删
   | {
       readonly type: "song.delete";
       readonly id: string;

@@ -139,6 +139,11 @@ export async function removeFavoriteItems(
   );
 }
 
+/** 删除导入来的歌时记录还在，外键不会清收藏，在曲库事务里移除所有用户对它的收藏。 */
+export async function removeSongFavorites(client: PoolClient, songId: string) {
+  await client.query("DELETE FROM user_favorites WHERE song_id=$1", [songId]);
+}
+
 /**
  * 新建一条空收藏合集记录
  * @param client 事务内的数据库连接

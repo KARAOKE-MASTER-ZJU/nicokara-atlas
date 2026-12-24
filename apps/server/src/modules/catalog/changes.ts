@@ -28,7 +28,10 @@ import * as repository from "./repository.js";
 import { useQuota } from "./quota.js";
 import { checkCategoryNames, lockCategoryNames } from "./category-names.js";
 import { checkArtistNames, lockArtistNames } from "./artist-names.js";
-import { clearPreferencesForMovedVideo } from "@/modules/favorites/repository.js";
+import {
+  clearPreferencesForMovedVideo,
+  removeSongFavorites,
+} from "@/modules/favorites/repository.js";
 import {
   checkKeyChanges,
   keyAllows,
@@ -334,13 +337,24 @@ async function update(
   return after;
 }
 
+/** @returns 导入来的歌只隐藏，返回隐藏后的记录；其余删掉，返回 null */
 async function remove(context: Context, entity: Entity, current: Snapshot) {
   const { client, actor } = context;
   let before: unknown = current;
   if (entity === "song") {
-    // 资源是核心数据，歌曲下还有资源时必须先显式移走或删除，保证每条资源的历史完整
-    if ((await repository.videosOfSong(client, current.id)).length)
-      throw fail(409, "歌曲下还有资源，请先移走或删除", "SONG_HAS_VIDEOS");
+    // 资源是核心数据，不跟着歌删：全部取下，状态不变，各记一条日志
+    for (const video of await repository.lockVideosOfSong(client, current.id))
+      await update(context, "video", video, { songId: null });
+    // 导入来的歌只隐藏：编号要留着，不然下次采集又会导入
+    const { externalRef } = await repository.restorationData(
+      client,
+      entity,
+      current.id,
+    );
+    if (externalRef) {
+      await removeSongFavorites(client, current.id);
+      return update(context, entity, current, { status: "excluded" });
+    }
   } else if (entity === "artist") {
     await repository.deleteOne(client, entity, current.id);
   } else if (entity === "category") {
@@ -373,6 +387,7 @@ async function remove(context: Context, entity: Entity, current: Snapshot) {
     before,
     after: null,
   });
+  return null;
 }
 
 /** 锁定记录并核对乐观锁标记 */
@@ -506,8 +521,7 @@ async function applyOne(context: Context, change: unknown, collected: boolean) {
   if (verb === "delete") {
     if (!context.curator) throw curateDenied("删除");
     const current = await lockExpected(context, entity, id, change.expected);
-    await remove(context, entity, current);
-    return null;
+    return remove(context, entity, current);
   }
   throw fail(400, "不支持的修改：" + change.type);
 }

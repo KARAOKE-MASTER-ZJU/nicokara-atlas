@@ -531,7 +531,7 @@ function restoreSong(song: CatalogSnapshot["songs"][number]) {
         data: { status: "active" },
       } as CatalogChange,
     ],
-    "已撤销排除「" + song.title + "」",
+    "已恢复「" + song.title + "」",
   );
 }
 
@@ -729,13 +729,13 @@ const hints: Record<ReviewTab, string> = {
   reported:
     "先在下方改正（例如更换关联歌曲），再标为已处理。处理报错不影响审核状态",
   rejected:
-    "被排除的歌曲和资源不在曲库显示，再次提交或导入也不会重新收录。资源撤销排除后回到待审核，歌曲直接恢复",
+    "已排除的资源和已删除的导入歌曲不在曲库显示，也不会重新收录。资源撤销排除后回到待审核，歌曲恢复后回到曲库",
 };
 const emptyText = {
   pending: "没有待入库的资源",
   unreviewed: "没有待审核的资源",
   reported: "没有未处理的报错",
-  rejected: "没有被排除的歌曲或资源",
+  rejected: "没有已排除的记录",
 };
 </script>
 
@@ -875,7 +875,7 @@ const emptyText = {
           type="search"
           v-model="archiveSearch"
           aria-label="搜索已排除标题"
-          placeholder="搜索已排除的歌曲或资源标题"
+          placeholder="搜索歌曲或资源标题"
         />
         <button type="submit">搜索</button>
       </form>
@@ -974,7 +974,7 @@ const emptyText = {
                 :disabled="processing.has(song.id)"
                 @click="restoreSong(song)"
               >
-                撤销排除
+                恢复
               </button>
             </div>
           </li>

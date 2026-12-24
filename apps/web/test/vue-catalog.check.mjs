@@ -34,6 +34,7 @@ import {
 } from "../src/domain/catalog/categories.ts";
 import { songCredits } from "../src/domain/catalog/credits.ts";
 import { useCatalogBrowse } from "../src/features/catalog/use-catalog-browse.ts";
+import { useCatalogSelection } from "../src/features/catalog/use-catalog-selection.ts";
 import { searchMoveTargets } from "../src/domain/library/move-resource.ts";
 import { bilibiliPlaybackTarget } from "../src/domain/catalog/playback.ts";
 import { resourceDisplayTitle } from "../src/domain/catalog/resources.ts";
@@ -483,6 +484,58 @@ test("没有搜索词时按曲名排，写法不同的同名歌相邻并保持�
   assert.deepEqual(order("", c("live")), ["blue-2", "ame-1", "umi"]);
   assert.deepEqual(order("cat:演唱会"), ["blue-2", "ame-1", "umi"]);
   assert.deepEqual(order("歌手"), ["umi", "ame-1"], "同分的不改按曲名排");
+});
+
+test("编辑时勾歌、取消勾歌都不动它的资源，没挂歌的卡片连同资源一起勾；平时取消勾歌连同资源一起取消", (t) => {
+  const results = shallowRef(
+    searchCatalog(
+      indexCatalog(
+        catalogForReading({
+          version: "1",
+          categories: [],
+          uploaders: [],
+          songs: [song("s", "歌", [], [])],
+          videos: [
+            video("v1", "s", "甲"),
+            video("v2", "s", "乙"),
+            video("card", null, "丙"),
+          ],
+        }),
+      ),
+      "",
+      [],
+    ),
+  );
+  const editing = shallowRef(true);
+  const scope = effectScope();
+  t.after(() => scope.stop());
+  const selection = scope.run(() =>
+    useCatalogSelection(results, shallowRef(true), () => editing.value),
+  );
+  const picked = () => [...selection.picks.value.keys()].sort();
+  const tick = (kind, id, checked = true) =>
+    selection.pick({ kind, id }, checked);
+
+  tick("track", "s");
+  assert.deepEqual(picked(), ["track:s"]);
+  tick("video", "v1");
+  tick("track", "s", false);
+  assert.deepEqual(picked(), ["video:v1"]);
+  tick("track", "card");
+  assert.deepEqual(picked(), ["track:card", "video:card", "video:v1"]);
+  tick("track", "card", false);
+  assert.deepEqual(picked(), ["video:v1"]);
+  selection.clear();
+  selection.pickTracks(results.value);
+  assert.deepEqual(picked(), ["track:card", "track:s", "video:card"]);
+
+  selection.clear();
+  editing.value = false;
+  tick("track", "s");
+  assert.deepEqual(picked(), ["track:s"]);
+  tick("video", "v1");
+  tick("track", "s", false);
+  assert.deepEqual(picked(), []);
 });
 
 test("搜索匹配歌曲及资源标题，键入全角词仍能找到同一资源", () => {

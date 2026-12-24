@@ -700,7 +700,7 @@ const linkOf = (note?: string) => {
         <div>
           <h2 class="card-title">企划曲库同步</h2>
           <p class="card-subtitle">
-            按外部编号只导入尚未收录的新歌并记为已审核，已导入或已排除的歌曲不再改动
+            按外部编号只导入尚未收录的新歌并记为已审核，已导入的不改动，已删除的不重新导入
           </p>
         </div>
       </header>
