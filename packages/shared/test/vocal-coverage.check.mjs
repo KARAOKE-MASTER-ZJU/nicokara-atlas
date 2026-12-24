@@ -62,6 +62,19 @@ test("分 P 标题整个就是 inst 判 Off、整个就是 vocal 判 On，带其
   assert.equal(inferVocal("vocal"), "unknown");
 });
 
+test("没写 On / Off 时，和声、Karaoke ver、カラオケ ver 判 Off；写了的按写的判，两种都写的不判", () => {
+  const title = "【ニコカラ】群青";
+  for (const part of ["和声", "Karaoke ver.", "karaoke_version", "カラオケver"])
+    assert.equal(inferVocal(title, part), "off", part);
+  assert.equal(inferVocal("群青 (Karaoke Ver.)"), "off");
+  assert.equal(inferVocal(title, "和声 on vocal"), "on");
+  assert.equal(inferVocal("群青 Karaoke ver.【on/off vocal】"), "unknown");
+  assert.equal(inferVocal("群青 和声【on vocal/off vocal】"), "unknown");
+  // 多 P 只看分 P 标题
+  assert.equal(inferVocal("群青 Karaoke ver.", "字幕"), "unknown");
+  assert.equal(inferVocal(title, "karaoke verse"), "unknown");
+});
+
 // 曲库里真实出现过、之前没认出的写法：认不出就要多下载一次交给模型
 test("on/off vocal 前后紧挨下划线或数字也认；off vocal 与伴奏同义，不算列举多个版本", () => {
   assert.equal(
