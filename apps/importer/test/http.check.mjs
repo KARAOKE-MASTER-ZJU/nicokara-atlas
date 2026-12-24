@@ -6,8 +6,10 @@ import { createHttp } from "../src/http.ts";
 test("采集请求前两次连接失败，第三次取得结果，每次请求都遵守间隔", async (t) => {
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
+  const interval = 5;
   const starts = [];
   const http = createHttp({
+    interval,
     sleep: async (ms) => {
       now += ms;
     },
@@ -19,7 +21,7 @@ test("采集请求前两次连接失败，第三次取得结果，每次请求�
   });
   assert.deepEqual(await http.json("https://songs.example/list"), ["歌"]);
   assert.equal(starts.length, 3);
-  assert.ok(starts.slice(1).every((time, i) => time - starts[i] >= 1500));
+  assert.ok(starts.slice(1).every((time, i) => time - starts[i] >= interval));
 });
 
 test("采集连续三次连接失败，报最后一次的主机名和各地址失败的原因", async () => {

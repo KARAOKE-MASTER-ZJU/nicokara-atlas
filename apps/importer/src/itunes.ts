@@ -1,5 +1,7 @@
 import type { Http, Progress } from "./model.ts";
 
+export const itunesHost = "itunes.apple.com";
+
 interface Album {
   collectionId: number;
   collectionName: string;
@@ -19,7 +21,7 @@ async function lookup<T>(
   entity: "album" | "song",
   cacheDays?: number,
 ) {
-  const url = `https://itunes.apple.com/lookup?id=${ids.join(",")}&country=jp&entity=${entity}&limit=200&lang=ja_jp`;
+  const url = `https://${itunesHost}/lookup?id=${ids.join(",")}&country=jp&entity=${entity}&limit=200&lang=ja_jp`;
   const { results } = await http.json<{ results: T[] }>(url, { cacheDays });
   if (!Array.isArray(results) || !results.length)
     throw new Error("iTunes 返回空目录：" + url);

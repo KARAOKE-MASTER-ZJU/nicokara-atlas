@@ -59,7 +59,10 @@ export async function fetchText(
 
 /**
  * 对外部数据库的礼貌请求：同时最多 concurrency 个请求（默认 1，即串行）、两次请求开始之间至少隔 interval 毫秒、单次超时、
- * 连接失败或超时最多重试两次，iTunes 429 等一分钟再试，其他 HTTP 错误直接报错。可选本地缓存，减少重复抓取
+ * 连接失败或超时最多重试两次，HTTP 错误直接报错。可选本地缓存，减少重复抓取
+ *
+ * hostLimits 给个别主机名单独限速（全局的 interval 照样适用）：发往它的两次请求开始至少隔 interval 毫秒，
+ * 返回 429 时等 backoff 毫秒再试，算在同样的重试次数里
  */
 export function createHttp({
   fetcher = fetch,
@@ -68,6 +71,7 @@ export function createHttp({
   timeout = 60_000,
   userAgent = "nicokara-atlas-importer",
   cacheDir,
+  hostLimits = {},
   sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
 }: {
   fetcher?: typeof fetch;
@@ -76,19 +80,25 @@ export function createHttp({
   timeout?: number;
   userAgent?: string;
   cacheDir?: string;
+  hostLimits?: Record<string, { interval: number; backoff: number }>;
   sleep?: (ms: number) => Promise<unknown>;
 } = {}): Http {
   let last = 0;
   let active = 0;
   const waiting: (() => void)[] = [];
-  // 排队拿到一个空位，再按间隔错开开始时间
-  // iTunes Search API 约 20 次/分钟。缓存命中不占额度，网络重试也要限速。
-  let nextApple = 0;
-  async function slot(apple: boolean) {
+  // 单独限速的主机下一次最早能开始的时间
+  const nextStart = new Map<string, number>();
+  // 排队拿到一个空位，再按间隔错开开始时间。缓存命中不占额度，网络重试也要限速
+  async function slot(host: string) {
     if (active < concurrency) active++;
     else await new Promise<void>((resolve) => waiting.push(resolve));
-    const start = Math.max(Date.now(), last + interval, apple ? nextApple : 0);
-    if (apple) nextApple = start + 4000;
+    const start = Math.max(
+      Date.now(),
+      last + interval,
+      nextStart.get(host) ?? 0,
+    );
+    const limit = hostLimits[host];
+    if (limit) nextStart.set(host, start + limit.interval);
     last = start;
     if (start > Date.now()) await sleep(start - Date.now());
   }
@@ -114,7 +124,7 @@ export function createHttp({
     }
   }
 
-  async function request(url: string, init: RequestInit) {
+  async function request(url: string, host: string, init: RequestInit) {
     const response = await fetchText(fetcher, url, {
       ...init,
       headers: { "User-Agent": userAgent, ...init.headers },
@@ -123,12 +133,13 @@ export function createHttp({
     const { body } = response;
     if (/captcha|access denied|just a moment/i.test(body.slice(0, 2000)))
       throw new Error(`被拦截：${url} HTTP ${response.status}`);
-    if (
-      response.status === 429 &&
-      url.startsWith("https://itunes.apple.com/")
-    ) {
-      nextApple = Math.max(nextApple, Date.now() + 60000);
-      throw new RetryableNetworkError("iTunes 限流 HTTP 429");
+    const limit = hostLimits[host];
+    if (response.status === 429 && limit) {
+      nextStart.set(
+        host,
+        Math.max(nextStart.get(host) ?? 0, Date.now() + limit.backoff),
+      );
+      throw new RetryableNetworkError(`${host} 限流 HTTP 429`);
     }
     if (!response.ok)
       throw new Error(`${url} HTTP ${response.status}：${body.slice(0, 200)}`);
@@ -145,11 +156,12 @@ export function createHttp({
       const hit = await cached(url, cacheDays);
       if (hit !== undefined) return hit;
     }
+    const host = URL.parse(url)?.hostname ?? "";
     let body: string;
     for (let attempt = 1; ; attempt++) {
-      await slot(url.startsWith("https://itunes.apple.com/"));
+      await slot(host);
       try {
-        body = await request(url, init);
+        body = await request(url, host, init);
         break;
       } catch (error) {
         if (!(error instanceof RetryableNetworkError) || attempt === 3)

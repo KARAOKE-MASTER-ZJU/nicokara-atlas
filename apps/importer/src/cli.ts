@@ -3,6 +3,7 @@ import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import { relative } from "node:path";
 import { createAtlas } from "./atlas.ts";
 import { createHttp } from "./http.ts";
+import { itunesHost } from "./itunes.ts";
 import { collectors, findCollector } from "./sources/index.ts";
 import { runWorker } from "./worker.ts";
 
@@ -17,12 +18,20 @@ const usage = `用法：
 企划：${collectors.map((c) => c.source).join("、")}`;
 
 // 外部页面的本地缓存目录（IMPORTER_CACHE，默认 .cache/importer）；
-// IMPORTER_CONCURRENCY / IMPORTER_INTERVAL_MS 调请求节奏（默认串行、间隔 1.5 秒）
+// IMPORTER_CONCURRENCY / IMPORTER_INTERVAL_MS 调请求节奏（默认串行、间隔 1.5 秒）；
+// iTunes 查询约限每分钟 20 次，IMPORTER_ITUNES_INTERVAL_MS / IMPORTER_ITUNES_BACKOFF_MS
+// 单独调它的间隔和 429 后的等待（默认 4 秒、1 分钟）
 const http = () =>
   createHttp({
     cacheDir: process.env.IMPORTER_CACHE || ".cache/importer",
     concurrency: Number(process.env.IMPORTER_CONCURRENCY) || 1,
     interval: Number(process.env.IMPORTER_INTERVAL_MS ?? 1500),
+    hostLimits: {
+      [itunesHost]: {
+        interval: Number(process.env.IMPORTER_ITUNES_INTERVAL_MS ?? 4000),
+        backoff: Number(process.env.IMPORTER_ITUNES_BACKOFF_MS ?? 60_000),
+      },
+    },
   });
 
 function atlasFromEnv() {
@@ -60,8 +69,7 @@ async function main(args: string[]) {
       http(),
       ({ done, total }) =>
         process.stderr.write(`\r${collector.name}：${done}/${total}`),
-      // 坂道系始终读全部曲目；查已用编号只为跨来源沿用编号，全量提交时也需要。
-      atlas && (!args.includes("--full") || collector.source === "sakamichi")
+      atlas && (!args.includes("--full") || collector.alwaysKnown)
         ? { known: atlas.known }
         : {},
     );
