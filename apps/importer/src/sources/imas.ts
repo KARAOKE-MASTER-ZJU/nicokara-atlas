@@ -11,7 +11,8 @@ import { artistText, mergeArtists, voiceName } from "../artists.ts";
 /**
  * IDOL M@STER：fujiwarahaji（https://fujiwarahaji.me，数据 CC BY-NC 4.0）的 v4 API。
  * 目录 list?type=music 里只收 8 个品牌（cover、remix 等不收），每首歌读 music?id= 取关联偶像（member）。
- * 一首歌 = fujiwarahaji 的一首歌；演唱者是它关联的偶像（可能跨版本），用「、」连接；
+ * 一首歌 = fujiwarahaji 的一首歌；演唱者是它关联的偶像（可能跨版本），每人一项；
+ * 偶像正好是某个组合的全部成员时写组合名（组合名单 list?type=unit）；
  * 声优名义的歌（只列了声优）用声优名；超过 10 人的（全员曲、总主题曲）写品牌名。
  * 口径沿用旧代码（git 841344d^ 的 metadata/sources/fuji）
  */
@@ -71,6 +72,65 @@ export function artistsFromIdols(idols: FujiIdol[]): ImportArtist[] {
 const clean = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
 
+export interface FujiUnit {
+  name?: string;
+  member?:
+    { name?: string; production?: string | null; cv?: string | null }[] | null;
+}
+
+// 组合名单里有、但不当组合的：歌仍写成员名，也不交给本站
+const NOT_UNITS = new Set([
+  // 和 BanG Dream! 的「彩」（丸山 彩）同名，本站按名字存别名，两边会混在一起
+  "彩",
+  // 电台节目
+  "アイドルマスター ミリオンラジオ！",
+  "CINDERELLA PARTY!",
+  "デレパジ",
+  // 班级
+  "1年1組",
+  "1年2組",
+  "3年1組",
+]);
+
+const memberKey = (names: readonly string[]) => [...names].sort().join("\n");
+
+/**
+ * 组合名单 → 按成员查组合。每个组合也是一个演唱者，别名是全部成员和他们的声优，
+ * 这样按成员仍能搜到写组合名的歌。
+ * 只收 2 人到品牌名上限的；初代成员的组合和现任同名；同一批成员有两个名字的，两个都不用
+ */
+export function unitsByMembers(list: FujiUnit[]) {
+  const units = new Map<string, ImportArtist>();
+  const ambiguous = new Set<string>();
+  for (const row of list) {
+    const name = clean(row.name)
+      .replaceAll("&amp;", "&")
+      .replace(/（初代）$/, "");
+    const members = row.member ?? [];
+    const names = [
+      ...new Set(members.map((person) => clean(person.name)).filter(Boolean)),
+    ];
+    if (
+      names.length < 2 ||
+      names.length > MAX_LISTED_MEMBERS ||
+      NOT_UNITS.has(name) ||
+      // 活动名义，名字本身是一串人名：「天海春香、…、伊吹翼 from THE IDOLM@STER …」
+      name.includes(" from ") ||
+      // 其他企划的组合（Liella! 等）
+      members.some((person) => person.production === "other")
+    )
+      continue;
+    const key = memberKey(names);
+    if (units.has(key) && units.get(key)!.name !== name) ambiguous.add(key);
+    units.set(key, {
+      name,
+      aliases: [...names, ...members.map((person) => voiceName(person.cv))],
+    });
+  }
+  for (const key of ambiguous) units.delete(key);
+  return units;
+}
+
 /** 目录里要收的歌：8 个品牌，去掉重复的 */
 export function planDirectory(list: FujiListRow[]) {
   const rows = new Map<string, FujiListRow>();
@@ -88,6 +148,7 @@ export function planDirectory(list: FujiListRow[]) {
 export function toSong(
   detail: FujiDetail,
   reviews: Review[],
+  units: ReadonlyMap<string, ImportArtist> = new Map(),
 ): ImportSong | null {
   const id = String(detail.song_id);
   const title = clean(detail.name);
@@ -104,8 +165,10 @@ export function toSong(
   // 声优名义的歌（电台歌曲等）只列声优，没有偶像
   const idols = names("idol");
   const members = idols.length ? idols : names("cv");
+  const unit = units.get(memberKey(members))?.name;
   // 全员曲、总主题曲（关联偶像很多）一般不会按角色找，演唱者直接写品牌名
-  const artists = members.length > MAX_LISTED_MEMBERS ? [brand] : members;
+  const artists =
+    members.length > MAX_LISTED_MEMBERS ? [brand] : unit ? [unit] : members;
   const song = {
     ref: REF + id,
     group: null,
@@ -156,20 +219,24 @@ export const imas: Collector = {
       }
       onProgress({ done: ++done, total: list.length });
     });
+    const units = unitsByMembers(
+      await http.json<FujiUnit[]>(API + "list?type=unit"),
+    );
     const songs: ImportSong[] = [];
     const reviews: Review[] = [];
     const failures: Catalog["failures"] = [];
     for (const item of details) {
       if ("stage" in item) failures.push(item);
       else {
-        const song = toSong(item, reviews);
+        const song = toSong(item, reviews, units);
         if (song) songs.push(song);
       }
     }
-    // 偶像和声优的对照一次读全（list?type=idol），不随新歌多少变化
-    const artists = artistsFromIdols(
-      await http.json<FujiIdol[]>(API + "list?type=idol"),
-    );
+    // 偶像和声优的对照一次读全（list?type=idol），和组合一起整份交，不随新歌多少变化
+    const artists = mergeArtists([
+      ...artistsFromIdols(await http.json<FujiIdol[]>(API + "list?type=idol")),
+      ...units.values(),
+    ]);
     return {
       source: "imas",
       total: all.length - list.length + songs.length,
