@@ -131,7 +131,7 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 
 1. 每 60 秒发一次心跳，告诉本站自己在线、版本号、能做哪些企划（`import:<企划>`）。
 2. 向本站领任务。没有任务或连接失败时，等 30 秒再领。做完一个任务后立即领下一个。
-3. 领到「采集某企划」后执行，最多每 5 秒报一次进度（`{done, total}`）。
+3. 领到「采集某企划」后执行，最多每 5 秒报一次进度（`{done, total}`）。本站答复任务已不归自己（`JOB_LOST`，如被管理员取消）时，到下一次报进度就停下，不交目录、不报失败，接着领下一个任务。
 4. 采集完把目录交给本站（本站挑出新歌，见 §4.3），再报结束；出错报失败，不影响下一个任务。
 5. 收到 SIGINT / SIGTERM 时立即停止等待并退出。
 
@@ -167,11 +167,12 @@ pnpm importer run lovelive --dry-run --out lovelive.json
 | POST               | `/api/import/catalogs`          | 交一次采集的目录 `{ jobId, source, songs, artists, reviews, failures }`       |
 | GET / PUT / DELETE | `/api/workers/storage/:name`    | 这个 Key 自己的 JSON 存储（换机器不丢状态），见 redesign.md「第四批」         |
 
-- 任务存在表 `worker_jobs`：`id`、`kind`（如 `import:bandori`）、`label`、`params`、`status`（queued / running / done / failed）、`requested_by`、`worker`、`attempts`、`run_id`、`result`、`error`。同种类已有排队或进行中的任务时不重复建。
+- 任务存在表 `worker_jobs`：`id`、`kind`（如 `import:bandori`）、`label`、`params`、`status`（queued / running / done / failed / stopped）、`requested_by`、`worker`、`attempts`、`run_id`、`result`、`error`。同种类已有排队或进行中的任务时不重复建。
 - 工作程序只领心跳里报过的种类。本站在领取时查询队列并立即答复。只有领走任务的工作程序能报进度与结束。
 - 公开的 `GET /api/library` 不再返回 `vocalScores`；人声检测程序从候选接口读取待检测资源及已有分数，编辑者仍可通过 `GET /api/library?all=1` 取到分数。
 - 领走后 10 分钟没有进度视为中断：运行记录标为失败，任务回到队列；同一任务领过 3 次仍中断就直接失败。本站重启不影响外部任务。
-- 管理员接口：`GET /api/workers`（在线与否：3 分钟内有心跳）、`GET /api/workers/jobs`、`POST /api/workers/jobs {kind, label?, params?}`。
+- 取消（管理员，`POST /api/workers/jobs/:id/stop`，返回任务）：排队中或进行中的任务改为 `stopped`，不算失败、不会重新排队，进行中的运行记录显示「已停止」；已经结束的任务不动，照原样返回。取消后马上可以再建同种类的任务。工作程序再报进度、结束或交这次的目录都得到 409 `JOB_LOST`。取消时本站已经在处理交来的目录，这份目录照常保存。不影响定时采集的时间。
+- 管理员接口：`GET /api/workers`（在线与否：3 分钟内有心跳）、`GET /api/workers/jobs`、`POST /api/workers/jobs {kind, label?, params?}`、`POST /api/workers/jobs/:id/stop`。
 - 任务的进度（`{done, total}` 等数字）与结果同时写进状态页已有的 `task_runs`（新增 `kind = 'job'`），所以状态页的「后台任务」「最近动态」自动显示导入。
 
 ### 4.3 目录与导入（已完成）

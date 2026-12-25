@@ -42,7 +42,7 @@ export function createAtlas({
         : AbortSignal.timeout(timeout),
     });
     if (response.status === 204) return null;
-    let data: { message?: string };
+    let data: { message?: string; code?: string };
     try {
       data = JSON.parse(response.body);
     } catch {
@@ -51,7 +51,7 @@ export function createAtlas({
     if (!response.ok)
       throw Object.assign(
         new Error(data.message || "本站返回 HTTP " + response.status),
-        { status: response.status },
+        { status: response.status, code: data.code },
       );
     return data as T;
   }

@@ -32,7 +32,7 @@ import {
   newId,
   parseArtistFields,
 } from "@/modules/catalog/model.js";
-import { createJob } from "@/modules/workers/service.js";
+import { createJob, requireNotStopped } from "@/modules/workers/service.js";
 import { canSubmitCatalogs } from "@/modules/keys/permissions.js";
 
 // 自动导入时登记新歌的是本站自己（管理员事先打开了开关），不是交目录的导入程序
@@ -405,6 +405,7 @@ export async function receiveCatalog(pool: Pool, input: unknown, actor: Actor) {
     typeof input.jobId === "string" && /^\d{1,18}$/.test(input.jobId)
       ? input.jobId
       : null;
+  if (jobId) await requireNotStopped(pool, jobId);
   await addArtists(pool, artists);
   await pool.query(
     "UPDATE import_catalogs SET status='superseded',decided_at=now() WHERE source=$1 AND status='pending'",

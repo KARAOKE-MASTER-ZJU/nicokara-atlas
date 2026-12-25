@@ -1,3 +1,5 @@
+import type { Pool } from "pg";
+import { transaction } from "@/infra/db/database.js";
 import type { DatabaseQuery } from "@/infra/db/database.js";
 import type { Actor } from "@/modules/accounts/model.js";
 import {
@@ -30,7 +32,8 @@ export interface WorkerJob {
   kind: string;
   label: string;
   params: Record<string, unknown>;
-  status: "queued" | "running" | "done" | "failed";
+  // stopped：被管理员取消，不算失败
+  status: "queued" | "running" | "done" | "failed" | "stopped";
   requestedBy: string;
   worker: string | null;
   attempts: number;
@@ -264,6 +267,41 @@ export async function listJobs(db: DatabaseQuery, actor: Actor, limit = 50) {
   ).rows;
 }
 
+/** 管理员取消排队中或进行中的任务；已经结束的不动，照原样返回 */
+export async function stopJob(pool: Pool, id: string, actor: Actor) {
+  requireAdmin(actor);
+  if (!/^\d{1,18}$/.test(id)) throw fail(404, "没有这个任务");
+  return transaction(pool, async (client) => {
+    const stopped = await client.query<{ runId: string | null }>(
+      `UPDATE worker_jobs SET status='stopped',finished_at=now()
+        WHERE id=$1::bigint AND status IN ('queued','running')
+        RETURNING run_id::text AS "runId"`,
+      [id],
+    );
+    const runId = stopped.rows[0]?.runId;
+    if (runId) await finishRun(client, runId, {}, null, [], true);
+    const job = (
+      await client.query<WorkerJob>(
+        `SELECT ${jobColumns} FROM worker_jobs WHERE id=$1::bigint`,
+        [id],
+      )
+    ).rows[0];
+    if (!job) throw fail(404, "没有这个任务");
+    return job;
+  });
+}
+
+const stoppedError = () => fail(409, "这个任务已被取消", "JOB_LOST");
+
+/** 收任务的结果之前核对：已被取消的不收 */
+export async function requireNotStopped(db: DatabaseQuery, id: string) {
+  const job = await db.query(
+    "SELECT 1 FROM worker_jobs WHERE id=$1::bigint AND status='stopped'",
+    [id],
+  );
+  if (job.rows.length) throw stoppedError();
+}
+
 /**
  * 领走后太久没有进度的任务算中断：运行记录标为失败，任务回到队列；领过太多次的直接失败
  */
@@ -310,10 +348,10 @@ async function claimOne(db: DatabaseQuery, name: string, kinds: string[]) {
 }
 
 /** 领一个心跳里报过种类的任务，队列里没有可领任务就返回 null。 */
-export async function claimJob(db: DatabaseQuery, actor: Actor) {
+export async function claimJob(pool: Pool, actor: Actor) {
   const name = requireWorker(actor);
   const worker = (
-    await db.query<{ capabilities: string[] }>(
+    await pool.query<{ capabilities: string[] }>(
       `UPDATE api_keys SET last_seen_at=now() WHERE id=$1 AND last_seen_at IS NOT NULL
         RETURNING capabilities`,
       [name],
@@ -321,8 +359,11 @@ export async function claimJob(db: DatabaseQuery, actor: Actor) {
   ).rows[0];
   if (!worker) throw fail(409, "请先发送心跳", "WORKER_UNKNOWN");
   if (!worker.capabilities.length) return null;
-  await expireStaleJobs(db);
-  return claimOne(db, name, worker.capabilities);
+  await expireStaleJobs(pool);
+  // 领取和运行记录一起提交，中间被取消时不会留下一条一直在进行的记录
+  return transaction(pool, (client) =>
+    claimOne(client, name, worker.capabilities),
+  );
 }
 
 const numbers = (value: unknown) =>
@@ -355,6 +396,7 @@ export async function reportJob(
     )
   ).rows[0];
   if (!job) throw fail(404, "没有这个任务");
+  if (job.status === "stopped" && job.worker === name) throw stoppedError();
   if (job.status !== "running" || job.worker !== name)
     throw fail(409, "这个任务已经不归你执行了", "JOB_LOST");
   const progress = numbers(input.progress);

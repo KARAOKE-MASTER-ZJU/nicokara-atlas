@@ -26,7 +26,8 @@ export interface WorkerJob {
   readonly id: string;
   readonly kind: string;
   readonly label: string;
-  readonly status: "queued" | "running" | "done" | "failed";
+  // stopped：被管理员取消，不算失败
+  readonly status: "queued" | "running" | "done" | "failed" | "stopped";
   readonly runId: string | null;
   readonly error: string | null;
   readonly createdAt: string;

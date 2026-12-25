@@ -291,3 +291,91 @@ test("领走后太久没有进度算中断：记录失败，任务回到队列�
     await db.end();
   }
 });
+
+test("管理员取消排队中的任务：不会再被领走，马上可以重新请求；普通账号和工作程序不能取消", async (t) => {
+  const { db, call } = await setup();
+  t.after(() => db.end());
+  const { as } = await worker(call);
+  const request = () => call("POST", "/import/sources/lovelive/run", {});
+  const { body: job } = await request();
+  const source = async () =>
+    (await call("GET", "/import/sources")).body.find(
+      (item) => item.id === "lovelive",
+    );
+  const { lastRequestedAt } = await source();
+  const stop = "/workers/jobs/" + job.id + "/stop";
+  assert.equal((await call("POST", stop, {}, "member-token")).status, 403);
+  assert.equal((await as("POST", stop, {})).status, 403);
+
+  const stopped = await call("POST", stop, {});
+  assert.equal(stopped.status, 200);
+  assert.equal(stopped.body.status, "stopped");
+  assert.equal(stopped.body.error, null);
+  assert.equal((await as("POST", "/workers/jobs/claim", {})).status, 204);
+  assert.equal((await source()).lastRequestedAt, lastRequestedAt);
+
+  const { body: next } = await request();
+  assert.notEqual(next.id, job.id);
+  assert.equal((await as("POST", "/workers/jobs/claim", {})).body.id, next.id);
+  assert.equal((await call("POST", "/workers/jobs/999/stop", {})).status, 404);
+});
+
+test("取消进行中的任务：不算失败也不重新排队，之后的汇报和目录都不收；已结束的任务不受影响", async (t) => {
+  const { db, call, status } = await setup();
+  t.after(() => db.end());
+  const { as } = await worker(call);
+  await call("POST", "/workers/jobs", { kind: "import:lovelive" });
+  const { body: job } = await as("POST", "/workers/jobs/claim", {});
+  const url = "/workers/jobs/" + job.id;
+  await as("PATCH", url, { progress: { done: 1, total: 9 } });
+  assert.equal((await call("POST", url + "/stop", {})).body.status, "stopped");
+
+  for (const report of [
+    { progress: { done: 2, total: 9 } },
+    { status: "failed", error: "连接中断" },
+    { status: "done" },
+  ]) {
+    const lost = await as("PATCH", url, report);
+    assert.equal(lost.status, 409);
+    assert.equal(lost.body.code, "JOB_LOST");
+  }
+  const catalog = {
+    source: "lovelive",
+    songs: [
+      {
+        ref: "llfans:song:1",
+        group: null,
+        title: "曲",
+        artists: [],
+        aliases: [],
+        categories: [["LoveLive!"]],
+        note: "",
+      },
+    ],
+  };
+  const refused = await as("POST", "/import/catalogs", {
+    ...catalog,
+    jobId: job.id,
+  });
+  assert.equal(refused.body.code, "JOB_LOST");
+  const latest = (await call("GET", "/import/sources")).body.find(
+    (item) => item.id === "lovelive",
+  ).latest;
+  assert.equal(latest, null);
+
+  await db.query("UPDATE worker_jobs SET heartbeat_at=now()-interval '1 day'");
+  assert.equal((await as("POST", "/workers/jobs/claim", {})).status, 204);
+  const [listed] = (await call("GET", "/workers/jobs")).body;
+  assert.equal(listed.status, "stopped");
+  assert.equal(listed.error, null);
+  const current = await status();
+  assert.deepEqual(current.running, []);
+  assert.equal(current.recent[0].status, "stopped");
+
+  await call("POST", "/workers/jobs", { kind: "import:lovelive" });
+  const { body: finished } = await as("POST", "/workers/jobs/claim", {});
+  await as("PATCH", "/workers/jobs/" + finished.id, { status: "done" });
+  const late = await call("POST", `/workers/jobs/${finished.id}/stop`, {});
+  assert.equal(late.status, 200);
+  assert.equal(late.body.status, "done");
+});

@@ -166,6 +166,69 @@ test("采集出错时任务报失败，导入程序继续等下一个任务", as
   }
 });
 
+test("采集中的任务被取消：导入程序停下、不交目录，接着做下一个任务", async () => {
+  const s = await site();
+  const stop = new AbortController();
+  const logs = [];
+  const started = Promise.withResolvers();
+  const cancelled = Promise.withResolvers();
+  let collected = false;
+  try {
+    const running = runWorker({
+      atlas: createAtlas({ url: s.url, key: s.token }),
+      collectors: [
+        {
+          source: "lovelive",
+          name: "LoveLive!",
+          async collect(_http, onProgress) {
+            started.resolve();
+            await cancelled.promise;
+            for (let done = 1; done <= 100; done++) {
+              onProgress({ done, total: 100 });
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            collected = true;
+            return { source: "lovelive", songs: [song(1)] };
+          },
+        },
+        {
+          source: "bandori",
+          name: "BanG Dream!",
+          collect: async () => ({ source: "bandori", songs: [song(2)] }),
+        },
+      ],
+      http: {},
+      signal: stop.signal,
+      retryMs: 50,
+      log: (message) => logs.push(message),
+    });
+    await s.admin("POST", "/import/sources/lovelive/run", {});
+    await started.promise;
+    await s.admin("POST", "/import/sources/bandori/run", {});
+    const [job] = (await s.admin("GET", "/workers/jobs")).filter(
+      (item) => item.kind === "import:lovelive",
+    );
+    await s.admin("POST", `/workers/jobs/${job.id}/stop`, {});
+    cancelled.resolve();
+    const sources = await until(async () => {
+      const list = await s.admin("GET", "/import/sources");
+      return list.find((item) => item.id === "bandori").latest && list;
+    });
+    assert.equal(collected, false, "没有采完就停下");
+    assert.equal(sources.find((item) => item.id === "lovelive").latest, null);
+    assert.ok(
+      logs.some((line) => line.includes(job.label) && line.includes("取消")),
+    );
+    assert.ok(!logs.some((line) => line.includes("失败")));
+    stop.abort();
+    await running;
+  } finally {
+    cancelled.resolve();
+    stop.abort();
+    await s.close();
+  }
+});
+
 test("空队列按间隔重新领取，等待期间停止会立即退出", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const stop = new AbortController();

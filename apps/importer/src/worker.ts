@@ -7,8 +7,13 @@ const HEARTBEAT_MS = 60_000;
 // 进度最多每隔这么久报一次
 const PROGRESS_MS = 5_000;
 
+// 本站答复任务已经不归自己（多半是被管理员取消）
+const isLost = (error: unknown) =>
+  (error as { code?: unknown }).code === "JOB_LOST";
+
 /**
- * 执行一个采集任务：采集 → 交目录 → 报结束。出错时报失败，不抛出
+ * 执行一个采集任务：采集 → 交目录 → 报结束。出错时报失败，不抛出。
+ * 汇报时得知任务已经不归自己，就停下，不交目录也不报失败
  */
 export async function runJob(
   atlas: Atlas,
@@ -20,19 +25,24 @@ export async function runJob(
   const source = String(job.params.source ?? job.kind.replace(/^import:/, ""));
   const collector = collectors.find((item) => item.source === source);
   let last: Progress = { done: 0, total: 0 };
+  let lost: Error | undefined;
   try {
     if (!collector) throw new Error("没有这个企划的采集器：" + source);
     let reportedAt = 0;
     const catalog = await collector.collect(
       http,
       (progress) => {
+        if (lost) throw lost;
         last = progress;
         if (Date.now() - reportedAt < PROGRESS_MS) return;
         reportedAt = Date.now();
-        void atlas.progress(job.id, progress).catch(() => {});
+        void atlas.progress(job.id, progress).catch((error: Error) => {
+          if (isLost(error)) lost = error;
+        });
       },
       { known: atlas.known },
     );
+    if (lost) throw lost;
     const summary = await atlas.submitCatalog(catalog, job.id);
     log(
       `${collector.name}：目录 ${catalog.songs.length} 首，新歌 ${summary?.newSongs ?? 0} 首`,
@@ -44,6 +54,10 @@ export async function runJob(
     });
   } catch (error) {
     const message = (error as Error).message || "采集失败";
+    if (isLost(error)) {
+      log(`${job.label} 已停止：${message}`);
+      return;
+    }
     log(`${job.label} 失败：${message}`);
     await atlas
       .finish(job.id, { status: "failed", error: message, progress: last })
