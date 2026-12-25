@@ -6,6 +6,7 @@ import FormField from "@/components/ui/FormField.vue";
 import StatusMessage from "@/components/ui/StatusMessage.vue";
 import { ktvOrigin } from "@/domain/ktv/requests.ts";
 import { errorMessage } from "@/services/api/http.ts";
+import { restoreKtvName } from "@/services/storage/ktv-cache.ts";
 import { useAccountStore } from "@/features/account/account-store.ts";
 import { useKtvStore } from "./ktv-store.ts";
 
@@ -33,7 +34,8 @@ let decide: ((choice: boolean) => void) | undefined;
 function showRoom(after?: () => void) {
   errorText.value = "";
   roomId.value = ktv.room?.roomId ?? "";
-  username.value = account.profile?.username || ktv.room?.username || "";
+  username.value =
+    ktv.room?.username || restoreKtvName() || account.profile?.username || "";
   initial.value = { id: roomId.value, name: username.value };
   followUp.value = after ?? null;
   roomOpen.value = true;

@@ -25,6 +25,7 @@ import {
 import { MAX_BATCH_SONGS, newBatch, sendBatch } from "@/domain/ktv/batch.ts";
 import {
   persistKtvBatch,
+  persistKtvName,
   persistKtvPending,
   persistKtvRoom,
   restoreKtvBatch,
@@ -96,6 +97,7 @@ export const useKtvStore = defineStore("ktv", () => {
       username = parseKtvName(rawName);
     const connected = await connectKtv(id);
     storeRoom({ ...connected, username, connectionId: crypto.randomUUID() });
+    persistKtvName(username);
     rejected.value = new Set();
     message.value = "";
   }
