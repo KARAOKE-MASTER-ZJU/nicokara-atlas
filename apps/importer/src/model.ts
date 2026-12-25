@@ -67,8 +67,6 @@ export interface Collector {
   // 企划编号，与本站 import_sources 一致：lovelive / imas / bandori / ikonoijoy / sakamichi / ilife
   source: string;
   name: string;
-  /** --full 时也要 known：不是用来跳过已导入的歌，而是沿用已有编号 */
-  alwaysKnown?: boolean;
   collect(
     http: Http,
     onProgress: (progress: Progress) => void,

@@ -28,15 +28,15 @@
 
 本站的歌是「曲名 + 演唱者」一条，所以编号对应的是外部数据库里的**演唱版本**，而不是曲目：
 
-| 企划        | 来源                                       | 一首歌 =                                         | 编号                                                 |
-| ----------- | ------------------------------------------ | ------------------------------------------------ | ---------------------------------------------------- |
-| LoveLive!   | LL-Fans（ll-fans.jp）                      | 一首曲目的一个原唱演唱者（见 §3.1）              | `llfans:song:<songId>:artist:<variantId>`            |
-| IDOL M@STER | fujiwarahaji（`api.fujiwarahaji.me/v4`）   | fujiwarahaji 的一首歌（演唱者为它关联的偶像）    | `fujiwarahaji:music:<songId>`                        |
-| BanG Dream! | Bestdori（ガルパ）                         | 一首歌（固定一个乐队）                           | `bestdori:music:<id>`                                |
-| BanG Dream! | Moenotes（Our Notes，`metadata.bdon.moe`） | 一首歌；与 Bestdori 是同一首的并进 Bestdori 那首 | `moenotes:music:<id>`                                |
-| iLiFE!      | iTunes 日本区                              | 规范化曲名和演唱署名                             | `ilife:music:<曲名摘要>:<署名摘要>`                  |
-| 坂道系      | 坂道DB、N46DB                              | 坂道DB 的歌曲编号，或 N46DB 的目录和曲号         | `sakamichidb:music:<id>` / `n46db:<目录>:<songcode>` |
-| 符号系      | iTunes 日本区、SEKAIWEEK                   | 团体署名和规范化曲名相同的发行版本合并           | `ikonoijoy:music:<摘要>`                             |
+| 企划        | 来源                                       | 一首歌 =                                         | 编号                                      |
+| ----------- | ------------------------------------------ | ------------------------------------------------ | ----------------------------------------- |
+| LoveLive!   | LL-Fans（ll-fans.jp）                      | 一首曲目的一个原唱演唱者（见 §3.1）              | `llfans:song:<songId>:artist:<variantId>` |
+| IDOL M@STER | fujiwarahaji（`api.fujiwarahaji.me/v4`）   | fujiwarahaji 的一首歌（演唱者为它关联的偶像）    | `fujiwarahaji:music:<songId>`             |
+| BanG Dream! | Bestdori（ガルパ）                         | 一首歌（固定一个乐队）                           | `bestdori:music:<id>`                     |
+| BanG Dream! | Moenotes（Our Notes，`metadata.bdon.moe`） | 一首歌；与 Bestdori 是同一首的并进 Bestdori 那首 | `moenotes:music:<id>`                     |
+| iLiFE!      | iTunes 日本区                              | 规范化曲名和演唱署名                             | `ilife:music:<曲名摘要>:<署名摘要>`       |
+| 坂道系      | 坂道DB                                     | 坂道DB 的歌曲编号                                | `sakamichidb:music:<id>`                  |
+| 符号系      | iTunes 日本区、SEKAIWEEK                   | 团体署名和规范化曲名相同的发行版本合并           | `ikonoijoy:music:<摘要>`                  |
 
 同一曲目的几个演唱版本用同曲组关联：导入程序给出组编号（如 `llfans:song:<songId>`），本站换算成 `songs.group_id`。
 
@@ -56,7 +56,7 @@ apps/importer/
       bandori.ts      Bestdori + Moenotes 与合并
       imas.ts         fujiwarahaji
       ilife.ts        iTunes 日本区
-      sakamichi.ts    坂道DB + N46DB
+      sakamichi.ts    坂道DB
       ikonoijoy.ts    iTunes 日本区 + SEKAIWEEK
   test/               用保存的数据离线测试；worker.check.mjs 对真实的本站接口（PGlite）跑完整流程
 ```
@@ -108,8 +108,8 @@ interface ImportSong {
 
 - **iLiFE!**（`ilife`）：只查日本区 iTunes 艺人 1578837625，复用符号系的限速和缓存。过滤伴奏、演出盘、出场 SE 和语音版。单曲、专辑及年份重录合并，保留原名为别名。曲名中的「成员名ソロ曲」和「成员名 solo ver.」拆为个人署名，和同曲团体版共用同曲组。合作曲按 iTunes 的联合署名拆分。预览用 `pnpm importer run ilife --dry-run`。
 
-- **坂道系**（`sakamichi`）：读取 [坂道DB](https://sakamichi-db.com/group/group-detail_songs.php?id=1) 五团目录及 [N46DB](https://n46db.com/songs/all-songs-list.php) 三张全曲表。按发行时期和来源标签区分欅坂46、櫻坂46、けやき坂46、日向坂46，保留乃木坂46 和坂道選抜。团名作署名，只有明确标为 Solo 的才附成员，Center 不当作演唱者。
-  - 按团体和规范化曲名合并，兼顾旧欅坂两表交叉收录、异体字和罗马字别名。跳过 Overture 和未定曲名。多重匹配留待核对。定时采集会查询本站已用的 N46DB 编号，主站补录后继续沿用。离线预览用 `pnpm importer run sakamichi --dry-run`，不查询本站时优先显示坂道DB 编号。
+- **坂道系**（`sakamichi`）：读取 [坂道DB](https://sakamichi-db.com/group/group-detail_songs.php?id=1) 五个团的目录，欅坂46、櫻坂46、けやき坂46、日向坂46 按来源各自分开，跳过 Overture。团名作署名，只有明确标为ソロ的才附成员，Center 不当作演唱者。有一个团读不到曲目就整次停下。预览用 `pnpm importer run sakamichi --dry-run`。
+  - 2026-12-26 起不再读 N46DB：它会要求部分服务器做人机验证，整次采集因此失败。所以没有罗马字别名，只在 N46DB 列出的歌（如坂道選抜的《Audition》）需要手工添加。
 
 - **符号系**（`ikonoijoy`）：[iTunes Lookup](https://performance-partners.apple.com/search-api) 查日本区 =LOVE、≠ME、≒JOY 和イコノイジョイ四个艺人，按唱片编号分批查曲目，按歌曲署名归团。排除演唱会、伴奏、Overture、TV 短版和 THE FIRST TAKE。请求节奏单独限制，见下文「请求节奏」。发行超过 30 天的批次缓存 30 天，其余缓存 1 天。
   - [SEKAIWEEK](https://the0ries.com/ikonoijoycenter/) 按团体章节补未配信曲和标题别名，不把 Center 当歌手。两站同团同曲共用编号，取署名数组和规范化曲名的 JSON 的 SHA-256 前 32 个十六进制字符。上游实质改名或改署名可能产生新编号，预览时注意核对。
