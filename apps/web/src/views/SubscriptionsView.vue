@@ -548,6 +548,11 @@ function sourceLabel(item: Subscription) {
     return "ml" + item.target;
   return item.target.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
 }
+/** 未归组的合集、列表、收藏夹、视频且已知 UP 主名时，用 UP 主名替代长地址 */
+function ownerLabel(item: Subscription, grouped: boolean) {
+  if (grouped || item.kind === "uploader") return "";
+  return item.ownerName?.trim() ?? "";
+}
 /** 约几天，用于小时数旁边的提示 */
 const equiv = (hours: number) =>
   hours >= 24 && Number.isFinite(hours)
@@ -859,11 +864,29 @@ const statusTone = computed(() => {
                   <a
                     v-if="sourceLink(item)"
                     class="sub-link"
+                    :class="{
+                      'is-owner': !!ownerLabel(item, entry.kind === 'group'),
+                    }"
                     :href="sourceLink(item)"
                     target="_blank"
                     rel="noreferrer"
                     :title="sourceLabel(item)"
-                    ><span>{{ sourceLabel(item) }}</span
+                    :aria-label="
+                      ownerLabel(item, entry.kind === 'group')
+                        ? '在 B 站打开' +
+                          item.name +
+                          '（' +
+                          ownerLabel(item, entry.kind === 'group') +
+                          '）'
+                        : undefined
+                    "
+                    ><AtlasIcon
+                      v-if="ownerLabel(item, entry.kind === 'group')"
+                      name="user"
+                      class="owner-ico" /><span>{{
+                      ownerLabel(item, entry.kind === "group") ||
+                      sourceLabel(item)
+                    }}</span
                     ><AtlasIcon name="external"
                   /></a>
                   <span v-else class="sub-link" :title="sourceLabel(item)">{{
@@ -1714,6 +1737,26 @@ const statusTone = computed(() => {
   a.sub-link:hover {
     color: var(--accent);
   }
+  .sub-link.is-owner {
+    display: inline-flex;
+    flex: 0 3 auto;
+    gap: 4px;
+    min-inline-size: min(104px, 32%);
+    color: var(--secondary);
+    font-weight: 500;
+  }
+  .subs-page .sub-link.is-owner :deep(.owner-ico) {
+    inline-size: 12.5px;
+    block-size: 12.5px;
+    color: var(--muted);
+  }
+  .subs-page .sub-link.is-owner :deep(svg:last-child) {
+    color: var(--muted);
+  }
+  a.sub-link.is-owner:hover,
+  a.sub-link.is-owner:hover :deep(svg) {
+    color: var(--accent);
+  }
   .sub-controls {
     display: flex;
     flex: none;
@@ -2117,7 +2160,19 @@ const statusTone = computed(() => {
       flex-wrap: wrap;
     }
     .sub-identity {
-      flex-basis: 100%;
+      flex: 1 1 100%;
+      flex-wrap: wrap;
+      row-gap: 4px;
+      column-gap: 8px;
+    }
+    .sub-name-btn {
+      max-inline-size: calc(100% - 78px);
+    }
+    .sub-link,
+    .sub-link.is-owner {
+      flex: 0 1 100%;
+      min-inline-size: 0;
+      padding-inline-start: 16px;
     }
     .sub-controls {
       margin-inline-start: auto;
