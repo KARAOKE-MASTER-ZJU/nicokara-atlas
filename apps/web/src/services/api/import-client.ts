@@ -116,6 +116,10 @@ export const listWorkers = async () =>
   (await apiRequest("/workers")) as Worker[];
 export const listJobs = async () =>
   (await apiRequest("/workers/jobs")) as WorkerJob[];
+export const stopJob = async (id: string) =>
+  (await apiRequest("/workers/jobs/" + encodeURIComponent(id) + "/stop", {
+    body: {},
+  })) as WorkerJob;
 
 export const listSources = async () =>
   (await apiRequest("/import/sources")) as ImportSource[];
