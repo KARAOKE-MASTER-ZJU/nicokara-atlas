@@ -26,7 +26,8 @@ export interface WorkerJob {
   readonly id: string;
   readonly kind: string;
   readonly label: string;
-  readonly status: "queued" | "running" | "done" | "failed";
+  // stopped：被管理员取消，不算失败
+  readonly status: "queued" | "running" | "done" | "failed" | "stopped";
   readonly runId: string | null;
   readonly error: string | null;
   readonly createdAt: string;
@@ -115,6 +116,10 @@ export const listWorkers = async () =>
   (await apiRequest("/workers")) as Worker[];
 export const listJobs = async () =>
   (await apiRequest("/workers/jobs")) as WorkerJob[];
+export const stopJob = async (id: string) =>
+  (await apiRequest("/workers/jobs/" + encodeURIComponent(id) + "/stop", {
+    body: {},
+  })) as WorkerJob;
 
 export const listSources = async () =>
   (await apiRequest("/import/sources")) as ImportSource[];

@@ -26,6 +26,7 @@ import {
   restoreReview,
   revokeWorker,
   runSource,
+  stopJob,
   updateSource,
   workerScopes,
 } from "@/services/api/import-client.ts";
@@ -298,6 +299,27 @@ function collect(source: ImportSource) {
     },
     "已请求采集 " + source.name + "，导入程序领到后开始",
   );
+}
+function stop(source: ImportSource) {
+  const current = activeJob(source);
+  if (!current) return;
+  const wasQueued = current.status === "queued";
+  void act(source.id, async () => {
+    const job = await stopJob(current.id);
+    jobs.value = [job, ...jobs.value.filter((item) => item.id !== job.id)];
+    if (job.runId) {
+      runs.value = runs.value.filter((item) => item.id !== job.runId);
+    }
+    if (job.status === "stopped") {
+      notify(wasQueued ? "已取消排队" : "已停止采集");
+    } else if (job.status === "done") {
+      notify("采集已完成");
+      void load();
+    } else if (job.status === "failed") {
+      void load();
+    }
+    schedule();
+  });
 }
 
 // —— 预览 ——
@@ -782,10 +804,31 @@ const linkOf = (note?: string) => {
               ></label>
               <span class="divider-v"></span>
               <button
+                v-if="activeJob(source)?.status === 'running'"
+                type="button"
+                class="btn-soft is-stop"
+                :data-stop="source.id"
+                :disabled="pendingIds.has(source.id)"
+                @click="stop(source)"
+              >
+                <AtlasIcon name="stop" />停止采集
+              </button>
+              <button
+                v-else-if="activeJob(source)?.status === 'queued'"
+                type="button"
+                class="btn-soft is-cancel-queue"
+                :data-cancel-queue="source.id"
+                :disabled="pendingIds.has(source.id)"
+                @click="stop(source)"
+              >
+                <AtlasIcon name="close" />取消排队
+              </button>
+              <button
+                v-else
                 type="button"
                 class="btn-soft"
                 :data-collect="source.id"
-                :disabled="!!activeJob(source) || pendingIds.has(source.id)"
+                :disabled="pendingIds.has(source.id)"
                 :title="
                   canCollect(source)
                     ? undefined
@@ -793,66 +836,47 @@ const linkOf = (note?: string) => {
                 "
                 @click="collect(source)"
               >
-                <AtlasIcon name="refresh" />{{
-                  activeJob(source)
-                    ? activeJob(source)!.status === "queued"
-                      ? "排队中…"
-                      : "采集中…"
-                    : "立即采集"
-                }}
+                <AtlasIcon name="refresh" />立即采集
               </button>
             </div>
           </div>
 
-          <div
-            v-if="activeJob(source)"
-            class="progress-box"
-            data-source-progress
-          >
-            <div class="progress-top">
-              <span v-if="jobProgress(activeJob(source)!)"
-                >正在采集 · 已处理
-                <strong
-                  >{{ jobProgress(activeJob(source)!)!.done.toLocaleString() }}
-                  /
-                  {{
-                    jobProgress(activeJob(source)!)!.total.toLocaleString()
-                  }}</strong
-                ></span
-              >
-              <span v-else>{{
-                activeJob(source)!.status === "queued"
-                  ? "等导入程序领取"
-                  : "正在采集"
-              }}</span>
-              <span v-if="jobProgress(activeJob(source)!)" class="progress-pct"
-                >{{ jobProgress(activeJob(source)!)!.percent }}%</span
-              >
-            </div>
+          <div class="proj-bar">
             <div
-              class="bar"
-              :class="{ indeterminate: !jobProgress(activeJob(source)!) }"
-              role="progressbar"
-              :aria-label="source.name + '采集进度'"
-              :aria-valuenow="jobProgress(activeJob(source)!)?.percent"
-              aria-valuemin="0"
-              aria-valuemax="100"
+              v-if="activeJob(source)"
+              class="proj-bar-left"
+              data-source-progress
             >
               <span
-                :style="
-                  jobProgress(activeJob(source)!)
-                    ? {
-                        inlineSize:
-                          jobProgress(activeJob(source)!)!.percent + '%',
-                      }
-                    : undefined
-                "
-              ></span>
+                v-if="activeJob(source)!.status === 'queued'"
+                class="job-state"
+              >
+                <AtlasIcon name="clock" /><span>等导入程序领取</span>
+              </span>
+              <span
+                v-else-if="jobProgress(activeJob(source)!)"
+                class="job-state is-running"
+              >
+                <AtlasIcon name="refresh" /><span
+                  >正在采集 ·
+                  <strong
+                    >{{
+                      jobProgress(activeJob(source)!)!.done.toLocaleString()
+                    }}
+                    /
+                    {{
+                      jobProgress(activeJob(source)!)!.total.toLocaleString()
+                    }}</strong
+                  ></span
+                ><span class="job-pct"
+                  >{{ jobProgress(activeJob(source)!)!.percent }}%</span
+                >
+              </span>
+              <span v-else class="job-state is-running">
+                <AtlasIcon name="refresh" /><span>正在采集…</span>
+              </span>
             </div>
-          </div>
-
-          <div v-else class="proj-bar">
-            <div class="proj-bar-left" data-source-summary>
+            <div v-else class="proj-bar-left" data-source-summary>
               <template v-if="source.latest">
                 <span
                   >上次采集
@@ -899,8 +923,8 @@ const linkOf = (note?: string) => {
               <button
                 v-if="
                   source.latest &&
-                  !hasPendingSongs(source) &&
-                  !hasPendingReviews(source)
+                  (activeJob(source) ||
+                    (!hasPendingSongs(source) && !hasPendingReviews(source)))
                 "
                 type="button"
                 class="btn-soft is-small proj-summary-btn"
@@ -963,21 +987,44 @@ const linkOf = (note?: string) => {
                 </option>
               </select>
             </div>
+            <div
+              v-if="activeJob(source)?.status === 'running'"
+              class="bar"
+              :class="{ indeterminate: !jobProgress(activeJob(source)!) }"
+              role="progressbar"
+              :aria-label="source.name + '采集进度'"
+              :aria-valuenow="jobProgress(activeJob(source)!)?.percent"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <span
+                :style="
+                  jobProgress(activeJob(source)!)
+                    ? {
+                        inlineSize:
+                          jobProgress(activeJob(source)!)!.percent + '%',
+                      }
+                    : undefined
+                "
+              ></span>
+            </div>
           </div>
 
           <div
             v-if="
               source.latest &&
-              !activeJob(source) &&
-              (hasPendingSongs(source) ||
-                hasPendingReviews(source) ||
-                previews.has(source.id))
+              (previews.has(source.id) ||
+                (!activeJob(source) &&
+                  (hasPendingSongs(source) || hasPendingReviews(source))))
             "
             class="pending-box"
             :data-preview-panel="source.id"
           >
             <div
-              v-if="hasPendingSongs(source) || hasPendingReviews(source)"
+              v-if="
+                !activeJob(source) &&
+                (hasPendingSongs(source) || hasPendingReviews(source))
+              "
               class="pending-head"
             >
               <div class="pending-summary">
@@ -1591,6 +1638,34 @@ const linkOf = (note?: string) => {
   .import-page .btn-soft :deep(svg.flipped) {
     transform: rotate(180deg);
   }
+  .btn-soft.is-stop {
+    border-color: var(--field-line);
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .import-page .btn-soft.is-stop :deep(svg) {
+    inline-size: 11px;
+    block-size: 11px;
+    fill: currentColor;
+    color: var(--accent);
+  }
+  .btn-soft.is-stop:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .import-page .btn-soft.is-stop:hover:not(:disabled) :deep(svg) {
+    color: var(--danger);
+  }
+  .btn-soft.is-cancel-queue {
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+  }
+  .btn-soft.is-cancel-queue:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
   .btn-primary {
     min-block-size: 30px;
     padding: 0 13px;
@@ -1838,9 +1913,10 @@ const linkOf = (note?: string) => {
   }
   .proj-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px 12px;
     padding: 8px 12px;
     border-radius: 8px;
     background: var(--subtle);
@@ -1848,10 +1924,12 @@ const linkOf = (note?: string) => {
   }
   .proj-bar-left {
     display: flex;
+    flex: 1 1 auto;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 9px;
     min-inline-size: 0;
+    order: 1;
     color: var(--muted);
   }
   .proj-bar-left strong {
@@ -1863,30 +1941,46 @@ const linkOf = (note?: string) => {
     flex: none;
     align-items: center;
     gap: 7px;
+    order: 2;
   }
-  .progress-box {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-    padding: 12px 14px;
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    background: var(--subtle);
+  .proj-bar > .bar {
+    flex: 0 0 100%;
+    order: 3;
   }
-  .progress-top {
-    display: flex;
+  .job-state {
+    display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
+    gap: 6px;
+    min-inline-size: 0;
     color: var(--secondary);
     font-size: 0.78rem;
   }
-  .progress-top strong,
-  .progress-pct {
+  .job-state strong {
     color: var(--ink);
     font-weight: 600;
   }
+  .job-pct {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .import-page .job-state :deep(svg) {
+    flex: none;
+    inline-size: 13.5px;
+    block-size: 13.5px;
+    color: var(--muted);
+  }
+  .import-page .job-state.is-running :deep(svg) {
+    color: var(--accent);
+    animation: spin 1.6s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
   .bar {
-    block-size: 5px;
+    block-size: 4px;
     border-radius: 999px;
     background: var(--line);
     overflow: hidden;
@@ -1911,6 +2005,9 @@ const linkOf = (note?: string) => {
     }
   }
   @media (prefers-reduced-motion: reduce) {
+    .import-page .job-state.is-running :deep(svg) {
+      animation: none;
+    }
     .bar.indeterminate > span {
       margin-inline-start: 18%;
       animation: none;
@@ -2313,9 +2410,41 @@ const linkOf = (note?: string) => {
     .sk-imp-ops {
       justify-content: flex-end;
     }
-    .proj-top,
-    .proj-bar,
-    .proj-bar-right,
+    .project {
+      padding: 14px;
+      gap: 9px;
+    }
+    .proj-top {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .proj-id {
+      flex: 1 1 100%;
+    }
+    .proj-actions {
+      inline-size: 100%;
+      justify-content: space-between;
+    }
+    .proj-actions .divider-v {
+      display: none;
+    }
+    .proj-bar {
+      padding: 9px 10px;
+      gap: 8px;
+    }
+    .proj-bar > .bar {
+      order: 2;
+    }
+    .proj-bar-right {
+      inline-size: 100%;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 6px;
+      order: 3;
+    }
+    .proj-bar-right .proj-summary-btn {
+      margin-inline: 0 auto;
+    }
     .pending-head,
     .preview-toolbar {
       flex-wrap: wrap;
