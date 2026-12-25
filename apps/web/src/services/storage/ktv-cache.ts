@@ -18,6 +18,7 @@ export interface SavedBatch extends BatchState {
 
 const keys = {
   room: "nicokara-ktv-room",
+  name: "nicokara-ktv-name",
   pending: "nicokara-ktv-pending",
   batch: "nicokara-ktv-batches",
 } as const;
@@ -155,6 +156,11 @@ export function restoreKtvBatch(): SavedBatch | null {
     ),
   };
 }
+
+/** 上次连接用的点歌用户名；断开后仍保留，下次连接时填上 */
+export const restoreKtvName = () => readPreference(keys.name) ?? "";
+export const persistKtvName = (name: string) =>
+  writePreference(keys.name, name);
 
 export const persistKtvRoom = (room: KtvRoom | null) =>
   writePreference(keys.room, JSON.stringify(room));
