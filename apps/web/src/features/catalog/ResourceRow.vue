@@ -239,11 +239,15 @@ function chooseResource(event: MouseEvent) {
           <span v-if="fixedMeta && uploader" class="meta-sep" aria-hidden="true"
             >·</span
           >
-          <span
+          <a
             v-if="uploader"
             class="meta-uploader"
+            :href="'https://space.bilibili.com/' + resource.uploaderMid"
+            target="_blank"
+            rel="noreferrer"
+            :draggable="editing ? false : undefined"
             :title="'UP 主：' + uploader"
-            ><span class="wide-only">UP 主：</span>{{ uploader }}</span
+            ><span class="wide-only">UP 主：</span>{{ uploader }}</a
           >
         </span>
         <span v-if="review || unavailable" class="video-tags">
@@ -484,6 +488,13 @@ function chooseResource(event: MouseEvent) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    color: inherit;
+    text-decoration: none;
+  }
+  .meta-uploader:hover {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .video-tags {
     display: flex;

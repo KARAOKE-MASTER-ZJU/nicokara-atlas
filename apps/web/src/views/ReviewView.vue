@@ -680,11 +680,8 @@ function toggleGroupOpen(bvid: string) {
   if (!next.delete(bvid)) next.add(bvid);
   expandedGroups.value = next;
 }
-function groupUploader(group: Extract<ReviewEntry, { kind: "group" }>) {
-  const mid = group.items.find((item) => item.video.uploaderMid)?.video
-    .uploaderMid;
-  return mid ? uploaderName(uploaders.value, mid) : "";
-}
+const groupUploaderMid = (group: Extract<ReviewEntry, { kind: "group" }>) =>
+  group.items.find((item) => item.video.uploaderMid)?.video.uploaderMid;
 
 const videoLink = (item: ReviewItem) =>
   "https://www.bilibili.com/video/" +
@@ -1055,9 +1052,18 @@ const emptyText = {
               </div>
               <div class="item-meta">
                 <div class="item-meta-line">
-                  <span v-if="groupUploader(entry)" class="meta-up"
-                    ><span class="wide-only">UP 主：</span
-                    >{{ groupUploader(entry) }}</span
+                  <span v-if="groupUploaderMid(entry)" class="meta-up"
+                    ><a
+                      :href="
+                        'https://space.bilibili.com/' + groupUploaderMid(entry)
+                      "
+                      target="_blank"
+                      rel="noreferrer"
+                      ><span class="wide-only">UP 主：</span
+                      >{{
+                        uploaderName(uploaders, groupUploaderMid(entry)!)
+                      }}</a
+                    ></span
                   >
                   <span class="bvid">{{ entry.bvid }}</span>
                 </div>
@@ -1165,10 +1171,17 @@ const emptyText = {
                   >
                   <template v-if="entry.kind !== 'group'">
                     <span v-if="item.video.uploaderMid" class="meta-up"
-                      ><span class="wide-only">UP 主：</span
-                      >{{
-                        uploaderName(uploaders, item.video.uploaderMid)
-                      }}</span
+                      ><a
+                        :href="
+                          'https://space.bilibili.com/' + item.video.uploaderMid
+                        "
+                        target="_blank"
+                        rel="noreferrer"
+                        ><span class="wide-only">UP 主：</span
+                        >{{
+                          uploaderName(uploaders, item.video.uploaderMid)
+                        }}</a
+                      ></span
                     >
                     <span class="bvid"
                       >{{ item.video.bvid
@@ -1966,6 +1979,13 @@ const emptyText = {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .meta-up > a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .meta-up > a:hover {
+    color: var(--accent);
   }
   .item-meta > .state,
   .item-meta > .dead {
