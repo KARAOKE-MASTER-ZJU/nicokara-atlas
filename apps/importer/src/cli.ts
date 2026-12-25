@@ -69,9 +69,7 @@ async function main(args: string[]) {
       http(),
       ({ done, total }) =>
         process.stderr.write(`\r${collector.name}：${done}/${total}`),
-      atlas && (!args.includes("--full") || collector.alwaysKnown)
-        ? { known: atlas.known }
-        : {},
+      atlas && !args.includes("--full") ? { known: atlas.known } : {},
     );
     process.stderr.write("\n");
     const out = args[args.indexOf("--out") + 1];
