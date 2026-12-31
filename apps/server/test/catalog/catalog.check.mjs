@@ -851,7 +851,7 @@ test("歌曲、资源和分类的站内 ID 各用自己的前缀", async (t) => 
   assert.deepEqual(catalog.categories, []);
 });
 
-test("整首歌和单个版本可以一起收藏，删除目标会清掉各个收藏夹里的对应项", async (t) => {
+test("整首歌和单个版本可以一起收藏，删除或排除目标会清掉各个收藏夹里的对应项", async (t) => {
   const { db, call, save } = await setup();
   t.after(() => db.end());
   const folder = randomUUID();
@@ -920,11 +920,17 @@ test("整首歌和单个版本可以一起收藏，删除目标会清掉各个�
     itemIds: ["s_keep", "v_take"],
   });
   await checkFavorites(["s_keep", "v_take"], ["v_take"]);
-  assert.equal(
-    (await save([{ type: "video.delete", id: "v_take" }])).status,
-    200,
-  );
-  await checkFavorites(["s_keep"], []);
+  for (const change of [
+    { type: "video.update", id: "v_take", data: { status: "rejected" } },
+    { type: "video.delete", id: "v_take" },
+  ]) {
+    await call("POST", "/favorites/batch", {
+      itemIds: ["v_take"],
+      enabled: true,
+    });
+    assert.equal((await save([change])).status, 200);
+    await checkFavorites(["s_keep"], []);
+  }
 });
 
 test("资源偏好只对所属歌曲有效，换歌或摘下资源时清除原偏好", async () => {

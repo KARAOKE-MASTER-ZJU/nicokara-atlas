@@ -49,7 +49,7 @@ const byId = <T extends { id: string }>(items: readonly T[]) =>
  *
  * 顺序保证每一步在服务器上都成立：先建分类（上级在前）、改分类（换上级时不出现临时的环）、
  * 调各层顺序，
- * 再建歌曲、改资源（移动、删除），然后改歌曲，最后删歌曲（草稿里看不到的资源由服务器取下）
+ * 再建歌曲、改资源（移动、排除），然后改歌曲，最后删歌曲（草稿里看不到的资源由服务器取下）
  * 和删分类（服务器连同整棵子树一起删，所以只删最上面的那个）。
  * 修改与删除都带上读取时的 updatedAt，别人先改过同一条时整批拒绝。
  */
@@ -67,7 +67,7 @@ export function draftChanges(
     updateSongs: CatalogChange[] = [],
     deleteSongs: CatalogChange[] = [],
     updateVideos: CatalogChange[] = [],
-    deleteVideos: CatalogChange[] = [];
+    excludeVideos: CatalogChange[] = [];
 
   for (const song of draft.songs) {
     const before = songsBefore.get(song.id);
@@ -121,12 +121,14 @@ export function draftChanges(
         data,
       });
   }
+  // 从曲库删除的资源放进「已排除」：真删的话，订阅下次完整扫描又会收录回来
   for (const video of original.videos)
     if (!videosAfter.has(video.id))
-      deleteVideos.push({
-        type: "video.delete",
+      excludeVideos.push({
+        type: "video.update",
         id: video.id,
         expected: video.updatedAt,
+        data: { status: "rejected" },
       });
 
   // 资源挂到新歌时，那首歌要先建好；分类改动先于使用它的歌曲
@@ -145,7 +147,7 @@ export function draftChanges(
     ...artists.create,
     ...artists.update,
     ...createSongs,
-    ...deleteVideos,
+    ...excludeVideos,
     ...updateVideos,
     ...updateSongs,
     ...deleteSongs,
