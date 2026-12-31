@@ -31,6 +31,7 @@ import { checkArtistNames, lockArtistNames } from "./artist-names.js";
 import {
   clearPreferencesForMovedVideo,
   removeSongFavorites,
+  removeVideoFavorites,
 } from "@/modules/favorites/repository.js";
 import {
   checkKeyChanges,
@@ -322,9 +323,15 @@ async function update(
   }
   if (entity === "song" && categoryIds)
     await repository.replaceCategories(client, current.id, categoryIds);
-  // 排除资源时一并关闭它的报错。
-  if (entity === "video" && extra.reviewed_by && columns.status === "rejected")
+  // 排除资源时一并关闭它的报错、移除它的收藏。
+  if (
+    entity === "video" &&
+    extra.reviewed_by &&
+    columns.status === "rejected"
+  ) {
     await repository.resolveReports(client, [current.id], actor);
+    await removeVideoFavorites(client, current.id);
+  }
   const after = (await repository.readOne(client, entity, current.id))!;
   context.audit.push({
     actor,

@@ -209,7 +209,7 @@ test("含顿号、引号或斜杠的署名与别名按原样成项保存，演�
   }
 });
 
-test("删除整首歌后它的资源变成没挂歌的，自己被选中的资源才删", async () => {
+test("删除整首歌后它的资源变成没挂歌的，自己被选中的资源才删，删掉的进「已排除」", async () => {
   const { db, submit, editAndSave } = await server();
   try {
     await submit(seed);
@@ -230,6 +230,10 @@ test("删除整首歌后它的资源变成没挂歌的，自己被选中的资�
       ["s_target"],
     );
     assert.deepEqual(attached(library), [["v_one", null]]);
+    const { rows } = await db.query(
+      "SELECT status FROM videos WHERE id='v_two'",
+    );
+    assert.deepEqual(rows, [{ status: "rejected" }]);
   } finally {
     await db.end();
   }

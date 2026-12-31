@@ -144,6 +144,14 @@ export async function removeSongFavorites(client: PoolClient, songId: string) {
   await client.query("DELETE FROM user_favorites WHERE song_id=$1", [songId]);
 }
 
+/** 排除资源时记录还在，同样要移除所有用户对它的收藏。 */
+export async function removeVideoFavorites(
+  client: PoolClient,
+  videoId: string,
+) {
+  await client.query("DELETE FROM user_favorites WHERE video_id=$1", [videoId]);
+}
+
 /**
  * 新建一条空收藏合集记录
  * @param client 事务内的数据库连接
