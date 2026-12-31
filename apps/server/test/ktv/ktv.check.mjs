@@ -159,8 +159,8 @@ function fakeKaralive({ roomUuid = uuid, rejectTitle, lose = 0 } = {}) {
   };
   return { room, calls, platform: createKaralive(fetcher) };
 }
-const client = (karalive, verifyResource = async () => {}) =>
-  createKtvClient({ platform: karalive.platform, verifyResource });
+const client = (karalive, verifyResource = async () => {}, options = {}) =>
+  createKtvClient({ platform: karalive.platform, verifyResource, ...options });
 const song = (n, title = "Song " + n) => ({
   id: "ca9c69fd-7b7d-4fca-a917-" + String(n).padStart(12, "0"),
   title,
@@ -268,6 +268,35 @@ test("房间号被复用成新房间时不点歌；房间不存在时提示重�
     (error) => error.code === "KTV_ROOM_CHANGED",
   );
   assert.deepEqual(karalive.room.queued, []);
+});
+
+test("房间太久没有动静时一首都不加入，用户刚确认过的照常加入", async () => {
+  const hoursAgo = (n) => Date.now() - n * 60 * 60 * 1000;
+  const karalive = fakeKaralive();
+  const ktv = client(karalive, undefined, { roomIdleHours: 1 });
+  const add = (confirmedAt) => ktv.add({ ...input(), confirmedAt });
+  const addMany = (confirmedAt) =>
+    ktv.addMany({ ...batch([song(1), song(2)]), confirmedAt });
+  const idle = (message) => ({ status: 409, code: "KTV_ROOM_IDLE", message });
+
+  karalive.room.updatedAt = hoursAgo(47.5);
+  await assert.rejects(add(), idle("房间 0d000721 已 47 小时没有动静"));
+  karalive.room.updatedAt = hoursAgo(75);
+  await assert.rejects(
+    addMany(hoursAgo(2)),
+    idle("房间 0d000721 已 3 天没有动静"),
+  );
+  assert.deepEqual(karalive.room.queued, []);
+
+  await add(hoursAgo(0.5));
+  await addMany(hoursAgo(0.5));
+  assert.equal(karalive.room.queued.length, 3);
+  // 上次其实已经加入的歌，重试时直接算成功
+  assert.equal((await add()).success, true);
+
+  karalive.room.updatedAt = hoursAgo(0.5);
+  await ktv.addMany(batch([song(3)]));
+  assert.equal(karalive.room.queued.length, 4);
 });
 
 test("批量点歌按顺序追加；同一批重试时已加入的跳过", async () => {

@@ -23,6 +23,8 @@ export const ktvRoutes: FastifyPluginAsync<ApiOptions> = async (
       roomId: room.roomId,
       uuid: room.uuid,
       queuedCount: room.queuedCount,
+      // 用服务器时间：网页点歌时原样带回，不受用户电脑时钟不准的影响
+      confirmedAt: Date.now(),
     };
   });
   // 向 KTV 包厢直接添加单首歌曲

@@ -23,6 +23,7 @@ export type BatchOutcome =
   | { kind: "done"; state: BatchState }
   | { kind: "paused"; state: BatchState; message: string }
   | { kind: "room-changed"; state: BatchState; message: string }
+  | { kind: "room-idle"; state: BatchState; message: string }
   | { kind: "stopped"; state: BatchState; message?: string };
 
 /** 提交失败的样子（与 ApiError 一致） */
@@ -60,7 +61,8 @@ const uncertain = (error: SendFailure) =>
  * 按 20 首一批顺序提交：
  * - 平台指出某一首不合法时，那一首记为失败，同一批其余的重新提交；
  * - 结果不明时用同一批 id 重试（已加入的会被平台跳过），连续 3 次不行就暂停；
- * - 房间更换时停下，剩下的不再提交
+ * - 房间更换时停下，剩下的不再提交；
+ * - 房间太久没有动静时停下，由调用方请用户确认房间后再接着提交
  * @param send 提交一批，返回平台确认加入或已存在的歌曲 id
  * @param progress 每批有结果后回调（保存进度、更新界面）；succeededIndexes 为这一批成功的下标
  * @param shouldStop 用户断开或换了房间时返回 true
@@ -117,6 +119,8 @@ export async function sendBatch(
       }
       if (error.code === "KTV_ROOM_CHANGED")
         return { kind: "room-changed", state, message: error.message };
+      if (error.code === "KTV_ROOM_IDLE")
+        return { kind: "room-idle", state, message: error.message };
       if (uncertain(error)) {
         if (++tries < ATTEMPTS) {
           await sleep(2000 * tries);
