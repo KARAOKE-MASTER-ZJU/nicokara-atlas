@@ -56,6 +56,25 @@ export const categoryOfFacet = (id: string) =>
 /** 人声筛选项 → 人声；不是人声时为 undefined */
 export const vocalOfFacet = (id: string) =>
   vocals.find((vocal) => vocalFacet(vocal) === id);
+/** UP 主筛选项 → B 站 UID；不是 UP 主项时为 undefined */
+export const uploaderOfFacet = (id: string) =>
+  id.startsWith("uploader:") ? id.slice("uploader:".length) : undefined;
+/**
+ * 哪些 UP 主筛选项算「已订阅」：UP 主本人、合集、列表、视频分 P 均算（暂停也算）；
+ * 收藏夹不算（ownerMid 是收藏夹主人，不是视频的 UP 主）
+ */
+export function subscribedUploaderFacets(
+  subscriptions: readonly {
+    readonly kind: string;
+    readonly ownerMid: number | null;
+  }[],
+): Set<string> {
+  const subscribed = new Set<string>();
+  for (const { kind, ownerMid } of subscriptions)
+    if (kind !== "favorite" && ownerMid !== null)
+      subscribed.add(uploaderFacet(ownerMid));
+  return subscribed;
+}
 
 export const vocalNames: Record<Vocal, string> = {
   on: "On Vocal",
