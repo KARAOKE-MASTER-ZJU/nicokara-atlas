@@ -29,6 +29,9 @@ const roomBlank = computed(
   () => !roomId.value.trim() || !username.value.trim(),
 );
 const followUp = ref<(() => void) | null>(null);
+// 点歌时发现房间太久没有动静：说明原因，等用户确认或换一个房间
+const idleReason = ref("");
+let abandon: (() => void) | undefined;
 let decide: ((choice: boolean) => void) | undefined;
 
 function showRoom(after?: () => void) {
@@ -38,7 +41,29 @@ function showRoom(after?: () => void) {
     ktv.room?.username || restoreKtvName() || account.profile?.username || "";
   initial.value = { id: roomId.value, name: username.value };
   followUp.value = after ?? null;
+  idleReason.value = "";
   roomOpen.value = true;
+}
+
+function askForRoom(reason: string) {
+  // 用户已经自己打开了窗口时，保留填到一半的内容
+  if (!roomOpen.value) showRoom();
+  idleReason.value = reason;
+  return new Promise<boolean>((resolve) => {
+    followUp.value = () => resolve(true);
+    abandon = () => resolve(false);
+  });
+}
+
+function leaveRoom() {
+  followUp.value = null;
+  abandon?.();
+  abandon = undefined;
+}
+
+function selectOldRoom(event: FocusEvent) {
+  if (idleReason.value && roomId.value === initial.value.id)
+    (event.target as HTMLInputElement).select();
 }
 
 async function connectRoom() {
@@ -49,6 +74,7 @@ async function connectRoom() {
     await ktv.connect(roomId.value, username.value);
     const after = followUp.value;
     followUp.value = null;
+    abandon = undefined;
     roomOpen.value = false;
     after?.();
   } catch (error) {
@@ -60,7 +86,7 @@ async function connectRoom() {
 
 function disconnectRoom() {
   ktv.disconnect();
-  followUp.value = null;
+  leaveRoom();
   roomOpen.value = false;
 }
 
@@ -83,9 +109,12 @@ function finish(value: boolean) {
   decide?.(value);
   decide = undefined;
 }
-onBeforeUnmount(() => finish(false));
+onBeforeUnmount(() => {
+  finish(false);
+  leaveRoom();
+});
 
-defineExpose({ showRoom, askToSkip });
+defineExpose({ showRoom, askForRoom, askToSkip });
 </script>
 
 <template>
@@ -98,8 +127,9 @@ defineExpose({ showRoom, askToSkip });
     :dirty="dirty"
     :pending="busy"
     @submit="connectRoom"
-    @dismiss="followUp = null"
+    @dismiss="leaveRoom"
   >
+    <p v-if="idleReason" class="dialog-hint" data-ktv-idle>{{ idleReason }}</p>
     <FormField
       v-model="roomId"
       label="房间号或链接"
@@ -107,6 +137,7 @@ defineExpose({ showRoom, askToSkip });
       autocomplete="off"
       spellcheck="false"
       autofocus
+      @focus="selectOldRoom"
     />
     <FormField
       v-model="username"

@@ -50,6 +50,10 @@ export function requireRoom(roomId: unknown, uuid: unknown) {
   return { roomId, uuid };
 }
 
+/** 用户最近一次确认房间的时间；没带或不是数字时当作没确认过 */
+const confirmedTime = (value: unknown) =>
+  typeof value === "number" ? value : undefined;
+
 /**
  * 校验并规整一首歌：歌曲 id 由网页生成（重试时沿用，平台据此去重），
  * 标题去掉卡拉 OK 标记，链接只保留 B 站视频路径与分 P
@@ -84,6 +88,7 @@ export function prepareSong(value: unknown): AddInput {
   return {
     ...requireRoom(input.roomId, input.uuid),
     song: prepareSongFields(input.song),
+    confirmedAt: confirmedTime(input.confirmedAt),
     allowUnverified: input.allowUnverified === true,
     skipResourceCheck: input.skipResourceCheck === true,
   };
@@ -98,6 +103,7 @@ export function prepareSongs(value: unknown) {
     roomId?: unknown;
     uuid?: unknown;
     songs?: unknown;
+    confirmedAt?: unknown;
   };
   const room = requireRoom(input.roomId, input.uuid);
   if (
@@ -117,5 +123,5 @@ export function prepareSongs(value: unknown) {
       throw Object.assign(error as Error, { index, code: "KTV_SONG_REJECTED" });
     }
   });
-  return { ...room, songs };
+  return { ...room, songs, confirmedAt: confirmedTime(input.confirmedAt) };
 }

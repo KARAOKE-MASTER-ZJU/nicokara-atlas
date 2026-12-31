@@ -34,10 +34,15 @@ export async function connectKtv(roomId: string) {
     typeof value.roomId !== "string" ||
     !roomIdPattern.test(value.roomId) ||
     typeof value.uuid !== "string" ||
-    !uuidPattern.test(value.uuid)
+    !uuidPattern.test(value.uuid) ||
+    typeof value.confirmedAt !== "number"
   )
     throw new Error("房间数据不完整，请重新连接");
-  return { roomId: value.roomId, uuid: value.uuid };
+  return {
+    roomId: value.roomId,
+    uuid: value.uuid,
+    confirmedAt: value.confirmedAt,
+  };
 }
 
 export async function submitKtvSong(input: KtvSongInput) {
@@ -57,8 +62,9 @@ export async function submitKtvSongs(
   roomId: string,
   uuid: string,
   songs: readonly KtvSong[],
+  confirmedAt?: number,
 ) {
-  const result = await request("/songs", { roomId, uuid, songs });
+  const result = await request("/songs", { roomId, uuid, songs, confirmedAt });
   const ids = (value: unknown) =>
     Array.isArray(value)
       ? value.filter((id): id is string => typeof id === "string")

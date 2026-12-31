@@ -90,6 +90,8 @@ export function restoreKtvRoom(): KtvRoom | null {
       typeof data.connectionId === "string"
         ? data.connectionId
         : crypto.randomUUID(),
+    confirmedAt:
+      typeof data.confirmedAt === "number" ? data.confirmedAt : undefined,
     skipResourceCheck: data.skipResourceCheck === true,
     resourceCheckPrompted: data.resourceCheckPrompted === true,
   };

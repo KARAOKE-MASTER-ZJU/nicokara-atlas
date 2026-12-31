@@ -35,6 +35,8 @@ import {
 import type { SavedBatch } from "@/services/storage/ktv-cache.ts";
 
 type AskToSkip = (code?: string) => Promise<boolean>;
+/** 打开连接窗口请用户确认房间；连接成功返回 true，关掉或断开返回 false */
+type AskForRoom = (reason: string) => Promise<boolean>;
 
 export const useKtvStore = defineStore("ktv", () => {
   const enabled = ref(false);
@@ -55,6 +57,9 @@ export const useKtvStore = defineStore("ktv", () => {
   );
   let pending = new Map<string, KtvSongInput>();
   let ask: AskToSkip = async () => false;
+  let askForRoom: AskForRoom = async () => false;
+  // 正等用户确认房间的连接；确认时沿用它的编号，排在后面的歌才会一起进确认的房间
+  let confirming: string | null = null;
   let notify: (text: string) => void = () => {};
   const waiters = new Set<() => void>();
   let serial = Promise.resolve<void>(undefined);
@@ -72,10 +77,12 @@ export const useKtvStore = defineStore("ktv", () => {
   function initialize(
     configured: boolean,
     prompt: AskToSkip,
+    roomPrompt: AskForRoom,
     toast: (message: string) => void,
   ) {
     enabled.value = configured;
     ask = prompt;
+    askForRoom = roomPrompt;
     notify = toast;
     if (!configured) return;
     room.value = restoreKtvRoom();
@@ -96,7 +103,11 @@ export const useKtvStore = defineStore("ktv", () => {
     const id = parseRoomId(rawRoomId),
       username = parseKtvName(rawName);
     const connected = await connectKtv(id);
-    storeRoom({ ...connected, username, connectionId: crypto.randomUUID() });
+    storeRoom({
+      ...connected,
+      username,
+      connectionId: confirming ?? crypto.randomUUID(),
+    });
     persistKtvName(username);
     rejected.value = new Set();
     message.value = "";
@@ -116,16 +127,35 @@ export const useKtvStore = defineStore("ktv", () => {
       uuid: connected.uuid,
       connectionId: connected.connectionId,
       skipResourceCheck: connected.skipResourceCheck === true,
-      song: saved?.song ?? {
-        id: crypto.randomUUID(),
-        title: ktvSongTitle(candidate),
-        url: candidate.video.url,
+      confirmedAt: connected.confirmedAt,
+      song: {
+        ...(saved?.song ?? {
+          id: crypto.randomUUID(),
+          title: ktvSongTitle(candidate),
+          url: candidate.video.url,
+        }),
         addedBy: connected.username,
       },
     };
     pending.set(key, input);
     persistKtvPending(pending);
     return { key, input };
+  }
+
+  /**
+   * 房间太久没有动静：请用户确认或换一个房间
+   * @returns 确认后的房间；取消时返回 null，排在后面的歌也不再点
+   */
+  async function confirmRoom(connectionId: string, reason: string) {
+    if (room.value?.connectionId !== connectionId) return null;
+    message.value = "";
+    confirming = connectionId;
+    const accepted = await askForRoom(reason);
+    confirming = null;
+    if (accepted) return room.value;
+    if (room.value)
+      storeRoom({ ...room.value, connectionId: crypto.randomUUID() });
+    return null;
   }
 
   async function allowSkip(connectionId: string, code?: string) {
@@ -171,7 +201,7 @@ export const useKtvStore = defineStore("ktv", () => {
     candidate: KtvCandidate,
     connected: KtvRoom,
     allowFallback: boolean,
-  ) {
+  ): Promise<"invalid" | undefined> {
     if (!ktvEligible(candidate.video)) {
       message.value = "请选择有效的 B 站视频资源";
       return;
@@ -208,6 +238,14 @@ export const useKtvStore = defineStore("ktv", () => {
       notify("已加入房间 " + input.roomId + "：" + title);
     } catch (error) {
       message.value = errorMessage(error);
+      if (error instanceof ApiError && error.code === "KTV_ROOM_IDLE") {
+        const confirmed = await confirmRoom(
+          connected.connectionId,
+          error.message,
+        );
+        if (confirmed) return await add(candidate, confirmed, allowFallback);
+        return;
+      }
       if (
         error instanceof ApiError &&
         error.code === "KTV_ROOM_CHANGED" &&
@@ -267,7 +305,10 @@ export const useKtvStore = defineStore("ktv", () => {
   }
 
   /** 批量点歌：浏览器按 20 首一批顺序提交，进度存在本地，中断后可以续点 */
-  async function runBatch(state: SavedBatch, connected: KtvRoom) {
+  async function runBatch(
+    state: SavedBatch,
+    connected: KtvRoom,
+  ): Promise<void> {
     const total = state.songs.length;
     const show = (current: SavedBatch) => {
       const done = current.succeeded + current.failed.length;
@@ -285,7 +326,8 @@ export const useKtvStore = defineStore("ktv", () => {
     show(state);
     const outcome = await sendBatch(
       state,
-      (songs) => submitKtvSongs(state.roomId, state.uuid, songs),
+      (songs) =>
+        submitKtvSongs(state.roomId, state.uuid, songs, connected.confirmedAt),
       {
         progress(next, succeeded) {
           const current = { ...next, choices: state.choices };
@@ -305,6 +347,26 @@ export const useKtvStore = defineStore("ktv", () => {
       },
     );
     const final: SavedBatch = { ...outcome.state, choices: state.choices };
+    if (outcome.kind === "room-idle") {
+      const confirmed = await confirmRoom(
+        connected.connectionId,
+        outcome.message,
+      );
+      // 剩下的歌改进确认的房间；歌曲 id 不变，已在房间里的仍会被平台跳过
+      if (confirmed)
+        return runBatch(
+          {
+            ...final,
+            roomId: confirmed.roomId,
+            uuid: confirmed.uuid,
+            songs: final.songs.map((song) => ({
+              ...song,
+              addedBy: confirmed.username,
+            })),
+          },
+          confirmed,
+        );
+    }
     batch.value = null;
     for (const resolve of waiters) resolve();
     waiters.clear();

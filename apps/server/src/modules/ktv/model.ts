@@ -12,6 +12,8 @@ export interface RoomList {
   queued: PlatformSong[];
   sung: PlatformSong[];
   singing?: PlatformSong | null;
+  // 房间最近一次变动的时间（毫秒）；平台没给时不判断房间是否闲置
+  updatedAt?: number;
 }
 
 /**
@@ -40,6 +42,8 @@ export interface AddInput {
   roomId: string;
   uuid: string;
   song: PlatformSong;
+  // 用户最近一次确认房间的时间（毫秒），见 client.ts 的 requireActive
+  confirmedAt?: number;
   // 允许在 B 站资源暂时无法核验时继续点歌
   allowUnverified?: boolean;
   // 跳过发单前的 B 站资源可用性校验

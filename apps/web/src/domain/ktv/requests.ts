@@ -19,6 +19,8 @@ export interface KtvRoom {
   readonly uuid: string;
   readonly username: string;
   readonly connectionId: string;
+  // 用户连接（确认）这个房间的服务器时间；旧数据没有，当作没确认过
+  readonly confirmedAt?: number;
   readonly skipResourceCheck?: boolean;
   readonly resourceCheckPrompted?: boolean;
 }
@@ -35,6 +37,7 @@ export interface KtvSongInput {
   readonly roomId: string;
   readonly uuid: string;
   readonly connectionId: string;
+  readonly confirmedAt?: number;
   readonly skipResourceCheck: boolean;
   readonly song: KtvSong;
 }

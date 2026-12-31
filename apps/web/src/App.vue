@@ -266,6 +266,7 @@ async function initialize() {
   ktv.initialize(
     enabled,
     (code) => ktvDialogs.value?.askToSkip(code) ?? Promise.resolve(false),
+    (reason) => ktvDialogs.value?.askForRoom(reason) ?? Promise.resolve(false),
     notify,
   );
   void catalog.initialize(enabled);
