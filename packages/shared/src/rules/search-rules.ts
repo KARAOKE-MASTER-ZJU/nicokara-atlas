@@ -17,6 +17,9 @@ const normalize = (value: unknown) =>
 
 export const compact = (value: unknown) =>
   normalize(value).replace(/[\p{P}\p{S}\s_]+/gu, "");
+// 标题里的 Lin-K 是制作软件名，不先去掉就会和歌名《Link》一样。
+const compactTitle = (title: unknown) =>
+  compact(normalize(title).replace(/\blin-k\b/gu, " "));
 // 保留长音的歌名长度，只用于去掉长音后长度并列时的先后。
 const originalLength = (value: unknown) =>
   [
@@ -206,7 +209,7 @@ export function prepareSongName(name: string) {
 
 /** 为一条资源标题准备匹配函数，供整份曲名和别名列表复用。 */
 export function songTitleMatcher(title: string) {
-  const key = compact(title);
+  const key = compactTitle(title);
   const text = boundaryText(title);
   return (rule: ReturnType<typeof prepareSongName>): SongNameMatch | null => {
     const { name, length, originalLength } = rule;
@@ -239,7 +242,7 @@ export function matchesSongTitle(
   if (!song) return false;
   const exact =
     !forceBoundary && [...song].length > 2
-      ? compact(title).includes(song)
+      ? compactTitle(title).includes(song)
       : completeNameBoundary(boundaryText(title), prepareBoundary(songName));
   if (exact) return true;
   return (
