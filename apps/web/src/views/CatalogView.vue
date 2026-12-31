@@ -16,6 +16,9 @@ import { useSidebarCategoryEditor } from "@/features/editing/use-sidebar-categor
 import { useAccountStore } from "@/features/account/account-store.ts";
 import { useCatalogPage } from "@/features/catalog/use-catalog-page.ts";
 import { pageSizes } from "@/features/catalog/use-catalog-browse.ts";
+import { subscribedUploaderFacets } from "@/domain/catalog/facets.ts";
+import { listSubscriptions } from "@/services/api/subscriptions-client.ts";
+import { errorMessage } from "@/services/api/http.ts";
 
 const props = defineProps<{
   loading: boolean;
@@ -111,6 +114,25 @@ const editPanelHost = useTemplateRef("editPanelHost");
 watch(inlineFilters, () => {
   showFilters.value = false;
 });
+// 只有管理员能读订阅列表。每次进入编辑模式重读一次，给「UP主」筛选项标出已订阅的
+const subscribedUploaders = ref<ReadonlySet<string>>();
+let subscriptionTicket = 0;
+watch(
+  () => account.isAdmin && edit.active,
+  async (shown) => {
+    const ticket = ++subscriptionTicket;
+    subscribedUploaders.value = shown ? new Set() : undefined;
+    if (!shown) return;
+    try {
+      const items = await listSubscriptions();
+      if (ticket === subscriptionTicket)
+        subscribedUploaders.value = subscribedUploaderFacets(items);
+    } catch (cause) {
+      if (ticket === subscriptionTicket)
+        notify("读取订阅列表失败：" + errorMessage(cause), "error");
+    }
+  },
+);
 defineExpose({ resetAfterRestore, locateSong });
 </script>
 
@@ -135,6 +157,7 @@ defineExpose({ resetAfterRestore, locateSong });
           :excluded="excluded"
           :in-drawer="narrow && !inlineFilters"
           :editor="filterEditor"
+          :subscribed-uploaders="subscribedUploaders"
           @dimension="chooseDimension"
           @toggle="chooseFilter"
           @exclude="excludeFilter"

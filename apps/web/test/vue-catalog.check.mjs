@@ -26,6 +26,7 @@ import { countFacets, searchCatalog } from "../src/domain/catalog/search.ts";
 import {
   countFilterOptions,
   makeFilterGroups,
+  subscribedUploaderFacets,
 } from "../src/domain/catalog/facets.ts";
 import {
   ancestorsOf,
@@ -551,6 +552,26 @@ test("搜索匹配歌曲及资源标题，键入全角词仍能找到同一资�
     searchCatalog(catalog, "星图", []).map((row) => row.song.id),
     ["sa", "sb"],
   );
+});
+
+test("判断哪些订阅算已订阅 UP 主：UP 主、合集、列表、分 P 及暂停的都算，收藏夹和无归属的不算", () => {
+  const subscribed = subscribedUploaderFacets([
+    { kind: "uploader", ownerMid: 101 },
+    { kind: "season", ownerMid: 102 },
+    { kind: "series", ownerMid: 103 },
+    { kind: "video", ownerMid: 104 },
+    { kind: "uploader", ownerMid: 105, enabled: false },
+    { kind: "favorite", ownerMid: 201 },
+    { kind: "favorite", ownerMid: null },
+    { kind: "video", ownerMid: null },
+  ]);
+  assert.deepEqual([...subscribed].sort(), [
+    "uploader:101",
+    "uploader:102",
+    "uploader:103",
+    "uploader:104",
+    "uploader:105",
+  ]);
 });
 
 test("关键词参与搜索：歌曲关键词找到整首歌，资源关键词只找到那条资源", () => {

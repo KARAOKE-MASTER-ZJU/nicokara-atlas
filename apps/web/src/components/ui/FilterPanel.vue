@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, useTemplateRef } from "vue";
 import AtlasIcon from "./AtlasIcon.vue";
 import SearchField from "./SearchField.vue";
-import { filterDimensions } from "@/domain/catalog/facets.ts";
+import { filterDimensions, uploaderOfFacet } from "@/domain/catalog/facets.ts";
 import type {
   FilterDimension,
   FilterOption,
@@ -20,6 +20,8 @@ const props = defineProps<{
   excluded: ReadonlySet<string>;
   inDrawer: boolean;
   editor?: FilterPanelEditor;
+  /** 已订阅的 UP 主筛选项；给出时 UP 主列表显示订阅标记和主页入口 */
+  subscribedUploaders?: ReadonlySet<string>;
 }>();
 const emit = defineEmits<{
   dimension: [id: FilterDimension];
@@ -41,6 +43,8 @@ const footerSummary = computed(() => {
   return `已选 ${included} 项`;
 });
 const editing = computed(() => !!props.editor);
+const isSubscribedUploader = (id: string) =>
+  props.subscribedUploaders?.has(id) ?? false;
 
 // 分类树的折叠状态只在面板里，默认全部展开；搜索时总是展开，免得搜到的项被藏起来
 const collapsed = ref(new Set<string>());
@@ -366,7 +370,10 @@ function categoryCreated(id: string) {
             ></span>
             <label
               class="filter-option"
-              :title="label.name"
+              :title="
+                label.name +
+                (isSubscribedUploader(label.id) ? '（已订阅）' : '')
+              "
               :draggable="
                 (editor?.draggable(label.id) &&
                   !touchDrag.isTouching(label.id)) ||
@@ -388,6 +395,7 @@ function categoryCreated(id: string) {
                   ' 首曲目，' +
                   label.resources +
                   ' 个资源' +
+                  (isSubscribedUploader(label.id) ? '，已订阅' : '') +
                   (excluded.has(label.id) ? '，已排除' : '')
                 "
                 :data-filter="label.id"
@@ -399,6 +407,12 @@ function categoryCreated(id: string) {
                 "
                 @change="choose($event, label.id)"
               />
+              <span
+                v-if="subscribedUploaders && group.key === 'uploader'"
+                class="sub-dot-slot"
+                :class="{ 'is-sub': isSubscribedUploader(label.id) }"
+                aria-hidden="true"
+              ></span>
               <span class="filter-name"
                 ><template
                   v-for="(part, index) in nameParts(label.name)"
@@ -440,6 +454,17 @@ function categoryCreated(id: string) {
             >
               <AtlasIcon name="ban" />
             </button>
+            <a
+              v-if="subscribedUploaders && group.key === 'uploader'"
+              class="row-link"
+              :href="'https://space.bilibili.com/' + uploaderOfFacet(label.id)"
+              target="_blank"
+              rel="noreferrer"
+              :title="'打开 ' + label.name + ' 的 B 站主页'"
+              :aria-label="'在 B 站打开 ' + label.name + ' 的主页'"
+            >
+              <AtlasIcon name="external" />
+            </a>
             <button
               v-if="editor?.editable(label.id)"
               type="button"
@@ -864,9 +889,26 @@ function categoryCreated(id: string) {
     background: color-mix(in srgb, var(--accent) 16%, transparent);
     color: inherit;
   }
-  /* 排除按钮与编辑按钮：平时淡化，悬停这一行或聚焦时浮起 */
+  .filter-row:has(.sub-dot-slot) .filter-option {
+    gap: 7px;
+  }
+  .sub-dot-slot {
+    flex: none;
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 999px;
+    background: transparent;
+  }
+  .sub-dot-slot.is-sub {
+    background: var(--success);
+  }
+  .filter-row.is-excluded .sub-dot-slot.is-sub {
+    opacity: 0.6;
+  }
+  /* 排除按钮、编辑按钮与主页入口：平时淡化，悬停这一行或聚焦时浮起 */
   .row-exclude,
-  .row-edit {
+  .row-edit,
+  .row-link {
     flex: none;
     display: inline-flex;
     align-items: center;
@@ -880,8 +922,10 @@ function categoryCreated(id: string) {
     border-radius: 5px;
     background: transparent;
     color: color-mix(in srgb, var(--muted) 56%, var(--surface));
+    text-decoration: none;
   }
-  .row-edit {
+  .row-edit,
+  .row-link {
     margin-inline-end: -3px;
   }
   .row-exclude svg {
@@ -892,6 +936,10 @@ function categoryCreated(id: string) {
     inline-size: 13px;
     block-size: 13px;
   }
+  .row-link svg {
+    inline-size: 12.5px;
+    block-size: 12.5px;
+  }
   .row-exclude:disabled {
     opacity: 0.28;
     cursor: not-allowed;
@@ -899,10 +947,15 @@ function categoryCreated(id: string) {
   .filter-row:hover .row-exclude:not(:disabled),
   .row-exclude:focus-visible,
   .filter-row:hover .row-edit,
-  .row-edit:focus-visible {
+  .row-edit:focus-visible,
+  .filter-row:hover .row-link,
+  .row-link:focus-visible {
     background: var(--surface);
     color: var(--secondary);
     box-shadow: 0 1px 2px rgb(16 24 40 / 0.08);
+  }
+  .row-link:hover {
+    color: var(--accent);
   }
   .filter-row.is-excluded .row-exclude {
     color: var(--secondary);
@@ -914,7 +967,8 @@ function categoryCreated(id: string) {
   .filter-row:has(input:checked) .row-exclude {
     color: color-mix(in srgb, var(--accent) 55%, var(--surface));
   }
-  .filter-row:has(input:checked) .row-edit {
+  .filter-row:has(input:checked) .row-edit,
+  .filter-row:has(input:checked) .row-link {
     color: var(--accent);
     opacity: 0.75;
   }
@@ -940,9 +994,12 @@ function categoryCreated(id: string) {
     .filter-panel:not(.in-drawer) .filter-options {
       max-block-size: clamp(220px, 38svh, 320px);
     }
-    .filter-panel:not(.in-drawer) :is(.row-exclude, .row-edit) {
+    .filter-panel:not(.in-drawer) :is(.row-exclude, .row-edit, .row-link) {
       inline-size: 24px;
       block-size: 24px;
+    }
+    .filter-panel:not(.in-drawer) .row-link {
+      color: var(--muted);
     }
   }
   @media (max-width: 395px) {
@@ -968,6 +1025,9 @@ function categoryCreated(id: string) {
     }
   }
   @media (forced-colors: active) {
+    .sub-dot-slot.is-sub {
+      background: Highlight;
+    }
     .filter-option input[type="checkbox"] {
       appearance: auto;
       border: revert;
