@@ -3,8 +3,8 @@ export interface RuntimeConfig {
   readonly apiBase: "/api";
 }
 
-export const isolatedConfig: RuntimeConfig = {
-  mode: "isolated",
+const connectedConfig: RuntimeConfig = {
+  mode: "ecs",
   apiBase: "/api",
 };
 
@@ -22,6 +22,7 @@ export function parseRuntimeConfig(value: unknown): RuntimeConfig {
   return { mode: value.mode, apiBase: value.apiBase };
 }
 
+/** 只有本地开发服务明确返回隔离模式时才浏览示例曲库，读不到配置时一律按联网处理 */
 export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
   try {
     const response = await fetch("/src/runtime-config.json", {
@@ -30,7 +31,7 @@ export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
     });
     if (response.ok) return parseRuntimeConfig(await response.json());
   } catch {
-    // Missing configuration never enables API access.
+    // 服务器慢或断线时继续联网载入，失败由曲库自己提示
   }
-  return isolatedConfig;
+  return connectedConfig;
 }
